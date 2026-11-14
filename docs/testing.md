@@ -84,6 +84,52 @@ GOWORK=off go test -tags=integration -race -count=1 -timeout=10m ./tests/integra
 
 Set `BROKER_TEST_SYSTEMD=0` only for a target without the systemd system manager. `BROKER_TEST_LOCAL_BINARY` is optional outside the runner and must name a host-native broker executable. The test account must not be root. The workload helper only accepts bounded numeric controls; it is test infrastructure, not a broker remote-command API. Workload processes and retained sockets are intentionally created and destroyed, so never point this suite at a production account.
 
+## Isolated Windows native and SSH target
+
+`.github/workflows/windows-live.yml` runs `tests/windows/run.ps1` separately on
+native Windows amd64 and arm64. The privileged harness refuses persistent or
+self-hosted machines, emulated PowerShell, and a Go host architecture that does
+not match the OS. Local conformance runs before real SSH bootstrap conformance.
+
+```powershell
+.\tests\windows\run.ps1 `
+  -StatePath "$env:RUNNER_TEMP\systems-broker-windows-live-state.json" `
+  -EvidenceDir "$env:RUNNER_TEMP\systems-broker-windows-live-evidence"
+```
+
+The fixture reuses installed native `System32\OpenSSH` binaries read-only. If the
+server executable is absent, it extracts Microsoft's official
+[Win32-OpenSSH 10.4.0.0p1-Preview release](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview)
+inside its private control directory without running an installer. The pinned
+archive SHA-256 values are from the
+[official release asset metadata](https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/414280594/assets):
+
+| Native architecture | Archive | SHA-256 |
+| --- | --- | --- |
+| amd64 | `OpenSSH-Win64.zip` | `b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957` |
+| arm64 | `OpenSSH-ARM64.zip` | `d2b1928225479fec9e0c938f527fdb5ed676446cca1bbcc5af84aca1f272842e` |
+
+The archive digest must match before extraction. The server and key generator
+must have the native PE architecture and a valid Microsoft Authenticode
+signature before execution; absent or untrusted binaries fail closed. Updating
+the pin requires updating both architecture digests and this documentation.
+
+A demand-start SYSTEM task runs a separate daemon with a private configuration,
+fresh host/client keys, and exactly one `127.0.0.1` listener on an independently
+reserved port. The harness verifies the actual listener, process identity, and
+SYSTEM owner. Only the temporary nonadministrator account can authenticate,
+using the fixture's restricted key and pinned host key. Binary directories are
+read/execute-only to that account; private control files stay SYSTEM/admin-only,
+and only its deployment directory is writable. The harness never changes
+Windows capabilities, services, firewall rules, or global shell configuration.
+
+Cleanup checks the owned task/account identities and removes only this run's
+processes, profile, account, keys, downloaded binaries, and directories. The
+workflow always invokes `run.ps1 -CleanupOnly` with the same paths to recover an
+interrupted run. Setup unavailability, skipped tests, and cleanup failures are
+not passing evidence; adding this fixture does not itself establish either
+architecture's SSH runtime acceptance.
+
 ## Repeatable benchmarks
 
 Deterministic protobuf and SDK-state workloads require no SSH target:

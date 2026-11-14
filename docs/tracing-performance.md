@@ -185,7 +185,9 @@ window; it is not a claim of globally lossless tracing or uninterrupted history.
 Tracing's initial partial visibility, filter domain, and unknown-count GAP rules
 still apply. Nothing here synthesizes continuity from operation counts.
 
-This worker did not run builds, tests, linters, formatters, privileged workloads,
-or these benchmarks. Runtime measurement evidence must come from the explicitly
-authorized integration-owner execution above, not cross-compilation or static
-inspection.
+## Recorded execution
+
+The authorized Linux arm64 run passed all six cases with Go 1.27.4,
+LinuxKit 7.0.14, two Go Ps, and the fixed five-iteration command above.
+See [raw measurement output](evidence/tracing-overhead-go1274.txt) and the
+[performance report](performance.md) for results and comparison limits.

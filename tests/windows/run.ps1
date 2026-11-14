@@ -5,9 +5,12 @@ Build and prove native Windows amd64 or arm64 on a disposable GitHub-hosted VM.
 .DESCRIPTION
 Runs local native conformance before a loopback-only OpenSSH bootstrap proof.
 Uses a temporary nonadministrator account and a demand-start SYSTEM task.
-Existing sshd services and firewall rules stay unchanged. The fixture owns
-its loopback port, configuration, keys, logs, and firewall rules.
-Unavailable SSH installation is recorded separately and exits unsuccessfully.
+Existing sshd services, Windows capabilities, firewall rules, and shell settings
+stay unchanged. Uses installed native OpenSSH or a pinned, SHA-256-verified
+official portable archive in the owned control directory. Executables must have
+a valid Microsoft signature and the native PE architecture before execution.
+The fixture owns its loopback port, configuration, keys, logs, and binaries.
+Unavailable verified SSH binaries are recorded separately and exit unsuccessfully.
 The workflow's always-running cleanup step can recover an interrupted run.
 #>
 [CmdletBinding()]
@@ -175,57 +178,79 @@ function Invoke-NativeTest([string]$TestName, [string]$LogName) {
     }
 }
 
-function Add-TestFirewallRule([string]$Name, [hashtable]$Parameters) {
-    if (Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue) {
-        throw 'Refusing to replace an existing firewall rule'
+function Assert-NativeOpenSSHExecutable([string]$Path) {
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5a4d) { throw "OpenSSH executable has no DOS header: $Path" }
+        $reader.BaseStream.Position = 0x3c
+        $offset = $reader.ReadInt32()
+        if ($offset -lt 0x40 -or $offset -gt $reader.BaseStream.Length - 6) {
+            throw "OpenSSH executable has an invalid PE offset: $Path"
+        }
+        $reader.BaseStream.Position = $offset
+        if ($reader.ReadUInt32() -ne 0x00004550) { throw "OpenSSH executable has no PE header: $Path" }
+        $machine = $reader.ReadUInt16()
+        $expected = if ($script:NativeArchitecture -eq 'arm64') { 0xaa64 } else { 0x8664 }
+        if ($machine -ne $expected) {
+            throw "OpenSSH executable is not native Windows $($script:NativeArchitecture): $Path"
+        }
+    } finally {
+        $reader.Dispose()
     }
-    $script:State.FirewallNames += $Name
-    Save-State
-    New-NetFirewallRule -Name $Name -DisplayName $Name -Group $script:State.ResourceName @Parameters | Out-Null
+    $signature = Get-AuthenticodeSignature -FilePath $Path
+    if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or
+        $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+        throw "OpenSSH executable does not have a valid Microsoft Authenticode signature: $Path"
+    }
 }
 
-function Find-OpenSSH {
-    $sshd = Join-Path $env:WINDIR 'System32\OpenSSH\sshd.exe'
-    # Reuse installed binaries without changing an existing global service.
-    # Each test daemon has its own configuration, keys, port, and log.
+function Find-OpenSSH([object]$User) {
+    $binaryDir = Join-Path $env:WINDIR 'System32\OpenSSH'
+    if (-not (Test-Path -LiteralPath (Join-Path $binaryDir 'sshd.exe'))) {
+        # Digests come from the official release asset metadata, not the download:
+        # https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/414280594/assets
+        $release = '10.4.0.0p1-Preview'
+        $packages = @{
+            amd64 = @{
+                Directory = 'OpenSSH-Win64'
+                SHA256 = 'b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957'
+            }
+            arm64 = @{
+                Directory = 'OpenSSH-ARM64'
+                SHA256 = 'd2b1928225479fec9e0c938f527fdb5ed676446cca1bbcc5af84aca1f272842e'
+            }
+        }
+        $package = $packages[$script:NativeArchitecture]
+        $control = Join-Path $script:State.Root 'control'
+        $archive = Join-Path $control ($package.Directory + '.zip')
+        $url = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$release/$($package.Directory).zip"
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 120
+        } catch {
+            throw "UNAVAILABLE: pinned OpenSSH archive download failed: $($_.Exception.Message)"
+        }
+        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $package.SHA256) {
+            throw 'Downloaded OpenSSH archive SHA-256 disagrees with the pinned official release'
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath $control
+        Remove-Item -LiteralPath $archive -Force
+        $binaryDir = Join-Path $control $package.Directory
+        # Native SSH session helpers execute as the private test account.
+        # Permit traversal and read/execute of binaries, never key/config access
+        # or writes. Other control children retain their SYSTEM/admin-only ACLs.
+        Set-TestDirectoryAcl $control $User.SID.Value -ThisDirectoryOnly
+        Set-TestDirectoryAcl $binaryDir $User.SID.Value
+    }
+    $sshd = Join-Path $binaryDir 'sshd.exe'
+    $keygen = Join-Path $binaryDir 'ssh-keygen.exe'
+    foreach ($executable in @($sshd, $keygen)) {
+        if (-not (Test-Path -LiteralPath $executable)) {
+            throw "UNAVAILABLE: native OpenSSH executable is missing: $executable"
+        }
+        Assert-NativeOpenSSHExecutable $executable
+    }
     $script:State.SSHD = $sshd
     Save-State
-    if (-not (Test-Path -LiteralPath $sshd)) {
-        if (Get-Service -Name sshd -ErrorAction SilentlyContinue) {
-            throw 'UNAVAILABLE: an existing global sshd service has no native server executable; refusing to change it'
-        }
-        $defaultFirewallName = 'OpenSSH-Server-In-TCP'
-        if (Get-NetFirewallRule -Name $defaultFirewallName -ErrorAction SilentlyContinue) {
-            throw 'UNAVAILABLE: optional server installation would change an existing OpenSSH firewall rule'
-        }
-        try {
-            $capability = Get-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
-            if (-not $capability -or $capability.State -ne 'NotPresent') {
-                throw 'OpenSSH server capability is not absent; refusing to change a shared installation'
-            }
-            # Installation owns the new service and its documented default
-            # firewall rule. Block remote sources before setup can expose it.
-            Add-TestFirewallRule ($script:State.ResourceName + '-install-external-block') @{
-                Direction = 'Inbound'; Action = 'Block'; Enabled = 'True'; Profile = 'Any'
-                Protocol = 'TCP'; Program = $sshd
-                RemoteAddress = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
-            }
-            $script:State.InstalledServerFirewallName = $defaultFirewallName
-            $script:State.InstalledServer = $true
-            Save-State
-            $installed = Add-WindowsCapability -Online -Name $capability.Name
-            if ($installed.RestartNeeded -or -not (Test-Path -LiteralPath $sshd)) {
-                throw 'OpenSSH server installation requires a reboot or did not supply sshd.exe'
-            }
-        } catch {
-            throw "UNAVAILABLE: Windows optional OpenSSH server setup failed: $($_.Exception.Message)"
-        }
-        Stop-Service -Name sshd -ErrorAction SilentlyContinue
-        Set-Service -Name sshd -StartupType Disabled
-        Get-NetFirewallRule -Name $script:State.InstalledServerFirewallName -ErrorAction SilentlyContinue | Disable-NetFirewallRule
-    }
-    $keygen = Join-Path (Split-Path -Parent $sshd) 'ssh-keygen.exe'
-    if (-not (Test-Path -LiteralPath $keygen)) { throw 'UNAVAILABLE: native OpenSSH ssh-keygen.exe is missing' }
     return @{ SSHD = $sshd; Keygen = $keygen }
 }
 
@@ -306,22 +331,9 @@ LogLevel VERBOSE
     [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
     & $OpenSSH.SSHD -t -f $configPath
     if ($LASTEXITCODE -ne 0) { throw 'Isolated Windows sshd rejected its loopback-only configuration' }
-    # A program-wide block would also change an existing global sshd.
-    # Restrict this rule to the fixture's independently reserved endpoint.
-    Add-TestFirewallRule ($script:State.ResourceName + '-external-block') @{
-        Direction = 'Inbound'; Action = 'Block'; Enabled = 'True'; Profile = 'Any'
-        Protocol = 'TCP'; Program = $OpenSSH.SSHD; LocalPort = $port
-        LocalAddress = '127.0.0.1'
-        RemoteAddress = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
-    }
-    Add-TestFirewallRule ($script:State.ResourceName + '-loopback') @{
-        Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'; Profile = 'Any'
-        Protocol = 'TCP'; Program = $OpenSSH.SSHD; LocalPort = $port
-        LocalAddress = '127.0.0.1'; RemoteAddress = '127.0.0.1'
-    }
     $log = Join-Path $control 'sshd.log'
     $arguments = '-D -f "' + $configPath + '" -E "' + $log + '"'
-    $action = New-ScheduledTaskAction -Execute $OpenSSH.SSHD -Argument $arguments
+    $action = New-ScheduledTaskAction -Execute $OpenSSH.SSHD -Argument $arguments -WorkingDirectory (Split-Path -Parent $OpenSSH.SSHD)
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName $script:State.TaskName -Description ('Disposable systems-broker live sshd ' + $script:State.Token) -Action $action -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
     Start-ScheduledTask -TaskName $script:State.TaskName
@@ -404,7 +416,8 @@ function Remove-LiveEnvironment {
             $actions = @($task.Actions)
             $arguments = '-D -f "' + $script:State.SSHDConfig + '" -E "' + (Join-Path $script:State.Root 'control\sshd.log') + '"'
             if ($task.Description -ne ('Disposable systems-broker live sshd ' + $script:State.Token) -or
-                $actions.Count -ne 1 -or $actions[0].Execute -ne $script:State.SSHD -or $actions[0].Arguments -ne $arguments) {
+                $actions.Count -ne 1 -or $actions[0].Execute -ne $script:State.SSHD -or $actions[0].Arguments -ne $arguments -or
+                $actions[0].WorkingDirectory -ne (Split-Path -Parent $script:State.SSHD)) {
                 throw 'Scheduled task identity changed; refusing to remove another task'
             }
             Stop-ScheduledTask -InputObject $task -ErrorAction SilentlyContinue
@@ -436,25 +449,6 @@ function Remove-LiveEnvironment {
             Remove-Item -LiteralPath $script:State.Root -Recurse -Force
         }
     } catch { $failures.Add($_.Exception.Message) }
-    try {
-        if ($script:State.InstalledServer) {
-            if ($script:State.InstalledServerFirewallName -ne 'OpenSSH-Server-In-TCP') {
-                throw 'Refusing to remove an unrecognized optional OpenSSH installation'
-            }
-            Stop-Service -Name sshd -ErrorAction SilentlyContinue
-            $removed = Remove-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
-            if ($removed.RestartNeeded) { throw 'OpenSSH capability removal requested a reboot' }
-            Get-NetFirewallRule -Name $script:State.InstalledServerFirewallName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-        }
-        foreach ($name in $script:State.FirewallNames) {
-            foreach ($rule in @(Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
-                if ($rule.Group -ne $script:State.ResourceName -or $rule.DisplayName -ne $name) {
-                    throw 'Firewall rule identity changed; refusing to remove another rule'
-                }
-                Remove-NetFirewallRule -InputObject $rule
-            }
-        }
-    } catch { $failures.Add($_.Exception.Message) }
     $cleanup = if ($failures.Count -eq 0) { 'passed' } else { 'failed' }
     Write-JsonFile (Join-Path $EvidenceDir 'cleanup.json') @{ schema_version = 1; status = $cleanup; errors = @($failures.ToArray()) }
     $script:Result.cleanup = $cleanup
@@ -484,16 +478,13 @@ try {
         ResourceName = $resource
         TaskName = $resource
         UserName = ('sbw' + $token.Substring(0, 12))
-        AccountDescription = ('Disposable systems-broker live account ' + $token)
+        AccountDescription = ('sbw ' + $token)
         UserSID = ''
         SSHD = ''
         SSHDConfig = ''
         ListenerPID = 0
         ListenerTicks = 0
         Port = 0
-        InstalledServer = $false
-        FirewallNames = @()
-        InstalledServerFirewallName = ''
     }
     Save-State
     New-Item -ItemType Directory -Path $root | Out-Null
@@ -513,8 +504,8 @@ try {
     $script:Result.native = 'passed'
     $script:Result.ssh = 'setup'
     Save-Result
-    $openSSH = Find-OpenSSH
     $user = New-TestAccount
+    $openSSH = Find-OpenSSH $user
     Start-IsolatedOpenSSH $openSSH $user $config
     Write-JsonFile $configPath $config
     $script:Result.ssh = 'running'
