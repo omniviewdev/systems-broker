@@ -40,8 +40,11 @@ func powershellCommand(script string) string {
 // remains the only, unbuffered reader through upload and broker input relay.
 func powershellStreamCommand(script string) (string, []byte) {
 	payload := []byte(script)
+	// Windows PowerShell 5.1 exposes CompilerParameters, not PowerShell 7's CompilerOptions switch.
 	loader := "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" +
-		"Add-Type -TypeDefinition @'\n" + windowsNativeStream + "\n'@ -CompilerOptions '/unsafe'\n" +
+		"$Compiler=[System.CodeDom.Compiler.CompilerParameters]::new()\n$Compiler.GenerateInMemory=$true\n" +
+		"$Compiler.CompilerOptions='/unsafe'\nAdd-Type -TypeDefinition @'\n" + windowsNativeStream +
+		"\n'@ -CompilerParameters $Compiler\n" +
 		"$s=[BrokerBootstrapStream]::new(-10,$true)\ntry {\n$b=New-Object byte[] " + strconv.Itoa(len(payload)) +
 		"\n$n=0;while($n -lt $b.Length){$r=$s.Read($b,$n,$b.Length-$n);if($r -eq 0){throw 'Incomplete bootstrap script'};$n+=$r}\n" +
 		"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b))) $s\n}finally{$s.Dispose()}"
