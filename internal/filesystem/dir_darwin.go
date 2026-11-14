@@ -22,8 +22,8 @@ const (
 	darwinDirentBytes      = int(unsafe.Sizeof(unix.Dirent{}))
 )
 
-// Darwin's supported 64-bit dirent ABI is shared by amd64 and arm64. The
-// x/sys/unix Dirent matches libSystem's unsuffixed readdir_r on both platforms.
+// Darwin's 64-bit dirent layout is shared by amd64 and arm64, but Intel libc
+// requires explicit $INODE64 symbols; purego lookup bypasses Go's linker rewrite.
 // Keep one DIR* for the cursor: x/sys Getdirentries instead reopens and skips
 // all previous entries on every call, making paged enumeration quadratic.
 type darwinDirectoryReader struct {
@@ -123,12 +123,16 @@ func loadDarwinDirectoryAPI() (*darwinDirectoryAPI, error) {
 	}
 
 	api := &darwinDirectoryAPI{}
+	suffix := ""
+	if runtime.GOARCH == "amd64" {
+		suffix = "$INODE64"
+	}
 	for _, binding := range []struct {
 		name   string
 		target any
 	}{
-		{"fdopendir", &api.fdopendir},
-		{"readdir_r", &api.readdir},
+		{"fdopendir" + suffix, &api.fdopendir},
+		{"readdir_r" + suffix, &api.readdir},
 		{"closedir", &api.closedir},
 	} {
 		address, symbolErr := purego.Dlsym(handle, binding.name)
