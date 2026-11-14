@@ -1,0 +1,188 @@
+//go:build linux
+
+package services
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"syscall"
+
+	"github.com/godbus/dbus/v5"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const (
+	busHeaderBytes = 16
+	busAlignment   = 8
+	maxBusFrame    = 8 << 20
+	maxBusRead     = 32 << 20
+	maxBusWrite    = 8 << 20
+	maxAuthRead    = 64 << 10
+)
+
+// busTransport validates each fixed D-Bus header before godbus sees its length
+// fields. This prevents its protocol-wide 128 MiB allocation limit from being
+// the collector's resource bound. No Unix file descriptors are requested.
+// Read has one owner (authentication, then godbus's input worker); Write is
+// serialized by godbus. The authentication-to-frame handoff is atomic.
+type busTransport struct {
+	net.Conn
+
+	framed                  atomic.Bool
+	header                  [busHeaderBytes]byte
+	headerPos               int
+	remaining               int
+	readBytes, writtenBytes int
+}
+
+func (c *busTransport) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if !c.framed.Load() {
+		if c.readBytes >= maxAuthRead {
+			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus authentication byte limit reached")
+		}
+		p = p[:min(len(p), maxAuthRead-c.readBytes)]
+		n, err := c.Conn.Read(p)
+		c.readBytes += n
+		return n, err
+	}
+	if c.headerPos == 0 && c.remaining == 0 {
+		if _, err := io.ReadFull(c.Conn, c.header[:]); err != nil {
+			return 0, err
+		}
+		var order binary.ByteOrder
+		switch c.header[0] {
+		case 'l':
+			order = binary.LittleEndian
+		case 'B':
+			order = binary.BigEndian
+		default:
+			return 0, extension.Status(v1.Code_INTERNAL, "Invalid D-Bus byte order")
+		}
+		body := uint64(order.Uint32(c.header[4:8]))
+		headers := uint64(order.Uint32(c.header[12:16]))
+		total := uint64(busHeaderBytes) + ((headers + busAlignment - 1) &^ uint64(busAlignment-1)) + body
+		if total > maxBusFrame {
+			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+		}
+		frameBytes := int(total)
+		if frameBytes > maxBusRead-c.readBytes {
+			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+		}
+		c.readBytes += frameBytes
+		c.remaining = frameBytes - busHeaderBytes
+	}
+	if c.headerPos < busHeaderBytes {
+		n := copy(p, c.header[c.headerPos:])
+		c.headerPos += n
+		if c.headerPos == busHeaderBytes && c.remaining == 0 {
+			c.headerPos = 0
+		}
+		return n, nil
+	}
+	p = p[:min(len(p), c.remaining)]
+	n, err := c.Conn.Read(p)
+	c.remaining -= n
+	if c.remaining == 0 {
+		c.headerPos = 0
+	}
+	return n, err
+}
+
+func (c *busTransport) Write(p []byte) (int, error) {
+	if len(p) > maxBusWrite-c.writtenBytes {
+		return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus collection write limit reached")
+	}
+	if bytes.Equal(p, []byte("BEGIN\r\n")) {
+		c.framed.Store(true)
+	}
+	n, err := c.Conn.Write(p)
+	c.writtenBytes += n
+	return n, err
+}
+
+func connectSystemBus(ctx context.Context) (*dbus.Conn, error) {
+	// Ignore DBUS_* environment variables: telemetry must not autolaunch a bus
+	// process or send account/service queries to an environment-selected host.
+	socket, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/dbus/system_bus_socket")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, extension.Status(
+				v1.Code_UNSUPPORTED,
+				"Local system bus is unavailable; systemd service collection requires /run/dbus/system_bus_socket",
+			)
+		}
+		return nil, busError(ctx, err, "connect local system bus")
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		if deadlineErr := socket.SetDeadline(deadline); deadlineErr != nil {
+			return nil, closeBusOnError(ctx, socket, deadlineErr, "set system bus deadline")
+		}
+	}
+	conn, err := dbus.NewConn(&busTransport{Conn: socket}, dbus.WithContext(ctx))
+	if err != nil {
+		return nil, closeBusOnError(ctx, socket, err, "open local system bus")
+	}
+	if authErr := conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Geteuid()))}); authErr != nil {
+		return nil, closeBusOnError(ctx, conn, authErr, "authenticate local system bus")
+	}
+	if helloErr := conn.Hello(); helloErr != nil {
+		return nil, closeBusOnError(ctx, conn, helloErr, "register local system bus client")
+	}
+	return conn, nil
+}
+
+func closeBusOnError(ctx context.Context, closer io.Closer, err error, operation string) error {
+	failure := busError(ctx, err, operation)
+	if closeErr := closer.Close(); closeErr != nil {
+		return errors.Join(failure, nativeError(closeErr, "close local system bus"))
+	}
+	return failure
+}
+
+func busError(ctx context.Context, err error, operation string) error {
+	if ctx.Err() != nil {
+		return nativeError(ctx.Err(), operation)
+	}
+	if native, ok := errors.AsType[*extension.Error](err); ok {
+		return native
+	}
+	remote, remoteOK := errors.AsType[dbus.Error](err)
+	if remotePointer, ok := errors.AsType[*dbus.Error](err); ok {
+		remote = *remotePointer
+		remoteOK = true
+	}
+	if remoteOK {
+		switch remote.Name {
+		case "org.freedesktop.DBus.Error.AccessDenied",
+			"org.freedesktop.DBus.Error.AuthFailed",
+			"org.freedesktop.systemd1.AccessDenied":
+			return extension.Status(v1.Code_PERMISSION_DENIED, "%s: %s", operation, remote.Name)
+		case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
+			return extension.Status(
+				v1.Code_UNSUPPORTED,
+				"systemd is unavailable on the local system bus: %s",
+				remote.Name,
+			)
+		case "org.freedesktop.systemd1.NoSuchUnit", "org.freedesktop.DBus.Error.UnknownObject":
+			return extension.Status(v1.Code_RESOURCE_GONE, "%s: %s", operation, remote.Name)
+		case "org.freedesktop.DBus.Error.LimitsExceeded", "org.freedesktop.DBus.Error.NoMemory":
+			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "%s: %s", operation, remote.Name)
+		case "org.freedesktop.DBus.Error.NoReply", "org.freedesktop.DBus.Error.Timeout":
+			return extension.Status(v1.Code_DEADLINE_EXCEEDED, "%s: %s", operation, remote.Name)
+		}
+		return extension.Status(v1.Code_INTERNAL, "%s: %s", operation, remote.Name)
+	}
+	return nativeError(err, operation)
+}

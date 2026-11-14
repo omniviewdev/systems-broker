@@ -1,0 +1,32 @@
+name: Native systemd integration
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/systemd-live.yml'
+      - 'tests/systemd/**'
+      - 'api/**'
+      - 'cmd/broker/**'
+      - 'internal/**'
+      - 'pkg/**'
+      - 'go.mod'
+      - 'go.sum'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: systemd-live-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  systemd:
+    name: Real isolated systemd D-Bus and SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build normal broker and exercise native systemd
+        shell: bash
+        run: bash tests/systemd/run.sh

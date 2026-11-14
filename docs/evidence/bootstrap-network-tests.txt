@@ -1,0 +1,159 @@
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	2.540s
+=== RUN   TestDecodeLinkCountersAndMissingCounters
+--- PASS: TestDecodeLinkCountersAndMissingCounters (0.00s)
+=== RUN   TestDecodeAddresses
+--- PASS: TestDecodeAddresses (0.00s)
+=== RUN   TestDecodeRoutesDefaultMultipathAndVia
+--- PASS: TestDecodeRoutesDefaultMultipathAndVia (0.00s)
+=== RUN   TestDecodeNeighbors
+--- PASS: TestDecodeNeighbors (0.00s)
+=== RUN   TestDecodeSocketPortsFamiliesAndCookie
+--- PASS: TestDecodeSocketPortsFamiliesAndCookie (0.00s)
+=== RUN   TestSocketIdentityUsesLifetimeAndNamespace
+--- PASS: TestSocketIdentityUsesLifetimeAndNamespace (0.00s)
+=== RUN   TestMalformedNativeMessages
+--- PASS: TestMalformedNativeMessages (0.00s)
+=== RUN   TestSocketFilters
+=== RUN   TestSocketFilters/all
+=== RUN   TestSocketFilters/combined
+=== RUN   TestSocketFilters/all_owners
+=== RUN   TestSocketFilters/unknown_owner
+=== RUN   TestSocketFilters/remote_port
+=== RUN   TestSocketFilters/wrong_port
+=== RUN   TestSocketFilters/protocol
+=== RUN   TestSocketFilters/family
+=== RUN   TestSocketFilters/local_address
+=== RUN   TestSocketFilters/remote_address
+=== RUN   TestSocketFilters/remote_prefix
+=== RUN   TestSocketFilters/wrong_address
+=== RUN   TestSocketFilters/wrong_state
+=== RUN   TestSocketFilters/wrong_namespace
+=== RUN   TestSocketFilters/mapped_IPv4
+=== RUN   TestSocketFilters/mapped_IPv4_prefix
+--- PASS: TestSocketFilters (0.00s)
+    --- PASS: TestSocketFilters/all (0.00s)
+    --- PASS: TestSocketFilters/combined (0.00s)
+    --- PASS: TestSocketFilters/all_owners (0.00s)
+    --- PASS: TestSocketFilters/unknown_owner (0.00s)
+    --- PASS: TestSocketFilters/remote_port (0.00s)
+    --- PASS: TestSocketFilters/wrong_port (0.00s)
+    --- PASS: TestSocketFilters/protocol (0.00s)
+    --- PASS: TestSocketFilters/family (0.00s)
+    --- PASS: TestSocketFilters/local_address (0.00s)
+    --- PASS: TestSocketFilters/remote_address (0.00s)
+    --- PASS: TestSocketFilters/remote_prefix (0.00s)
+    --- PASS: TestSocketFilters/wrong_address (0.00s)
+    --- PASS: TestSocketFilters/wrong_state (0.00s)
+    --- PASS: TestSocketFilters/wrong_namespace (0.00s)
+    --- PASS: TestSocketFilters/mapped_IPv4 (0.00s)
+    --- PASS: TestSocketFilters/mapped_IPv4_prefix (0.00s)
+=== RUN   TestInvalidFiltersAreNotSilentlyIgnored
+--- PASS: TestInvalidFiltersAreNotSilentlyIgnored (0.00s)
+=== RUN   TestRouteAndInterfaceAddressFilters
+--- PASS: TestRouteAndInterfaceAddressFilters (0.00s)
+=== RUN   TestProbeDescriptorsAndIsolation
+--- PASS: TestProbeDescriptorsAndIsolation (0.00s)
+=== RUN   TestNetlinkMultipartAndErrors
+--- PASS: TestNetlinkMultipartAndErrors (0.00s)
+=== RUN   TestNativeErrorClassification
+--- PASS: TestNativeErrorClassification (0.00s)
+=== RUN   TestNetlinkBudgetsBeforeSyscalls
+--- PASS: TestNetlinkBudgetsBeforeSyscalls (0.00s)
+=== RUN   TestLinuxNativeSocketSnapshots
+=== RUN   TestLinuxNativeSocketSnapshots/tcp4
+=== RUN   TestLinuxNativeSocketSnapshots/udp4
+=== RUN   TestLinuxNativeSocketSnapshots/tcp6
+=== RUN   TestLinuxNativeSocketSnapshots/udp6
+--- PASS: TestLinuxNativeSocketSnapshots (0.01s)
+    --- PASS: TestLinuxNativeSocketSnapshots/tcp4 (0.00s)
+    --- PASS: TestLinuxNativeSocketSnapshots/udp4 (0.00s)
+    --- PASS: TestLinuxNativeSocketSnapshots/tcp6 (0.00s)
+    --- PASS: TestLinuxNativeSocketSnapshots/udp6 (0.00s)
+=== RUN   TestLinuxNativeRouteSnapshots
+=== RUN   TestLinuxNativeRouteSnapshots/interfaces
+=== RUN   TestLinuxNativeRouteSnapshots/routes
+=== RUN   TestLinuxNativeRouteSnapshots/neighbors
+--- PASS: TestLinuxNativeRouteSnapshots (0.00s)
+    --- PASS: TestLinuxNativeRouteSnapshots/interfaces (0.00s)
+    --- PASS: TestLinuxNativeRouteSnapshots/routes (0.00s)
+    --- PASS: TestLinuxNativeRouteSnapshots/neighbors (0.00s)
+=== RUN   TestLinuxCollectionCancellationAndNamespaceScope
+--- PASS: TestLinuxCollectionCancellationAndNamespaceScope (0.00s)
+=== RUN   TestNexthopObjectDecoding
+--- PASS: TestNexthopObjectDecoding (0.00s)
+=== RUN   TestNexthopGroupsResolveKnownAndPartialMembers
+--- PASS: TestNexthopGroupsResolveKnownAndPartialMembers (0.00s)
+=== RUN   TestNexthopResolutionBoundsAndCancellation
+--- PASS: TestNexthopResolutionBoundsAndCancellation (0.01s)
+=== RUN   TestOwnershipFindsAllStableVisibleOwners
+    ownership_test.go:87: owner scan: {owners:map[] complete:false issues:{values:[some task namespaces, identities, or descriptors were inaccessible, changed, or exceeded scan limits]}} <nil>
+--- FAIL: TestOwnershipFindsAllStableVisibleOwners (0.00s)
+=== RUN   TestOwnershipScansPrivateThreadTablesAndNamespaces
+    ownership_test.go:115: private thread ownership: {owners:map[100:[0xc000680070]] complete:false issues:{values:[some task namespaces, identities, or descriptors were inaccessible, changed, or exceeded scan limits]}} <nil>
+--- FAIL: TestOwnershipScansPrivateThreadTablesAndNamespaces (0.00s)
+=== RUN   TestOwnershipReportsMissingIdentityAndVisibility
+--- PASS: TestOwnershipReportsMissingIdentityAndVisibility (0.00s)
+=== RUN   TestOwnershipKeepsKnownOwnersWhenTaskVisibilityIsPartial
+    ownership_test.go:184: known partial owners were lost or unknown owners invented: {owners:map[] complete:false issues:{values:[some task namespaces, identities, or descriptors were inaccessible, changed, or exceeded scan limits]}} <nil>
+--- FAIL: TestOwnershipKeepsKnownOwnersWhenTaskVisibilityIsPartial (0.00s)
+=== RUN   TestOwnershipBounds
+=== RUN   TestOwnershipBounds/processes
+=== RUN   TestOwnershipBounds/tasks
+=== RUN   TestOwnershipBounds/fds
+=== RUN   TestOwnershipBounds/references
+--- PASS: TestOwnershipBounds (0.01s)
+    --- PASS: TestOwnershipBounds/processes (0.00s)
+    --- PASS: TestOwnershipBounds/tasks (0.00s)
+    --- PASS: TestOwnershipBounds/fds (0.00s)
+    --- PASS: TestOwnershipBounds/references (0.00s)
+=== RUN   TestOwnershipCancellation
+--- PASS: TestOwnershipCancellation (0.00s)
+=== RUN   TestOwnerAttachmentRejectsInodeReuse
+--- PASS: TestOwnerAttachmentRejectsInodeReuse (0.00s)
+=== RUN   TestProcIdentityParsing
+--- PASS: TestProcIdentityParsing (0.00s)
+=== RUN   FuzzNativeDecoders
+=== RUN   FuzzNativeDecoders/seed#0
+=== RUN   FuzzNativeDecoders/seed#1
+=== RUN   FuzzNativeDecoders/seed#2
+=== RUN   FuzzNativeDecoders/seed#3
+=== RUN   FuzzNativeDecoders/seed#4
+=== RUN   FuzzNativeDecoders/seed#5
+--- PASS: FuzzNativeDecoders (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#0 (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#1 (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#2 (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#3 (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#4 (0.00s)
+    --- PASS: FuzzNativeDecoders/seed#5 (0.00s)
+=== RUN   FuzzNetworkFilters
+=== RUN   FuzzNetworkFilters/seed#0
+=== RUN   FuzzNetworkFilters/seed#1
+--- PASS: FuzzNetworkFilters (0.00s)
+    --- PASS: FuzzNetworkFilters/seed#0 (0.00s)
+    --- PASS: FuzzNetworkFilters/seed#1 (0.00s)
+=== RUN   FuzzNetlinkEnvelopes
+=== RUN   FuzzNetlinkEnvelopes/seed#0
+=== RUN   FuzzNetlinkEnvelopes/seed#1
+=== RUN   FuzzNetlinkEnvelopes/seed#2
+--- PASS: FuzzNetlinkEnvelopes (0.00s)
+    --- PASS: FuzzNetlinkEnvelopes/seed#0 (0.00s)
+    --- PASS: FuzzNetlinkEnvelopes/seed#1 (0.00s)
+    --- PASS: FuzzNetlinkEnvelopes/seed#2 (0.00s)
+=== RUN   FuzzNativeNexthop
+=== RUN   FuzzNativeNexthop/seed#0
+=== RUN   FuzzNativeNexthop/seed#1
+--- PASS: FuzzNativeNexthop (0.00s)
+    --- PASS: FuzzNativeNexthop/seed#0 (0.00s)
+    --- PASS: FuzzNativeNexthop/seed#1 (0.00s)
+=== RUN   FuzzProcOwnershipInputs
+=== RUN   FuzzProcOwnershipInputs/seed#0
+=== RUN   FuzzProcOwnershipInputs/seed#1
+=== RUN   FuzzProcOwnershipInputs/seed#2
+--- PASS: FuzzProcOwnershipInputs (0.00s)
+    --- PASS: FuzzProcOwnershipInputs/seed#0 (0.00s)
+    --- PASS: FuzzProcOwnershipInputs/seed#1 (0.00s)
+    --- PASS: FuzzProcOwnershipInputs/seed#2 (0.00s)
+FAIL
+FAIL	github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork	0.045s
+FAIL

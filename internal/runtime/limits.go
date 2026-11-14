@@ -1,0 +1,243 @@
+package runtime
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const (
+	capabilitiesProbeID = "capabilities"
+	diagnosticsProbeID  = "diagnostics"
+	processesProbeID    = "processes"
+	processControlID    = "process.control"
+	pollingSource       = "polling"
+	eventSourceMode     = "event"
+)
+
+const (
+	defaultMaxGroups         = 16
+	defaultMaxSubscriptions  = 32
+	defaultMaxSnapshotBytes  = 32 << 20
+	defaultMinInterval       = 250 * time.Millisecond
+	defaultCollectionTimeout = 5 * time.Second
+	defaultHistoryRecords    = 1024
+	defaultHistoryBytes      = 512 << 10
+	defaultHistoryAge        = time.Minute
+	defaultPageRecords       = 256
+	defaultWatchInterval     = time.Second
+)
+
+const (
+	maxGroups            = 128
+	maxSubscriptions     = 256
+	minSnapshotBytes     = 1024
+	minSamplingInterval  = 50 * time.Millisecond
+	minCollectionTimeout = time.Millisecond
+	collectionWorkers    = 4
+	actionWorkers        = 4
+	builtinProbeCount    = 2
+	instanceNonceBytes   = 16
+	schedulerInterval    = 25 * time.Millisecond
+	idleGroupLifetime    = time.Minute
+	pollingQueueDepth    = 1
+	eventQueueDepth      = 8
+)
+
+const (
+	maxBatchBytes            = 512 << 10
+	maxNativeSnapshotBytes   = 8 << 20
+	maxSnapshotRecords       = 65536
+	maxChunkRecords          = 128
+	maxPageRecords           = 4096
+	maxReplayBatches         = 4096
+	maxProbeIDBytes          = 128
+	maxIdentityBytes         = 1024
+	maxCursorBytes           = 2048
+	maxInstanceIDBytes       = 128
+	maxSourceGenerationBytes = 128
+	maxEnrichmentFields      = 16
+	maxEnrichmentBytes       = 64
+	maxRequestTimeoutMs      = 300000
+	maxRequestIntervalMs     = 60000
+	maxFilterPort            = 65535
+	maxFilterAddressBytes    = 128
+	maxFilterProtocolBytes   = 16
+	maxFilterStateBytes      = 64
+	maxNamespaceBytes        = 256
+	decimalBase              = 10
+	pidBits                  = 32
+)
+
+const (
+	// Batch scalar fields use one-byte tags. A uint64 sequence needs at most ten value bytes.
+	maxSequenceFieldBytes = 11
+	maxKindFieldBytes     = 2
+	maxCursorFieldBytes   = maxCursorBytes + 3
+	maxRecordFrameReserve = maxSequenceFieldBytes + maxKindFieldBytes + maxCursorFieldBytes
+)
+
+func applyOptionDefaults(options *Options) {
+	if options.MaxGroups == 0 {
+		options.MaxGroups = defaultMaxGroups
+	}
+	if options.MaxSubscriptions == 0 {
+		options.MaxSubscriptions = defaultMaxSubscriptions
+	}
+	if options.MaxSnapshotBytes == 0 {
+		options.MaxSnapshotBytes = defaultMaxSnapshotBytes
+	}
+	if options.MinInterval == 0 {
+		options.MinInterval = defaultMinInterval
+	}
+	if options.CollectionTimeout == 0 {
+		options.CollectionTimeout = defaultCollectionTimeout
+	}
+	if options.History.MaxRecords == 0 {
+		options.History.MaxRecords = defaultHistoryRecords
+	}
+	if options.History.MaxBytes == 0 {
+		options.History.MaxBytes = defaultHistoryBytes
+	}
+	if options.History.MaxAge == 0 {
+		options.History.MaxAge = defaultHistoryAge
+	}
+}
+
+func validateOptions(options *Options) error {
+	validCounts := options.MaxGroups >= 1 && options.MaxGroups <= maxGroups &&
+		options.MaxSubscriptions >= 1 && options.MaxSubscriptions <= maxSubscriptions
+	validBudgets := options.MaxSnapshotBytes >= minSnapshotBytes &&
+		options.MinInterval >= minSamplingInterval && options.CollectionTimeout >= minCollectionTimeout
+	if !validCounts || !validBudgets {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid runtime limits")
+	}
+
+	return nil
+}
+
+func validate(q *v1.Request) error {
+	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
+	}
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_HISTORY {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	for _, field := range q.GetFields() {
+		if !validText(field, maxEnrichmentBytes) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid enrichment field")
+		}
+	}
+	if !validFilter(q.GetFilter()) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid filter")
+	}
+	if !validProcessRef(q.GetAction().GetProcess()) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid process identity")
+	}
+	if q.GetOperation() != v1.Operation_HISTORY && q.GetOperation() != v1.Operation_WATCH &&
+		resumeRequest(q) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "resume only applies to watch/history")
+	}
+
+	return nil
+}
+
+func validRequestText(q *v1.Request) bool {
+	return validText(q.GetProbe(), maxProbeIDBytes) && validText(q.GetId(), maxIdentityBytes) &&
+		validText(q.GetCursor(), maxCursorBytes) && validText(q.GetInstanceId(), maxInstanceIDBytes) &&
+		validText(q.GetSourceGeneration(), maxSourceGenerationBytes)
+}
+
+func validRequestLimits(q *v1.Request) bool {
+	return len(q.GetFields()) <= maxEnrichmentFields && q.GetLimit() <= maxPageRecords &&
+		q.GetTimeoutMs() <= maxRequestTimeoutMs && q.GetIntervalMs() <= maxRequestIntervalMs
+}
+
+func validFilter(filter *v1.Filter) bool {
+	return filter.GetPort() <= maxFilterPort && validText(filter.GetAddress(), maxFilterAddressBytes) &&
+		validText(filter.GetProtocol(), maxFilterProtocolBytes) &&
+		validText(filter.GetState(), maxFilterStateBytes) && validText(filter.GetNamespace(), maxNamespaceBytes)
+}
+
+func validProcessRef(ref *v1.ProcessRef) bool {
+	return validText(ref.GetHostId(), maxInstanceIDBytes) && validText(ref.GetBootId(), maxInstanceIDBytes) &&
+		validText(ref.GetNamespace(), maxNamespaceBytes)
+}
+
+func validText(value string, maximum int) bool {
+	return len(value) <= maximum && utf8.ValidString(value)
+}
+
+func requestInterval(q *v1.Request) time.Duration {
+	return time.Duration(q.GetIntervalMs()) * time.Millisecond
+}
+
+func requestTimeout(q *v1.Request) time.Duration {
+	return time.Duration(q.GetTimeoutMs()) * time.Millisecond
+}
+
+func defaultLimit(limit uint32) uint32 {
+	if limit == 0 {
+		return defaultPageRecords
+	}
+
+	return limit
+}
+
+// canonical keeps collection-affecting presence, filters, and enrichment fields.
+// An empty key denotes a request that cannot be encoded as valid protobuf.
+func canonical(q *v1.Request) (string, *v1.Request) {
+	request := proto.CloneOf(q)
+	request.Operation = v1.Operation_LIST
+	request.Id = ""
+	request.Limit = 0
+	request.Cursor = ""
+	request.IntervalMs = 0
+	request.AfterSequence = 0
+	request.InstanceId = ""
+	request.SourceGeneration = ""
+	request.Action = nil
+	request.TimeoutMs = 0
+	slices.Sort(request.GetFields())
+	request.Fields = slices.Compact(request.GetFields())
+
+	raw, err := proto.MarshalOptions{Deterministic: true}.Marshal(request)
+	if err != nil {
+		return "", request
+	}
+	hash := sha256.Sum256(raw)
+
+	return hex.EncodeToString(hash[:]), request
+}
+
+func resumeRequest(q *v1.Request) bool {
+	return q.GetOperation() == v1.Operation_HISTORY || q.GetAfterSequence() != 0 ||
+		q.GetInstanceId() != "" || q.GetSourceGeneration() != ""
+}
+
+func canonicalSource(q *v1.Request, nativeEvents bool) (string, string, *v1.Request) {
+	key, request := canonical(q)
+	queryKey := key
+	if nativeEvents && key != "" {
+		request.Limit = q.GetLimit()
+		request.IntervalMs = q.GetIntervalMs()
+		key += ":" + strconv.FormatUint(uint64(q.GetLimit()), decimalBase) +
+			":" + strconv.FormatUint(uint64(q.GetIntervalMs()), decimalBase)
+	}
+
+	return key, queryKey, request
+}
+
+func isEventSource(probe extension.Probe) bool {
+	_, ok := probe.(extension.EventProbe)
+
+	return ok && probe.Descriptor().GetMode() == eventSourceMode
+}

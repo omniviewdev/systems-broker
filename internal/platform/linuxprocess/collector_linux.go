@@ -1,0 +1,559 @@
+//go:build linux
+
+package linuxprocess
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const (
+	maxProcesses           = 65536
+	maxDirectoryEntries    = maxProcesses + 4096
+	maxFileBytes           = 64 << 10
+	maxCollectionBytes     = 64 << 20
+	maxStatBytes           = 16 << 10
+	maxGlobalBytes         = 1 << 20
+	maxIdentityBytes       = 256
+	maxLinkBytes           = 4096
+	directoryBatchSize     = 128
+	elfATClockTicks        = 17 // AT_CLKTCK from the Linux UAPI linux/auxvec.h.
+	maxProcessArguments    = 4096
+	maxCollectionArguments = 65536
+)
+
+type readFileFunc func(context.Context, *os.Root, string, int, []byte) ([]byte, error)
+type cpuSample struct {
+	user, system uint64
+	when         time.Time
+}
+type probe struct {
+	root     string
+	live     bool
+	hz, page uint64
+	clockErr error
+	gate     chan struct{}
+	previous map[string]cpuSample
+	readFile readFileFunc
+	now      func() time.Time
+}
+
+var _ extension.Probe = (*probe)(nil)
+var _ extension.ActionProbe = (*probe)(nil)
+
+// New inspects this host's procfs. Runtime policy must separately authorize actions.
+func New() extension.Probe { return newProbe("/", true) }
+
+// NewAt reads a filesystem fixture root containing proc/ and etc/machine-id.
+// Fixture probes never send signals, even when root is "/".
+func NewAt(root string) extension.Probe { return newProbe(root, false) }
+
+func newProbe(root string, live bool) *probe {
+	hz, err := clockTicks()
+	gate := make(chan struct{}, 1)
+	var page uint64
+	if pageSize := os.Getpagesize(); pageSize > 0 {
+		page = uint64(pageSize)
+	} else {
+		err = errors.Join(err, errors.New("native page size unavailable"))
+	}
+	gate <- struct{}{}
+	return &probe{
+		root:     root,
+		live:     live,
+		hz:       hz,
+		page:     page,
+		clockErr: err,
+		gate:     gate,
+		readFile: readNative,
+		now:      time.Now,
+	}
+}
+
+func clockTicks() (uint64, error) {
+	aux, err := unix.Auxv()
+	if err != nil {
+		return 0, err
+	}
+	for _, entry := range aux {
+		if entry[0] == elfATClockTicks && entry[1] != 0 &&
+			uint64(entry[1]) <= math.MaxUint32 { // ELF AT_CLKTCK, not kernel CONFIG_HZ.
+			return uint64(entry[1]), nil
+		}
+	}
+	return 0, errors.New("ELF AT_CLKTCK unavailable")
+}
+
+func (p *probe) Descriptor() *v1.Descriptor { return descriptor() }
+
+func (p *probe) Capability(ctx context.Context) *v1.Capability {
+	capability := &v1.Capability{
+		Descriptor_: p.Descriptor(),
+		Status:      v1.CapabilityStatus_AVAILABLE,
+		Source:      "linux/procfs",
+		Reason:      "Native process inspection available; EXECUTE remains disabled by default server policy",
+		Requirements: []string{
+			"readable procfs identities and stat files",
+			"ELF AT_CLKTCK",
+			"pidfd_open and pidfd_send_signal for explicitly authorized EXECUTE",
+		},
+	}
+	if p.clockErr != nil {
+		capability.Status, capability.Reason = v1.CapabilityStatus_UNSUPPORTED_KERNEL, "Cannot obtain native USER_HZ from ELF AT_CLKTCK"
+		return capability
+	}
+	root, proc, err := p.openRoots()
+	if err != nil {
+		capability.Status, capability.Reason = capabilityFailure(err), "Cannot open the process filesystem"
+		return capability
+	}
+	defer root.Close()
+	defer proc.Close()
+	s := newScan(ctx, p)
+	_, err = s.facts(root, proc)
+	if err != nil {
+		capability.Status, capability.Reason = capabilityFailure(
+			err,
+		), "Stable host, boot, or PID namespace identity unavailable"
+		return capability
+	}
+	if !p.live {
+		capability.Reason = "Fixture inspection available; fixture probes do not permit EXECUTE"
+	}
+	return capability
+}
+
+func capabilityFailure(err error) v1.CapabilityStatus {
+	if errors.Is(err, fs.ErrPermission) {
+		return v1.CapabilityStatus_CAP_PERMISSION_DENIED
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return v1.CapabilityStatus_UNSUPPORTED_KERNEL
+	}
+	return v1.CapabilityStatus_FAILED
+}
+
+func (p *probe) openRoots() (*os.Root, *os.Root, error) {
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return nil, nil, err
+	}
+	proc, err := root.OpenRoot("proc")
+	if err != nil {
+		return nil, nil, errors.Join(err, root.Close())
+	}
+	return root, proc, nil
+}
+
+type scan struct {
+	p                                                                *probe
+	ctx                                                              context.Context
+	buffer                                                           []byte
+	remaining                                                        int
+	denied, gone, malformed, failed, changed, limited, parentMissing uint64
+	cpuBaseline                                                      uint64
+	arguments                                                        int
+}
+
+type facts struct {
+	host, boot, namespace string
+	bootNS                int64
+}
+
+func newScan(ctx context.Context, p *probe) *scan {
+	return &scan{p: p, ctx: ctx, buffer: make([]byte, maxStatBytes+1), remaining: maxCollectionBytes}
+}
+
+func readNative(ctx context.Context, root *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errMalformed
+	}
+	if cap(buffer) == 0 {
+		buffer = make([]byte, min(limit+1, maxStatBytes))
+	}
+	buffer = buffer[:min(cap(buffer), limit+1)]
+	used := 0
+	for used <= limit {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return buffer[:used], contextErr
+		}
+		if used == len(buffer) {
+			grown := make([]byte, min(limit+1, max(1, len(buffer)+len(buffer))))
+			copy(grown, buffer[:used])
+			buffer = grown
+		}
+		n, readErr := file.Read(buffer[used:])
+		used += n
+		if used > limit {
+			return buffer[:used], errLimit
+		}
+		if errors.Is(readErr, io.EOF) {
+			return buffer[:used], nil
+		}
+		if readErr != nil {
+			return buffer[:used], readErr
+		}
+		if n == 0 {
+			return buffer[:used], io.ErrNoProgress
+		}
+	}
+	return buffer[:used], errLimit
+}
+
+func (s *scan) read(root *os.Root, name string, limit int) ([]byte, error) {
+	if s.remaining <= 0 {
+		return nil, errLimit
+	}
+	if limit > s.remaining {
+		limit = s.remaining
+	}
+	data, err := s.p.readFile(s.ctx, root, name, limit, s.buffer)
+	if cap(data) > cap(s.buffer) {
+		s.buffer = data[:cap(data)]
+	}
+	s.remaining -= len(data)
+	return data, err
+}
+
+func (s *scan) link(root *os.Root, name string) (string, error) {
+	if err := s.ctx.Err(); err != nil {
+		return "", err
+	}
+	if s.remaining <= 0 {
+		return "", errLimit
+	}
+	value, err := root.Readlink(name)
+	if err != nil {
+		return "", err
+	}
+	if len(value) > maxLinkBytes || len(value) > s.remaining {
+		return "", errLimit
+	}
+	s.remaining -= len(value)
+	return value, nil
+}
+
+func validIdentity(value string, boot bool) bool {
+	if (!boot && len(value) != 32) || (boot && len(value) != 36) {
+		return false
+	}
+	for i, digit := range []byte(value) {
+		if boot && (i == 8 || i == 13 || i == 18 || i == 23) {
+			if digit != '-' {
+				return false
+			}
+		} else if (digit < '0' || digit > '9') && (digit < 'a' || digit > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *scan) facts(root, proc *os.Root) (facts, error) {
+	var out facts
+	data, err := s.read(root, "etc/machine-id", maxIdentityBytes)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
+		(err == nil && len(bytes.TrimSpace(data)) == 0) {
+		data, err = s.read(root, "var/lib/dbus/machine-id", maxIdentityBytes)
+	}
+	if err != nil {
+		return out, err
+	}
+	out.host = strings.TrimSpace(string(data))
+	if !validIdentity(out.host, false) {
+		return out, errMalformed
+	}
+	data, err = s.read(proc, "sys/kernel/random/boot_id", maxIdentityBytes)
+	if err != nil {
+		return out, err
+	}
+	out.boot = strings.TrimSpace(string(data))
+	if !validIdentity(out.boot, true) {
+		return out, errMalformed
+	}
+	out.namespace, err = s.link(proc, "self/ns/pid")
+	if err != nil {
+		return out, err
+	}
+	if !validNamespace(out.namespace) {
+		return out, errMalformed
+	}
+	return out, nil
+}
+
+func (s *scan) issue(err error) {
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		s.denied++
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ESRCH):
+		s.gone++
+	case errors.Is(err, errMalformed):
+		s.malformed++
+	case errors.Is(err, errChanged):
+		s.changed++
+	case errors.Is(err, errLimit):
+		s.limited++
+	default:
+		s.failed++
+	}
+}
+
+func (s *scan) limitations() []string {
+	var out []string
+	for _, item := range []struct {
+		count uint64
+		label string
+	}{
+		{s.denied, "permission denied"}, {s.gone, "vanished or missing files"}, {s.malformed, "malformed native data"},
+		{s.failed, "native read failures"}, {s.changed, "lifetime or parent changed"}, {s.limited, "resource limits"},
+		{s.parentMissing, "parent references unavailable"},
+	} {
+		if item.count != 0 {
+			out = append(out, fmt.Sprintf("%s: %d", item.label, item.count))
+		}
+	}
+	return out
+}
+
+func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
+	fields, err := requestedFields(request)
+	if err != nil {
+		return nil, err
+	}
+	pid, err := requestedPID(request)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	if p.clockErr != nil || p.hz == 0 || p.page == 0 {
+		return nil, extension.Status(
+			v1.Code_UNSUPPORTED,
+			"Native USER_HZ or page size unavailable; process counters cannot be converted safely",
+		)
+	}
+	select {
+	case <-ctx.Done():
+		return nil, contextError(ctx)
+	case <-p.gate:
+	}
+	defer func() { p.gate <- struct{}{} }()
+	started := p.now()
+	root, proc, err := p.openRoots()
+	if err != nil {
+		return nil, nativeError(ctx, err, "open procfs")
+	}
+	defer root.Close()
+	defer proc.Close()
+	s := newScan(ctx, p)
+	identity, err := s.facts(root, proc)
+	if err != nil {
+		return nil, nativeError(ctx, err, "obtain stable host, boot and PID namespace identity")
+	}
+	s.metadata(proc, &identity)
+	table, err := s.table(proc, identity, fields, pid)
+	if err != nil {
+		return nil, err
+	}
+	if fields.cpu {
+		p.previous = table.samples
+	}
+	batch := &v1.Batch{
+		Metadata: &v1.Metadata{
+			HostId:    identity.host,
+			BootId:    identity.boot,
+			Namespace: identity.namespace,
+			Source:    "linux/procfs",
+		},
+		Records:                 table.records,
+		Kind:                    v1.EventKind_SNAPSHOT,
+		SourceType:              "poll",
+		CollectionStartUnixNano: started.UnixNano(),
+	}
+	metadata := batch.GetMetadata()
+	if pid != 0 {
+		complete := table.complete
+		metadata.EnumerationComplete = &complete
+	}
+	metadata.Limitations = s.limitations()
+	metadata.Partial = len(metadata.GetLimitations()) != 0
+	if metadata.GetPartial() {
+		batch.SyncState = v1.SyncState_PARTIAL
+	}
+	if s.cpuBaseline != 0 {
+		metadata.Limitations = append(
+			metadata.GetLimitations(),
+			fmt.Sprintf("cpu_cores baseline unavailable: %d", s.cpuBaseline),
+		)
+	}
+	ended := p.now()
+	batch.CollectionEndUnixNano, metadata.ObservedUnixNano = ended.UnixNano(), ended.UnixNano()
+	return batch, nil
+}
+
+func (s *scan) stat(root *os.Root) (processStat, error) {
+	data, err := s.read(root, "stat", maxStatBytes)
+	if err != nil {
+		return processStat{}, err
+	}
+	return parseStat(data)
+}
+
+func (s *scan) namespace(root *os.Root) (string, error) {
+	namespace, err := s.link(root, "ns/pid")
+	if err != nil {
+		return "", err
+	}
+	if !validNamespace(namespace) {
+		return "", errMalformed
+	}
+	return namespace, nil
+}
+
+func (s *scan) parent(proc *os.Root, identity facts, child *processStat) (*v1.ProcessRef, error) {
+	root, err := proc.OpenRoot(strconv.FormatUint(uint64(child.parent), 10))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	first, err := s.stat(root)
+	if err != nil {
+		return nil, err
+	}
+	namespace, err := s.namespace(root)
+	if err != nil {
+		return nil, err
+	}
+	last, err := s.stat(root)
+	if err != nil {
+		return nil, err
+	}
+	lastNamespace, err := s.namespace(root)
+	if err != nil {
+		return nil, err
+	}
+	if first.pid != child.parent || last.pid != first.pid || first.start != last.start ||
+		last.start > child.start || namespace != lastNamespace {
+		return nil, errChanged
+	}
+	return &v1.ProcessRef{
+		HostId:     identity.host,
+		BootId:     identity.boot,
+		Namespace:  namespace,
+		Pid:        last.pid,
+		StartToken: last.start,
+	}, nil
+}
+
+func (s *scan) process(proc *os.Root, identity facts, pid uint32, fields fieldSet) (*v1.Record, cpuSample, error) {
+	var sample cpuSample
+	root, err := proc.OpenRoot(strconv.FormatUint(uint64(pid), 10))
+	if err != nil {
+		return nil, sample, err
+	}
+	defer root.Close()
+	return s.processAt(root, proc, identity, pid, fields)
+}
+
+func (s *scan) processAt(
+	root, proc *os.Root,
+	identity facts,
+	pid uint32,
+	fields fieldSet,
+) (*v1.Record, cpuSample, error) {
+	var sample cpuSample
+	first, err := s.stat(root)
+	if err != nil {
+		return nil, sample, err
+	}
+	if first.pid != pid {
+		return nil, sample, errChanged
+	}
+	namespace, err := s.namespace(root)
+	if err != nil {
+		return nil, sample, err
+	}
+	value := &v1.Process{}
+	s.enrich(root, value, fields)
+	if first.parent != 0 {
+		value.Parent, err = s.parent(proc, identity, &first)
+		if err != nil {
+			s.parentMissing++
+			s.issue(err)
+		}
+	}
+	last, err := s.stat(root)
+	if err != nil {
+		return nil, sample, err
+	}
+	lastNamespace, err := s.namespace(root)
+	if err != nil {
+		return nil, sample, err
+	}
+	if last.pid != pid || last.start != first.start || last.parent != first.parent || namespace != lastNamespace {
+		return nil, sample, errChanged
+	}
+	value.Ref = &v1.ProcessRef{
+		HostId:     identity.host,
+		BootId:     identity.boot,
+		Namespace:  namespace,
+		Pid:        pid,
+		StartToken: last.start,
+	}
+	if err = s.fillStats(value, &last, identity.bootNS); err != nil {
+		return nil, sample, err
+	}
+	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
+	id := stableID(identity.host, identity.boot, namespace, pid, last.start)
+	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
+}
+
+func nativeError(ctx context.Context, err error, operation string) error {
+	if ctx.Err() != nil {
+		return contextError(ctx)
+	}
+	code := v1.Code_INTERNAL
+	switch {
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, unix.EPERM):
+		code = v1.Code_PERMISSION_DENIED
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ESRCH):
+		code = v1.Code_RESOURCE_GONE
+	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EOPNOTSUPP):
+		code = v1.Code_UNSUPPORTED
+	case errors.Is(err, unix.EMFILE),
+		errors.Is(err, unix.ENFILE),
+		errors.Is(err, unix.ENOMEM),
+		errors.Is(err, errLimit):
+		code = v1.Code_RESOURCE_EXHAUSTED
+	case errors.Is(err, errChanged):
+		code = v1.Code_STALE_IDENTITY
+	}
+	return extension.Status(code, "Cannot %s: %s", operation, code.String())
+}

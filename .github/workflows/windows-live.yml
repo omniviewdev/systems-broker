@@ -1,0 +1,82 @@
+name: Windows native and OpenSSH live proof
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-live-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+
+jobs:
+  windows-amd64-live:
+    name: Native Windows amd64 and real loopback SSH
+    # This privileged fixture must never target self-hosted or persistent hosts.
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.4'
+          cache: true
+      - name: Build native executables and prove local plus SSH conformance
+        timeout-minutes: 25
+        run: |
+          & .\tests\windows\run.ps1 `
+            -StatePath "$env:RUNNER_TEMP\systems-broker-windows-live-state.json" `
+            -EvidenceDir "$env:RUNNER_TEMP\systems-broker-windows-live-evidence"
+      - name: Always remove temporary SSH, task, account, keys, and sessions
+        if: always()
+        timeout-minutes: 5
+        run: |
+          & .\tests\windows\run.ps1 -CleanupOnly `
+            -StatePath "$env:RUNNER_TEMP\systems-broker-windows-live-state.json" `
+            -EvidenceDir "$env:RUNNER_TEMP\systems-broker-windows-live-evidence"
+      - name: Summarize observed native evidence
+        if: always()
+        run: |
+          $root = "$env:RUNNER_TEMP\systems-broker-windows-live-evidence"
+          $result = Join-Path $root 'result.json'
+          $cleanup = Join-Path $root 'cleanup.json'
+          @(
+            '## Windows amd64 live evidence'
+            ''
+            'This job executes Windows binaries and real OpenSSH; cross-builds and unavailable setup are not passes.'
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          if (Test-Path -LiteralPath $result) {
+            $observed = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
+            "- Native conformance: $($observed.native)" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            "- OpenSSH bootstrap: $($observed.ssh)" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          } else {
+            '- Native/SSH evidence: not recorded; no acceptance claim.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          }
+          if (Test-Path -LiteralPath $cleanup) {
+            $observed = Get-Content -LiteralPath $cleanup -Raw | ConvertFrom-Json
+            "- Cleanup: $($observed.status)" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          } else {
+            '- Cleanup evidence: not recorded.' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Retain proof logs and real artifact manifest, never keys
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-amd64-native-ssh-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/result.json
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/cleanup.json
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/native-manifest.json
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/native-test.jsonl
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/ssh-test.jsonl
+          if-no-files-found: warn
+          retention-days: 7

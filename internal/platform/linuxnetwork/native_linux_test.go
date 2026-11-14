@@ -1,0 +1,140 @@
+//go:build linux
+
+//nolint:testpackage // Private netlink envelopes and budgets require deterministic fixtures without native syscalls.
+package linuxnetwork
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"testing"
+
+	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+func testNetlinkMessage(kind, flags uint16, sequence uint32, body []byte) []byte {
+	out := make([]byte, align4(16+len(body)))
+	binary.NativeEndian.PutUint32(out, uint32(16+len(body)))
+	binary.NativeEndian.PutUint16(out[4:], kind)
+	binary.NativeEndian.PutUint16(out[6:], flags)
+	binary.NativeEndian.PutUint32(out[8:], sequence)
+	copy(out[16:], body)
+	return out
+}
+
+func TestNetlinkMultipartAndErrors(t *testing.T) {
+	t.Parallel()
+	message := testNetlinkMessage(rtmNewLink, 2, 7, testLinkPayload())
+	message = append(message, testNetlinkMessage(3, 0x10, 7, nil)...)
+	visited := 0
+	done, interrupted, multipartErr := parseDatagram(message, 7, func(kind uint16, body []byte) error {
+		visited++
+		if kind != rtmNewLink {
+			t.Fatalf("unexpected message kind %d", kind)
+		}
+		_, _, decodeErr := decodeLink(body, "net:[42]")
+		return decodeErr
+	})
+	if multipartErr != nil || !done || !interrupted || visited != 1 {
+		t.Fatalf(
+			"multipart parser: done=%t interrupted=%t count=%d error=%v",
+			done, interrupted, visited, multipartErr,
+		)
+	}
+	// Netlink carries a negative errno as a 32-bit two's-complement value.
+	permissionDenied := testU32(^uint32(unix.EACCES - 1))
+	for _, kind := range []uint16{2, 3} {
+		_, _, err := parseDatagram(
+			testNetlinkMessage(kind, 0, 7, permissionDenied),
+			7,
+			func(uint16, []byte) error { return nil },
+		)
+		if !errors.Is(err, unix.EACCES) {
+			t.Fatalf("native errno lost: %v", err)
+		}
+	}
+	for _, data := range [][]byte{
+		{1}, testNetlinkMessage(3, 0, 8, nil), testNetlinkMessage(2, 0, 7, nil),
+		testNetlinkMessage(3, 0, 7, []byte{0}), testNetlinkMessage(2, 0, 7, testU32(1)),
+	} {
+		if _, _, err := parseDatagram(data, 7, func(uint16, []byte) error { return nil }); err == nil {
+			t.Fatalf("malformed netlink envelope accepted: %x", data)
+		}
+	}
+	if _, _, err := parseDatagram(
+		testNetlinkMessage(4, 0, 7, nil),
+		7,
+		func(uint16, []byte) error { return nil },
+	); !errors.Is(
+		err,
+		unix.ENOBUFS,
+	) {
+		t.Fatalf("overrun not reported: %v", err)
+	}
+}
+
+func TestNativeErrorClassification(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		err  error
+		code v1.Code
+	}{
+		{context.Canceled, v1.Code_CANCELLED}, {context.DeadlineExceeded, v1.Code_DEADLINE_EXCEEDED},
+		{unix.EACCES, v1.Code_PERMISSION_DENIED}, {unix.EPERM, v1.Code_PERMISSION_DENIED},
+		{unix.EPROTONOSUPPORT, v1.Code_UNSUPPORTED}, {unix.ENOMEM, v1.Code_RESOURCE_EXHAUSTED},
+		{unix.EMFILE, v1.Code_RESOURCE_EXHAUSTED}, {errRecordLimit, v1.Code_RESOURCE_EXHAUSTED},
+		{errByteLimit, v1.Code_RESOURCE_EXHAUSTED}, {unix.ENOBUFS, v1.Code_DATA_GAP},
+		{errDumpInterrupted, v1.Code_DATA_GAP}, {errTruncated, v1.Code_DATA_GAP},
+		{unix.ESRCH, v1.Code_RESOURCE_GONE}, {errMalformed, v1.Code_INTERNAL},
+	}
+	for _, test := range cases {
+		assertNetworkCode(t, nativeError(test.err, "test native operation"), test.code)
+	}
+}
+
+func assertNetworkCode(t *testing.T, err error, code v1.Code) {
+	t.Helper()
+	var status *extension.Error
+	if !errors.As(err, &status) || status.Code != code {
+		t.Fatalf("error = %v, want code %s", err, code)
+	}
+}
+
+func TestNetlinkBudgetsBeforeSyscalls(t *testing.T) {
+	t.Parallel()
+	for _, budget := range []string{"messages", "bytes"} {
+		session := &netlinkSession{ctx: t.Context(), fd: -1}
+		if budget == "messages" {
+			session.messages = maxRecords
+		} else {
+			session.bytes = maxNativeBytes
+		}
+		err := session.dump(rtmGetLink, nil, func(uint16, []byte) error { return nil })
+		if !errors.Is(err, errRecordLimit) && !errors.Is(err, errByteLimit) || session.fd != -1 {
+			t.Fatalf("budget allowed a native socket: %v fd=%d", err, session.fd)
+		}
+	}
+}
+
+func FuzzNetlinkEnvelopes(f *testing.F) {
+	f.Add(testNetlinkMessage(rtmNewLink, 2, 7, testLinkPayload()))
+	f.Add(testNetlinkMessage(3, 0, 7, nil))
+	f.Add([]byte{0, 0, 0, 0})
+	f.Fuzz(func(_ *testing.T, data []byte) {
+		_, _, _ = parseDatagram(data, 7, func(uint16, []byte) error { return nil })
+	})
+}
+
+func BenchmarkNetlinkEnvelope(b *testing.B) {
+	data := testNetlinkMessage(sockDiagByFamily, 2, 7, testSocketPayload(familyIPv6))
+	data = append(data, testNetlinkMessage(3, 0, 7, nil)...)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, _, err := parseDatagram(data, 7, func(uint16, []byte) error { return nil }); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

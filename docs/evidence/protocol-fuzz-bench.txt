@@ -1,0 +1,27 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/5 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 5/5 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 211797 (70552/sec), new interesting: 7 (total: 12)
+fuzz: elapsed: 6s, execs: 414527 (67577/sec), new interesting: 9 (total: 14)
+fuzz: elapsed: 9s, execs: 632093 (72569/sec), new interesting: 10 (total: 15)
+fuzz: elapsed: 10s, execs: 701065 (65924/sec), new interesting: 12 (total: 17)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	10.179s
+goos: darwin
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/protocol
+cpu: Apple M5 Max
+BenchmarkFrame/decode/128-18         	25057074	        45.64 ns/op	3023.56 MB/s	     192 B/op	       3 allocs/op
+BenchmarkFrame/encode/128-18         	98343864	        12.30 ns/op	11215.58 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/4096-18        	 2640380	       472.6 ns/op	8689.00 MB/s	    4160 B/op	       3 allocs/op
+BenchmarkFrame/encode/4096-18        	92113424	        12.46 ns/op	329626.27 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/65536-18       	  281384	      5560 ns/op	11789.73 MB/s	   65601 B/op	       3 allocs/op
+BenchmarkFrame/encode/65536-18       	91986037	        12.42 ns/op	5277307.11 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/1048570-18     	   23246	     52997 ns/op	19785.68 MB/s	 1048645 B/op	       3 allocs/op
+BenchmarkFrame/encode/1048570-18     	92915818	        12.79 ns/op	82000076.28 MB/s	      16 B/op	       1 allocs/op
+BenchmarkProtobuf/marshal-reuse-18   	   25660	     47246 ns/op	 276.47 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProtobuf/unmarshal-18       	   17932	     66758 ns/op	 195.66 MB/s	  129496 B/op	    2305 allocs/op
+BenchmarkRoundTrip-18                	    7848	    161428 ns/op	  80.92 MB/s	  159846 B/op	    2344 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	13.653s
+PASS
+ok  	github.com/omniviewdev/systems-broker/pkg/client	0.110s

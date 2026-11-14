@@ -1,0 +1,164 @@
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	1.209s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/services	1.204s
+go: downloading github.com/godbus/dbus/v5 v5.2.2
+go: downloading github.com/cilium/ebpf v0.21.0
+=== RUN   TestDecodeLifecycleEvents
+=== RUN   TestDecodeLifecycleEvents/process.exec
+=== RUN   TestDecodeLifecycleEvents/process.exit
+=== RUN   TestDecodeLifecycleEvents/tcp.connect
+=== RUN   TestDecodeLifecycleEvents/tcp.connect.failure
+=== RUN   TestDecodeLifecycleEvents/tcp.established
+=== RUN   TestDecodeLifecycleEvents/tcp.close
+=== RUN   TestDecodeLifecycleEvents/tcp.connection.failure
+--- PASS: TestDecodeLifecycleEvents (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/process.exec (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/process.exit (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/tcp.connect (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/tcp.connect.failure (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/tcp.established (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/tcp.close (0.00s)
+    --- PASS: TestDecodeLifecycleEvents/tcp.connection.failure (0.00s)
+=== RUN   TestDecodeIPv6AndInvalidUTF8
+--- PASS: TestDecodeIPv6AndInvalidUTF8 (0.00s)
+=== RUN   TestDecodeRejectsMalformedRecords
+=== RUN   TestDecodeRejectsMalformedRecords/size
+=== RUN   TestDecodeRejectsMalformedRecords/kind
+=== RUN   TestDecodeRejectsMalformedRecords/family
+=== RUN   TestDecodeRejectsMalformedRecords/clock
+=== RUN   TestDecodeRejectsMalformedRecords/unknown-state
+=== RUN   TestDecodeRejectsMalformedRecords/reserved
+=== RUN   TestDecodeRejectsMalformedRecords/pid
+=== RUN   TestDecodeRejectsMalformedRecords/connection
+=== RUN   TestDecodeRejectsMalformedRecords/positive-failure
+=== RUN   TestDecodeRejectsMalformedRecords/error-without-close
+=== RUN   TestDecodeRejectsMalformedRecords/short
+=== RUN   TestDecodeRejectsMalformedRecords/long
+=== RUN   TestDecodeRejectsMalformedRecords/version
+--- PASS: TestDecodeRejectsMalformedRecords (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/size (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/kind (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/family (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/clock (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/unknown-state (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/reserved (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/pid (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/connection (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/positive-failure (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/error-without-close (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/short (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/long (0.00s)
+    --- PASS: TestDecodeRejectsMalformedRecords/version (0.00s)
+=== RUN   TestKernelFilterContract
+--- PASS: TestKernelFilterContract (0.00s)
+=== RUN   TestDisabledTracingNeverStartsNativeWork
+--- PASS: TestDisabledTracingNeverStartsNativeWork (0.00s)
+=== RUN   TestLifecycleExecHelper
+--- PASS: TestLifecycleExecHelper (0.00s)
+=== RUN   TestPrivilegedLiveProcessExecExit
+    live_linux_test.go:175: requires explicit BROKER_EBPF_LIVE=1
+--- SKIP: TestPrivilegedLiveProcessExecExit (0.00s)
+=== RUN   TestPrivilegedLiveTCPConnectFailureAndCleanup
+    live_linux_test.go:248: requires explicit BROKER_EBPF_LIVE=1
+--- SKIP: TestPrivilegedLiveTCPConnectFailureAndCleanup (0.00s)
+=== RUN   TestEmbeddedObjectContainsRealCOREPrograms
+--- PASS: TestEmbeddedObjectContainsRealCOREPrograms (0.01s)
+=== RUN   TestNativeFailuresPreservePermissionAndResourceMeaning
+--- PASS: TestNativeFailuresPreservePermissionAndResourceMeaning (0.00s)
+=== RUN   TestTaskPolicyDoesNotAssumeRootOrSeccompSemantics
+--- PASS: TestTaskPolicyDoesNotAssumeRootOrSeccompSemantics (0.00s)
+=== RUN   TestStreamReportsMeasuredAndDecoderLoss
+--- PASS: TestStreamReportsMeasuredAndDecoderLoss (0.00s)
+=== RUN   TestCancellationUnblocksReaderAndClosesSession
+--- PASS: TestCancellationUnblocksReaderAndClosesSession (0.00s)
+=== RUN   TestEmitterFailureClosesNativeSession
+--- PASS: TestEmitterFailureClosesNativeSession (0.00s)
+=== RUN   TestOpenFailureRetainsTypedStatus
+--- PASS: TestOpenFailureRetainsTypedStatus (0.00s)
+=== RUN   TestReaderAndCounterFailureReportUnknownGap
+=== RUN   TestReaderAndCounterFailureReportUnknownGap/reader
+=== RUN   TestReaderAndCounterFailureReportUnknownGap/counters
+--- PASS: TestReaderAndCounterFailureReportUnknownGap (0.00s)
+    --- PASS: TestReaderAndCounterFailureReportUnknownGap/reader (0.00s)
+    --- PASS: TestReaderAndCounterFailureReportUnknownGap/counters (0.00s)
+=== RUN   TestCounterRegressionDoesNotInventLoss
+--- PASS: TestCounterRegressionDoesNotInventLoss (0.00s)
+=== RUN   TestBatchesRemainBoundedAndImmutable
+--- PASS: TestBatchesRemainBoundedAndImmutable (0.00s)
+=== RUN   TestResourceRollbackClosesAllOnceInReverseOrder
+--- PASS: TestResourceRollbackClosesAllOnceInReverseOrder (0.00s)
+=== RUN   FuzzDecodeEvent
+=== RUN   FuzzDecodeEvent/seed#0
+=== RUN   FuzzDecodeEvent/seed#1
+--- PASS: FuzzDecodeEvent (0.00s)
+    --- PASS: FuzzDecodeEvent/seed#0 (0.00s)
+    --- PASS: FuzzDecodeEvent/seed#1 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	1.020s
+=== RUN   TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup
+--- PASS: TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup (0.00s)
+=== RUN   TestPasswdParserSelectsSafeFields
+--- PASS: TestPasswdParserSelectsSafeFields (0.00s)
+=== RUN   TestGroupParserCanonicalizesAndBounds
+--- PASS: TestGroupParserCanonicalizesAndBounds (0.00s)
+=== RUN   TestParsersBoundRecordsAndLines
+--- PASS: TestParsersBoundRecordsAndLines (0.19s)
+=== RUN   TestParserReportsReadFailureAndCancellation
+--- PASS: TestParserReportsReadFailureAndCancellation (0.00s)
+=== RUN   TestProbeConvertsMembershipAndReturnsIndependentSnapshots
+--- PASS: TestProbeConvertsMembershipAndReturnsIndependentSnapshots (0.00s)
+=== RUN   TestProbePropagatesNativeErrors
+--- PASS: TestProbePropagatesNativeErrors (0.00s)
+=== RUN   TestCacheSharesReadsAndHonorsCancelledWaiter
+--- PASS: TestCacheSharesReadsAndHonorsCancelledWaiter (0.00s)
+=== RUN   TestCacheDoesNotCacheFailures
+--- PASS: TestCacheDoesNotCacheFailures (0.00s)
+=== RUN   TestConstructorsAndCancelledCollection
+--- PASS: TestConstructorsAndCancelledCollection (0.00s)
+=== RUN   TestNativeIdentityIntegration
+    native_integration_test.go:16: set SYSTEMS_BROKER_IDENTITY_INTEGRATION=1 for native local-directory inspection
+--- SKIP: TestNativeIdentityIntegration (0.00s)
+=== RUN   FuzzStructuredAccountParsers
+=== RUN   FuzzStructuredAccountParsers/seed#0
+=== RUN   FuzzStructuredAccountParsers/seed#1
+=== RUN   FuzzStructuredAccountParsers/seed#2
+--- PASS: FuzzStructuredAccountParsers (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#0 (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#1 (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#2 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	1.208s
+=== RUN   TestBusFrameGuardPreservesFragmentedFrames
+--- PASS: TestBusFrameGuardPreservesFragmentedFrames (0.00s)
+=== RUN   TestBusFrameGuardRejectsBeforeBodyAllocation
+--- PASS: TestBusFrameGuardRejectsBeforeBodyAllocation (0.00s)
+=== RUN   TestBusAuthAndWriteBudgets
+--- PASS: TestBusAuthAndWriteBudgets (0.00s)
+=== RUN   TestBusErrorsUseSafeStructuredStatus
+--- PASS: TestBusErrorsUseSafeStructuredStatus (0.00s)
+=== RUN   TestUnitConversionMatchesDocumentedSignature
+--- PASS: TestUnitConversionMatchesDocumentedSignature (0.00s)
+=== RUN   TestSystemdIntegration
+    native_linux_test.go:190: set SYSTEMS_BROKER_SYSTEMD_INTEGRATION=1 on a Linux systemd host
+--- SKIP: TestSystemdIntegration (0.00s)
+=== RUN   TestRelationshipsCopiesSortsAndDeduplicates
+--- PASS: TestRelationshipsCopiesSortsAndDeduplicates (0.00s)
+=== RUN   TestRelationshipsAndPIDBounds
+--- PASS: TestRelationshipsAndPIDBounds (0.00s)
+=== RUN   TestServiceContractAndCancellation
+--- PASS: TestServiceContractAndCancellation (0.00s)
+=== RUN   TestPartialMetadataDeduplicatesReasons
+--- PASS: TestPartialMetadataDeduplicatesReasons (0.00s)
+=== RUN   FuzzBusHeaderGuard
+=== RUN   FuzzBusHeaderGuard/seed#0
+=== RUN   FuzzBusHeaderGuard/seed#1
+--- PASS: FuzzBusHeaderGuard (0.00s)
+    --- PASS: FuzzBusHeaderGuard/seed#0 (0.00s)
+    --- PASS: FuzzBusHeaderGuard/seed#1 (0.00s)
+=== RUN   FuzzRelationshipConversion
+=== RUN   FuzzRelationshipConversion/seed#0
+=== RUN   FuzzRelationshipConversion/seed#1
+--- PASS: FuzzRelationshipConversion (0.00s)
+    --- PASS: FuzzRelationshipConversion/seed#0 (0.00s)
+    --- PASS: FuzzRelationshipConversion/seed#1 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/services	1.014s

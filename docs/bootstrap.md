@@ -21,7 +21,7 @@ manifest, err := bootstrap.ParseManifest(manifestData, nil, nil)
 if err != nil {
     return err
 }
-remote, err := bootstrap.Connect(ctx, bootstrap.Options{
+remote, err := bootstrap.Connect(ctx, &bootstrap.Options{
     Address: "server.example:22",
     SSHConfig: &ssh.ClientConfig{
         User: "observer",
@@ -41,6 +41,8 @@ defer remote.Close()
 For an agent, dial the caller-selected agent socket with a context-aware local dialer, construct `agent.NewClient(socket)`, and use `ssh.PublicKeysCallback(client.Signers)`. Close the socket when no longer needed. Password and signer authentication require no bootstrap-specific credential wrapper.
 
 `Address` must include a port, including brackets for IPv6. `DialContext` can replace the default TCP dialer for caller-owned proxy routing. A custom dialer must honor its context. `SSHConfig.Timeout` bounds default TCP dialing; the bootstrap context also bounds SSH negotiation and deployment. The context passed to `Connect` remains the lifetime context after `Connect` returns. Use a session-lifetime context rather than a temporary request context.
+
+`Connect` requires a non-nil `*Options`; a nil argument wraps `os.ErrInvalid`. It snapshots validated manifest records, deployment directories, and SSH configuration slices rather than copying the whole options value through each deployment stage. Do not mutate the options or referenced values concurrently with `Connect`. Later caller edits cannot change the selected deployment snapshot.
 
 ## Release manifest and verification
 
@@ -73,6 +75,8 @@ The digest and size above illustrate the format, not a released artifact. Releas
 
 `ParseManifest(data, trustedEd25519PublicKey, detachedSignature)` authenticates the exact manifest bytes before parsing. The signature must contain 64 raw bytes, and the trusted public key must contain 32 raw bytes. Decoding a release's base64 or hexadecimal envelope is the caller's responsibility. There is no JSON canonicalization requirement: sign the exact published file, including its whitespace. Supplying a key without a signature, or a signature without a key, fails closed.
 
+Parsing owns a bounded snapshot of the input, public key, and signature before authentication and decoding. The exact authenticated bytes therefore also supply the decoded document.
+
 Set `RequireSignature: true` to require authenticated input at connection time. The parsed manifest records a digest of its public fields, so changing a signed manifest invalidates its authenticated status. Do not mutate a manifest concurrently with `Connect`. Plain `json.Unmarshal` into `Manifest` also works for explicitly unsigned deployments; `Connect` validates the resulting structure but cannot authenticate its provenance. SHA-256 alone does not establish that a release is trusted.
 
 `Protocol` is an inclusive compatibility range, defaulting to 1 through 1. Selection rejects a nonoverlapping artifact. The protocol client must still negotiate its own wire version; bootstrap does not perform the handshake. Build metadata records provenance and CGO use, not runtime capability proof. Prefer static Linux artifacts. A successful transfer does not prove that an arbitrary dynamic artifact's loader or ABI exists on the target.
@@ -85,9 +89,13 @@ POSIX discovery uses a fixed `sh` script with `uname` only for bootstrap OS, arc
 
 On Linux and macOS, default deployment bases are `/tmp` and then the remote home directory. `RemoteDirs` can supply up to eight existing absolute directories, tried in order. Each attempt creates a cryptographically random session directory with mode `0700` under `umask 077`; ownership markers and upload files are private. A small fixed executable script tests execution before transferring the artifact. A `noexec` failure moves to the next base. If every base fails, the error asks the caller to configure another location. This check does not bypass application-control policies or emulate a native executable's ABI.
 
+POSIX deployment bases are resolved to physical paths. Every directory in the ancestor chain must belong to root or the SSH account. Group- or other-writable components require the sticky bit, which protects the trusted next component and the new session directory from another identity's rename or substitution. Untrusted chains are skipped before stale scans or uploads. The cache parent uses the same check.
+
 Upload uses an exact byte count on the SSH stdin stream. The fixed shell script checks size and SHA-256, applies mode `0700`, and launches the broker without a PTY. Supported POSIX targets need `sh`, `uname`, `head` with `-c`, `wc`, `find`, `ps`, `mkdir`, `chmod`, `mv`, `rm`, `ln`, `cat`, `sleep`, and either `sha256sum` or `shasum`. Missing integrity tools fail closed. All caller-supplied path data is quoted; no remote value is evaluated as code.
 
 Windows uses a random directory with inheritance disabled and an owner-only ACL. PowerShell's short encoded loader reads the exact length of a locally generated UTF-8 script before receiving the artifact. This avoids the default `cmd.exe` command-line limit while preserving subsequent binary stdin. The broker runs through `System.Diagnostics.Process`, and .NET byte streams relay stdin, stdout, and stderr without PowerShell text-pipeline conversion. A failed native launch retries the configured bases with another verified private copy. Windows requires `powershell.exe`, the corresponding .NET APIs, and a shell configuration that permits this controlled bootstrap. Constrained Language Mode, execution policy, antivirus, and OpenSSH process-job behavior can restrict it; the library does not bypass those controls.
+
+Windows path and marker values enter fixed scripts as base64-encoded UTF-8 data. Both the main script and detached watcher decode data expressions instead of inserting caller paths into PowerShell string literals, including paths containing Unicode quotation marks.
 
 Windows code is implemented but requires real Windows OpenSSH runtime validation before a support claim. Linux and macOS likewise require their platform test runs; cross-compilation or script-generation tests alone are not runtime proof.
 
@@ -95,7 +103,7 @@ Windows code is implemented but requires real Windows OpenSSH runtime validation
 
 `Connection` implements `io.ReadWriteCloser` and exposes the selected `Artifact`, discovered `Platform`, cache-hit status, `Wait`, and `Stderr`. Bootstrap status bytes are removed without consuming following protocol bytes. `Connect` confirms preparation and integrity; process failures after launch appear through the transport and `Wait`. The protocol layer owns handshake deadlines, heartbeat deadlines, authorization, and subscription cleanup.
 
-`Close` sends stdin EOF, allows half the cleanup timeout for graceful exit, then requests termination. POSIX uses the SSH session signal and a supervising shell with exit, hangup, interrupt, and termination traps. The supervisor waits for its child before deleting its own private directory. Closing SSH is the final local deadline. An optional `MaxSessionDuration` also invokes `Close`. Cancellation follows the same bounded close path.
+`Close` arms an independent raw-transport deadline before sending stdin EOF, allows half the cleanup timeout for graceful exit, then requests termination. A stalled SSH EOF, signal, or channel-close write cannot delay that independent transport closure. POSIX uses the SSH session signal and a supervising shell with exit, hangup, interrupt, and termination traps. The supervisor waits for its child before deleting its own private directory. An optional `MaxSessionDuration` also invokes `Close`. Cancellation follows the same bounded close path.
 
 Windows cannot remove a running executable. A separate SSH cleanup channel writes a session-scoped stop request; the supervisor terminates and waits for its child before removal. A private detached PowerShell watcher also monitors parent exit, verifies child process start time and executable path, and handles parent termination where Windows OpenSSH permits the watcher to survive. It is a one-shot session cleanup process, not a service. No guarantee is made that Windows OpenSSH job termination leaves this watcher alive.
 
@@ -117,7 +125,7 @@ Eviction replaces only known slot files. Session cleanup never removes the opt-i
 
 ## Tests and runtime validation
 
-Deterministic unit tests cover signature failures and mutation, manifest limits and traversal, rooted local integrity, context cancellation during SSH negotiation, bounded diagnostics, binary bootstrap boundaries, shell quoting, POSIX normal cleanup, conservative stale reconciliation, cache corruption, concurrent cache stores, quota bounds, and symlink rejection. Fuzz tests cover manifest JSON, artifact names, and bootstrap status framing. Benchmarks cover manifest parsing and bounded stderr ingestion.
+Deterministic unit tests cover signature failures and mutation, owned validated snapshots, nil options, manifest limits and traversal, rooted local integrity, context cancellation during SSH negotiation, stalled SSH writes during close, bounded diagnostics, binary bootstrap boundaries, shell quoting, POSIX trusted ancestor chains and sticky directories, normal cleanup, conservative stale reconciliation, cache corruption, concurrent cache stores, quota bounds, and symlink rejection. The Unicode PowerShell path regression runs when a native PowerShell executable is available. Fuzz tests cover manifest JSON, artifact names, and bootstrap status framing. Benchmarks cover manifest parsing and bounded stderr ingestion.
 
 `TestRealSSHDeployment` is opt-in and uses actual broker artifacts and a real SSH server. Configure `BROKER_SSH_ADDRESS`, `BROKER_SSH_USER`, `BROKER_SSH_KNOWN_HOSTS`, `BROKER_SSH_ARTIFACT_DIR`, and `BROKER_SSH_MANIFEST`. Supply authentication using `BROKER_SSH_IDENTITY`, `BROKER_SSH_AGENT_SOCK`, or `BROKER_SSH_PASSWORD`; encrypted keys can use `BROKER_SSH_IDENTITY_PASSPHRASE`. Optional `BROKER_SSH_REMOTE_DIR` selects one existing deployment base. Keep credential values out of logs and shell history. The test checks both normal close and lifetime-context cancellation, then reconnects without reconciliation to inspect cleanup. It does not silently replace missing infrastructure with an in-process SSH server.
 

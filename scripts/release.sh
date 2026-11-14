@@ -56,10 +56,18 @@ done
 jq -s '{schema_version:1,artifacts:.}' "$entries" > "$staging/manifest.json"
 printf '%s  manifest.json\n' "$(digest "$staging/manifest.json")" >> "$staging/SHA256SUMS"
 
-# Publish only after all six builds succeed. Only this invocation's named outputs are replaced.
+# Keep compliance assets separate from the bootstrap manifest's six-binary contract.
+# Missing cached license/source material is fatal before any final outputs change.
+OUT_DIR="$staging" VERSION="$version" bash scripts/licenses.sh
+license_name="systems-broker_${version}_licenses.tar.gz"
+
+# Publish only after all six builds and compliance packaging succeed.
+# Only this invocation's named outputs are replaced.
 while IFS= read -r name; do
   mv -- "$staging/$name" "$out/$name"
 done < <(jq -r '.name' "$entries")
 mv -- "$staging/manifest.json" "$out/manifest.json"
 mv -- "$staging/SHA256SUMS" "$out/SHA256SUMS"
+mv -- "$staging/$license_name" "$out/$license_name"
+mv -- "$staging/$license_name.sha256" "$out/$license_name.sha256"
 printf 'Built six broker artifacts in %s. Runtime support still requires native acceptance tests.\n' "$out"

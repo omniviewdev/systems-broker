@@ -1,0 +1,96 @@
+=== RUN   TestRuntimeSharesCollectionAcrossConcurrentUnaryAndWatchCallers
+--- PASS: TestRuntimeSharesCollectionAcrossConcurrentUnaryAndWatchCallers (0.03s)
+=== RUN   TestRuntimeFilterAndEnrichmentIsolation
+--- PASS: TestRuntimeFilterAndEnrichmentIsolation (0.03s)
+=== RUN   TestRuntimeSchedulerKeepsSubscriberIntervalsIndependent
+--- PASS: TestRuntimeSchedulerKeepsSubscriberIntervalsIndependent (0.10s)
+=== RUN   TestRuntimeDefaultWatchIntervalHonorsServerMinimum
+--- PASS: TestRuntimeDefaultWatchIntervalHonorsServerMinimum (0.03s)
+=== RUN   TestRuntimeCancellationKeepsSharedCollectionUntilLastCallerLeaves
+--- PASS: TestRuntimeCancellationKeepsSharedCollectionUntilLastCallerLeaves (0.05s)
+=== RUN   TestRuntimeLastWatchCancellationStopsInFlightNativeCollection
+--- PASS: TestRuntimeLastWatchCancellationStopsInFlightNativeCollection (0.10s)
+=== RUN   TestRuntimeSlowSubscriberRequiresResyncWithoutBlockingIndependentSubscriber
+--- PASS: TestRuntimeSlowSubscriberRequiresResyncWithoutBlockingIndependentSubscriber (0.33s)
+=== RUN   TestRuntimeSourceJournalAndResumeKeepSequenceContinuity
+--- PASS: TestRuntimeSourceJournalAndResumeKeepSequenceContinuity (0.25s)
+=== RUN   TestRuntimePartialCoverageRetainsUnseenRecordsUntilCompleteCollection
+--- PASS: TestRuntimePartialCoverageRetainsUnseenRecordsUntilCompleteCollection (0.18s)
+=== RUN   TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness
+=== RUN   TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/unknown_enumeration
+=== RUN   TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/incomplete_enumeration
+=== RUN   TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/complete_enumeration
+--- PASS: TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness (0.31s)
+    --- PASS: TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/unknown_enumeration (0.10s)
+    --- PASS: TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/incomplete_enumeration (0.10s)
+    --- PASS: TestRuntimePartialFieldCaveatsRespectEnumerationCompleteness/complete_enumeration (0.10s)
+=== RUN   TestRuntimeCapabilitiesDegradeOnCollectionFailureAndRecover
+--- PASS: TestRuntimeCapabilitiesDegradeOnCollectionFailureAndRecover (0.10s)
+=== RUN   TestRuntimeRejectsInstanceMismatchBeforeStartingCollection
+--- PASS: TestRuntimeRejectsInstanceMismatchBeforeStartingCollection (0.00s)
+=== RUN   TestRuntimeIdleUnaryReadRefreshesStaleSnapshot
+--- PASS: TestRuntimeIdleUnaryReadRefreshesStaleSnapshot (0.05s)
+=== RUN   TestRuntimePagesAreSortedBoundedAndQueryScoped
+--- PASS: TestRuntimePagesAreSortedBoundedAndQueryScoped (0.00s)
+=== RUN   TestRuntimePageAndSnapshotBoundsIncludeEncodedEnvelope
+--- PASS: TestRuntimePageAndSnapshotBoundsIncludeEncodedEnvelope (0.01s)
+=== RUN   TestRuntimeRejectsMetadataOnlyOversizedFrames
+=== RUN   TestRuntimeRejectsMetadataOnlyOversizedFrames/page
+=== RUN   TestRuntimeRejectsMetadataOnlyOversizedFrames/snapshot
+--- PASS: TestRuntimeRejectsMetadataOnlyOversizedFrames (0.00s)
+    --- PASS: TestRuntimeRejectsMetadataOnlyOversizedFrames/page (0.00s)
+    --- PASS: TestRuntimeRejectsMetadataOnlyOversizedFrames/snapshot (0.00s)
+=== RUN   TestRuntimeSnapshotChunksAndDefaultPagesHaveRecordLimits
+--- PASS: TestRuntimeSnapshotChunksAndDefaultPagesHaveRecordLimits (0.00s)
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/page
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/cursor
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/identity
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/enrichment_count
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/enrichment_size
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/filter
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/timeout
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/interval
+=== RUN   TestRuntimeRejectsOversizedAndTooFrequentRequests/operation
+--- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/page (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/cursor (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/identity (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/enrichment_count (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/enrichment_size (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/filter (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/timeout (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/interval (0.00s)
+    --- PASS: TestRuntimeRejectsOversizedAndTooFrequentRequests/operation (0.00s)
+=== RUN   TestRuntimeCollectorAndSubscriptionLimits
+=== RUN   TestRuntimeCollectorAndSubscriptionLimits/collector_groups
+=== RUN   TestRuntimeCollectorAndSubscriptionLimits/subscriptions
+=== RUN   TestRuntimeCollectorAndSubscriptionLimits/snapshot_bytes
+--- PASS: TestRuntimeCollectorAndSubscriptionLimits (0.10s)
+    --- PASS: TestRuntimeCollectorAndSubscriptionLimits/collector_groups (0.05s)
+    --- PASS: TestRuntimeCollectorAndSubscriptionLimits/subscriptions (0.03s)
+    --- PASS: TestRuntimeCollectorAndSubscriptionLimits/snapshot_bytes (0.03s)
+=== RUN   TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted
+=== RUN   TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted/default_deny
+=== RUN   TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted/nonprocess_action
+--- PASS: TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted (0.00s)
+    --- PASS: TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted/default_deny (0.00s)
+    --- PASS: TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted/nonprocess_action (0.00s)
+=== RUN   TestRuntimeActionConcurrencyLimitReleasesCancelledSlots
+--- PASS: TestRuntimeActionConcurrencyLimitReleasesCancelledSlots (0.00s)
+=== RUN   TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits
+=== RUN   TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits/client_deadline
+=== RUN   TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits/server_deadline
+--- PASS: TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits (0.07s)
+    --- PASS: TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits/client_deadline (0.02s)
+    --- PASS: TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits/server_deadline (0.05s)
+=== RUN   TestRuntimeNativeEventProbeSharesRunAndCancelsOnlyLastSubscription
+--- PASS: TestRuntimeNativeEventProbeSharesRunAndCancelsOnlyLastSubscription (0.00s)
+=== RUN   TestRuntimeNativeRejoinDuringCancelledRunTeardownStartsFreshRun
+--- PASS: TestRuntimeNativeRejoinDuringCancelledRunTeardownStartsFreshRun (0.00s)
+=== RUN   TestRuntimeNativeHistoryExpiryRequiresExplicitResync
+--- PASS: TestRuntimeNativeHistoryExpiryRequiresExplicitResync (0.00s)
+=== RUN   TestRuntimeNativeFrameBoundIncludesBrokerInstance
+--- PASS: TestRuntimeNativeFrameBoundIncludesBrokerInstance (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/runtime	2.949s

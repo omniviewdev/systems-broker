@@ -40,22 +40,33 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: true
+      - name: Populate pinned dependency sources for retained licenses
+        run: go mod download
       - name: Linux tests before packaging
         run: make test
-      - name: Build six broker artifacts and manifest
+      - name: Build six broker artifacts, manifest, and license source bundle
         run: bash scripts/release.sh
       - name: Verify packaged checksums
         working-directory: dist
-        run: sha256sum --check --strict SHA256SUMS
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          sha256sum --check --strict "systems-broker_${VERSION}_licenses.tar.gz.sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: systems-broker-${{ env.VERSION }}
-          path: dist/*
+          path: |
+            dist/systems-broker_${{ env.VERSION }}_*
+            dist/manifest.json
+            dist/SHA256SUMS
           if-no-files-found: error
       - name: Create draft for acceptance review
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$VERSION" dist/* --verify-tag --draft \
+          assets=(dist/manifest.json dist/SHA256SUMS
+            "dist/systems-broker_${VERSION}_licenses.tar.gz"
+            "dist/systems-broker_${VERSION}_licenses.tar.gz.sha256")
+          while IFS= read -r name; do assets+=("dist/$name"); done < <(jq -r '.artifacts[].name' dist/manifest.json)
+          gh release create "$VERSION" "${assets[@]}" --verify-tag --draft \
             --title "$VERSION" \
             --notes 'Draft artifacts only. Review native CI, platform limitations, security, benchmark evidence, and manifest authenticity before publication. Cross-compilation is not platform acceptance.'

@@ -1,0 +1,210 @@
+=== RUN   TestSecondsToNS
+=== PAUSE TestSecondsToNS
+=== RUN   TestConvertCPUIncludesEveryRepresentedCounter
+=== PAUSE TestConvertCPUIncludesEveryRepresentedCounter
+=== RUN   TestCPUIndexPreservesSparseNativeIndices
+=== PAUSE TestCPUIndexPreservesSparseNativeIndices
+=== RUN   TestMultiplyRejectsOverflow
+=== PAUSE TestMultiplyRejectsOverflow
+=== RUN   TestLimitationsAreBoundedAndDeduplicated
+=== PAUSE TestLimitationsAreBoundedAndDeduplicated
+=== RUN   TestLimitationMessagesHaveBoundedLength
+=== PAUSE TestLimitationMessagesHaveBoundedLength
+=== RUN   TestConstructorsAndDescriptorsAreIndependent
+=== PAUSE TestConstructorsAndDescriptorsAreIndependent
+=== RUN   TestCancellationAndDeadlineDoNotStartNativeCollection
+=== PAUSE TestCancellationAndDeadlineDoNotStartNativeCollection
+=== RUN   TestNativeGateRejectsConcurrentCollectionAcrossConstructors
+--- PASS: TestNativeGateRejectsConcurrentCollectionAcrossConstructors (0.00s)
+=== RUN   TestReadOnlyOperations
+=== PAUSE TestReadOnlyOperations
+=== RUN   TestHostIntegration
+--- PASS: TestHostIntegration (0.00s)
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues
+=== RUN   TestFieldLimitationsDoNotHideCompleteEnumeration
+=== PAUSE TestFieldLimitationsDoNotHideCompleteEnumeration
+=== RUN   TestMachCPUAccountingPreservesNativeCounterOrder
+=== PAUSE TestMachCPUAccountingPreservesNativeCounterOrder
+=== CONT  TestSecondsToNS
+=== RUN   TestSecondsToNS/zero
+=== PAUSE TestSecondsToNS/zero
+=== RUN   TestSecondsToNS/fraction
+=== PAUSE TestSecondsToNS/fraction
+=== RUN   TestSecondsToNS/subnanosecond
+=== PAUSE TestSecondsToNS/subnanosecond
+=== CONT  TestCancellationAndDeadlineDoNotStartNativeCollection
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues
+--- PASS: TestCancellationAndDeadlineDoNotStartNativeCollection (0.00s)
+=== RUN   TestSecondsToNS/negative
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/zero
+=== PAUSE TestSecondsToNS/negative
+=== RUN   TestSecondsToNS/nan
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/zero
+=== CONT  TestLimitationMessagesHaveBoundedLength
+=== CONT  TestLimitationsAreBoundedAndDeduplicated
+=== CONT  TestMultiplyRejectsOverflow
+--- PASS: TestLimitationsAreBoundedAndDeduplicated (0.00s)
+--- PASS: TestLimitationMessagesHaveBoundedLength (0.00s)
+=== CONT  TestCPUIndexPreservesSparseNativeIndices
+--- PASS: TestMultiplyRejectsOverflow (0.00s)
+--- PASS: TestCPUIndexPreservesSparseNativeIndices (0.00s)
+=== CONT  TestConvertCPUIncludesEveryRepresentedCounter
+--- PASS: TestConvertCPUIncludesEveryRepresentedCounter (0.00s)
+=== CONT  TestConstructorsAndDescriptorsAreIndependent
+--- PASS: TestConstructorsAndDescriptorsAreIndependent (0.00s)
+=== CONT  TestMachCPUAccountingPreservesNativeCounterOrder
+--- PASS: TestMachCPUAccountingPreservesNativeCounterOrder (0.00s)
+=== CONT  TestFieldLimitationsDoNotHideCompleteEnumeration
+--- PASS: TestFieldLimitationsDoNotHideCompleteEnumeration (0.00s)
+=== CONT  TestReadOnlyOperations
+--- PASS: TestReadOnlyOperations (0.00s)
+=== PAUSE TestSecondsToNS/nan
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction
+=== RUN   TestSecondsToNS/positive_infinity
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_seconds
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_seconds
+=== PAUSE TestSecondsToNS/positive_infinity
+=== RUN   TestSecondsToNS/negative_infinity
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_nanoseconds
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_nanoseconds
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/invalid_fraction
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/invalid_fraction
+=== PAUSE TestSecondsToNS/negative_infinity
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/maximum
+=== RUN   TestSecondsToNS/overflow
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/maximum
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction_overflow
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction_overflow
+=== RUN   TestClockTimesToNSRejectsInvalidAndOverflowingValues/seconds_overflow
+=== PAUSE TestClockTimesToNSRejectsInvalidAndOverflowingValues/seconds_overflow
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/zero
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/maximum
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_nanoseconds
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_seconds
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/seconds_overflow
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction_overflow
+=== PAUSE TestSecondsToNS/overflow
+=== CONT  TestSecondsToNS/positive_infinity
+=== CONT  TestSecondsToNS/negative
+=== CONT  TestClockTimesToNSRejectsInvalidAndOverflowingValues/invalid_fraction
+--- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/zero (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/maximum (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_nanoseconds (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/negative_seconds (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/seconds_overflow (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/fraction_overflow (0.00s)
+    --- PASS: TestClockTimesToNSRejectsInvalidAndOverflowingValues/invalid_fraction (0.00s)
+=== CONT  TestSecondsToNS/zero
+=== CONT  TestSecondsToNS/overflow
+=== CONT  TestSecondsToNS/subnanosecond
+=== CONT  TestSecondsToNS/fraction
+=== CONT  TestSecondsToNS/nan
+=== CONT  TestSecondsToNS/negative_infinity
+--- PASS: TestSecondsToNS (0.00s)
+    --- PASS: TestSecondsToNS/positive_infinity (0.00s)
+    --- PASS: TestSecondsToNS/negative (0.00s)
+    --- PASS: TestSecondsToNS/zero (0.00s)
+    --- PASS: TestSecondsToNS/overflow (0.00s)
+    --- PASS: TestSecondsToNS/subnanosecond (0.00s)
+    --- PASS: TestSecondsToNS/fraction (0.00s)
+    --- PASS: TestSecondsToNS/nan (0.00s)
+    --- PASS: TestSecondsToNS/negative_infinity (0.00s)
+=== RUN   FuzzCPUIndex
+=== RUN   FuzzCPUIndex/seed#0
+=== RUN   FuzzCPUIndex/seed#1
+=== RUN   FuzzCPUIndex/seed#2
+=== RUN   FuzzCPUIndex/seed#3
+=== RUN   FuzzCPUIndex/seed#4
+=== RUN   FuzzCPUIndex/seed#5
+--- PASS: FuzzCPUIndex (0.00s)
+    --- PASS: FuzzCPUIndex/seed#0 (0.00s)
+    --- PASS: FuzzCPUIndex/seed#1 (0.00s)
+    --- PASS: FuzzCPUIndex/seed#2 (0.00s)
+    --- PASS: FuzzCPUIndex/seed#3 (0.00s)
+    --- PASS: FuzzCPUIndex/seed#4 (0.00s)
+    --- PASS: FuzzCPUIndex/seed#5 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/host	0.149s
+=== RUN   TestPasswdParserSelectsSafeFields
+=== PAUSE TestPasswdParserSelectsSafeFields
+=== RUN   TestGroupParserCanonicalizesAndBounds
+=== PAUSE TestGroupParserCanonicalizesAndBounds
+=== RUN   TestParsersBoundRecordsAndLines
+=== PAUSE TestParsersBoundRecordsAndLines
+=== RUN   TestParserReportsReadFailureAndCancellation
+=== PAUSE TestParserReportsReadFailureAndCancellation
+=== RUN   TestProbeConvertsMembershipAndReturnsIndependentSnapshots
+=== PAUSE TestProbeConvertsMembershipAndReturnsIndependentSnapshots
+=== RUN   TestProbePropagatesNativeErrors
+=== PAUSE TestProbePropagatesNativeErrors
+=== RUN   TestCacheSharesReadsAndHonorsCancelledWaiter
+=== PAUSE TestCacheSharesReadsAndHonorsCancelledWaiter
+=== RUN   TestCacheDoesNotCacheFailures
+=== PAUSE TestCacheDoesNotCacheFailures
+=== RUN   TestCurrentCredentialsDoNotLoadDirectory
+=== PAUSE TestCurrentCredentialsDoNotLoadDirectory
+=== RUN   TestDarwinSignedDirectoryIDs
+=== PAUSE TestDarwinSignedDirectoryIDs
+=== RUN   TestOpenDirectoryFrameworkABI
+=== PAUSE TestOpenDirectoryFrameworkABI
+=== RUN   TestDarwinQueryTokensRejectLateCallbacks
+=== PAUSE TestDarwinQueryTokensRejectLateCallbacks
+=== RUN   TestDarwinRetainedTextBoundReportsPartial
+=== PAUSE TestDarwinRetainedTextBoundReportsPartial
+=== RUN   TestDarwinNativeStringLengthRejectsLossyConversion
+=== PAUSE TestDarwinNativeStringLengthRejectsLossyConversion
+=== RUN   TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup
+=== PAUSE TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup
+=== RUN   TestConstructorsAndCancelledCollection
+=== PAUSE TestConstructorsAndCancelledCollection
+=== RUN   TestNativeIdentityIntegration
+=== PAUSE TestNativeIdentityIntegration
+=== CONT  TestPasswdParserSelectsSafeFields
+=== CONT  TestDarwinSignedDirectoryIDs
+=== CONT  TestCurrentCredentialsDoNotLoadDirectory
+--- PASS: TestPasswdParserSelectsSafeFields (0.00s)
+=== CONT  TestDarwinRetainedTextBoundReportsPartial
+--- PASS: TestDarwinRetainedTextBoundReportsPartial (0.00s)
+=== CONT  TestDarwinQueryTokensRejectLateCallbacks
+=== CONT  TestDarwinNativeStringLengthRejectsLossyConversion
+=== CONT  TestOpenDirectoryFrameworkABI
+=== CONT  TestConstructorsAndCancelledCollection
+=== CONT  TestCacheDoesNotCacheFailures
+=== CONT  TestCacheSharesReadsAndHonorsCancelledWaiter
+=== CONT  TestProbePropagatesNativeErrors
+=== CONT  TestProbeConvertsMembershipAndReturnsIndependentSnapshots
+=== CONT  TestParserReportsReadFailureAndCancellation
+=== CONT  TestParsersBoundRecordsAndLines
+=== CONT  TestGroupParserCanonicalizesAndBounds
+=== CONT  TestNativeIdentityIntegration
+=== CONT  TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup
+--- PASS: TestCurrentCredentialsDoNotLoadDirectory (0.00s)
+--- PASS: TestDarwinQueryTokensRejectLateCallbacks (0.00s)
+--- PASS: TestDarwinSignedDirectoryIDs (0.00s)
+--- PASS: TestDarwinNativeStringLengthRejectsLossyConversion (0.00s)
+--- PASS: TestConstructorsAndCancelledCollection (0.00s)
+--- PASS: TestCacheDoesNotCacheFailures (0.00s)
+--- PASS: TestCacheSharesReadsAndHonorsCancelledWaiter (0.00s)
+--- PASS: TestProbePropagatesNativeErrors (0.00s)
+--- PASS: TestProbeConvertsMembershipAndReturnsIndependentSnapshots (0.00s)
+--- PASS: TestParserReportsReadFailureAndCancellation (0.00s)
+--- PASS: TestGroupParserCanonicalizesAndBounds (0.00s)
+--- PASS: TestCurrentCredentialsUseNativeIDsWithoutDirectoryLookup (0.00s)
+--- PASS: TestOpenDirectoryFrameworkABI (0.00s)
+--- PASS: TestParsersBoundRecordsAndLines (0.02s)
+--- PASS: TestNativeIdentityIntegration (0.03s)
+=== RUN   FuzzStructuredAccountParsers
+=== RUN   FuzzStructuredAccountParsers/seed#0
+=== RUN   FuzzStructuredAccountParsers/seed#1
+=== RUN   FuzzStructuredAccountParsers/seed#2
+--- PASS: FuzzStructuredAccountParsers (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#0 (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#1 (0.00s)
+    --- PASS: FuzzStructuredAccountParsers/seed#2 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	0.184s

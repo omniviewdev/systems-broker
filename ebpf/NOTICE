@@ -1,0 +1,66 @@
+Systems Broker BPF source licensing and provenance
+=================================================
+
+lifecycle.bpf.c was authored for this project. Its original source is offered
+under the recipient's choice of MIT OR GPL-2.0-only, as identified by its SPDX
+header. The MIT option is provided by the repository LICENSE. The GPL-2.0-only
+identifier refers to version 2 of the GNU General Public License only:
+https://spdx.org/licenses/GPL-2.0-only.html
+
+minimal.h was also authored for this project, without including or generating a
+copy of a kernel/libbpf header. Its SEC, __uint, and __type declarations use
+recognizable conventional libbpf-style idioms. Those idioms are conservatively
+attributed under the BSD-2-Clause alternative below; this is not a claim that
+GPL-only kernel code was copied. Original project additions remain offered
+under MIT OR GPL-2.0-only. Its combined SPDX expression is therefore:
+
+    ((MIT OR GPL-2.0-only) AND BSD-2-Clause)
+
+The task/signal/socket declarations, helper numbers, and TCP/map constants are
+minimal declarations of the Linux interfaces used by the original probe logic.
+Linux v6.12 kernel/exit.c was consulted to check the ordering of last-thread
+accounting, exit_code assignment, and sched_process_exit; no implementation from
+that source file was pasted into these files.
+
+The checked-in internal/platform/tracing/lifecycle_bpfel.o is generated from
+lifecycle.bpf.c and minimal.h. Its ELF license section says "Dual MIT/GPL", the
+exact compatibility tag recognized by Linux for this license choice. That tag
+does not replace the source SPDX expressions or retained distribution notices.
+Retain the BSD notice, conditions, and disclaimer below in source distributions
+and in the documentation or other materials accompanying binary distributions.
+
+Primary references consulted:
+- https://raw.githubusercontent.com/libbpf/libbpf/master/src/bpf_helpers.h
+- https://raw.githubusercontent.com/libbpf/libbpf/master/LICENSE
+- https://raw.githubusercontent.com/libbpf/libbpf/master/LICENSE.BSD-2-Clause
+- https://raw.githubusercontent.com/torvalds/linux/master/include/linux/license.h
+- https://raw.githubusercontent.com/torvalds/linux/v5.15/include/linux/license.h
+- https://raw.githubusercontent.com/torvalds/linux/v6.12/kernel/exit.c
+- https://docs.kernel.org/process/license-rules.html
+
+Retained BSD-2-Clause notice and complete license text
+----------------------------------------------------
+
+Copyright (c) 2015 The Libbpf Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

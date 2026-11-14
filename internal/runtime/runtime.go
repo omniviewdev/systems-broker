@@ -1,0 +1,412 @@
+// Package runtime coordinates bounded, shared native collection and typed requests.
+package runtime
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+// Options are server policy, never client-granted authority.
+// Zero-valued limits select bounded defaults.
+type Options struct {
+	AllowProcessControl bool
+	MaxGroups           int
+	MaxSubscriptions    int
+	MaxSnapshotBytes    int
+	MinInterval         time.Duration
+	CollectionTimeout   time.Duration
+	History             history.Limits
+}
+
+// A published snapshot and its records remain immutable until all readers finish.
+type snapshot struct {
+	batch              *v1.Batch
+	state              map[string]*v1.Record
+	sequence           uint64
+	err                error
+	bytes              int
+	maxRecordWireBytes int
+}
+
+type subscriber struct {
+	updates  chan *snapshot
+	failed   chan struct{}
+	next     time.Time
+	interval time.Duration
+	once     sync.Once
+}
+
+// Runtime.mu protects group state; the request and probe never change.
+type group struct {
+	key         string
+	queryKey    string
+	generation  string
+	request     *v1.Request
+	probe       extension.Probe
+	eventSource bool
+	stopping    bool
+	eventDone   chan struct{}
+	journal     *history.Journal
+	latest      *snapshot
+	lastGood    *snapshot
+	ready       chan struct{}
+	readyOnce   sync.Once
+	subscribers map[*subscriber]struct{}
+	refs        int
+	running     bool
+	next        time.Time
+	lastUsed    time.Time
+	cancel      context.CancelFunc
+}
+
+// Runtime owns one scheduler and a bounded worker pool per broker session.
+type Runtime struct {
+	ctx            context.Context
+	cancel         context.CancelFunc
+	opts           Options
+	instance       string
+	mu             sync.Mutex
+	probes         map[string]extension.Probe
+	health         map[string]*v1.Error
+	groups         map[string]*group
+	subscriptions  int
+	snapshotBytes  int
+	workers        chan struct{}
+	wg             sync.WaitGroup
+	closed         bool
+	nextGeneration uint64
+	collections    atomic.Uint64
+	failures       atomic.Uint64
+	duration       atomic.Uint64
+	pressure       atomic.Uint64
+	active         atomic.Int64
+	encoded        atomic.Uint64
+	actions        chan struct{}
+}
+
+// New registers probes and starts the shared collection scheduler.
+func New(parent context.Context, options Options, probes ...extension.Probe) (*Runtime, error) {
+	applyOptionDefaults(&options)
+	if err := validateOptions(&options); err != nil {
+		return nil, err
+	}
+
+	var nonce [instanceNonceBytes]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithCancel(parent)
+	r := &Runtime{
+		ctx:      ctx,
+		cancel:   cancel,
+		opts:     options,
+		instance: hex.EncodeToString(nonce[:]),
+		probes:   make(map[string]extension.Probe, len(probes)+builtinProbeCount),
+		health:   make(map[string]*v1.Error),
+		groups:   make(map[string]*group),
+		workers:  make(chan struct{}, collectionWorkers),
+		actions:  make(chan struct{}, actionWorkers),
+	}
+	if err := r.register(probes); err != nil {
+		cancel()
+		return nil, err
+	}
+
+	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
+	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
+	r.wg.Add(1)
+	go r.schedule()
+
+	return r, nil
+}
+
+func (r *Runtime) register(probes []extension.Probe) error {
+	for _, probe := range probes {
+		if probe == nil || !validText(probe.Descriptor().GetId(), maxProbeIDBytes) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
+		}
+		id := probe.Descriptor().GetId()
+		if id == "" {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
+		}
+		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
+		}
+		if _, exists := r.probes[id]; exists {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "duplicate probe %s", id)
+		}
+		r.probes[id] = probe
+	}
+
+	return nil
+}
+
+// InstanceID identifies the lifetime of this runtime and all its journals.
+func (r *Runtime) InstanceID() string {
+	return r.instance
+}
+
+// Close cancels native work, waits for teardown, and releases retained history.
+func (r *Runtime) Close() error {
+	r.mu.Lock()
+	if !r.closed {
+		r.closed = true
+		r.cancel()
+		for _, g := range r.groups {
+			if g.cancel != nil {
+				g.cancel()
+			}
+		}
+	}
+	r.mu.Unlock()
+
+	r.wg.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, g := range r.groups {
+		g.journal.Close()
+	}
+	clear(r.groups)
+	r.snapshotBytes = 0
+
+	return nil
+}
+
+// Handle implements the protocol handler without depending on transport internals.
+func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch) error) error {
+	if err := validate(q); err != nil {
+		return err
+	}
+	if emit == nil {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "response emitter required")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+
+	r.active.Add(1)
+	defer r.active.Add(-1)
+	if q.GetTimeoutMs() != 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, requestTimeout(q))
+		defer cancel()
+	}
+
+	probe, err := r.lookup(q.GetProbe())
+	if err != nil {
+		return err
+	}
+	output := r.countOutput(emit)
+	if q.GetOperation() == v1.Operation_EXECUTE {
+		return r.execute(ctx, q, probe, output)
+	}
+	nativeEvents := isEventSource(probe)
+	if err = r.validateStream(q, nativeEvents); err != nil {
+		return err
+	}
+	if q.GetOperation() == v1.Operation_HISTORY {
+		return r.history(q, output)
+	}
+	if nativeEvents {
+		return r.event(ctx, q, probe, output)
+	}
+
+	return r.poll(ctx, q, probe, output)
+}
+
+func (r *Runtime) lookup(id string) (extension.Probe, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, extension.Status(v1.Code_CANCELLED, "runtime closed")
+	}
+	probe := r.probes[id]
+	if probe == nil {
+		return nil, extension.Status(v1.Code_NOT_FOUND, "unknown probe")
+	}
+
+	return probe, nil
+}
+
+func (r *Runtime) countOutput(emit func(*v1.Batch) error) func(*v1.Batch) error {
+	return func(batch *v1.Batch) error {
+		size := proto.Size(batch)
+		if size < 0 || size > maxBatchBytes {
+			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "response exceeds frame budget")
+		}
+		if err := emit(batch); err != nil {
+			return err
+		}
+		r.encoded.Add(uint64(size))
+
+		return nil
+	}
+}
+
+func (r *Runtime) validateStream(q *v1.Request, nativeEvents bool) error {
+	if !nativeEvents && q.GetOperation() == v1.Operation_WATCH && q.GetIntervalMs() != 0 &&
+		requestInterval(q) < r.opts.MinInterval {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "sampling interval below server minimum")
+	}
+	if !resumeRequest(q) {
+		return nil
+	}
+	if q.GetInstanceId() != r.instance {
+		return extension.Status(v1.Code_RESYNC_REQUIRED, "broker instance changed; request fresh snapshot")
+	}
+	if q.GetSourceGeneration() == "" {
+		return extension.Status(v1.Code_RESYNC_REQUIRED, "source generation required; request fresh snapshot")
+	}
+
+	return nil
+}
+
+func (r *Runtime) poll(
+	ctx context.Context,
+	q *v1.Request,
+	probe extension.Probe,
+	emit func(*v1.Batch) error,
+) error {
+	g, err := r.acquire(q, probe)
+	if err != nil {
+		return err
+	}
+	defer r.release(g)
+
+	r.mu.Lock()
+	ready := g.ready
+	r.mu.Unlock()
+	if err = r.waitReady(ctx, ready); err != nil {
+		return err
+	}
+	if q.GetOperation() == v1.Operation_WATCH {
+		return r.watch(ctx, q, g, emit)
+	}
+
+	r.mu.Lock()
+	current := g.latest
+	r.mu.Unlock()
+	if current == nil {
+		return extension.Status(v1.Code_INTERNAL, "missing collection")
+	}
+	if current.err != nil {
+		return current.err
+	}
+	batch, err := page(current.batch, q, g.key)
+	if err != nil {
+		return err
+	}
+
+	return emit(batch)
+}
+
+func (r *Runtime) waitReady(ctx context.Context, ready <-chan struct{}) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	case <-ready:
+		return nil
+	}
+}
+
+func (r *Runtime) execute(
+	ctx context.Context,
+	q *v1.Request,
+	probe extension.Probe,
+	emit func(*v1.Batch) error,
+) error {
+	if !r.opts.AllowProcessControl || q.GetProbe() != processesProbeID {
+		return extension.Status(v1.Code_POLICY_DENIED, "process control disabled by server policy")
+	}
+	action, ok := probe.(extension.ActionProbe)
+	if !ok {
+		return extension.Status(v1.Code_UNSUPPORTED, "probe has no actions")
+	}
+	if q.GetAction().GetProcess() == nil {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "stable process identity required")
+	}
+	if err := r.acquireAction(); err != nil {
+		return err
+	}
+	defer func() {
+		<-r.actions
+		r.wg.Done()
+	}()
+
+	actionCtx, cancel := context.WithTimeout(ctx, r.opts.CollectionTimeout)
+	defer cancel()
+	stop := context.AfterFunc(r.ctx, cancel)
+	defer stop()
+	batch, err := action.Execute(actionCtx, q)
+	if err != nil {
+		return err
+	}
+	if batch == nil {
+		return extension.Status(v1.Code_INTERNAL, "probe returned no action result")
+	}
+
+	return emit(batch)
+}
+
+func (r *Runtime) acquireAction() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return extension.Status(v1.Code_CANCELLED, "runtime closed")
+	}
+	select {
+	case r.actions <- struct{}{}:
+		// Close cannot start waiting until all admitted native work is counted.
+		r.wg.Add(1)
+
+		return nil
+	default:
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "action concurrency limit")
+	}
+}
+
+// SafeError converts cancellation and native errors without exposing paths or secrets.
+func SafeError(err error) *v1.Error {
+	if err == nil {
+		return nil
+	}
+	if status, ok := errors.AsType[*extension.Error](err); ok {
+		return &v1.Error{Code: status.Code, Message: status.Message}
+	}
+	if errors.Is(err, context.Canceled) {
+		return &v1.Error{Code: v1.Code_CANCELLED, Message: "operation cancelled"}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &v1.Error{Code: v1.Code_DEADLINE_EXCEEDED, Message: "operation deadline exceeded"}
+	}
+
+	return &v1.Error{Code: v1.Code_INTERNAL, Message: "collection failed"}
+}
+
+// ParsePID validates a numeric selector without interpreting it as a stable identity.
+func ParsePID(value string) (uint32, error) {
+	pid, err := strconv.ParseUint(value, decimalBase, pidBits)
+	if err != nil || pid == 0 {
+		return 0, errors.New("invalid PID selector")
+	}
+
+	return uint32(pid), nil
+}

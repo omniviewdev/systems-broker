@@ -153,4 +153,4 @@ Keep this page for the big picture. Take the details where they belong:
 
 ---
 
-[MIT licensed](LICENSE). The little courier is original, self-contained SVG artwork.
+[MIT licensed Go code](LICENSE), with separately attributed dependencies and dual-licensed optional BPF sources. See [third-party notices](THIRD_PARTY_NOTICES.md). The courier is original SVG artwork.

@@ -1,0 +1,271 @@
+//go:build darwin
+
+package portable
+
+import (
+	"context"
+	"errors"
+	"math/bits"
+	"strconv"
+	"strings"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const (
+	darwinProcessIdle     = 1
+	darwinProcessRunning  = 2
+	darwinProcessSleeping = 3
+	darwinProcessStopped  = 4
+	darwinProcessZombie   = 5
+	darwinPIDTaskInfo     = 4
+	darwinProcessPathSize = 4096
+)
+
+// proc_taskinfo from Darwin's public sys/proc_info.h (96 bytes on amd64/arm64).
+type darwinTaskInfo struct {
+	virtualSize, residentSize, totalUser, totalSystem, threadsUser, threadsSystem    uint64
+	policy, faults, pageins, cowFaults, messagesSent, messagesReceived               int32
+	syscallsMach, syscallsUnix, contextSwitches, threadCount, runningCount, priority int32
+}
+
+func darwinState(state int8) string {
+	switch state {
+	case darwinProcessIdle:
+		return "idle"
+	case darwinProcessRunning:
+		return "running"
+	case darwinProcessSleeping:
+		return "sleeping"
+	case darwinProcessStopped:
+		return "stopped"
+	case darwinProcessZombie:
+		return "zombie"
+	default:
+		return ""
+	}
+}
+
+func darwinNanoseconds(ticks, frequency uint64) (uint64, bool) {
+	if frequency == 0 {
+		return 0, false
+	}
+	high, low := bits.Mul64(ticks, uint64(time.Second))
+	if high >= frequency {
+		return 0, false
+	}
+	value, _ := bits.Div64(high, low, frequency)
+	return value, true
+}
+
+func (api *darwinAPI) timeFrequency(ctx context.Context) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	var frequency uint64
+	size := unsafe.Sizeof(frequency)
+	_, err := api.call(func() int32 {
+		return api.sysctlbyname("hw.tbfrequency", unsafe.Pointer(&frequency), &size, nil, 0)
+	})
+	if err != nil {
+		return 0, darwinFailure("hw.tbfrequency", err)
+	}
+	if size != unsafe.Sizeof(frequency) || frequency == 0 {
+		return 0, extension.Status(v1.Code_INTERNAL, "native hardware timebase frequency unavailable")
+	}
+	return frequency, nil
+}
+
+func (api *darwinAPI) processes(
+	ctx context.Context,
+	identity nativeIdentity,
+	request *v1.Request,
+	notes *limitations,
+) ([]*v1.Record, error) {
+	table, err := api.processTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Kernel proc_taskinfo counters use hardware ticks. hw.tbfrequency remains
+	// correct under Rosetta, unlike the translated process's mach_timebase_info.
+	frequency, err := api.timeFrequency(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]*v1.Record, 0, len(table))
+	var gaps darwinProcessGaps
+	enrichmentBytes := 0
+	for i := range table {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, contextErr
+		}
+		info := &table[i]
+		if info.Proc.P_pid < 0 {
+			gaps.noIdentity++
+			continue
+		}
+		if info.Proc.P_pid == 0 {
+			notes.add("Darwin kernel PID 0 has no user-process creation identity and is not exposed")
+			continue
+		}
+		token, tokenErr := darwinToken(info)
+		if tokenErr != nil {
+			gaps.noIdentity++
+			continue
+		}
+		entry := mapDarwinProcess(&identity, info, uint32(info.Proc.P_pid), token)
+		if !api.processMetrics(info.Proc.P_pid, entry, frequency, notes) {
+			gaps.noMetrics++
+		}
+		api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, request, &gaps)
+		if !api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps) {
+			continue
+		}
+		enrichmentBytes += processEnrichmentBytes(entry)
+		if enrichmentBytes > maxNativeBytes {
+			return nil, extension.Status(
+				v1.Code_RESOURCE_EXHAUSTED,
+				"native process enrichment exceeds aggregate byte limit",
+			)
+		}
+		records = append(records, processRecord(entry))
+	}
+	gaps.report(notes)
+	complete := len(records) > 0 && gaps.enumerationComplete()
+	notes.enumerationComplete = &complete
+	notes.add("Darwin per-process read/write byte counters are not exposed by this native snapshot")
+	attachParents(records)
+	return records, nil
+}
+
+type darwinProcessGaps struct {
+	inaccessible, raced, noIdentity, noMetrics, noExecutable, noArguments int
+}
+
+func (g *darwinProcessGaps) report(notes *limitations) {
+	notes.addCount(g.noIdentity, " native processes omitted because creation identity was unavailable")
+	notes.addCount(g.inaccessible, " native processes omitted because identity could not be revalidated")
+	notes.addCount(g.raced, " native processes exited or reused a PID during collection")
+	notes.addCount(g.noMetrics, " processes have unavailable native task metrics; numeric metric fields are unknown")
+	notes.addCount(g.noExecutable, " processes have unavailable native executable paths")
+	notes.addCount(g.noArguments, " processes have unavailable native arguments")
+}
+
+func (g *darwinProcessGaps) enumerationComplete() bool {
+	return g.noIdentity == 0 && g.inaccessible == 0 && g.raced == 0
+}
+
+func mapDarwinProcess(identity *nativeIdentity, info *unix.KinfoProc, pid uint32, token uint64) *v1.Process {
+	return &v1.Process{
+		Ref:       processRef(*identity, pid, token),
+		ParentPid: uint32(max(info.Eproc.Ppid, 0)),
+		Name:      strings.TrimRight(string(info.Proc.P_comm[:]), "\x00"),
+		State:     darwinState(info.Proc.P_stat),
+		UserId:    strconv.FormatUint(uint64(info.Eproc.Ucred.Uid), 10),
+		GroupId:   strconv.FormatUint(uint64(info.Eproc.Ucred.Groups[0]), 10),
+		StartUnixNano: info.Proc.P_starttime.Sec*int64(time.Second) +
+			int64(info.Proc.P_starttime.Usec)*darwinNanosPerMicro,
+	}
+}
+
+func (api *darwinAPI) processMetrics(pid int32, entry *v1.Process, frequency uint64, notes *limitations) bool {
+	var metrics darwinTaskInfo
+	size := int32(unsafe.Sizeof(metrics))
+	read, err := api.call(func() int32 {
+		return api.pidinfo(pid, darwinPIDTaskInfo, 0, unsafe.Pointer(&metrics), size)
+	})
+	if err != nil || read != size {
+		return false
+	}
+	user, userOK := darwinNanoseconds(metrics.totalUser, frequency)
+	system, systemOK := darwinNanoseconds(metrics.totalSystem, frequency)
+	if userOK && systemOK {
+		entry.CpuUserNs, entry.CpuSystemNs = user, system
+	} else {
+		notes.add("native CPU counter conversion exceeded its bound")
+	}
+	entry.RssBytes, entry.VirtualBytes = metrics.residentSize, metrics.virtualSize
+	entry.Threads = uint32(max(metrics.threadCount, 0))
+	return true
+}
+
+func (api *darwinAPI) enrichDarwinProcess(
+	ctx context.Context,
+	pid int32,
+	entry *v1.Process,
+	request *v1.Request,
+	gaps *darwinProcessGaps,
+) {
+	if wants(request, "executable") {
+		path, err := api.processExecutable(pid)
+		if err != nil {
+			gaps.noExecutable++
+		} else {
+			entry.Executable = &path
+		}
+	}
+	if wants(request, "arguments") {
+		args, err := api.processArguments(ctx, pid)
+		if err != nil {
+			gaps.noArguments++
+		} else {
+			entry.Arguments = args
+		}
+	}
+}
+
+func (api *darwinAPI) processExecutable(pid int32) (string, error) {
+	var path [darwinProcessPathSize]byte
+	read, err := api.call(func() int32 {
+		return api.pidpath(pid, unsafe.Pointer(&path[0]), uint32(len(path)))
+	})
+	if err != nil {
+		return "", err
+	}
+	if read <= 0 || read > int32(len(path)) {
+		return "", unix.EIO
+	}
+	return strings.TrimRight(string(path[:read]), "\x00"), nil
+}
+
+func (api *darwinAPI) processArguments(ctx context.Context, pid int32) ([]string, error) {
+	// kern.procargs2 includes a trailing environment area. Decode only argc
+	// arguments, then erase the entire temporary native buffer immediately.
+	buffer, err := api.readSysctl(ctx, []int32{unix.CTL_KERN, darwinKernProcArgs, pid}, maxArgumentBytes)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(buffer)
+	return parseDarwinArguments(buffer)
+}
+
+func (api *darwinAPI) processToken(ctx context.Context, pid int32) (uint64, error) {
+	current, err := api.processInfo(ctx, pid)
+	if err != nil {
+		return 0, err
+	}
+	return darwinToken(current)
+}
+
+func (api *darwinAPI) revalidateDarwinProcess(
+	ctx context.Context,
+	pid int32,
+	token uint64,
+	gaps *darwinProcessGaps,
+) bool {
+	currentToken, err := api.processToken(ctx, pid)
+	if err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ENOENT) {
+		gaps.inaccessible++
+		return false
+	}
+	if err != nil || currentToken != token {
+		gaps.raced++
+		return false
+	}
+	return true
+}

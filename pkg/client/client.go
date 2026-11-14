@@ -1,0 +1,308 @@
+// Package client exposes the broker API without an Omniview dependency.
+package client
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"sort"
+	"sync"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/protocol"
+	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
+)
+
+// Options controls wire resource limits and heartbeat policy.
+type Options = protocol.Options
+
+// Error is a structured server or protocol status.
+type Error = protocol.Error
+
+type Client struct{ wire *protocol.Client }
+type Subscription struct{ stream *protocol.Stream }
+
+// Dial takes ownership of stream, including on negotiation failure.
+func Dial(ctx context.Context, stream io.ReadWriteCloser, options Options) (*Client, error) {
+	wire, err := protocol.Dial(ctx, stream, options)
+	if err != nil {
+		_ = stream.Close()
+		return nil, err
+	}
+	return &Client{wire: wire}, nil
+}
+func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
+	return c.wire.Call(ctx, q)
+}
+func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error) {
+	s, err := c.wire.Watch(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return &Subscription{stream: s}, nil
+}
+func (c *Client) Close() error                                      { return c.wire.Close() }
+func (c *Client) InstanceID() string                                { return c.wire.InstanceID() }
+func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) { return s.stream.Recv(ctx) }
+func (s *Subscription) Close() error                                { return s.stream.Close() }
+
+// Remote authenticates, deploys an ephemeral broker, and negotiates its API.
+func Remote(ctx context.Context, options *bootstrap.Options) (*Client, error) {
+	stream, err := bootstrap.Connect(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	return Dial(ctx, stream, Options{})
+}
+
+// Local starts the same broker executable used by SSH deployment. No listener is opened.
+func Local(ctx context.Context, path string) (*Client, error) {
+	if path == "" {
+		path = "broker"
+	}
+	stream, err := startProcess(ctx, path, "--stdio")
+	if err != nil {
+		return nil, err
+	}
+	return Dial(ctx, stream, Options{})
+}
+
+func startProcess(ctx context.Context, path string, args ...string) (*processStream, error) {
+	cmd := exec.CommandContext(ctx, path, args...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, output, err := os.Pipe()
+	if err != nil {
+		_ = in.Close()
+		return nil, err
+	}
+	cmd.Stdout = output
+	// Diagnostics stay separate from protocol data and are not retained by the SDK.
+	cmd.Stderr = io.Discard
+	if err = cmd.Start(); err != nil {
+		_ = in.Close()
+		_ = out.Close()
+		_ = output.Close()
+		return nil, err
+	}
+	_ = output.Close()
+	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{})}
+	go func() { _ = cmd.Wait(); close(stream.done) }()
+	return stream, nil
+}
+
+type processStream struct {
+	in   io.WriteCloser
+	out  io.ReadCloser
+	cmd  *exec.Cmd
+	once sync.Once
+	done chan struct{}
+}
+
+func (s *processStream) Read(b []byte) (int, error)  { return s.out.Read(b) }
+func (s *processStream) Write(b []byte) (int, error) { return s.in.Write(b) }
+func (s *processStream) Close() error {
+	s.once.Do(func() {
+		_ = s.in.Close()
+		_ = s.out.Close()
+		if s.cmd.Process != nil {
+			_ = s.cmd.Process.Kill()
+		}
+		<-s.done
+	})
+	return nil
+}
+
+// View reconstructs one watch's state. A snapshot becomes visible atomically at SNAPSHOT_END.
+// View is intentionally separate from transport so applications can persist events themselves.
+type View struct {
+	mu                sync.RWMutex
+	records           map[string]*v1.Record
+	pending           map[string]*v1.Record
+	instance          string
+	generation        string
+	sequence          uint64
+	state             v1.SyncState
+	snapshot          bool
+	pendingInstance   string
+	pendingGeneration string
+	pendingSequence   uint64
+	resync            bool
+}
+
+// ResumeToken identifies a committed source view, including its non-reused lifetime.
+type ResumeToken struct {
+	InstanceID       string `json:"instance_id"`
+	SourceGeneration string `json:"source_generation"`
+	Sequence         uint64 `json:"sequence"`
+}
+
+var ErrResync = errors.New("watch state requires resynchronization")
+
+// Apply validates and applies one batch without publishing incomplete snapshots.
+func (v *View) Apply(batch *v1.Batch) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if err := v.applyBatch(batch); err != nil {
+		v.state = v1.SyncState_SYNC_RESYNC_REQUIRED
+		v.resync = true
+		v.pending = nil
+		v.snapshot = false
+		return err
+	}
+	return nil
+}
+
+func (v *View) applyBatch(batch *v1.Batch) error {
+	if err := v.validateBatch(batch); err != nil {
+		return err
+	}
+	switch batch.GetKind() {
+	case v1.EventKind_SNAPSHOT_START:
+		return v.beginSnapshot(batch)
+	case v1.EventKind_SNAPSHOT:
+		return v.addSnapshotRecords(batch)
+	case v1.EventKind_SNAPSHOT_END:
+		return v.commitSnapshot(batch)
+	case v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE:
+		return v.applyDelta(batch)
+	case v1.EventKind_PROGRESS:
+		if v.resync || v.snapshot || v.records == nil || batch.GetSequence() != v.sequence ||
+			len(batch.GetRecords()) != 0 {
+			return ErrResync
+		}
+		return nil
+	case v1.EventKind_GAP, v1.EventKind_RESET:
+		return ErrResync
+	default:
+		return ErrResync
+	}
+}
+
+func (v *View) validateBatch(batch *v1.Batch) error {
+	if batch == nil || batch.GetInstanceId() == "" {
+		return ErrResync
+	}
+	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {
+		return ErrResync
+	}
+	if batch.GetKind() != v1.EventKind_SNAPSHOT_START && !v.matchesSource(batch) {
+		return ErrResync
+	}
+	seen := make(map[string]struct{}, len(batch.GetRecords()))
+	for _, record := range batch.GetRecords() {
+		if record == nil || record.GetId() == "" {
+			return ErrResync
+		}
+		if _, duplicate := seen[record.GetId()]; duplicate {
+			return ErrResync
+		}
+		seen[record.GetId()] = struct{}{}
+	}
+	return nil
+}
+
+func (v *View) matchesSource(batch *v1.Batch) bool {
+	instance, generation := v.instance, v.generation
+	if v.snapshot {
+		instance, generation = v.pendingInstance, v.pendingGeneration
+	}
+	return (instance == "" || instance == batch.GetInstanceId()) && generation == batch.GetSourceGeneration()
+}
+
+func (v *View) beginSnapshot(batch *v1.Batch) error {
+	if len(batch.GetRecords()) != 0 {
+		return ErrResync
+	}
+	v.pending = make(map[string]*v1.Record)
+	v.snapshot = true
+	v.pendingInstance = batch.GetInstanceId()
+	v.pendingGeneration = batch.GetSourceGeneration()
+	v.pendingSequence = batch.GetSequence()
+	if !v.resync {
+		v.state = v1.SyncState_PARTIAL
+	}
+	return nil
+}
+
+func (v *View) addSnapshotRecords(batch *v1.Batch) error {
+	if !v.snapshot || batch.GetSequence() != v.pendingSequence {
+		return ErrResync
+	}
+	for _, record := range batch.GetRecords() {
+		if _, duplicate := v.pending[record.GetId()]; duplicate {
+			return ErrResync
+		}
+	}
+	for _, record := range batch.GetRecords() {
+		v.pending[record.GetId()] = proto.CloneOf(record)
+	}
+	return nil
+}
+
+func (v *View) commitSnapshot(batch *v1.Batch) error {
+	if !v.snapshot || batch.GetSequence() != v.pendingSequence || len(batch.GetRecords()) != 0 {
+		return ErrResync
+	}
+	v.records = v.pending
+	v.pending = nil
+	v.snapshot = false
+	v.state = batch.GetSyncState()
+	v.instance = v.pendingInstance
+	v.generation = v.pendingGeneration
+	v.sequence = v.pendingSequence
+	v.resync = false
+	return nil
+}
+
+func (v *View) applyDelta(batch *v1.Batch) error {
+	if v.resync || v.snapshot || v.records == nil || v.sequence == ^uint64(0) || batch.GetSequence() != v.sequence+1 {
+		return ErrResync
+	}
+	for _, record := range batch.GetRecords() {
+		if batch.GetKind() == v1.EventKind_DELETE {
+			delete(v.records, record.GetId())
+		} else {
+			v.records[record.GetId()] = proto.CloneOf(record)
+		}
+	}
+	v.sequence = batch.GetSequence()
+	v.state = batch.GetSyncState()
+	return nil
+}
+func (v *View) Snapshot() ([]*v1.Record, string, uint64, v1.SyncState) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	out := make([]*v1.Record, 0, len(v.records))
+	for _, record := range v.records {
+		out = append(out, proto.CloneOf(record))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GetId() < out[j].GetId() })
+	return out, v.instance, v.sequence, v.state
+}
+
+// ResumeToken returns only a completed, source-qualified view suitable for replay.
+func (v *View) ResumeToken() (ResumeToken, error) {
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.snapshot || v.resync || v.records == nil || v.generation == "" {
+		return ResumeToken{}, ErrResync
+	}
+	return ResumeToken{InstanceID: v.instance, SourceGeneration: v.generation, Sequence: v.sequence}, nil
+}
+
+func (c *Client) Processes(ctx context.Context) (*v1.Batch, error) {
+	return c.Call(ctx, &v1.Request{Probe: "processes"})
+}
+func (c *Client) HostMetrics(ctx context.Context) (*v1.Batch, error) {
+	return c.Call(ctx, &v1.Request{Probe: "host.metrics"})
+}
+func (c *Client) Sockets(ctx context.Context) (*v1.Batch, error) {
+	return c.Call(ctx, &v1.Request{Probe: "network.sockets"})
+}

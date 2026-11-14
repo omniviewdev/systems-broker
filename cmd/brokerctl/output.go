@@ -1,0 +1,261 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"text/tabwriter"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+)
+
+const (
+	decimalBase        = 10
+	processIndentWidth = 2
+	processIndentation = "                                "
+	maxProcessDepth    = len(processIndentation) / processIndentWidth
+	tableTabWidth      = 4
+	tablePadding       = 2
+)
+
+func printBatch(w io.Writer, batch *v1.Batch, jsonOutput bool) error {
+	if batch == nil {
+		return errors.New("cannot print a nil batch")
+	}
+	if jsonOutput {
+		return printJSONBatch(w, batch)
+	}
+	if err := printEvent(w, batch); err != nil {
+		return err
+	}
+	if len(batch.GetRecords()) != 0 {
+		if err := printRecords(w, batch.GetRecords()); err != nil {
+			return err
+		}
+	}
+	if batch.GetMetadata().GetPartial() {
+		if _, err := fmt.Fprintf(
+			w,
+			"PARTIAL: %s\n",
+			strings.Join(batch.GetMetadata().GetLimitations(), "; "),
+		); err != nil {
+			return fmt.Errorf("write partial visibility: %w", err)
+		}
+	}
+	return nil
+}
+
+func printJSONBatch(w io.Writer, batch *v1.Batch) error {
+	data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(batch)
+	if err != nil {
+		return fmt.Errorf("encode batch JSON: %w", err)
+	}
+	data = append(data, '\n')
+	written, err := w.Write(data)
+	if err == nil && written != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return fmt.Errorf("write batch JSON: %w", err)
+	}
+	return nil
+}
+
+func printEvent(w io.Writer, batch *v1.Batch) error {
+	kind := batch.GetKind()
+	snapshot := kind == v1.EventKind_SNAPSHOT_START || kind == v1.EventKind_SNAPSHOT ||
+		kind == v1.EventKind_SNAPSHOT_END
+	if snapshot || (batch.GetSequence() == 0 && batch.GetLost() == 0) {
+		return nil
+	}
+	var err error
+	if batch.GetLost() != 0 {
+		_, err = fmt.Fprintf(w, "%s sequence=%d lost=%d\n", kind, batch.GetSequence(), batch.GetLost())
+	} else {
+		_, err = fmt.Fprintf(w, "%s sequence=%d\n", kind, batch.GetSequence())
+	}
+	if err != nil {
+		return fmt.Errorf("write batch event: %w", err)
+	}
+	return nil
+}
+
+func printRecords(w io.Writer, records []*v1.Record) error {
+	processes := indexProcesses(records)
+	if !slices.IsSortedFunc(records, compareRecords) {
+		records = slices.Clone(records)
+		slices.SortStableFunc(records, compareRecords)
+	}
+	table := tabwriter.NewWriter(w, 0, tableTabWidth, tablePadding, ' ', 0)
+	for _, record := range records {
+		if err := printRecord(table, record, processes); err != nil {
+			return err
+		}
+	}
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("flush record table: %w", err)
+	}
+	return nil
+}
+
+func indexProcesses(records []*v1.Record) map[uint32]*v1.Process {
+	var processes map[uint32]*v1.Process
+	for _, record := range records {
+		process := record.GetProcess()
+		if process == nil || process.GetRef() == nil {
+			continue
+		}
+		if processes == nil {
+			processes = make(map[uint32]*v1.Process)
+		}
+		processes[process.GetRef().GetPid()] = process
+	}
+	return processes
+}
+
+func compareRecords(first, second *v1.Record) int {
+	firstProcess, secondProcess := first.GetProcess(), second.GetProcess()
+	switch {
+	case firstProcess != nil && secondProcess != nil:
+		if order := cmp.Compare(firstProcess.GetRef().GetPid(), secondProcess.GetRef().GetPid()); order != 0 {
+			return order
+		}
+	case firstProcess != nil:
+		return -1
+	case secondProcess != nil:
+		return 1
+	}
+	return strings.Compare(first.GetId(), second.GetId())
+}
+
+func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Process) error {
+	if record == nil {
+		return errors.New("cannot print a nil record")
+	}
+	var err error
+	switch record.GetValue().(type) {
+	case *v1.Record_Process:
+		err = printProcess(w, record.GetProcess(), processes)
+	case *v1.Record_Host:
+		host := record.GetHost()
+		_, err = fmt.Fprintf(w, "%s\t%s/%s\t%s\t%d CPUs\t%d/%d B available memory\n",
+			host.GetHostname(), host.GetOs(), host.GetArch(), host.GetKernel(), host.GetLogicalCpus(),
+			host.GetMemoryAvailableBytes(), host.GetMemoryTotalBytes())
+	case *v1.Record_Socket:
+		err = printSocket(w, record.GetSocket())
+	case *v1.Record_Capability:
+		capability := record.GetCapability()
+		_, err = fmt.Fprintf(w, "%s\t%s\t%s\n", record.GetId(), capability.GetStatus(), capability.GetReason())
+	case *v1.Record_Service:
+		service := record.GetService()
+		_, err = fmt.Fprintf(w, "%s\t%s/%s\tPID=%d\t%s\n", service.GetName(), service.GetActiveState(),
+			service.GetSubState(), service.GetMainPid(), service.GetDescription())
+	case *v1.Record_Identity:
+		identity := record.GetIdentity()
+		_, err = fmt.Fprintf(w, "%s\t%s\tgroup=%s\t%s\n",
+			identity.GetName(), identity.GetUserId(), identity.GetGroupId(), identity.GetSource())
+	case *v1.Record_Interface:
+		networkInterface := record.GetInterface()
+		_, err = fmt.Fprintf(w, "%s\tup=%t\t%s\tRX=%d B\tTX=%d B\n", networkInterface.GetName(),
+			networkInterface.GetUp(), strings.Join(networkInterface.GetAddresses(), ","),
+			networkInterface.GetRxBytes(), networkInterface.GetTxBytes())
+	case *v1.Record_Route:
+		route := record.GetRoute()
+		_, err = fmt.Fprintf(w, "%s\tvia %s\tif=%d\ttable=%d\n", route.GetDestination(),
+			route.GetGateway(), route.GetInterfaceIndex(), route.GetTable())
+	case *v1.Record_Neighbor:
+		neighbor := record.GetNeighbor()
+		_, err = fmt.Fprintf(w, "%s\t%s\tif=%d\t%s\n", neighbor.GetAddress(),
+			neighbor.GetHardwareAddress(), neighbor.GetInterfaceIndex(), neighbor.GetState())
+	case *v1.Record_Filesystem:
+		filesystem := record.GetFilesystem()
+		_, err = fmt.Fprintf(w, "%s\t%s\t%s\t%d/%d B available\n", filesystem.GetMount(),
+			filesystem.GetDevice(), filesystem.GetType(), filesystem.GetAvailableBytes(), filesystem.GetTotalBytes())
+	case *v1.Record_Disk:
+		disk := record.GetDisk()
+		_, err = fmt.Fprintf(
+			w,
+			"%s\tread=%d B\twrite=%d B\n",
+			disk.GetName(),
+			disk.GetReadBytes(),
+			disk.GetWriteBytes(),
+		)
+	default:
+		err = printJSONRecord(w, record)
+	}
+	if err != nil {
+		return fmt.Errorf("write record %q: %w", record.GetId(), err)
+	}
+	return nil
+}
+
+func printProcess(w io.Writer, process *v1.Process, processes map[uint32]*v1.Process) error {
+	pid := "?"
+	if process.GetRef() != nil {
+		pid = strconv.FormatUint(uint64(process.GetRef().GetPid()), decimalBase)
+	}
+	indent := processIndentation[:processIndentWidth*processDepth(process, processes)]
+	_, err := fmt.Fprintf(w, "%s\t%d\t%s%s\t%s\t%d B RSS\t%d ns CPU\n", pid, process.GetParentPid(),
+		indent, process.GetName(), process.GetState(), process.GetRssBytes(),
+		process.GetCpuUserNs()+process.GetCpuSystemNs())
+	return err
+}
+
+func processDepth(process *v1.Process, processes map[uint32]*v1.Process) int {
+	var ancestors [maxProcessDepth + 1]uint32
+	ancestors[0] = process.GetRef().GetPid()
+	depth := 0
+	parent := process.GetParentPid()
+	for depth < maxProcessDepth && parent != 0 {
+		if slices.Contains(ancestors[:depth+1], parent) {
+			break
+		}
+		ancestor := processes[parent]
+		if ancestor == nil {
+			break
+		}
+		depth++
+		ancestors[depth] = parent
+		parent = ancestor.GetParentPid()
+	}
+	return depth
+}
+
+func printSocket(w io.Writer, socket *v1.Socket) error {
+	ownerText := "unknown"
+	if references := socket.GetOwners(); len(references) != 0 {
+		owners := make([]string, 0, len(references))
+		for _, owner := range references {
+			if owner != nil {
+				owners = append(owners, strconv.FormatUint(uint64(owner.GetPid()), decimalBase))
+			}
+		}
+		if len(owners) != 0 {
+			ownerText = strings.Join(owners, ",")
+		}
+	}
+	local := net.JoinHostPort(socket.GetLocalAddress(), strconv.FormatUint(uint64(socket.GetLocalPort()), decimalBase))
+	remote := net.JoinHostPort(
+		socket.GetRemoteAddress(),
+		strconv.FormatUint(uint64(socket.GetRemotePort()), decimalBase),
+	)
+	_, err := fmt.Fprintf(w, "%s/%s\t%s\t%s\t%s\towners=%s\n",
+		socket.GetProtocol(), socket.GetFamily(), local, remote, socket.GetState(), ownerText)
+	return err
+}
+
+func printJSONRecord(w io.Writer, record *v1.Record) error {
+	data, err := protojson.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("encode record JSON: %w", err)
+	}
+	_, err = fmt.Fprintf(w, "%s\n", data)
+	return err
+}

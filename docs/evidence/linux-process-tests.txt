@@ -1,0 +1,291 @@
+=== RUN   TestActionFixtureDefaultDeny
+=== PAUSE TestActionFixtureDefaultDeny
+=== RUN   TestActionSignalsAndCompleteReference
+=== PAUSE TestActionSignalsAndCompleteReference
+=== RUN   TestActionRejectsEveryStaleIdentityComponent
+=== PAUSE TestActionRejectsEveryStaleIdentityComponent
+=== RUN   TestActionPIDReuseAfterOpenAndDuringVerification
+=== PAUSE TestActionPIDReuseAfterOpenAndDuringVerification
+=== RUN   TestActionNativeFailuresNoFallback
+=== PAUSE TestActionNativeFailuresNoFallback
+=== RUN   TestActionValidationAndCancellation
+=== PAUSE TestActionValidationAndCancellation
+=== RUN   TestPidfdSignalChild
+=== PAUSE TestPidfdSignalChild
+=== RUN   TestNativePidfdSignal
+=== PAUSE TestNativePidfdSignal
+=== RUN   TestCollectBasicStableReference
+=== PAUSE TestCollectBasicStableReference
+=== RUN   TestCollectLazyEnrichmentAndImmutability
+=== PAUSE TestCollectLazyEnrichmentAndImmutability
+=== RUN   TestCollectFailuresArePartial
+=== PAUSE TestCollectFailuresArePartial
+=== RUN   TestCollectPermissionDeniedDeterministic
+=== PAUSE TestCollectPermissionDeniedDeterministic
+=== RUN   TestCollectExitAndPIDReuse
+=== PAUSE TestCollectExitAndPIDReuse
+=== RUN   TestCollectParentReuseRejected
+=== PAUSE TestCollectParentReuseRejected
+=== RUN   TestCollectCPUUsesMonotonicOneCoreDelta
+=== PAUSE TestCollectCPUUsesMonotonicOneCoreDelta
+=== RUN   TestCollectIdentityAndVisibilityFailures
+=== PAUSE TestCollectIdentityAndVisibilityFailures
+=== RUN   TestCollectFallbackMachineIDAndTraversal
+=== PAUSE TestCollectFallbackMachineIDAndTraversal
+=== RUN   TestCollectionCancellationAndByteBound
+=== PAUSE TestCollectionCancellationAndByteBound
+=== RUN   TestParseStatComm
+=== PAUSE TestParseStatComm
+=== RUN   TestParseStatMalformed
+=== PAUSE TestParseStatMalformed
+=== RUN   TestTickConversion
+=== PAUSE TestTickConversion
+=== RUN   TestCredentialsAndIO
+=== PAUSE TestCredentialsAndIO
+=== RUN   TestBootTimeAndNamespace
+=== PAUSE TestBootTimeAndNamespace
+=== RUN   TestProcessFieldSelection
+=== PAUSE TestProcessFieldSelection
+=== CONT  TestActionFixtureDefaultDeny
+=== CONT  TestCollectPermissionDeniedDeterministic
+=== RUN   TestCollectPermissionDeniedDeterministic/stat
+=== PAUSE TestCollectPermissionDeniedDeterministic/stat
+=== CONT  TestCollectionCancellationAndByteBound
+=== CONT  TestProcessFieldSelection
+--- PASS: TestProcessFieldSelection (0.00s)
+=== CONT  TestPidfdSignalChild
+--- PASS: TestPidfdSignalChild (0.00s)
+=== CONT  TestBootTimeAndNamespace
+--- PASS: TestBootTimeAndNamespace (0.00s)
+=== CONT  TestCredentialsAndIO
+=== CONT  TestActionNativeFailuresNoFallback
+=== RUN   TestActionNativeFailuresNoFallback/old-kernel
+=== PAUSE TestActionNativeFailuresNoFallback/old-kernel
+--- PASS: TestCredentialsAndIO (0.00s)
+=== CONT  TestParseStatComm
+=== RUN   TestParseStatComm/"worker"
+=== RUN   TestActionNativeFailuresNoFallback/permission
+=== CONT  TestCollectCPUUsesMonotonicOneCoreDelta
+=== CONT  TestParseStatMalformed
+--- PASS: TestParseStatMalformed (0.00s)
+=== CONT  TestActionSignalsAndCompleteReference
+=== RUN   TestActionSignalsAndCompleteReference/1
+=== PAUSE TestActionSignalsAndCompleteReference/1
+=== RUN   TestActionSignalsAndCompleteReference/9
+=== PAUSE TestActionSignalsAndCompleteReference/9
+=== RUN   TestActionSignalsAndCompleteReference/15
+=== CONT  TestCollectFallbackMachineIDAndTraversal
+=== CONT  TestCollectIdentityAndVisibilityFailures
+=== CONT  TestCollectExitAndPIDReuse
+=== RUN   TestCollectExitAndPIDReuse/reuse=false
+=== CONT  TestCollectBasicStableReference
+=== PAUSE TestCollectExitAndPIDReuse/reuse=false
+=== RUN   TestCollectExitAndPIDReuse/reuse=true
+=== PAUSE TestCollectExitAndPIDReuse/reuse=true
+=== CONT  TestActionRejectsEveryStaleIdentityComponent
+=== CONT  TestCollectFailuresArePartial
+=== CONT  TestCollectParentReuseRejected
+=== CONT  TestCollectLazyEnrichmentAndImmutability
+=== CONT  TestNativePidfdSignal
+=== RUN   TestCollectPermissionDeniedDeterministic/status
+=== CONT  TestActionPIDReuseAfterOpenAndDuringVerification
+=== CONT  TestTickConversion
+=== CONT  TestActionValidationAndCancellation
+=== PAUSE TestParseStatComm/"worker"
+=== PAUSE TestActionNativeFailuresNoFallback/permission
+=== PAUSE TestActionSignalsAndCompleteReference/15
+=== RUN   TestActionNativeFailuresNoFallback/exit
+=== RUN   TestActionSignalsAndCompleteReference/64
+=== RUN   TestActionRejectsEveryStaleIdentityComponent/host
+=== PAUSE TestActionNativeFailuresNoFallback/exit
+=== PAUSE TestCollectPermissionDeniedDeterministic/status
+=== RUN   TestCollectPermissionDeniedDeterministic/io
+=== PAUSE TestCollectPermissionDeniedDeterministic/io
+=== PAUSE TestActionRejectsEveryStaleIdentityComponent/host
+=== RUN   TestActionNativeFailuresNoFallback/fd-limit
+=== PAUSE TestActionNativeFailuresNoFallback/fd-limit
+=== RUN   TestActionRejectsEveryStaleIdentityComponent/boot
+=== RUN   TestActionPIDReuseAfterOpenAndDuringVerification/after-open
+=== RUN   TestActionNativeFailuresNoFallback/send-no_such_process
+=== CONT  TestCollectExitAndPIDReuse/reuse=true
+=== PAUSE TestActionRejectsEveryStaleIdentityComponent/boot
+=== PAUSE TestActionPIDReuseAfterOpenAndDuringVerification/after-open
+=== RUN   TestParseStatComm/"a_b"
+=== RUN   TestActionRejectsEveryStaleIdentityComponent/namespace
+=== RUN   TestActionPIDReuseAfterOpenAndDuringVerification/during-verification
+--- PASS: TestTickConversion (0.00s)
+=== PAUSE TestActionRejectsEveryStaleIdentityComponent/namespace
+=== CONT  TestCollectExitAndPIDReuse/reuse=false
+=== RUN   TestActionRejectsEveryStaleIdentityComponent/start
+=== PAUSE TestActionPIDReuseAfterOpenAndDuringVerification/during-verification
+=== RUN   TestCollectFailuresArePartial/missing_stat
+=== PAUSE TestActionSignalsAndCompleteReference/64
+=== PAUSE TestParseStatComm/"a_b"
+=== PAUSE TestActionRejectsEveryStaleIdentityComponent/start
+=== CONT  TestCollectPermissionDeniedDeterministic/io
+=== CONT  TestCollectPermissionDeniedDeterministic/stat
+=== NAME  TestNativePidfdSignal
+    action_linux_test.go:305: stable native identity unavailable: openat var/lib/dbus/machine-id: no such file or directory
+=== RUN   TestParseStatComm/"worker_(queue)"
+=== PAUSE TestActionNativeFailuresNoFallback/send-no_such_process
+=== RUN   TestActionNativeFailuresNoFallback/send-operation_not_permitted
+=== CONT  TestActionPIDReuseAfterOpenAndDuringVerification/during-verification
+--- SKIP: TestNativePidfdSignal (0.00s)
+=== PAUSE TestActionNativeFailuresNoFallback/send-operation_not_permitted
+=== PAUSE TestParseStatComm/"worker_(queue)"
+=== RUN   TestActionNativeFailuresNoFallback/send-function_not_implemented
+=== CONT  TestCollectPermissionDeniedDeterministic/status
+=== PAUSE TestActionNativeFailuresNoFallback/send-function_not_implemented
+=== PAUSE TestCollectFailuresArePartial/missing_stat
+=== RUN   TestParseStatComm/"a)_(b))("
+=== RUN   TestCollectFailuresArePartial/missing_status
+=== CONT  TestActionSignalsAndCompleteReference/15
+=== PAUSE TestParseStatComm/"a)_(b))("
+=== RUN   TestParseStatComm/")"
+=== PAUSE TestParseStatComm/")"
+=== PAUSE TestCollectFailuresArePartial/missing_status
+=== RUN   TestParseStatComm/"("
+=== PAUSE TestParseStatComm/"("
+=== RUN   TestParseStatComm/""
+=== PAUSE TestParseStatComm/""
+=== RUN   TestParseStatComm/"a\nb\tc"
+=== PAUSE TestParseStatComm/"a\nb\tc"
+=== CONT  TestActionSignalsAndCompleteReference/64
+=== RUN   TestCollectFailuresArePartial/missing_namespace
+=== PAUSE TestCollectFailuresArePartial/missing_namespace
+=== RUN   TestCollectFailuresArePartial/malformed_stat
+=== PAUSE TestCollectFailuresArePartial/malformed_stat
+=== RUN   TestCollectFailuresArePartial/malformed_credentials
+=== PAUSE TestCollectFailuresArePartial/malformed_credentials
+=== RUN   TestCollectFailuresArePartial/missing_executable
+=== PAUSE TestCollectFailuresArePartial/missing_executable
+=== RUN   TestCollectFailuresArePartial/malformed_io
+=== PAUSE TestCollectFailuresArePartial/malformed_io
+=== RUN   TestCollectFailuresArePartial/malformed_arguments
+=== PAUSE TestCollectFailuresArePartial/malformed_arguments
+=== RUN   TestCollectFailuresArePartial/oversized_arguments
+=== PAUSE TestCollectFailuresArePartial/oversized_arguments
+=== RUN   TestCollectFailuresArePartial/too_many_arguments
+=== PAUSE TestCollectFailuresArePartial/too_many_arguments
+=== RUN   TestCollectFailuresArePartial/malformed_cgroup
+=== PAUSE TestCollectFailuresArePartial/malformed_cgroup
+=== CONT  TestActionSignalsAndCompleteReference/9
+--- PASS: TestCollectionCancellationAndByteBound (0.01s)
+=== CONT  TestActionSignalsAndCompleteReference/1
+--- PASS: TestActionFixtureDefaultDeny (0.01s)
+=== CONT  TestActionPIDReuseAfterOpenAndDuringVerification/after-open
+=== CONT  TestActionRejectsEveryStaleIdentityComponent/boot
+--- PASS: TestCollectIdentityAndVisibilityFailures (0.01s)
+=== CONT  TestActionRejectsEveryStaleIdentityComponent/namespace
+--- PASS: TestCollectBasicStableReference (0.01s)
+--- PASS: TestCollectCPUUsesMonotonicOneCoreDelta (0.01s)
+=== CONT  TestActionRejectsEveryStaleIdentityComponent/host
+=== CONT  TestActionRejectsEveryStaleIdentityComponent/start
+--- PASS: TestCollectParentReuseRejected (0.01s)
+=== CONT  TestActionNativeFailuresNoFallback/permission
+=== CONT  TestActionNativeFailuresNoFallback/send-no_such_process
+=== CONT  TestActionNativeFailuresNoFallback/send-function_not_implemented
+--- PASS: TestActionValidationAndCancellation (0.01s)
+=== CONT  TestActionNativeFailuresNoFallback/send-operation_not_permitted
+=== CONT  TestActionNativeFailuresNoFallback/old-kernel
+--- PASS: TestCollectFallbackMachineIDAndTraversal (0.02s)
+=== CONT  TestActionNativeFailuresNoFallback/fd-limit
+=== CONT  TestActionNativeFailuresNoFallback/exit
+=== CONT  TestParseStatComm/"worker"
+=== CONT  TestParseStatComm/"a)_(b))("
+=== CONT  TestParseStatComm/"a\nb\tc"
+--- PASS: TestCollectPermissionDeniedDeterministic (0.00s)
+    --- PASS: TestCollectPermissionDeniedDeterministic/stat (0.01s)
+    --- PASS: TestCollectPermissionDeniedDeterministic/io (0.01s)
+    --- PASS: TestCollectPermissionDeniedDeterministic/status (0.01s)
+=== CONT  TestParseStatComm/""
+--- PASS: TestCollectExitAndPIDReuse (0.00s)
+    --- PASS: TestCollectExitAndPIDReuse/reuse=true (0.01s)
+    --- PASS: TestCollectExitAndPIDReuse/reuse=false (0.01s)
+=== CONT  TestParseStatComm/"worker_(queue)"
+=== CONT  TestParseStatComm/")"
+=== CONT  TestParseStatComm/"a_b"
+=== CONT  TestParseStatComm/"("
+=== CONT  TestCollectFailuresArePartial/malformed_cgroup
+=== CONT  TestCollectFailuresArePartial/missing_namespace
+--- PASS: TestParseStatComm (0.00s)
+    --- PASS: TestParseStatComm/"worker" (0.00s)
+    --- PASS: TestParseStatComm/"a)_(b))(" (0.00s)
+    --- PASS: TestParseStatComm/"a\nb\tc" (0.00s)
+    --- PASS: TestParseStatComm/"" (0.00s)
+    --- PASS: TestParseStatComm/")" (0.00s)
+    --- PASS: TestParseStatComm/"worker_(queue)" (0.00s)
+    --- PASS: TestParseStatComm/"(" (0.00s)
+    --- PASS: TestParseStatComm/"a_b" (0.00s)
+--- PASS: TestCollectLazyEnrichmentAndImmutability (0.02s)
+=== CONT  TestCollectFailuresArePartial/malformed_io
+=== CONT  TestCollectFailuresArePartial/missing_executable
+=== CONT  TestCollectFailuresArePartial/oversized_arguments
+=== CONT  TestCollectFailuresArePartial/too_many_arguments
+--- PASS: TestActionSignalsAndCompleteReference (0.00s)
+    --- PASS: TestActionSignalsAndCompleteReference/15 (0.01s)
+    --- PASS: TestActionSignalsAndCompleteReference/9 (0.02s)
+    --- PASS: TestActionSignalsAndCompleteReference/64 (0.02s)
+    --- PASS: TestActionSignalsAndCompleteReference/1 (0.01s)
+=== CONT  TestCollectFailuresArePartial/malformed_arguments
+--- PASS: TestActionPIDReuseAfterOpenAndDuringVerification (0.00s)
+    --- PASS: TestActionPIDReuseAfterOpenAndDuringVerification/during-verification (0.01s)
+    --- PASS: TestActionPIDReuseAfterOpenAndDuringVerification/after-open (0.01s)
+=== CONT  TestCollectFailuresArePartial/malformed_credentials
+=== CONT  TestCollectFailuresArePartial/malformed_stat
+=== CONT  TestCollectFailuresArePartial/missing_status
+=== CONT  TestCollectFailuresArePartial/missing_stat
+--- PASS: TestActionRejectsEveryStaleIdentityComponent (0.00s)
+    --- PASS: TestActionRejectsEveryStaleIdentityComponent/host (0.01s)
+    --- PASS: TestActionRejectsEveryStaleIdentityComponent/namespace (0.01s)
+    --- PASS: TestActionRejectsEveryStaleIdentityComponent/boot (0.01s)
+    --- PASS: TestActionRejectsEveryStaleIdentityComponent/start (0.01s)
+--- PASS: TestActionNativeFailuresNoFallback (0.00s)
+    --- PASS: TestActionNativeFailuresNoFallback/permission (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/exit (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/send-no_such_process (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/fd-limit (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/send-function_not_implemented (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/send-operation_not_permitted (0.01s)
+    --- PASS: TestActionNativeFailuresNoFallback/old-kernel (0.01s)
+--- PASS: TestCollectFailuresArePartial (0.00s)
+    --- PASS: TestCollectFailuresArePartial/missing_namespace (0.01s)
+    --- PASS: TestCollectFailuresArePartial/malformed_cgroup (0.01s)
+    --- PASS: TestCollectFailuresArePartial/malformed_io (0.01s)
+    --- PASS: TestCollectFailuresArePartial/missing_executable (0.01s)
+    --- PASS: TestCollectFailuresArePartial/malformed_credentials (0.01s)
+    --- PASS: TestCollectFailuresArePartial/too_many_arguments (0.01s)
+    --- PASS: TestCollectFailuresArePartial/malformed_stat (0.01s)
+    --- PASS: TestCollectFailuresArePartial/oversized_arguments (0.01s)
+    --- PASS: TestCollectFailuresArePartial/malformed_arguments (0.01s)
+    --- PASS: TestCollectFailuresArePartial/missing_status (0.01s)
+    --- PASS: TestCollectFailuresArePartial/missing_stat (0.01s)
+=== RUN   FuzzParseStat
+=== RUN   FuzzParseStat/seed#0
+=== RUN   FuzzParseStat/seed#1
+=== RUN   FuzzParseStat/seed#2
+=== RUN   FuzzParseStat/seed#3
+--- PASS: FuzzParseStat (0.00s)
+    --- PASS: FuzzParseStat/seed#0 (0.00s)
+    --- PASS: FuzzParseStat/seed#1 (0.00s)
+    --- PASS: FuzzParseStat/seed#2 (0.00s)
+    --- PASS: FuzzParseStat/seed#3 (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	1.042s
+goos: linux
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/platform/linuxprocess
+BenchmarkSequentialScan/16-18 	    5594	    217114 ns/op	   59284 B/op	     810 allocs/op
+BenchmarkSequentialScan/128-18         	     698	   1697264 ns/op	  321251 B/op	    6046 allocs/op
+BenchmarkSequentialScan/1024-18        	      69	  14861979 ns/op	 2443369 B/op	   49116 allocs/op
+BenchmarkParseStat-18                  	 2767166	       435.1 ns/op	 328.63 MB/s	      16 B/op	       1 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	5.118s
+fuzz: elapsed: 0s, gathering baseline coverage: 0/4 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 4/4 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 167055 (55675/sec), new interesting: 66 (total: 70)
+fuzz: elapsed: 6s, execs: 321556 (51485/sec), new interesting: 83 (total: 87)
+fuzz: elapsed: 9s, execs: 511380 (63235/sec), new interesting: 97 (total: 101)
+fuzz: elapsed: 10s, execs: 572345 (56707/sec), new interesting: 98 (total: 102)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	10.081s

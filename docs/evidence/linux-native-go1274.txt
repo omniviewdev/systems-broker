@@ -1,0 +1,31 @@
+Unable to find image 'golang:1.27.4-bookworm' locally
+1.27.4-bookworm: Pulling from library/golang
+4f4fb700ef54: Pulling fs layer
+df8af2c9772e: Pulling fs layer
+f59e747f549e: Pulling fs layer
+92caadca69c9: Pulling fs layer
+2570c62d304f: Pulling fs layer
+ad391fc274b7: Pulling fs layer
+e63c4e97faf6: Pulling fs layer
+df8af2c9772e: Already exists
+f59e747f549e: Already exists
+92caadca69c9: Already exists
+4f4fb700ef54: Already exists
+4f4fb700ef54: Pull complete
+e63c4e97faf6: Download complete
+1b1cf0faeb70: Download complete
+b98b2a13e48b: Download complete
+2570c62d304f: Download complete
+ad391fc274b7: Download complete
+ad391fc274b7: Pull complete
+e63c4e97faf6: Pull complete
+2570c62d304f: Pull complete
+Digest: sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+Status: Downloaded newer image for golang:1.27.4-bookworm
+go: downloading github.com/godbus/dbus/v5 v5.2.4
+go: downloading golang.org/x/sys v0.50.0
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	1.054s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork	1.026s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/host	1.010s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	1.175s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/services	1.007s

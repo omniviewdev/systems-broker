@@ -1,0 +1,426 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+func (r *Runtime) acquire(q *v1.Request, probe extension.Probe) (*group, error) {
+	nativeEvents := isEventSource(probe)
+	key, queryKey, request := canonicalSource(q, nativeEvents)
+	if key == "" {
+		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "invalid collection request")
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, extension.Status(v1.Code_CANCELLED, "runtime closed")
+	}
+	now := time.Now()
+	if existing := r.groups[key]; existing != nil {
+		if resumeRequest(q) && q.GetSourceGeneration() != existing.generation {
+			return nil, extension.Status(v1.Code_RESYNC_REQUIRED, "source generation changed; request fresh snapshot")
+		}
+		existing.refs++
+		existing.lastUsed = now
+		if !existing.eventSource && q.GetOperation() != v1.Operation_HISTORY {
+			r.refreshLocked(existing, now)
+		}
+
+		return existing, nil
+	}
+	if resumeRequest(q) {
+		return nil, extension.Status(v1.Code_RESYNC_REQUIRED, "source generation expired; request fresh snapshot")
+	}
+	if r.nextGeneration == ^uint64(0) {
+		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "source generation limit")
+	}
+	if len(r.groups) >= r.opts.MaxGroups && !r.evictIdleLocked() {
+		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "shared collector limit")
+	}
+	r.nextGeneration++
+
+	g := &group{
+		key:         key,
+		queryKey:    queryKey,
+		generation:  strconv.FormatUint(r.nextGeneration, decimalBase),
+		request:     request,
+		probe:       probe,
+		eventSource: nativeEvents,
+		journal:     history.New(r.opts.History),
+		ready:       make(chan struct{}),
+		subscribers: make(map[*subscriber]struct{}),
+		refs:        1,
+		next:        now,
+		lastUsed:    now,
+	}
+	r.groups[key] = g
+
+	return g, nil
+}
+
+func (r *Runtime) refreshLocked(g *group, now time.Time) {
+	if g.running && !g.stopping {
+		return
+	}
+	stale := g.latest == nil || g.latest.err != nil ||
+		now.Sub(time.Unix(0, g.latest.batch.GetCollectionEndUnixNano())) > r.opts.MinInterval
+	if !stale && !g.stopping {
+		return
+	}
+	select {
+	case <-g.ready:
+		g.ready = make(chan struct{})
+		g.readyOnce = sync.Once{}
+	default:
+	}
+	g.next = now
+}
+
+func (r *Runtime) evictIdleLocked() bool {
+	var oldest *group
+	for _, candidate := range r.groups {
+		if candidate.refs != 0 || candidate.running || len(candidate.subscribers) != 0 {
+			continue
+		}
+		if oldest == nil || candidate.lastUsed.Before(oldest.lastUsed) {
+			oldest = candidate
+		}
+	}
+	if oldest == nil {
+		return false
+	}
+	r.removeLocked(oldest)
+
+	return true
+}
+
+func (r *Runtime) release(g *group) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g.refs--
+	g.lastUsed = time.Now()
+	if g.refs == 0 && len(g.subscribers) == 0 && g.cancel != nil {
+		g.stopping = true
+		g.cancel()
+	}
+}
+
+func (r *Runtime) removeLocked(g *group) {
+	delete(r.groups, g.key)
+	if g.lastGood != nil {
+		r.snapshotBytes -= g.lastGood.bytes
+	}
+	g.journal.Close()
+}
+
+func (r *Runtime) schedule() {
+	defer r.wg.Done()
+	ticker := time.NewTicker(schedulerInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case now := <-ticker.C:
+			r.scheduleDue(now)
+		}
+	}
+}
+
+func (r *Runtime) scheduleDue(now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	for _, g := range r.groups {
+		if g.refs == 0 && len(g.subscribers) == 0 {
+			if !g.running && now.Sub(g.lastUsed) > idleGroupLifetime {
+				r.removeLocked(g)
+			}
+			continue
+		}
+		if g.eventSource || g.running || now.Before(g.next) {
+			continue
+		}
+		r.startCollectionLocked(g)
+	}
+}
+
+func (r *Runtime) startCollectionLocked(g *group) {
+	select {
+	case r.workers <- struct{}{}:
+		ctx, cancel := context.WithTimeout(r.ctx, r.opts.CollectionTimeout)
+		g.cancel = cancel
+		g.running = true
+		r.wg.Add(1)
+		go r.collect(ctx, cancel, g)
+	default:
+	}
+}
+
+func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *group) {
+	defer r.wg.Done()
+	defer func() { <-r.workers }()
+	defer cancel()
+
+	start := time.Now()
+	batch, err := g.probe.Collect(ctx, g.request)
+	r.collections.Add(1)
+	if elapsed := time.Since(start); elapsed > 0 {
+		r.duration.Add(uint64(elapsed))
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	current := &snapshot{err: err}
+	if err == nil {
+		current = r.prepareSnapshot(g, batch, start)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g.stopping || r.ctx.Err() != nil {
+		r.finishAbandonedLocked(g)
+		return
+	}
+	r.publishCollectionLocked(g, current)
+}
+
+func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time) *snapshot {
+	if original == nil {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "probe returned no snapshot")}
+	}
+	if len(original.GetRecords()) > maxSnapshotRecords {
+		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
+	}
+	batch := copyEnvelope(original)
+	batch.Metadata = proto.CloneOf(original.GetMetadata())
+	if batch.GetMetadata() == nil {
+		batch.Metadata = &v1.Metadata{Source: g.request.GetProbe()}
+	}
+	batch.Records = sortedRecords(original.GetRecords())
+	batch.InstanceId = r.instance
+	batch.SourceGeneration = g.generation
+	batch.CollectionStartUnixNano = start.UnixNano()
+	batch.CollectionEndUnixNano = time.Now().UnixNano()
+	batch.SourceType = pollingSource
+	if batch.GetMetadata().GetObservedUnixNano() == 0 {
+		batch.GetMetadata().ObservedUnixNano = batch.GetCollectionEndUnixNano()
+	}
+	if batch.GetMetadata().GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
+		batch.GetMetadata().Partial = true
+		batch.SyncState = v1.SyncState_PARTIAL
+	}
+
+	current := &snapshot{batch: batch, state: make(map[string]*v1.Record, len(batch.GetRecords()))}
+	current.err = indexSnapshot(current)
+
+	return current
+}
+
+func indexSnapshot(current *snapshot) error {
+	batch := current.batch
+	envelopeBytes := proto.Size(copyEnvelope(batch))
+	current.bytes = envelopeBytes
+	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {
+		return extension.Status(v1.Code_RESYNC_REQUIRED, "native snapshot reports a coverage gap")
+	}
+	for _, record := range batch.GetRecords() {
+		id := record.GetId()
+		if id == "" || !validText(id, maxIdentityBytes) {
+			return extension.Status(v1.Code_INTERNAL, "probe returned invalid identity")
+		}
+		if _, duplicate := current.state[id]; duplicate {
+			return extension.Status(v1.Code_INTERNAL, "probe returned duplicate identity")
+		}
+		wireBytes := recordWireSize(record)
+		current.maxRecordWireBytes = max(current.maxRecordWireBytes, wireBytes)
+		current.bytes += wireBytes
+		current.state[id] = record
+	}
+
+	return checkSnapshotBudget(current, envelopeBytes)
+}
+
+func checkSnapshotBudget(current *snapshot, envelopeBytes int) error {
+	if current.bytes > maxNativeSnapshotBytes || len(current.state) > maxSnapshotRecords {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")
+	}
+	if envelopeBytes+maxRecordFrameReserve+current.maxRecordWireBytes > maxBatchBytes {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "single resource or metadata exceeds frame budget")
+	}
+
+	return nil
+}
+
+func retainPartial(current, previous *snapshot) error {
+	if previous == nil || !current.batch.GetMetadata().GetPartial() ||
+		current.batch.GetMetadata().GetEnumerationComplete() {
+		return nil
+	}
+	originalEnvelopeBytes := proto.Size(copyEnvelope(current.batch))
+	retained := false
+	for id, record := range previous.state {
+		if _, present := current.state[id]; present {
+			continue
+		}
+		if !retained {
+			// The probe owns its slice, including any unused capacity.
+			current.batch.Records = slices.Clone(current.batch.GetRecords())
+			retained = true
+		}
+		wireBytes := recordWireSize(record)
+		current.bytes += wireBytes
+		current.maxRecordWireBytes = max(current.maxRecordWireBytes, wireBytes)
+		current.state[id] = record
+		current.batch.Records = append(current.batch.GetRecords(), record)
+	}
+	if retained {
+		current.batch.GetMetadata().Limitations = append(
+			current.batch.GetMetadata().GetLimitations(),
+			"Unseen previous records retained while native coverage is partial",
+		)
+		slices.SortFunc(current.batch.GetRecords(), compareRecordIDs)
+	}
+	envelopeBytes := proto.Size(copyEnvelope(current.batch))
+	current.bytes += envelopeBytes - originalEnvelopeBytes
+
+	return checkSnapshotBudget(current, envelopeBytes)
+}
+
+func (r *Runtime) publishCollectionLocked(g *group, current *snapshot) {
+	previousBytes := 0
+	if g.lastGood != nil {
+		previousBytes = g.lastGood.bytes
+	}
+	if current.err == nil {
+		current.err = retainPartial(current, g.lastGood)
+	}
+	if current.err == nil && current.bytes > r.opts.MaxSnapshotBytes-(r.snapshotBytes-previousBytes) {
+		current.err = extension.Status(v1.Code_RESOURCE_EXHAUSTED, "connection snapshot budget")
+	}
+	if current.err == nil {
+		current.err = appendSnapshot(g, current)
+	}
+	if current.err == nil {
+		r.snapshotBytes += current.bytes - previousBytes
+		g.lastGood = current
+	} else {
+		r.failures.Add(1)
+		current.batch = nil
+		current.state = nil
+		current.bytes = 0
+	}
+	r.updateHealthLocked(g.request.GetProbe(), current.err)
+	g.latest = current
+	g.running = false
+	g.cancel = nil
+	g.lastUsed = time.Now()
+	g.next = g.lastUsed.Add(r.notifyPollingLocked(g, current, g.lastUsed))
+	g.readyOnce.Do(func() { close(g.ready) })
+}
+
+func appendSnapshot(g *group, current *snapshot) error {
+	var previous map[string]*v1.Record
+	if g.lastGood != nil {
+		previous = g.lastGood.state
+	}
+	deltas := diff(previous, current.state, current.batch)
+	if len(deltas) == 0 && g.lastGood != nil && coverageChanged(g.lastGood.batch, current.batch) {
+		update := copyEnvelope(current.batch)
+		update.Kind = v1.EventKind_UPDATE
+		deltas = []*v1.Batch{update}
+	}
+	for _, delta := range deltas {
+		stored, err := g.journal.Append(delta)
+		if err != nil {
+			return extension.Status(v1.Code_RESYNC_REQUIRED, "history capacity exceeded; fresh snapshot required")
+		}
+		current.sequence = stored.GetSequence()
+	}
+	if len(deltas) == 0 {
+		_, current.sequence, _ = g.journal.Bounds()
+	}
+
+	return nil
+}
+
+func coverageChanged(previous, current *v1.Batch) bool {
+	before, after := previous.GetMetadata(), current.GetMetadata()
+
+	return previous.GetSyncState() != current.GetSyncState() ||
+		before.GetPartial() != after.GetPartial() ||
+		before.GetEnumerationComplete() != after.GetEnumerationComplete() ||
+		hasEnumerationComplete(before) != hasEnumerationComplete(after) ||
+		!slices.Equal(before.GetLimitations(), after.GetLimitations())
+}
+
+func hasEnumerationComplete(metadata *v1.Metadata) bool {
+	return metadata != nil && metadata.EnumerationComplete != nil
+}
+
+func (r *Runtime) finishAbandonedLocked(g *group) {
+	g.running = false
+	g.stopping = false
+	g.cancel = nil
+	g.lastUsed = time.Now()
+	g.next = g.lastUsed
+	if g.refs == 0 {
+		g.readyOnce.Do(func() { close(g.ready) })
+	}
+	// A caller that joined during cancellation keeps waiting for a fresh run.
+}
+
+func (r *Runtime) updateHealthLocked(id string, err error) {
+	switch {
+	case err == nil:
+		delete(r.health, id)
+	case !errors.Is(err, context.Canceled):
+		r.health[id] = SafeError(err)
+	}
+}
+
+func (r *Runtime) notifyPollingLocked(g *group, current *snapshot, now time.Time) time.Duration {
+	if len(g.subscribers) == 0 {
+		return r.opts.MinInterval
+	}
+	var interval time.Duration
+	for sub := range g.subscribers {
+		if interval == 0 || sub.interval < interval {
+			interval = sub.interval
+		}
+		if current.err == nil && now.Before(sub.next) {
+			continue
+		}
+		if r.enqueueLocked(sub, current) {
+			sub.next = now.Add(sub.interval)
+		}
+	}
+
+	return interval
+}
+
+func (r *Runtime) enqueueLocked(sub *subscriber, update *snapshot) bool {
+	select {
+	case sub.updates <- update:
+		return true
+	default:
+		r.pressure.Add(1)
+		sub.once.Do(func() { close(sub.failed) })
+
+		return false
+	}
+}

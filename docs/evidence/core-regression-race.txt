@@ -1,0 +1,6 @@
+# github.com/omniviewdev/systems-broker/cmd/brokerctl [github.com/omniviewdev/systems-broker/cmd/brokerctl.test]
+cmd/brokerctl/output_test.go:76:31: invalid operation: pid <= maxProcessDepth + 2 (mismatched types uint32 and int)
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	1.777s
+ok  	github.com/omniviewdev/systems-broker/pkg/client	2.288s
+FAIL	github.com/omniviewdev/systems-broker/cmd/brokerctl [build failed]
+FAIL
