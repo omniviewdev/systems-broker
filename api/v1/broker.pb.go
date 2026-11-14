@@ -4,6 +4,8 @@
 // 	protoc        v6.33.0
 // source: api/proto/broker/v1/broker.proto
 
+// Package broker.v1 defines telemetry payloads for the broker's framed transport.
+
 package v1
 
 import (
@@ -21,24 +23,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Code classifies failures independently of native operating-system error text.
+// Existing names and numbers are part of the v1 generated and JSON APIs.
 type Code int32
 
 const (
-	Code_OK                   Code = 0
-	Code_INVALID_ARGUMENT     Code = 1
-	Code_UNSUPPORTED          Code = 2
-	Code_PERMISSION_DENIED    Code = 3
-	Code_POLICY_DENIED        Code = 4
-	Code_NOT_FOUND            Code = 5
-	Code_RESOURCE_GONE        Code = 6
-	Code_STALE_IDENTITY       Code = 7
-	Code_RESOURCE_EXHAUSTED   Code = 8
-	Code_DEADLINE_EXCEEDED    Code = 9
-	Code_CANCELLED            Code = 10
-	Code_INTERNAL             Code = 11
-	Code_TRANSPORT            Code = 12
-	Code_DATA_GAP             Code = 13
-	Code_RESYNC_REQUIRED      Code = 14
+	// OK means the operation succeeded; zero is intentionally not unspecified.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+	Code_OK Code = 0
+	// INVALID_ARGUMENT means a request failed validation.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_INVALID_ARGUMENT Code = 1
+	// UNSUPPORTED means the requested operation or facility is unavailable.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_UNSUPPORTED Code = 2
+	// PERMISSION_DENIED means native permissions prevented access.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_PERMISSION_DENIED Code = 3
+	// POLICY_DENIED means broker policy prohibited the operation.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_POLICY_DENIED Code = 4
+	// NOT_FOUND means no matching resource was found.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_NOT_FOUND Code = 5
+	// RESOURCE_GONE means a previously identified resource disappeared.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_RESOURCE_GONE Code = 6
+	// STALE_IDENTITY means an identity no longer matches the native resource.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_STALE_IDENTITY Code = 7
+	// RESOURCE_EXHAUSTED means a bounded resource limit was reached.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_RESOURCE_EXHAUSTED Code = 8
+	// DEADLINE_EXCEEDED means the operation exceeded its deadline.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_DEADLINE_EXCEEDED Code = 9
+	// CANCELLED means the caller or session cancelled the operation.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_CANCELLED Code = 10
+	// INTERNAL means an internal operation failed.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_INTERNAL Code = 11
+	// TRANSPORT means the connection or framing failed.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_TRANSPORT Code = 12
+	// DATA_GAP means some events could not be delivered.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_DATA_GAP Code = 13
+	// RESYNC_REQUIRED means retained state cannot support continuous replay.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Code_RESYNC_REQUIRED Code = 14
+	// INCOMPATIBLE_VERSION means the peers share no supported wire version.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
 	Code_INCOMPATIBLE_VERSION Code = 15
 )
 
@@ -109,13 +146,26 @@ func (Code) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{0}
 }
 
+// Operation selects a probe action; LIST is the intentional proto3 default.
+// Existing labels are fixed v1 generated and JSON API names.
 type Operation int32
 
 const (
-	Operation_LIST    Operation = 0
-	Operation_GET     Operation = 1
-	Operation_WATCH   Operation = 2
+	// LIST reads a bounded page of resources.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+	Operation_LIST Operation = 0
+	// GET reads one stable resource identity.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Operation_GET Operation = 1
+	// WATCH subscribes to snapshots or native events.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	Operation_WATCH Operation = 2
+	// EXECUTE requests a typed action subject to server policy and native permissions.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
 	Operation_EXECUTE Operation = 3
+	// HISTORY reads retained batches without starting native collection.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
 	Operation_HISTORY Operation = 4
 )
 
@@ -164,18 +214,39 @@ func (Operation) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{1}
 }
 
+// CapabilityStatus reports availability without treating zero as unspecified.
+// Existing labels are fixed v1 generated and JSON API names.
 type CapabilityStatus int32
 
 const (
-	CapabilityStatus_AVAILABLE             CapabilityStatus = 0
-	CapabilityStatus_UNSUPPORTED_OS        CapabilityStatus = 1
-	CapabilityStatus_UNSUPPORTED_KERNEL    CapabilityStatus = 2
+	// AVAILABLE means the capability is available under current policy and visibility.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+	CapabilityStatus_AVAILABLE CapabilityStatus = 0
+	// UNSUPPORTED_OS means the operating system lacks this backend.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_UNSUPPORTED_OS CapabilityStatus = 1
+	// UNSUPPORTED_KERNEL means the native kernel lacks a required facility.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_UNSUPPORTED_KERNEL CapabilityStatus = 2
+	// CAP_PERMISSION_DENIED means current native permissions are insufficient.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
 	CapabilityStatus_CAP_PERMISSION_DENIED CapabilityStatus = 3
-	CapabilityStatus_CAP_POLICY_DENIED     CapabilityStatus = 4
-	CapabilityStatus_DISABLED              CapabilityStatus = 5
-	CapabilityStatus_RESOURCE_LIMIT        CapabilityStatus = 6
-	CapabilityStatus_DEGRADED              CapabilityStatus = 7
-	CapabilityStatus_FAILED                CapabilityStatus = 8
+	// CAP_POLICY_DENIED means server policy denies the capability.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_CAP_POLICY_DENIED CapabilityStatus = 4
+	// DISABLED means the capability is not enabled.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_DISABLED CapabilityStatus = 5
+	// RESOURCE_LIMIT means a bounded native or broker resource prevented availability.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_RESOURCE_LIMIT CapabilityStatus = 6
+	// DEGRADED means only partial operation or visibility is available.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_DEGRADED CapabilityStatus = 7
+	// FAILED means the capability's operation failed.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	CapabilityStatus_FAILED CapabilityStatus = 8
 )
 
 // Enum value maps for CapabilityStatus.
@@ -231,18 +302,39 @@ func (CapabilityStatus) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{2}
 }
 
+// EventKind distinguishes snapshot boundaries, deltas, and stream control observations.
+// Existing labels, including the zero-valued boundary, are fixed v1 API names.
 type EventKind int32
 
 const (
+	// SNAPSHOT_START begins an immutable replacement view; zero retains this v1 meaning.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
 	EventKind_SNAPSHOT_START EventKind = 0
-	EventKind_SNAPSHOT       EventKind = 1
-	EventKind_SNAPSHOT_END   EventKind = 2
-	EventKind_CREATE         EventKind = 3
-	EventKind_UPDATE         EventKind = 4
-	EventKind_DELETE         EventKind = 5
-	EventKind_RESET          EventKind = 6
-	EventKind_GAP            EventKind = 7
-	EventKind_PROGRESS       EventKind = 8
+	// SNAPSHOT carries a bounded chunk of the replacement view.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_SNAPSHOT EventKind = 1
+	// SNAPSHOT_END commits the matching instance-and-sequence replacement view.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_SNAPSHOT_END EventKind = 2
+	// CREATE introduces an observed resource.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_CREATE EventKind = 3
+	// UPDATE replaces an observed resource's full payload.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_UPDATE EventKind = 4
+	// DELETE removes a resource identified by Record.id.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_DELETE EventKind = 5
+	// RESET marks a reset of stream state.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_RESET EventKind = 6
+	// GAP reports an observation or delivery discontinuity.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_GAP EventKind = 7
+	// PROGRESS advances stream progress without implying a complete snapshot.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	EventKind_PROGRESS EventKind = 8
 )
 
 // Enum value maps for EventKind.
@@ -298,12 +390,23 @@ func (EventKind) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{3}
 }
 
+// SyncState describes stream continuity separately from field-level availability.
+// Existing labels are fixed v1 generated and JSON API names.
 type SyncState int32
 
 const (
-	SyncState_SYNCHRONIZED         SyncState = 0
-	SyncState_PARTIAL              SyncState = 1
-	SyncState_GAP_DETECTED         SyncState = 2
+	// SYNCHRONIZED is the intentional zero-valued normal continuity state.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	// buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+	SyncState_SYNCHRONIZED SyncState = 0
+	// PARTIAL marks incomplete collection visibility.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	SyncState_PARTIAL SyncState = 1
+	// GAP_DETECTED marks known event loss.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
+	SyncState_GAP_DETECTED SyncState = 2
+	// SYNC_RESYNC_REQUIRED means the consumer must obtain a fresh baseline.
+	// buf:lint:ignore ENUM_VALUE_PREFIX
 	SyncState_SYNC_RESYNC_REQUIRED SyncState = 3
 )
 
@@ -350,10 +453,13 @@ func (SyncState) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{4}
 }
 
+// Error carries a stable error code and a human-readable explanation.
 type Error struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Code          Code                   `protobuf:"varint,1,opt,name=code,proto3,enum=broker.v1.Code" json:"code,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// code is the machine-readable failure classification.
+	Code Code `protobuf:"varint,1,opt,name=code,proto3,enum=broker.v1.Code" json:"code,omitempty"`
+	// message describes the failure without exposing secrets.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -402,13 +508,19 @@ func (x *Error) GetMessage() string {
 	return ""
 }
 
+// Hello advertises the client's supported wire versions and receive limits.
 type Hello struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	MinVersion     uint32                 `protobuf:"varint,1,opt,name=min_version,json=minVersion,proto3" json:"min_version,omitempty"`
-	MaxVersion     uint32                 `protobuf:"varint,2,opt,name=max_version,json=maxVersion,proto3" json:"max_version,omitempty"`
-	MaxFrame       uint32                 `protobuf:"varint,3,opt,name=max_frame,json=maxFrame,proto3" json:"max_frame,omitempty"`
-	InitialWindow  uint64                 `protobuf:"varint,4,opt,name=initial_window,json=initialWindow,proto3" json:"initial_window,omitempty"`
-	Implementation string                 `protobuf:"bytes,5,opt,name=implementation,proto3" json:"implementation,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// min_version is the oldest acceptable wire version, inclusive.
+	MinVersion uint32 `protobuf:"varint,1,opt,name=min_version,json=minVersion,proto3" json:"min_version,omitempty"`
+	// max_version is the newest acceptable wire version, inclusive.
+	MaxVersion uint32 `protobuf:"varint,2,opt,name=max_version,json=maxVersion,proto3" json:"max_version,omitempty"`
+	// max_frame bounds bytes after the length prefix, including the six-byte header.
+	MaxFrame uint32 `protobuf:"varint,3,opt,name=max_frame,json=maxFrame,proto3" json:"max_frame,omitempty"`
+	// initial_window is initial receive credit per response stream, in payload bytes.
+	InitialWindow uint64 `protobuf:"varint,4,opt,name=initial_window,json=initialWindow,proto3" json:"initial_window,omitempty"`
+	// implementation identifies client software, not its host or session.
+	Implementation string `protobuf:"bytes,5,opt,name=implementation,proto3" json:"implementation,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -478,13 +590,19 @@ func (x *Hello) GetImplementation() string {
 	return ""
 }
 
+// Welcome selects connection limits no greater than either peer advertised.
 type Welcome struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Version        uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
-	MaxFrame       uint32                 `protobuf:"varint,2,opt,name=max_frame,json=maxFrame,proto3" json:"max_frame,omitempty"`
-	InitialWindow  uint64                 `protobuf:"varint,3,opt,name=initial_window,json=initialWindow,proto3" json:"initial_window,omitempty"`
-	InstanceId     string                 `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Implementation string                 `protobuf:"bytes,5,opt,name=implementation,proto3" json:"implementation,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// version is the negotiated wire version, separate from the API package version.
+	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// max_frame bounds bytes after the length prefix, including the six-byte header.
+	MaxFrame uint32 `protobuf:"varint,2,opt,name=max_frame,json=maxFrame,proto3" json:"max_frame,omitempty"`
+	// initial_window is negotiated receive credit per response stream, in bytes.
+	InitialWindow uint64 `protobuf:"varint,3,opt,name=initial_window,json=initialWindow,proto3" json:"initial_window,omitempty"`
+	// instance_id identifies the broker runtime; it changes when the runtime restarts.
+	InstanceId string `protobuf:"bytes,4,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// implementation identifies server software.
+	Implementation string `protobuf:"bytes,5,opt,name=implementation,proto3" json:"implementation,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -554,22 +672,37 @@ func (x *Welcome) GetImplementation() string {
 	return ""
 }
 
+// Request selects a probe and bounds collection, paging, replay, or execution.
 type Request struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Probe         string                 `protobuf:"bytes,1,opt,name=probe,proto3" json:"probe,omitempty"`
-	Operation     Operation              `protobuf:"varint,2,opt,name=operation,proto3,enum=broker.v1.Operation" json:"operation,omitempty"`
-	Id            string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
-	Limit         uint32                 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
-	Cursor        string                 `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	IntervalMs    uint32                 `protobuf:"varint,6,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
-	AfterSequence uint64                 `protobuf:"varint,7,opt,name=after_sequence,json=afterSequence,proto3" json:"after_sequence,omitempty"`
-	InstanceId    string                 `protobuf:"bytes,8,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Fields        []string               `protobuf:"bytes,9,rep,name=fields,proto3" json:"fields,omitempty"`
-	Filter        *Filter                `protobuf:"bytes,10,opt,name=filter,proto3" json:"filter,omitempty"`
-	Action        *Action                `protobuf:"bytes,11,opt,name=action,proto3" json:"action,omitempty"`
-	TimeoutMs     uint32                 `protobuf:"varint,12,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// probe is the descriptor ID of the requested probe.
+	Probe string `protobuf:"bytes,1,opt,name=probe,proto3" json:"probe,omitempty"`
+	// operation selects the operation; omitted values mean LIST.
+	Operation Operation `protobuf:"varint,2,opt,name=operation,proto3,enum=broker.v1.Operation" json:"operation,omitempty"`
+	// id is the opaque stable resource ID used by GET.
+	Id string `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`
+	// limit bounds a page's record count; zero selects the server default.
+	Limit uint32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	// cursor is an opaque query-scoped continuation, not a reserved snapshot.
+	Cursor string `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	// interval_ms is the requested watch sampling interval in milliseconds.
+	IntervalMs uint32 `protobuf:"varint,6,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
+	// after_sequence requests replay strictly after this stream-local sequence.
+	AfterSequence uint64 `protobuf:"varint,7,opt,name=after_sequence,json=afterSequence,proto3" json:"after_sequence,omitempty"`
+	// instance_id binds resume and history requests to one broker runtime.
+	InstanceId string `protobuf:"bytes,8,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// fields explicitly selects optional enrichment; it never enables environment collection.
+	Fields []string `protobuf:"bytes,9,rep,name=fields,proto3" json:"fields,omitempty"`
+	// filter narrows collection; presence is part of collection-sharing identity.
+	Filter *Filter `protobuf:"bytes,10,opt,name=filter,proto3" json:"filter,omitempty"`
+	// action contains a typed operation, never an arbitrary command.
+	Action *Action `protobuf:"bytes,11,opt,name=action,proto3" json:"action,omitempty"`
+	// timeout_ms bounds the request in milliseconds; server deadlines still apply.
+	TimeoutMs uint32 `protobuf:"varint,12,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	// source_generation binds replay to one lifetime of a shared source, including eviction.
+	SourceGeneration string `protobuf:"bytes,14,opt,name=source_generation,json=sourceGeneration,proto3" json:"source_generation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -686,14 +819,28 @@ func (x *Request) GetTimeoutMs() uint32 {
 	return 0
 }
 
+func (x *Request) GetSourceGeneration() string {
+	if x != nil {
+		return x.SourceGeneration
+	}
+	return ""
+}
+
+// Filter contains probe-specific selectors, validated before native collection.
 type Filter struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Pid           uint32                 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
-	Port          uint32                 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
-	Protocol      string                 `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	Address       string                 `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
-	State         string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
-	Namespace     string                 `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// pid selects a process ID; zero means no PID selector.
+	Pid uint32 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	// port selects a transport port in the range 1 through 65535; zero is unfiltered.
+	Port uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
+	// protocol selects a native transport protocol.
+	Protocol string `protobuf:"bytes,3,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// address selects an address interpreted by the selected probe.
+	Address string `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
+	// state selects a native resource state.
+	State string `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	// namespace selects a collector-visible namespace identity.
+	Namespace     string `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -770,10 +917,13 @@ func (x *Filter) GetNamespace() string {
 	return ""
 }
 
+// Action requests process control using a complete stable identity.
 type Action struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Process       *ProcessRef            `protobuf:"bytes,1,opt,name=process,proto3" json:"process,omitempty"`
-	Signal        int32                  `protobuf:"varint,2,opt,name=signal,proto3" json:"signal,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// process must still match the native process when the action executes.
+	Process *ProcessRef `protobuf:"bytes,1,opt,name=process,proto3" json:"process,omitempty"`
+	// signal is a native signal or supported platform-specific termination request.
+	Signal        int32 `protobuf:"varint,2,opt,name=signal,proto3" json:"signal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -822,17 +972,28 @@ func (x *Action) GetSignal() int32 {
 	return 0
 }
 
+// Metadata describes collection provenance and visibility, not global atomicity.
 type Metadata struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	HostId           string                 `protobuf:"bytes,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
-	BootId           string                 `protobuf:"bytes,2,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
-	Namespace        string                 `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ObservedUnixNano int64                  `protobuf:"varint,4,opt,name=observed_unix_nano,json=observedUnixNano,proto3" json:"observed_unix_nano,omitempty"`
-	Source           string                 `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
-	Partial          bool                   `protobuf:"varint,6,opt,name=partial,proto3" json:"partial,omitempty"`
-	Limitations      []string               `protobuf:"bytes,7,rep,name=limitations,proto3" json:"limitations,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// host_id identifies the observed machine, independently of a broker instance.
+	HostId string `protobuf:"bytes,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
+	// boot_id identifies the operating-system boot.
+	BootId string `protobuf:"bytes,2,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
+	// namespace identifies the native namespace relevant to this collection.
+	Namespace string `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// observed_unix_nano is observation wall-clock time in Unix nanoseconds.
+	ObservedUnixNano int64 `protobuf:"varint,4,opt,name=observed_unix_nano,json=observedUnixNano,proto3" json:"observed_unix_nano,omitempty"`
+	// source identifies the native facility or collector.
+	Source string `protobuf:"bytes,5,opt,name=source,proto3" json:"source,omitempty"`
+	// partial reports incomplete fields or visibility; inspect limitations for details.
+	Partial bool `protobuf:"varint,6,opt,name=partial,proto3" json:"partial,omitempty"`
+	// limitations describes unavailable data, coverage bounds, and sampling caveats.
+	Limitations []string `protobuf:"bytes,7,rep,name=limitations,proto3" json:"limitations,omitempty"`
+	// enumeration_complete explicitly proves whether resource enumeration finished.
+	// Absence is unknown, not true. Partial scans without true cannot confirm removals.
+	EnumerationComplete *bool `protobuf:"varint,8,opt,name=enumeration_complete,json=enumerationComplete,proto3,oneof" json:"enumeration_complete,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *Metadata) Reset() {
@@ -914,13 +1075,26 @@ func (x *Metadata) GetLimitations() []string {
 	return nil
 }
 
+func (x *Metadata) GetEnumerationComplete() bool {
+	if x != nil && x.EnumerationComplete != nil {
+		return *x.EnumerationComplete
+	}
+	return false
+}
+
+// ProcessRef identifies one process lifetime; a PID alone is not a safe identity.
 type ProcessRef struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	HostId        string                 `protobuf:"bytes,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
-	BootId        string                 `protobuf:"bytes,2,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
-	Namespace     string                 `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Pid           uint32                 `protobuf:"varint,4,opt,name=pid,proto3" json:"pid,omitempty"`
-	StartToken    uint64                 `protobuf:"varint,5,opt,name=start_token,json=startToken,proto3" json:"start_token,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// host_id scopes the identity to one machine.
+	HostId string `protobuf:"bytes,1,opt,name=host_id,json=hostId,proto3" json:"host_id,omitempty"`
+	// boot_id prevents matching a PID from another operating-system boot.
+	BootId string `protobuf:"bytes,2,opt,name=boot_id,json=bootId,proto3" json:"boot_id,omitempty"`
+	// namespace scopes the PID to its native process namespace.
+	Namespace string `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// pid is the native process ID.
+	Pid uint32 `protobuf:"varint,4,opt,name=pid,proto3" json:"pid,omitempty"`
+	// start_token is the opaque native creation token, not a portable timestamp.
+	StartToken    uint64 `protobuf:"varint,5,opt,name=start_token,json=startToken,proto3" json:"start_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -990,27 +1164,48 @@ func (x *ProcessRef) GetStartToken() uint64 {
 	return 0
 }
 
+// Process describes one observed process lifetime and cumulative resource counters.
 type Process struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ref           *ProcessRef            `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
-	ParentPid     uint32                 `protobuf:"varint,2,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
-	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	Executable    *string                `protobuf:"bytes,5,opt,name=executable,proto3,oneof" json:"executable,omitempty"`
-	Arguments     []string               `protobuf:"bytes,6,rep,name=arguments,proto3" json:"arguments,omitempty"`
-	UserId        string                 `protobuf:"bytes,7,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	GroupId       string                 `protobuf:"bytes,8,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	CpuUserNs     uint64                 `protobuf:"varint,9,opt,name=cpu_user_ns,json=cpuUserNs,proto3" json:"cpu_user_ns,omitempty"`
-	CpuSystemNs   uint64                 `protobuf:"varint,10,opt,name=cpu_system_ns,json=cpuSystemNs,proto3" json:"cpu_system_ns,omitempty"`
-	RssBytes      uint64                 `protobuf:"varint,11,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
-	VirtualBytes  uint64                 `protobuf:"varint,12,opt,name=virtual_bytes,json=virtualBytes,proto3" json:"virtual_bytes,omitempty"`
-	Threads       uint32                 `protobuf:"varint,13,opt,name=threads,proto3" json:"threads,omitempty"`
-	ReadBytes     *uint64                `protobuf:"varint,14,opt,name=read_bytes,json=readBytes,proto3,oneof" json:"read_bytes,omitempty"`
-	WriteBytes    *uint64                `protobuf:"varint,15,opt,name=write_bytes,json=writeBytes,proto3,oneof" json:"write_bytes,omitempty"`
-	Cgroup        string                 `protobuf:"bytes,16,opt,name=cgroup,proto3" json:"cgroup,omitempty"`
-	CpuCores      *float64               `protobuf:"fixed64,17,opt,name=cpu_cores,json=cpuCores,proto3,oneof" json:"cpu_cores,omitempty"`
-	StartUnixNano int64                  `protobuf:"varint,18,opt,name=start_unix_nano,json=startUnixNano,proto3" json:"start_unix_nano,omitempty"`
-	Parent        *ProcessRef            `protobuf:"bytes,19,opt,name=parent,proto3" json:"parent,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ref is the stable lifetime identity.
+	Ref *ProcessRef `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// parent_pid is the observed parent PID, not proof of a stable parent identity.
+	ParentPid uint32 `protobuf:"varint,2,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
+	// name is the native short process name.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// state is the native process-state label.
+	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	// executable is explicit enrichment; absence means unavailable or unrequested.
+	Executable *string `protobuf:"bytes,5,opt,name=executable,proto3,oneof" json:"executable,omitempty"`
+	// arguments is explicit enrichment and can contain sensitive caller-supplied text.
+	Arguments []string `protobuf:"bytes,6,rep,name=arguments,proto3" json:"arguments,omitempty"`
+	// user_id is a native user identifier, such as a UID or SID.
+	UserId string `protobuf:"bytes,7,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// group_id is a native group identifier, such as a GID or SID.
+	GroupId string `protobuf:"bytes,8,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	// cpu_user_ns is cumulative user CPU time in nanoseconds.
+	CpuUserNs uint64 `protobuf:"varint,9,opt,name=cpu_user_ns,json=cpuUserNs,proto3" json:"cpu_user_ns,omitempty"`
+	// cpu_system_ns is cumulative system CPU time in nanoseconds.
+	CpuSystemNs uint64 `protobuf:"varint,10,opt,name=cpu_system_ns,json=cpuSystemNs,proto3" json:"cpu_system_ns,omitempty"`
+	// rss_bytes is resident memory in bytes.
+	RssBytes uint64 `protobuf:"varint,11,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
+	// virtual_bytes is virtual address-space size in bytes.
+	VirtualBytes uint64 `protobuf:"varint,12,opt,name=virtual_bytes,json=virtualBytes,proto3" json:"virtual_bytes,omitempty"`
+	// threads is the observed thread count.
+	Threads uint32 `protobuf:"varint,13,opt,name=threads,proto3" json:"threads,omitempty"`
+	// read_bytes is cumulative native I/O bytes; absence is not measured zero.
+	ReadBytes *uint64 `protobuf:"varint,14,opt,name=read_bytes,json=readBytes,proto3,oneof" json:"read_bytes,omitempty"`
+	// write_bytes is cumulative native I/O bytes; absence is not measured zero.
+	WriteBytes *uint64 `protobuf:"varint,15,opt,name=write_bytes,json=writeBytes,proto3,oneof" json:"write_bytes,omitempty"`
+	// cgroup contains explicitly requested native control-group membership.
+	Cgroup string `protobuf:"bytes,16,opt,name=cgroup,proto3" json:"cgroup,omitempty"`
+	// cpu_cores is CPU time divided by elapsed monotonic time between stable samples.
+	// One means one fully used logical CPU; the first sample has no value.
+	CpuCores *float64 `protobuf:"fixed64,17,opt,name=cpu_cores,json=cpuCores,proto3,oneof" json:"cpu_cores,omitempty"`
+	// start_unix_nano is process creation wall-clock time in Unix nanoseconds.
+	StartUnixNano int64 `protobuf:"varint,18,opt,name=start_unix_nano,json=startUnixNano,proto3" json:"start_unix_nano,omitempty"`
+	// parent is present only when a stable parent lifetime identity was established.
+	Parent        *ProcessRef `protobuf:"bytes,19,opt,name=parent,proto3" json:"parent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1178,17 +1373,27 @@ func (x *Process) GetParent() *ProcessRef {
 	return nil
 }
 
+// CPU holds cumulative per-logical-CPU time counters in nanoseconds.
 type CPU struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Index         uint32                 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	UserNs        uint64                 `protobuf:"varint,2,opt,name=user_ns,json=userNs,proto3" json:"user_ns,omitempty"`
-	SystemNs      uint64                 `protobuf:"varint,3,opt,name=system_ns,json=systemNs,proto3" json:"system_ns,omitempty"`
-	IdleNs        uint64                 `protobuf:"varint,4,opt,name=idle_ns,json=idleNs,proto3" json:"idle_ns,omitempty"`
-	IowaitNs      uint64                 `protobuf:"varint,5,opt,name=iowait_ns,json=iowaitNs,proto3" json:"iowait_ns,omitempty"`
-	NiceNs        uint64                 `protobuf:"varint,6,opt,name=nice_ns,json=niceNs,proto3" json:"nice_ns,omitempty"`
-	IrqNs         uint64                 `protobuf:"varint,7,opt,name=irq_ns,json=irqNs,proto3" json:"irq_ns,omitempty"`
-	SoftirqNs     uint64                 `protobuf:"varint,8,opt,name=softirq_ns,json=softirqNs,proto3" json:"softirq_ns,omitempty"`
-	StealNs       uint64                 `protobuf:"varint,9,opt,name=steal_ns,json=stealNs,proto3" json:"steal_ns,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// index is the native logical CPU index.
+	Index uint32 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	// user_ns is cumulative user CPU time.
+	UserNs uint64 `protobuf:"varint,2,opt,name=user_ns,json=userNs,proto3" json:"user_ns,omitempty"`
+	// system_ns is cumulative system CPU time.
+	SystemNs uint64 `protobuf:"varint,3,opt,name=system_ns,json=systemNs,proto3" json:"system_ns,omitempty"`
+	// idle_ns is cumulative idle time.
+	IdleNs uint64 `protobuf:"varint,4,opt,name=idle_ns,json=idleNs,proto3" json:"idle_ns,omitempty"`
+	// iowait_ns is cumulative I/O-wait time when the platform provides it.
+	IowaitNs uint64 `protobuf:"varint,5,opt,name=iowait_ns,json=iowaitNs,proto3" json:"iowait_ns,omitempty"`
+	// nice_ns is cumulative low-priority user CPU time when available.
+	NiceNs uint64 `protobuf:"varint,6,opt,name=nice_ns,json=niceNs,proto3" json:"nice_ns,omitempty"`
+	// irq_ns is cumulative hardware-interrupt CPU time when available.
+	IrqNs uint64 `protobuf:"varint,7,opt,name=irq_ns,json=irqNs,proto3" json:"irq_ns,omitempty"`
+	// softirq_ns is cumulative software-interrupt CPU time when available.
+	SoftirqNs uint64 `protobuf:"varint,8,opt,name=softirq_ns,json=softirqNs,proto3" json:"softirq_ns,omitempty"`
+	// steal_ns is cumulative stolen virtual CPU time when available.
+	StealNs       uint64 `protobuf:"varint,9,opt,name=steal_ns,json=stealNs,proto3" json:"steal_ns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1286,25 +1491,42 @@ func (x *CPU) GetStealNs() uint64 {
 	return 0
 }
 
+// Host describes machine capacity and counters visible to the native collector.
 type Host struct {
-	state                protoimpl.MessageState `protogen:"open.v1"`
-	Hostname             string                 `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	Os                   string                 `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
-	Arch                 string                 `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
-	Kernel               string                 `protobuf:"bytes,4,opt,name=kernel,proto3" json:"kernel,omitempty"`
-	LogicalCpus          uint32                 `protobuf:"varint,5,opt,name=logical_cpus,json=logicalCpus,proto3" json:"logical_cpus,omitempty"`
-	BootUnixNano         int64                  `protobuf:"varint,6,opt,name=boot_unix_nano,json=bootUnixNano,proto3" json:"boot_unix_nano,omitempty"`
-	MemoryTotalBytes     uint64                 `protobuf:"varint,7,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
-	MemoryAvailableBytes uint64                 `protobuf:"varint,8,opt,name=memory_available_bytes,json=memoryAvailableBytes,proto3" json:"memory_available_bytes,omitempty"`
-	SwapTotalBytes       uint64                 `protobuf:"varint,9,opt,name=swap_total_bytes,json=swapTotalBytes,proto3" json:"swap_total_bytes,omitempty"`
-	SwapFreeBytes        uint64                 `protobuf:"varint,10,opt,name=swap_free_bytes,json=swapFreeBytes,proto3" json:"swap_free_bytes,omitempty"`
-	Cpus                 []*CPU                 `protobuf:"bytes,11,rep,name=cpus,proto3" json:"cpus,omitempty"`
-	Load1                *float64               `protobuf:"fixed64,12,opt,name=load1,proto3,oneof" json:"load1,omitempty"`
-	Load5                *float64               `protobuf:"fixed64,13,opt,name=load5,proto3,oneof" json:"load5,omitempty"`
-	Load15               *float64               `protobuf:"fixed64,14,opt,name=load15,proto3,oneof" json:"load15,omitempty"`
-	MonotonicNs          uint64                 `protobuf:"varint,15,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// hostname is the operating-system host name, not a stable machine identity.
+	Hostname string `protobuf:"bytes,1,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// os is the operating-system family.
+	Os string `protobuf:"bytes,2,opt,name=os,proto3" json:"os,omitempty"`
+	// arch is the native architecture label.
+	Arch string `protobuf:"bytes,3,opt,name=arch,proto3" json:"arch,omitempty"`
+	// kernel is the native kernel version.
+	Kernel string `protobuf:"bytes,4,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	// logical_cpus is the visible logical CPU count.
+	LogicalCpus uint32 `protobuf:"varint,5,opt,name=logical_cpus,json=logicalCpus,proto3" json:"logical_cpus,omitempty"`
+	// boot_unix_nano is boot wall-clock time in Unix nanoseconds.
+	BootUnixNano int64 `protobuf:"varint,6,opt,name=boot_unix_nano,json=bootUnixNano,proto3" json:"boot_unix_nano,omitempty"`
+	// memory_total_bytes is visible physical-memory capacity in bytes.
+	MemoryTotalBytes uint64 `protobuf:"varint,7,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
+	// memory_available_bytes is the platform's available-memory estimate in bytes.
+	MemoryAvailableBytes uint64 `protobuf:"varint,8,opt,name=memory_available_bytes,json=memoryAvailableBytes,proto3" json:"memory_available_bytes,omitempty"`
+	// swap_total_bytes is total swap capacity in bytes.
+	SwapTotalBytes uint64 `protobuf:"varint,9,opt,name=swap_total_bytes,json=swapTotalBytes,proto3" json:"swap_total_bytes,omitempty"`
+	// swap_free_bytes is free swap capacity in bytes.
+	SwapFreeBytes uint64 `protobuf:"varint,10,opt,name=swap_free_bytes,json=swapFreeBytes,proto3" json:"swap_free_bytes,omitempty"`
+	// cpus contains visible per-logical-CPU cumulative counters.
+	Cpus []*CPU `protobuf:"bytes,11,rep,name=cpus,proto3" json:"cpus,omitempty"`
+	// load1 is one-minute load average; absence means unavailable.
+	Load1 *float64 `protobuf:"fixed64,12,opt,name=load1,proto3,oneof" json:"load1,omitempty"`
+	// load5 is five-minute load average; absence means unavailable.
+	Load5 *float64 `protobuf:"fixed64,13,opt,name=load5,proto3,oneof" json:"load5,omitempty"`
+	// load15 is fifteen-minute load average; absence means unavailable.
+	Load15 *float64 `protobuf:"fixed64,14,opt,name=load15,proto3,oneof" json:"load15,omitempty"`
+	// monotonic_ns is a native monotonic clock in nanoseconds, not a Unix timestamp.
+	// Resolution and suspend behavior vary; never compare across hosts or boots.
+	MonotonicNs   uint64 `protobuf:"varint,15,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Host) Reset() {
@@ -1442,19 +1664,29 @@ func (x *Host) GetMonotonicNs() uint64 {
 	return 0
 }
 
+// Filesystem describes one visible mounted filesystem and its capacity.
 type Filesystem struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Device         string                 `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
-	Mount          string                 `protobuf:"bytes,2,opt,name=mount,proto3" json:"mount,omitempty"`
-	Type           string                 `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
-	TotalBytes     uint64                 `protobuf:"varint,4,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
-	FreeBytes      uint64                 `protobuf:"varint,5,opt,name=free_bytes,json=freeBytes,proto3" json:"free_bytes,omitempty"`
-	AvailableBytes uint64                 `protobuf:"varint,6,opt,name=available_bytes,json=availableBytes,proto3" json:"available_bytes,omitempty"`
-	TotalInodes    uint64                 `protobuf:"varint,7,opt,name=total_inodes,json=totalInodes,proto3" json:"total_inodes,omitempty"`
-	FreeInodes     uint64                 `protobuf:"varint,8,opt,name=free_inodes,json=freeInodes,proto3" json:"free_inodes,omitempty"`
-	ReadOnly       bool                   `protobuf:"varint,9,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// device is the native backing-device label.
+	Device string `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	// mount is the visible mount path.
+	Mount string `protobuf:"bytes,2,opt,name=mount,proto3" json:"mount,omitempty"`
+	// type is the native filesystem type.
+	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
+	// total_bytes is total filesystem capacity in bytes.
+	TotalBytes uint64 `protobuf:"varint,4,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	// free_bytes is free capacity, including space reserved from unprivileged users.
+	FreeBytes uint64 `protobuf:"varint,5,opt,name=free_bytes,json=freeBytes,proto3" json:"free_bytes,omitempty"`
+	// available_bytes is capacity available to unprivileged users.
+	AvailableBytes uint64 `protobuf:"varint,6,opt,name=available_bytes,json=availableBytes,proto3" json:"available_bytes,omitempty"`
+	// total_inodes is total inode capacity when the platform provides it.
+	TotalInodes uint64 `protobuf:"varint,7,opt,name=total_inodes,json=totalInodes,proto3" json:"total_inodes,omitempty"`
+	// free_inodes is free inode capacity when the platform provides it.
+	FreeInodes uint64 `protobuf:"varint,8,opt,name=free_inodes,json=freeInodes,proto3" json:"free_inodes,omitempty"`
+	// read_only reports the native read-only mount state.
+	ReadOnly      bool `protobuf:"varint,9,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Filesystem) Reset() {
@@ -1550,14 +1782,21 @@ func (x *Filesystem) GetReadOnly() bool {
 	return false
 }
 
+// Disk holds cumulative native block-device I/O counters.
 type Disk struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	ReadBytes     uint64                 `protobuf:"varint,2,opt,name=read_bytes,json=readBytes,proto3" json:"read_bytes,omitempty"`
-	WriteBytes    uint64                 `protobuf:"varint,3,opt,name=write_bytes,json=writeBytes,proto3" json:"write_bytes,omitempty"`
-	Reads         uint64                 `protobuf:"varint,4,opt,name=reads,proto3" json:"reads,omitempty"`
-	Writes        uint64                 `protobuf:"varint,5,opt,name=writes,proto3" json:"writes,omitempty"`
-	IoTimeMs      uint64                 `protobuf:"varint,6,opt,name=io_time_ms,json=ioTimeMs,proto3" json:"io_time_ms,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name is the native device name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// read_bytes is cumulative bytes read.
+	ReadBytes uint64 `protobuf:"varint,2,opt,name=read_bytes,json=readBytes,proto3" json:"read_bytes,omitempty"`
+	// write_bytes is cumulative bytes written.
+	WriteBytes uint64 `protobuf:"varint,3,opt,name=write_bytes,json=writeBytes,proto3" json:"write_bytes,omitempty"`
+	// reads is cumulative completed read operations.
+	Reads uint64 `protobuf:"varint,4,opt,name=reads,proto3" json:"reads,omitempty"`
+	// writes is cumulative completed write operations.
+	Writes uint64 `protobuf:"varint,5,opt,name=writes,proto3" json:"writes,omitempty"`
+	// io_time_ms is cumulative native I/O time in milliseconds.
+	IoTimeMs      uint64 `protobuf:"varint,6,opt,name=io_time_ms,json=ioTimeMs,proto3" json:"io_time_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1634,23 +1873,37 @@ func (x *Disk) GetIoTimeMs() uint64 {
 	return 0
 }
 
+// Interface describes one visible network interface and cumulative traffic counters.
 type Interface struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Index           uint32                 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
-	Name            string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	HardwareAddress string                 `protobuf:"bytes,3,opt,name=hardware_address,json=hardwareAddress,proto3" json:"hardware_address,omitempty"`
-	Mtu             uint32                 `protobuf:"varint,4,opt,name=mtu,proto3" json:"mtu,omitempty"`
-	Up              bool                   `protobuf:"varint,5,opt,name=up,proto3" json:"up,omitempty"`
-	Addresses       []string               `protobuf:"bytes,6,rep,name=addresses,proto3" json:"addresses,omitempty"`
-	RxBytes         uint64                 `protobuf:"varint,7,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
-	TxBytes         uint64                 `protobuf:"varint,8,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
-	RxPackets       uint64                 `protobuf:"varint,9,opt,name=rx_packets,json=rxPackets,proto3" json:"rx_packets,omitempty"`
-	TxPackets       uint64                 `protobuf:"varint,10,opt,name=tx_packets,json=txPackets,proto3" json:"tx_packets,omitempty"`
-	RxErrors        uint64                 `protobuf:"varint,11,opt,name=rx_errors,json=rxErrors,proto3" json:"rx_errors,omitempty"`
-	TxErrors        uint64                 `protobuf:"varint,12,opt,name=tx_errors,json=txErrors,proto3" json:"tx_errors,omitempty"`
-	Namespace       string                 `protobuf:"bytes,13,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// index is the native interface index within its namespace.
+	Index uint32 `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
+	// name is the native interface name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// hardware_address is the formatted native link-layer address.
+	HardwareAddress string `protobuf:"bytes,3,opt,name=hardware_address,json=hardwareAddress,proto3" json:"hardware_address,omitempty"`
+	// mtu is the maximum transmission unit in bytes.
+	Mtu uint32 `protobuf:"varint,4,opt,name=mtu,proto3" json:"mtu,omitempty"`
+	// up reports the native administrative-up state.
+	Up bool `protobuf:"varint,5,opt,name=up,proto3" json:"up,omitempty"`
+	// addresses contains native interface addresses and any supplied prefix lengths.
+	Addresses []string `protobuf:"bytes,6,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	// rx_bytes is cumulative received bytes.
+	RxBytes uint64 `protobuf:"varint,7,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	// tx_bytes is cumulative transmitted bytes.
+	TxBytes uint64 `protobuf:"varint,8,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	// rx_packets is cumulative received packets.
+	RxPackets uint64 `protobuf:"varint,9,opt,name=rx_packets,json=rxPackets,proto3" json:"rx_packets,omitempty"`
+	// tx_packets is cumulative transmitted packets.
+	TxPackets uint64 `protobuf:"varint,10,opt,name=tx_packets,json=txPackets,proto3" json:"tx_packets,omitempty"`
+	// rx_errors is cumulative receive errors.
+	RxErrors uint64 `protobuf:"varint,11,opt,name=rx_errors,json=rxErrors,proto3" json:"rx_errors,omitempty"`
+	// tx_errors is cumulative transmit errors.
+	TxErrors uint64 `protobuf:"varint,12,opt,name=tx_errors,json=txErrors,proto3" json:"tx_errors,omitempty"`
+	// namespace scopes the native interface index.
+	Namespace     string `protobuf:"bytes,13,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Interface) Reset() {
@@ -1774,17 +2027,25 @@ func (x *Interface) GetNamespace() string {
 	return ""
 }
 
+// Route describes one native route in the observed network namespace.
 type Route struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Destination    string                 `protobuf:"bytes,1,opt,name=destination,proto3" json:"destination,omitempty"`
-	Gateway        string                 `protobuf:"bytes,2,opt,name=gateway,proto3" json:"gateway,omitempty"`
-	InterfaceIndex uint32                 `protobuf:"varint,3,opt,name=interface_index,json=interfaceIndex,proto3" json:"interface_index,omitempty"`
-	Table          uint32                 `protobuf:"varint,4,opt,name=table,proto3" json:"table,omitempty"`
-	Priority       uint32                 `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
-	Family         string                 `protobuf:"bytes,6,opt,name=family,proto3" json:"family,omitempty"`
-	Namespace      string                 `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// destination is the destination prefix.
+	Destination string `protobuf:"bytes,1,opt,name=destination,proto3" json:"destination,omitempty"`
+	// gateway is the native next-hop address, if any.
+	Gateway string `protobuf:"bytes,2,opt,name=gateway,proto3" json:"gateway,omitempty"`
+	// interface_index is the egress interface index in namespace.
+	InterfaceIndex uint32 `protobuf:"varint,3,opt,name=interface_index,json=interfaceIndex,proto3" json:"interface_index,omitempty"`
+	// table is the native routing-table identifier when available.
+	Table uint32 `protobuf:"varint,4,opt,name=table,proto3" json:"table,omitempty"`
+	// priority is the native route metric or priority.
+	Priority uint32 `protobuf:"varint,5,opt,name=priority,proto3" json:"priority,omitempty"`
+	// family identifies the native address family.
+	Family string `protobuf:"bytes,6,opt,name=family,proto3" json:"family,omitempty"`
+	// namespace scopes the route and interface index.
+	Namespace     string `protobuf:"bytes,7,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Route) Reset() {
@@ -1866,15 +2127,21 @@ func (x *Route) GetNamespace() string {
 	return ""
 }
 
+// Neighbor describes one observed native neighbor-cache entry.
 type Neighbor struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Address         string                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
-	HardwareAddress string                 `protobuf:"bytes,2,opt,name=hardware_address,json=hardwareAddress,proto3" json:"hardware_address,omitempty"`
-	InterfaceIndex  uint32                 `protobuf:"varint,3,opt,name=interface_index,json=interfaceIndex,proto3" json:"interface_index,omitempty"`
-	State           string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	Namespace       string                 `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// address is the network-layer neighbor address.
+	Address string `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	// hardware_address is the resolved link-layer address, if available.
+	HardwareAddress string `protobuf:"bytes,2,opt,name=hardware_address,json=hardwareAddress,proto3" json:"hardware_address,omitempty"`
+	// interface_index is the native link index within namespace.
+	InterfaceIndex uint32 `protobuf:"varint,3,opt,name=interface_index,json=interfaceIndex,proto3" json:"interface_index,omitempty"`
+	// state is the native neighbor reachability state.
+	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	// namespace scopes the neighbor and interface index.
+	Namespace     string `protobuf:"bytes,5,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Neighbor) Reset() {
@@ -1942,22 +2209,36 @@ func (x *Neighbor) GetNamespace() string {
 	return ""
 }
 
+// Socket describes a visible socket; endpoint tuples alone do not prove lifetime identity.
 type Socket struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	Protocol          string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	Family            string                 `protobuf:"bytes,2,opt,name=family,proto3" json:"family,omitempty"`
-	LocalAddress      string                 `protobuf:"bytes,3,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
-	LocalPort         uint32                 `protobuf:"varint,4,opt,name=local_port,json=localPort,proto3" json:"local_port,omitempty"`
-	RemoteAddress     string                 `protobuf:"bytes,5,opt,name=remote_address,json=remoteAddress,proto3" json:"remote_address,omitempty"`
-	RemotePort        uint32                 `protobuf:"varint,6,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"`
-	State             string                 `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`
-	Inode             uint64                 `protobuf:"varint,8,opt,name=inode,proto3" json:"inode,omitempty"`
-	Owners            []*ProcessRef          `protobuf:"bytes,9,rep,name=owners,proto3" json:"owners,omitempty"`
-	OwnershipComplete bool                   `protobuf:"varint,10,opt,name=ownership_complete,json=ownershipComplete,proto3" json:"ownership_complete,omitempty"`
-	Namespace         string                 `protobuf:"bytes,11,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Cookie            uint64                 `protobuf:"varint,12,opt,name=cookie,proto3" json:"cookie,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// protocol is the native transport protocol.
+	Protocol string `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	// family is the native address family.
+	Family string `protobuf:"bytes,2,opt,name=family,proto3" json:"family,omitempty"`
+	// local_address is the local address, retaining native scope when needed.
+	LocalAddress string `protobuf:"bytes,3,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
+	// local_port is the local transport port, at most 65535.
+	LocalPort uint32 `protobuf:"varint,4,opt,name=local_port,json=localPort,proto3" json:"local_port,omitempty"`
+	// remote_address is the peer address when the socket has one.
+	RemoteAddress string `protobuf:"bytes,5,opt,name=remote_address,json=remoteAddress,proto3" json:"remote_address,omitempty"`
+	// remote_port is the peer transport port, at most 65535.
+	RemotePort uint32 `protobuf:"varint,6,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"`
+	// state is the native socket-state label.
+	State string `protobuf:"bytes,7,opt,name=state,proto3" json:"state,omitempty"`
+	// inode is the native socket inode when available.
+	Inode uint64 `protobuf:"varint,8,opt,name=inode,proto3" json:"inode,omitempty"`
+	// owners contains stable process references observed holding this socket.
+	Owners []*ProcessRef `protobuf:"bytes,9,rep,name=owners,proto3" json:"owners,omitempty"`
+	// ownership_complete proves only the collector's stated visible scan coverage.
+	// False with no owners means unknown ownership, not an unowned socket.
+	OwnershipComplete bool `protobuf:"varint,10,opt,name=ownership_complete,json=ownershipComplete,proto3" json:"ownership_complete,omitempty"`
+	// namespace scopes native socket identifiers and addresses.
+	Namespace string `protobuf:"bytes,11,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// cookie is the native socket lifetime cookie when available; zero is not proof.
+	Cookie        uint64 `protobuf:"varint,12,opt,name=cookie,proto3" json:"cookie,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Socket) Reset() {
@@ -2074,20 +2355,31 @@ func (x *Socket) GetCookie() uint64 {
 	return 0
 }
 
+// Identity describes a native user or group without inventing portable numeric IDs.
 type Identity struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	UserId          string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	GroupId         string                 `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	Name            string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	DisplayName     string                 `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Home            string                 `protobuf:"bytes,5,opt,name=home,proto3" json:"home,omitempty"`
-	MemberIds       []string               `protobuf:"bytes,6,rep,name=member_ids,json=memberIds,proto3" json:"member_ids,omitempty"`
-	Group           bool                   `protobuf:"varint,7,opt,name=group,proto3" json:"group,omitempty"`
-	Current         bool                   `protobuf:"varint,8,opt,name=current,proto3" json:"current,omitempty"`
-	EffectiveUserId string                 `protobuf:"bytes,9,opt,name=effective_user_id,json=effectiveUserId,proto3" json:"effective_user_id,omitempty"`
-	Source          string                 `protobuf:"bytes,10,opt,name=source,proto3" json:"source,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// user_id is a native user ID, such as a UID or SID.
+	UserId string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// group_id is a native group ID, such as a GID or SID.
+	GroupId string `protobuf:"bytes,2,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
+	// name is the native account or group name.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// display_name is the native human-readable account description.
+	DisplayName string `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// home is the native account home directory when available.
+	Home string `protobuf:"bytes,5,opt,name=home,proto3" json:"home,omitempty"`
+	// member_ids contains native membership identifiers supplied by the collector.
+	MemberIds []string `protobuf:"bytes,6,rep,name=member_ids,json=memberIds,proto3" json:"member_ids,omitempty"`
+	// group distinguishes group records from user records.
+	Group bool `protobuf:"varint,7,opt,name=group,proto3" json:"group,omitempty"`
+	// current marks an identity associated with the broker's current credentials.
+	Current bool `protobuf:"varint,8,opt,name=current,proto3" json:"current,omitempty"`
+	// effective_user_id is the effective native user identity when available.
+	EffectiveUserId string `protobuf:"bytes,9,opt,name=effective_user_id,json=effectiveUserId,proto3" json:"effective_user_id,omitempty"`
+	// source identifies the native account database or credential source.
+	Source        string `protobuf:"bytes,10,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Identity) Reset() {
@@ -2190,17 +2482,27 @@ func (x *Identity) GetSource() string {
 	return ""
 }
 
+// Service describes a read-only observation of one native service manager entry.
 type Service struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
-	LoadState     string                 `protobuf:"bytes,3,opt,name=load_state,json=loadState,proto3" json:"load_state,omitempty"`
-	ActiveState   string                 `protobuf:"bytes,4,opt,name=active_state,json=activeState,proto3" json:"active_state,omitempty"`
-	SubState      string                 `protobuf:"bytes,5,opt,name=sub_state,json=subState,proto3" json:"sub_state,omitempty"`
-	MainPid       uint32                 `protobuf:"varint,6,opt,name=main_pid,json=mainPid,proto3" json:"main_pid,omitempty"`
-	Requires      []string               `protobuf:"bytes,7,rep,name=requires,proto3" json:"requires,omitempty"`
-	Wants         []string               `protobuf:"bytes,8,rep,name=wants,proto3" json:"wants,omitempty"`
-	Manager       string                 `protobuf:"bytes,9,opt,name=manager,proto3" json:"manager,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name is the manager's service identifier.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// description is the native human-readable service description.
+	Description string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// load_state is the manager's load-state label.
+	LoadState string `protobuf:"bytes,3,opt,name=load_state,json=loadState,proto3" json:"load_state,omitempty"`
+	// active_state is the manager's primary activity-state label.
+	ActiveState string `protobuf:"bytes,4,opt,name=active_state,json=activeState,proto3" json:"active_state,omitempty"`
+	// sub_state is the manager's detailed activity-state label.
+	SubState string `protobuf:"bytes,5,opt,name=sub_state,json=subState,proto3" json:"sub_state,omitempty"`
+	// main_pid is an observed process association, not a stable ProcessRef.
+	MainPid uint32 `protobuf:"varint,6,opt,name=main_pid,json=mainPid,proto3" json:"main_pid,omitempty"`
+	// requires contains native hard dependencies, including qualified group references.
+	Requires []string `protobuf:"bytes,7,rep,name=requires,proto3" json:"requires,omitempty"`
+	// wants contains native soft dependencies when the manager supports them.
+	Wants []string `protobuf:"bytes,8,rep,name=wants,proto3" json:"wants,omitempty"`
+	// manager identifies the native service manager.
+	Manager       string `protobuf:"bytes,9,opt,name=manager,proto3" json:"manager,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2298,24 +2600,39 @@ func (x *Service) GetManager() string {
 	return ""
 }
 
+// Descriptor describes a probe contract independently of current host availability.
 type Descriptor struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Version        string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
-	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Domain         string                 `protobuf:"bytes,4,opt,name=domain,proto3" json:"domain,omitempty"`
-	Platforms      []string               `protobuf:"bytes,5,rep,name=platforms,proto3" json:"platforms,omitempty"`
-	Operations     []Operation            `protobuf:"varint,6,rep,packed,name=operations,proto3,enum=broker.v1.Operation" json:"operations,omitempty"`
-	Mode           string                 `protobuf:"bytes,7,opt,name=mode,proto3" json:"mode,omitempty"`
-	Facilities     []string               `protobuf:"bytes,8,rep,name=facilities,proto3" json:"facilities,omitempty"`
-	Privileges     []string               `protobuf:"bytes,9,rep,name=privileges,proto3" json:"privileges,omitempty"`
-	Cost           string                 `protobuf:"bytes,10,opt,name=cost,proto3" json:"cost,omitempty"`
-	Sensitivity    string                 `protobuf:"bytes,11,opt,name=sensitivity,proto3" json:"sensitivity,omitempty"`
-	DefaultEnabled bool                   `protobuf:"varint,12,opt,name=default_enabled,json=defaultEnabled,proto3" json:"default_enabled,omitempty"`
-	Dependencies   []string               `protobuf:"bytes,13,rep,name=dependencies,proto3" json:"dependencies,omitempty"`
-	Fallback       string                 `protobuf:"bytes,14,opt,name=fallback,proto3" json:"fallback,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// id is the stable probe identifier.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// version is the probe contract version, separate from the wire version.
+	Version string `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	// description summarizes the probe's observations.
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// domain groups related telemetry.
+	Domain string `protobuf:"bytes,4,opt,name=domain,proto3" json:"domain,omitempty"`
+	// platforms lists compiled-in supported operating-system families.
+	Platforms []string `protobuf:"bytes,5,rep,name=platforms,proto3" json:"platforms,omitempty"`
+	// operations lists supported typed operations.
+	Operations []Operation `protobuf:"varint,6,rep,packed,name=operations,proto3,enum=broker.v1.Operation" json:"operations,omitempty"`
+	// mode describes polling or native event delivery.
+	Mode string `protobuf:"bytes,7,opt,name=mode,proto3" json:"mode,omitempty"`
+	// facilities lists required native interfaces.
+	Facilities []string `protobuf:"bytes,8,rep,name=facilities,proto3" json:"facilities,omitempty"`
+	// privileges describes native permission requirements, not automatic elevation.
+	Privileges []string `protobuf:"bytes,9,rep,name=privileges,proto3" json:"privileges,omitempty"`
+	// cost describes expected collection cost.
+	Cost string `protobuf:"bytes,10,opt,name=cost,proto3" json:"cost,omitempty"`
+	// sensitivity describes the data's access-policy implications.
+	Sensitivity string `protobuf:"bytes,11,opt,name=sensitivity,proto3" json:"sensitivity,omitempty"`
+	// default_enabled states whether normal policy enables the probe.
+	DefaultEnabled bool `protobuf:"varint,12,opt,name=default_enabled,json=defaultEnabled,proto3" json:"default_enabled,omitempty"`
+	// dependencies lists required probe or facility identifiers.
+	Dependencies []string `protobuf:"bytes,13,rep,name=dependencies,proto3" json:"dependencies,omitempty"`
+	// fallback describes an alternate native collection strategy, if any.
+	Fallback      string `protobuf:"bytes,14,opt,name=fallback,proto3" json:"fallback,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Descriptor) Reset() {
@@ -2446,14 +2763,21 @@ func (x *Descriptor) GetFallback() string {
 	return ""
 }
 
+// Capability pairs a probe descriptor with current availability and remediation.
 type Capability struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Descriptor_   *Descriptor            `protobuf:"bytes,1,opt,name=descriptor,proto3" json:"descriptor,omitempty"`
-	Status        CapabilityStatus       `protobuf:"varint,2,opt,name=status,proto3,enum=broker.v1.CapabilityStatus" json:"status,omitempty"`
-	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
-	Requirements  []string               `protobuf:"bytes,4,rep,name=requirements,proto3" json:"requirements,omitempty"`
-	Remediation   string                 `protobuf:"bytes,5,opt,name=remediation,proto3" json:"remediation,omitempty"`
-	Source        string                 `protobuf:"bytes,6,opt,name=source,proto3" json:"source,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// descriptor is the advertised probe contract.
+	Descriptor_ *Descriptor `protobuf:"bytes,1,opt,name=descriptor,proto3" json:"descriptor,omitempty"`
+	// status classifies current availability.
+	Status CapabilityStatus `protobuf:"varint,2,opt,name=status,proto3,enum=broker.v1.CapabilityStatus" json:"status,omitempty"`
+	// reason explains status without exposing unsafe native error details.
+	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	// requirements lists unmet or relevant native requirements.
+	Requirements []string `protobuf:"bytes,4,rep,name=requirements,proto3" json:"requirements,omitempty"`
+	// remediation describes an operator action; it grants no authority.
+	Remediation string `protobuf:"bytes,5,opt,name=remediation,proto3" json:"remediation,omitempty"`
+	// source identifies the backend used to determine availability.
+	Source        string `protobuf:"bytes,6,opt,name=source,proto3" json:"source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2530,26 +2854,43 @@ func (x *Capability) GetSource() string {
 	return ""
 }
 
+// Diagnostics reports broker runtime gauges and cumulative counters.
 type Diagnostics struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Goroutines       uint64                 `protobuf:"varint,1,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
-	HeapBytes        uint64                 `protobuf:"varint,2,opt,name=heap_bytes,json=heapBytes,proto3" json:"heap_bytes,omitempty"`
-	AllocatedBytes   uint64                 `protobuf:"varint,3,opt,name=allocated_bytes,json=allocatedBytes,proto3" json:"allocated_bytes,omitempty"`
-	GcCycles         uint64                 `protobuf:"varint,4,opt,name=gc_cycles,json=gcCycles,proto3" json:"gc_cycles,omitempty"`
-	ActiveStreams    uint32                 `protobuf:"varint,5,opt,name=active_streams,json=activeStreams,proto3" json:"active_streams,omitempty"`
-	ActiveProbes     uint32                 `protobuf:"varint,6,opt,name=active_probes,json=activeProbes,proto3" json:"active_probes,omitempty"`
-	Collections      uint64                 `protobuf:"varint,7,opt,name=collections,proto3" json:"collections,omitempty"`
-	CollectionErrors uint64                 `protobuf:"varint,8,opt,name=collection_errors,json=collectionErrors,proto3" json:"collection_errors,omitempty"`
-	CollectionNs     uint64                 `protobuf:"varint,9,opt,name=collection_ns,json=collectionNs,proto3" json:"collection_ns,omitempty"`
-	Backpressure     uint64                 `protobuf:"varint,10,opt,name=backpressure,proto3" json:"backpressure,omitempty"`
-	HistoryBytes     uint64                 `protobuf:"varint,11,opt,name=history_bytes,json=historyBytes,proto3" json:"history_bytes,omitempty"`
-	DroppedEvents    uint64                 `protobuf:"varint,12,opt,name=dropped_events,json=droppedEvents,proto3" json:"dropped_events,omitempty"`
-	RssBytes         *uint64                `protobuf:"varint,13,opt,name=rss_bytes,json=rssBytes,proto3,oneof" json:"rss_bytes,omitempty"`
-	CpuNs            *uint64                `protobuf:"varint,14,opt,name=cpu_ns,json=cpuNs,proto3,oneof" json:"cpu_ns,omitempty"`
-	EncodedBytes     uint64                 `protobuf:"varint,15,opt,name=encoded_bytes,json=encodedBytes,proto3" json:"encoded_bytes,omitempty"`
-	QueueDepth       uint64                 `protobuf:"varint,16,opt,name=queue_depth,json=queueDepth,proto3" json:"queue_depth,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// goroutines is the current Go goroutine count.
+	Goroutines uint64 `protobuf:"varint,1,opt,name=goroutines,proto3" json:"goroutines,omitempty"`
+	// heap_bytes is currently allocated Go heap memory in bytes.
+	HeapBytes uint64 `protobuf:"varint,2,opt,name=heap_bytes,json=heapBytes,proto3" json:"heap_bytes,omitempty"`
+	// allocated_bytes is cumulative Go heap allocation in bytes.
+	AllocatedBytes uint64 `protobuf:"varint,3,opt,name=allocated_bytes,json=allocatedBytes,proto3" json:"allocated_bytes,omitempty"`
+	// gc_cycles is the completed garbage-collection count.
+	GcCycles uint64 `protobuf:"varint,4,opt,name=gc_cycles,json=gcCycles,proto3" json:"gc_cycles,omitempty"`
+	// active_streams is the current active runtime handler count.
+	ActiveStreams uint32 `protobuf:"varint,5,opt,name=active_streams,json=activeStreams,proto3" json:"active_streams,omitempty"`
+	// active_probes is the current active probe count.
+	ActiveProbes uint32 `protobuf:"varint,6,opt,name=active_probes,json=activeProbes,proto3" json:"active_probes,omitempty"`
+	// collections is the cumulative collection count.
+	Collections uint64 `protobuf:"varint,7,opt,name=collections,proto3" json:"collections,omitempty"`
+	// collection_errors is the cumulative failed collection count.
+	CollectionErrors uint64 `protobuf:"varint,8,opt,name=collection_errors,json=collectionErrors,proto3" json:"collection_errors,omitempty"`
+	// collection_ns is cumulative collection duration in nanoseconds.
+	CollectionNs uint64 `protobuf:"varint,9,opt,name=collection_ns,json=collectionNs,proto3" json:"collection_ns,omitempty"`
+	// backpressure is the cumulative backpressure observation count.
+	Backpressure uint64 `protobuf:"varint,10,opt,name=backpressure,proto3" json:"backpressure,omitempty"`
+	// history_bytes is retained journal size in protobuf bytes.
+	HistoryBytes uint64 `protobuf:"varint,11,opt,name=history_bytes,json=historyBytes,proto3" json:"history_bytes,omitempty"`
+	// dropped_events is the cumulative known event-loss count.
+	DroppedEvents uint64 `protobuf:"varint,12,opt,name=dropped_events,json=droppedEvents,proto3" json:"dropped_events,omitempty"`
+	// rss_bytes is broker resident memory; absence means unavailable.
+	RssBytes *uint64 `protobuf:"varint,13,opt,name=rss_bytes,json=rssBytes,proto3,oneof" json:"rss_bytes,omitempty"`
+	// cpu_ns is cumulative broker CPU time in nanoseconds; absence means unavailable.
+	CpuNs *uint64 `protobuf:"varint,14,opt,name=cpu_ns,json=cpuNs,proto3,oneof" json:"cpu_ns,omitempty"`
+	// encoded_bytes is cumulative encoded response payload bytes.
+	EncodedBytes uint64 `protobuf:"varint,15,opt,name=encoded_bytes,json=encodedBytes,proto3" json:"encoded_bytes,omitempty"`
+	// queue_depth is the current queued batch count.
+	QueueDepth    uint64 `protobuf:"varint,16,opt,name=queue_depth,json=queueDepth,proto3" json:"queue_depth,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Diagnostics) Reset() {
@@ -2694,19 +3035,31 @@ func (x *Diagnostics) GetQueueDepth() uint64 {
 	return 0
 }
 
+// Trace describes a native event or an explicit native event-loss observation.
 type Trace struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	Pid           uint32                 `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
-	ParentPid     uint32                 `protobuf:"varint,3,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
-	MonotonicNs   uint64                 `protobuf:"varint,4,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
-	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
-	LocalAddress  string                 `protobuf:"bytes,6,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
-	LocalPort     uint32                 `protobuf:"varint,7,opt,name=local_port,json=localPort,proto3" json:"local_port,omitempty"`
-	RemoteAddress string                 `protobuf:"bytes,8,opt,name=remote_address,json=remoteAddress,proto3" json:"remote_address,omitempty"`
-	RemotePort    uint32                 `protobuf:"varint,9,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"`
-	Result        int32                  `protobuf:"varint,10,opt,name=result,proto3" json:"result,omitempty"`
-	Lost          uint64                 `protobuf:"varint,11,opt,name=lost,proto3" json:"lost,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind identifies the native event type.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// pid is the event's native process ID, not a stable lifetime reference.
+	Pid uint32 `protobuf:"varint,2,opt,name=pid,proto3" json:"pid,omitempty"`
+	// parent_pid is the event's native parent PID when provided.
+	ParentPid uint32 `protobuf:"varint,3,opt,name=parent_pid,json=parentPid,proto3" json:"parent_pid,omitempty"`
+	// monotonic_ns is the native event timestamp in monotonic nanoseconds.
+	MonotonicNs uint64 `protobuf:"varint,4,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
+	// name is the native event or process name.
+	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	// local_address is the local network address when applicable.
+	LocalAddress string `protobuf:"bytes,6,opt,name=local_address,json=localAddress,proto3" json:"local_address,omitempty"`
+	// local_port is the local transport port when applicable.
+	LocalPort uint32 `protobuf:"varint,7,opt,name=local_port,json=localPort,proto3" json:"local_port,omitempty"`
+	// remote_address is the remote network address when applicable.
+	RemoteAddress string `protobuf:"bytes,8,opt,name=remote_address,json=remoteAddress,proto3" json:"remote_address,omitempty"`
+	// remote_port is the remote transport port when applicable.
+	RemotePort uint32 `protobuf:"varint,9,opt,name=remote_port,json=remotePort,proto3" json:"remote_port,omitempty"`
+	// result is the native event result code when supplied.
+	Result int32 `protobuf:"varint,10,opt,name=result,proto3" json:"result,omitempty"`
+	// lost is the known event-loss count reported by this observation.
+	Lost          uint64 `protobuf:"varint,11,opt,name=lost,proto3" json:"lost,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2818,9 +3171,14 @@ func (x *Trace) GetLost() uint64 {
 	return 0
 }
 
+// Record binds an opaque stable resource ID to one typed observation.
+// DELETE records may carry only id; payload absence is not a zero-valued observation.
 type Record struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// id is stable within the probe's native identity contract.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// value selects exactly one telemetry domain when a payload is present.
+	//
 	// Types that are valid to be assigned to Value:
 	//
 	//	*Record_Process
@@ -3007,54 +3365,67 @@ type isRecord_Value interface {
 }
 
 type Record_Process struct {
+	// process describes one stable process lifetime.
 	Process *Process `protobuf:"bytes,2,opt,name=process,proto3,oneof"`
 }
 
 type Record_Host struct {
+	// host describes the observed machine.
 	Host *Host `protobuf:"bytes,3,opt,name=host,proto3,oneof"`
 }
 
 type Record_Filesystem struct {
+	// filesystem describes one visible mounted filesystem.
 	Filesystem *Filesystem `protobuf:"bytes,4,opt,name=filesystem,proto3,oneof"`
 }
 
 type Record_Disk struct {
+	// disk describes one native block device.
 	Disk *Disk `protobuf:"bytes,5,opt,name=disk,proto3,oneof"`
 }
 
 type Record_Interface struct {
+	// interface describes one visible network interface.
 	Interface *Interface `protobuf:"bytes,6,opt,name=interface,proto3,oneof"`
 }
 
 type Record_Route struct {
+	// route describes one native route.
 	Route *Route `protobuf:"bytes,7,opt,name=route,proto3,oneof"`
 }
 
 type Record_Neighbor struct {
+	// neighbor describes one native neighbor-cache entry.
 	Neighbor *Neighbor `protobuf:"bytes,8,opt,name=neighbor,proto3,oneof"`
 }
 
 type Record_Socket struct {
+	// socket describes one visible socket.
 	Socket *Socket `protobuf:"bytes,9,opt,name=socket,proto3,oneof"`
 }
 
 type Record_Identity struct {
+	// identity describes one native user or group.
 	Identity *Identity `protobuf:"bytes,10,opt,name=identity,proto3,oneof"`
 }
 
 type Record_Service struct {
+	// service describes one native service.
 	Service *Service `protobuf:"bytes,11,opt,name=service,proto3,oneof"`
 }
 
 type Record_Capability struct {
+	// capability describes one probe's availability.
 	Capability *Capability `protobuf:"bytes,12,opt,name=capability,proto3,oneof"`
 }
 
 type Record_Diagnostics struct {
+	// diagnostics describes broker runtime health.
 	Diagnostics *Diagnostics `protobuf:"bytes,13,opt,name=diagnostics,proto3,oneof"`
 }
 
 type Record_Trace struct {
+	// trace describes one native event or loss observation.
 	Trace *Trace `protobuf:"bytes,14,opt,name=trace,proto3,oneof"`
 }
 
@@ -3084,22 +3455,39 @@ func (*Record_Diagnostics) isRecord_Value() {}
 
 func (*Record_Trace) isRecord_Value() {}
 
+// Batch carries bounded records and their collection and stream context.
+// Snapshot boundaries and chunks share an instance and sequence; install only at end.
 type Batch struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	Metadata                *Metadata              `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
-	Records                 []*Record              `protobuf:"bytes,2,rep,name=records,proto3" json:"records,omitempty"`
-	NextCursor              string                 `protobuf:"bytes,3,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
-	Kind                    EventKind              `protobuf:"varint,4,opt,name=kind,proto3,enum=broker.v1.EventKind" json:"kind,omitempty"`
-	Sequence                uint64                 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	InstanceId              string                 `protobuf:"bytes,6,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	SyncState               SyncState              `protobuf:"varint,7,opt,name=sync_state,json=syncState,proto3,enum=broker.v1.SyncState" json:"sync_state,omitempty"`
-	Lost                    uint64                 `protobuf:"varint,8,opt,name=lost,proto3" json:"lost,omitempty"`
-	CollectionStartUnixNano int64                  `protobuf:"varint,9,opt,name=collection_start_unix_nano,json=collectionStartUnixNano,proto3" json:"collection_start_unix_nano,omitempty"`
-	CollectionEndUnixNano   int64                  `protobuf:"varint,10,opt,name=collection_end_unix_nano,json=collectionEndUnixNano,proto3" json:"collection_end_unix_nano,omitempty"`
-	IntervalMs              uint32                 `protobuf:"varint,11,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
-	SourceType              string                 `protobuf:"bytes,12,opt,name=source_type,json=sourceType,proto3" json:"source_type,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// metadata describes native provenance, field availability, and enumeration coverage.
+	Metadata *Metadata `protobuf:"bytes,1,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	// records contains this page, snapshot chunk, or delta's records.
+	Records []*Record `protobuf:"bytes,2,rep,name=records,proto3" json:"records,omitempty"`
+	// next_cursor continues this query; empty means no continuation is supplied.
+	NextCursor string `protobuf:"bytes,3,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	// kind identifies the snapshot, delta, or control semantics of this batch.
+	Kind EventKind `protobuf:"varint,4,opt,name=kind,proto3,enum=broker.v1.EventKind" json:"kind,omitempty"`
+	// sequence is local to one canonical stream within instance_id, not globally ordered.
+	Sequence uint64 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	// instance_id identifies the broker runtime that assigned sequence.
+	InstanceId string `protobuf:"bytes,6,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	// sync_state describes continuity; metadata.partial also signals partial visibility.
+	SyncState SyncState `protobuf:"varint,7,opt,name=sync_state,json=syncState,proto3,enum=broker.v1.SyncState" json:"sync_state,omitempty"`
+	// lost is the known event-loss count, not proof that all loss can be counted.
+	Lost uint64 `protobuf:"varint,8,opt,name=lost,proto3" json:"lost,omitempty"`
+	// collection_start_unix_nano is collection start wall-clock time in Unix nanoseconds.
+	CollectionStartUnixNano int64 `protobuf:"varint,9,opt,name=collection_start_unix_nano,json=collectionStartUnixNano,proto3" json:"collection_start_unix_nano,omitempty"`
+	// collection_end_unix_nano is collection end wall-clock time in Unix nanoseconds.
+	// Wall-clock adjustments can move timestamps backward.
+	CollectionEndUnixNano int64 `protobuf:"varint,10,opt,name=collection_end_unix_nano,json=collectionEndUnixNano,proto3" json:"collection_end_unix_nano,omitempty"`
+	// interval_ms is the collection interval in milliseconds when applicable.
+	IntervalMs uint32 `protobuf:"varint,11,opt,name=interval_ms,json=intervalMs,proto3" json:"interval_ms,omitempty"`
+	// source_type describes polling or native event provenance.
+	SourceType string `protobuf:"bytes,12,opt,name=source_type,json=sourceType,proto3" json:"source_type,omitempty"`
+	// source_generation changes whenever the canonical source is recreated.
+	SourceGeneration string `protobuf:"bytes,13,opt,name=source_generation,json=sourceGeneration,proto3" json:"source_generation,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Batch) Reset() {
@@ -3216,6 +3604,13 @@ func (x *Batch) GetSourceType() string {
 	return ""
 }
 
+func (x *Batch) GetSourceGeneration() string {
+	if x != nil {
+		return x.SourceGeneration
+	}
+	return ""
+}
+
 var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
 
 const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
@@ -3238,7 +3633,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x0einitial_window\x18\x03 \x01(\x04R\rinitialWindow\x12\x1f\n" +
 	"\vinstance_id\x18\x04 \x01(\tR\n" +
 	"instanceId\x12&\n" +
-	"\x0eimplementation\x18\x05 \x01(\tR\x0eimplementation\"\x87\x03\n" +
+	"\x0eimplementation\x18\x05 \x01(\tR\x0eimplementation\"\xb4\x03\n" +
 	"\aRequest\x12\x14\n" +
 	"\x05probe\x18\x01 \x01(\tR\x05probe\x122\n" +
 	"\toperation\x18\x02 \x01(\x0e2\x14.broker.v1.OperationR\toperation\x12\x0e\n" +
@@ -3255,7 +3650,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	" \x01(\v2\x11.broker.v1.FilterR\x06filter\x12)\n" +
 	"\x06action\x18\v \x01(\v2\x11.broker.v1.ActionR\x06action\x12\x1d\n" +
 	"\n" +
-	"timeout_ms\x18\f \x01(\rR\ttimeoutMs\"\x98\x01\n" +
+	"timeout_ms\x18\f \x01(\rR\ttimeoutMs\x12+\n" +
+	"\x11source_generation\x18\x0e \x01(\tR\x10sourceGeneration\"\x98\x01\n" +
 	"\x06Filter\x12\x10\n" +
 	"\x03pid\x18\x01 \x01(\rR\x03pid\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +
@@ -3265,7 +3661,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\tnamespace\x18\x06 \x01(\tR\tnamespace\"Q\n" +
 	"\x06Action\x12/\n" +
 	"\aprocess\x18\x01 \x01(\v2\x15.broker.v1.ProcessRefR\aprocess\x12\x16\n" +
-	"\x06signal\x18\x02 \x01(\x05R\x06signal\"\xdc\x01\n" +
+	"\x06signal\x18\x02 \x01(\x05R\x06signal\"\xad\x02\n" +
 	"\bMetadata\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\tR\x06hostId\x12\x17\n" +
 	"\aboot_id\x18\x02 \x01(\tR\x06bootId\x12\x1c\n" +
@@ -3273,7 +3669,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x12observed_unix_nano\x18\x04 \x01(\x03R\x10observedUnixNano\x12\x16\n" +
 	"\x06source\x18\x05 \x01(\tR\x06source\x12\x18\n" +
 	"\apartial\x18\x06 \x01(\bR\apartial\x12 \n" +
-	"\vlimitations\x18\a \x03(\tR\vlimitations\"\x8f\x01\n" +
+	"\vlimitations\x18\a \x03(\tR\vlimitations\x126\n" +
+	"\x14enumeration_complete\x18\b \x01(\bH\x00R\x13enumerationComplete\x88\x01\x01B\x17\n" +
+	"\x15_enumeration_complete\"\x8f\x01\n" +
 	"\n" +
 	"ProcessRef\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\tR\x06hostId\x12\x17\n" +
@@ -3533,7 +3931,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"capability\x12:\n" +
 	"\vdiagnostics\x18\r \x01(\v2\x16.broker.v1.DiagnosticsH\x00R\vdiagnostics\x12(\n" +
 	"\x05trace\x18\x0e \x01(\v2\x10.broker.v1.TraceH\x00R\x05traceB\a\n" +
-	"\x05value\"\xee\x03\n" +
+	"\x05value\"\x9b\x04\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
 	"\arecords\x18\x02 \x03(\v2\x11.broker.v1.RecordR\arecords\x12\x1f\n" +
@@ -3552,7 +3950,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\vinterval_ms\x18\v \x01(\rR\n" +
 	"intervalMs\x12\x1f\n" +
 	"\vsource_type\x18\f \x01(\tR\n" +
-	"sourceType*\xad\x02\n" +
+	"sourceType\x12+\n" +
+	"\x11source_generation\x18\r \x01(\tR\x10sourceGeneration*\xad\x02\n" +
 	"\x04Code\x12\x06\n" +
 	"\x02OK\x10\x00\x12\x14\n" +
 	"\x10INVALID_ARGUMENT\x10\x01\x12\x0f\n" +
@@ -3695,6 +4094,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	if File_api_proto_broker_v1_broker_proto != nil {
 		return
 	}
+	file_api_proto_broker_v1_broker_proto_msgTypes[6].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[8].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[10].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[21].OneofWrappers = []any{}

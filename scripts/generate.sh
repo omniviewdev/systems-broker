@@ -3,10 +3,13 @@ set -euo pipefail
 
 # Run with bash scripts/generate.sh. No host protoc or Go generator is used.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-image=systems-broker-protobuf:33.0-go1.36.11-toolchain1.26.1
+# Canonicalize and validate handwritten schemas before generating Go bindings.
+bash "$root/scripts/proto.sh" fmt
+bash "$root/scripts/proto.sh" lint
+image=systems-broker-protobuf:33.0-go1.36.11-toolchain1.27.4
 
 docker build --tag "$image" - <<'DOCKERFILE'
-FROM golang:1.26.1-bookworm
+FROM golang:1.27.4-bookworm
 ARG TARGETARCH
 ENV GOWORK=off GOTOOLCHAIN=local
 RUN apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates curl \

@@ -1,0 +1,745 @@
+package protocol //nolint:testpackage // Regression tests inspect private queue bounds, stream state, and raw wire control frames.
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+func testContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func testPair(t *testing.T, clientOptions, serverOptions Options, handler Handler, partial bool) *Client {
+	t.Helper()
+	left, right := net.Pipe()
+	var clientIO, serverIO io.ReadWriteCloser = left, right
+	if partial {
+		clientIO, serverIO = limitedIO{left, 3}, limitedIO{right, 2}
+	}
+	ctx, cancel := context.WithCancel(testContext(t))
+	serverDone := make(chan error, 1)
+	go func() { serverDone <- Serve(ctx, serverIO, serverOptions, handler) }()
+	client, err := Dial(ctx, clientIO, clientOptions)
+	if err != nil {
+		cancel()
+		_ = left.Close()
+		_ = right.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Close()
+		cancel()
+		_ = left.Close()
+		_ = right.Close()
+		select {
+		case <-serverDone:
+		case <-time.After(time.Second):
+			t.Error("Serve did not stop after close")
+		}
+	})
+	return client
+}
+
+func waitState(t *testing.T, c *session, predicate func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { c.mu.Lock(); c.cond.Broadcast(); c.mu.Unlock() })
+	defer stop()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for !predicate() && ctx.Err() == nil {
+		c.cond.Wait()
+	}
+	if ctx.Err() != nil {
+		t.Fatal("protocol state did not converge")
+	}
+}
+
+func await(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("operation did not stop")
+	}
+}
+
+func requireCode(t *testing.T, err error, code v1.Code) {
+	t.Helper()
+	var e *Error
+	if !errors.As(err, &e) || e.Code != code {
+		t.Fatalf("status %v, want %s", err, code)
+	}
+}
+
+func echoHandler(_ context.Context, r *v1.Request, emit func(*v1.Batch) error) error {
+	return emit(
+		&v1.Batch{
+			Records: []*v1.Record{{Id: r.GetId(), Value: &v1.Record_Host{Host: &v1.Host{Hostname: "wire-fixture"}}}},
+		},
+	)
+}
+
+func TestConcurrentUnaryPartialIO(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{InstanceID: "fixture-instance"}, echoHandler, true)
+	if client.InstanceID() != "fixture-instance" {
+		t.Fatal(client.InstanceID())
+	}
+	var wg sync.WaitGroup
+	errorsCh := make(chan error, 16)
+	ctx := testContext(t)
+	for worker := range 16 {
+		wg.Go(func() {
+			for iteration := range 8 {
+				id := fmt.Sprintf("%d/%d", worker, iteration)
+				b, err := client.Call(ctx, &v1.Request{Probe: "fixture", Id: id, Operation: v1.Operation_GET})
+				if err != nil {
+					errorsCh <- err
+					return
+				}
+				records := b.GetRecords()
+				if len(records) != 1 || records[0].GetId() != id ||
+					records[0].GetHost().GetHostname() != "wire-fixture" {
+					errorsCh <- fmt.Errorf("wrong batch for %s", id)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errorsCh)
+	for err := range errorsCh {
+		t.Error(err)
+	}
+}
+
+func requireStreamSequences(t *testing.T, stream *Stream, want []uint64) {
+	t.Helper()
+	for _, sequence := range want {
+		batch, recvErr := stream.Recv(testContext(t))
+		if recvErr != nil || batch.GetSequence() != sequence || batch.GetKind() != v1.EventKind_UPDATE {
+			t.Fatalf("sequence %d: %v %v", sequence, batch, recvErr)
+		}
+	}
+	if _, recvErr := stream.Recv(testContext(t)); !errors.Is(recvErr, io.EOF) {
+		t.Fatalf("terminal: %v", recvErr)
+	}
+}
+
+func TestWatchAndHistoryPreserveSequence(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []v1.Operation{v1.Operation_WATCH, v1.Operation_HISTORY} {
+		t.Run(operation.String(), func(t *testing.T) {
+			t.Parallel()
+			want := []uint64{3, 4, 9}
+			client := testPair(
+				t,
+				Options{},
+				Options{},
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					for _, sequence := range want {
+						if err := emit(
+							&v1.Batch{Sequence: sequence, Kind: v1.EventKind_UPDATE, InstanceId: "history-instance"},
+						); err != nil {
+							return err
+						}
+					}
+					return nil
+				},
+				false,
+			)
+			stream, watchErr := client.Watch(testContext(t), &v1.Request{Operation: operation})
+			if watchErr != nil {
+				t.Fatal(watchErr)
+			}
+			defer stream.Close()
+			requireStreamSequences(t, stream, want)
+		})
+	}
+}
+
+func TestHandlerStatusesAndUnaryValidation(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		handler Handler
+		code    v1.Code
+		message string
+	}{
+		{"safe-extension", func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+			return extension.Status(v1.Code_PERMISSION_DENIED, "access denied")
+		}, v1.Code_PERMISSION_DENIED, "access denied"},
+		{"safe-protocol", func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+			return &Error{Code: v1.Code_NOT_FOUND, Message: "missing"}
+		}, v1.Code_NOT_FOUND, "missing"},
+		{"private-error", func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+			return errors.New("secret credential")
+		}, v1.Code_INTERNAL, "handler failed"},
+		{
+			"panic",
+			func(context.Context, *v1.Request, func(*v1.Batch) error) error { panic("private panic") },
+			v1.Code_INTERNAL,
+			"handler panicked",
+		},
+		{
+			"no-batch",
+			func(context.Context, *v1.Request, func(*v1.Batch) error) error { return nil },
+			v1.Code_INTERNAL,
+			"unary response contained no batch",
+		},
+		{
+			"nil-batch",
+			func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error { return emit(nil) },
+			v1.Code_INTERNAL,
+			"handler emitted a nil batch",
+		},
+		{"multiple-batches", func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			if err := emit(&v1.Batch{Sequence: 1}); err != nil {
+				return err
+			}
+			return emit(&v1.Batch{Sequence: 2})
+		}, v1.Code_INTERNAL, "handler emitted multiple unary batches"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := testPair(t, Options{}, Options{}, tc.handler, false)
+			_, err := client.Call(testContext(t), &v1.Request{})
+			requireCode(t, err, tc.code)
+			if err.Error() != tc.message {
+				t.Fatalf("unsafe or wrong message: %q", err.Error())
+			}
+		})
+	}
+}
+
+func TestCancellationDoesNotStopOtherStreams(t *testing.T) {
+	t.Parallel()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	client := testPair(
+		t,
+		Options{},
+		Options{},
+		func(ctx context.Context, r *v1.Request, emit func(*v1.Batch) error) error {
+			if r.GetOperation() != v1.Operation_WATCH {
+				return echoHandler(ctx, r, emit)
+			}
+			close(started)
+			<-ctx.Done()
+			close(stopped)
+			return ctx.Err()
+		},
+		false,
+	)
+	stream, watchErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if watchErr != nil {
+		t.Fatal(watchErr)
+	}
+	await(t, started)
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	await(t, stopped)
+	if _, err := stream.Recv(testContext(t)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	if _, err := client.Call(testContext(t), &v1.Request{Id: "still-live"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRequestAndRecvDeadlines(t *testing.T) {
+	t.Parallel()
+	for _, remoteDeadline := range []bool{false, true} {
+		t.Run(strconv.FormatBool(remoteDeadline), func(t *testing.T) {
+			t.Parallel()
+			stopped := make(chan struct{})
+			client := testPair(
+				t,
+				Options{},
+				Options{},
+				func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+					<-ctx.Done()
+					close(stopped)
+					return ctx.Err()
+				},
+				false,
+			)
+			request := &v1.Request{Operation: v1.Operation_WATCH}
+			if remoteDeadline {
+				request.TimeoutMs = 20
+			}
+			stream, watchErr := client.Watch(testContext(t), request)
+			if watchErr != nil {
+				t.Fatal(watchErr)
+			}
+			recvCtx := testContext(t)
+			if !remoteDeadline {
+				var cancel context.CancelFunc
+				recvCtx, cancel = context.WithTimeout(recvCtx, 20*time.Millisecond)
+				defer cancel()
+			}
+			if _, err := stream.Recv(recvCtx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("deadline: %v", err)
+			}
+			await(t, stopped)
+		})
+	}
+}
+
+func TestStreamQuotas(t *testing.T) {
+	t.Parallel()
+	client := testPair(
+		t,
+		Options{MaxStreams: 2},
+		Options{},
+		func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		false,
+	)
+	first, firstErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	second, secondErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if secondErr != nil {
+		t.Fatal(secondErr)
+	}
+	if _, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH}); err == nil {
+		t.Fatal("unbounded client streams")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+	_ = first.Close()
+	waitState(t, client.session, func() bool { return len(client.session.streams) == 1 })
+	third, thirdErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if thirdErr != nil {
+		t.Fatal(thirdErr)
+	}
+	_ = second.Close()
+	_ = third.Close()
+}
+
+func TestServerStreamQuota(t *testing.T) {
+	t.Parallel()
+	entered := make(chan struct{}, 1)
+	client := testPair(
+		t,
+		Options{MaxStreams: 3},
+		Options{MaxStreams: 1},
+		func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+			entered <- struct{}{}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		false,
+	)
+	first, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first handler not started")
+	}
+	second, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = second.Recv(testContext(t)); err == nil {
+		t.Fatal("unbounded server streams")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+}
+
+func TestSlowConsumerIsExplicitAndBounded(t *testing.T) {
+	t.Parallel()
+	client := testPair(
+		t,
+		Options{InitialWindow: 4096},
+		Options{InitialWindow: 4096},
+		func(ctx context.Context, r *v1.Request, emit func(*v1.Batch) error) error {
+			if r.GetOperation() != v1.Operation_WATCH {
+				return echoHandler(ctx, r, emit)
+			}
+			for sequence := range 1000 {
+				if err := emit(&v1.Batch{Sequence: uint64(sequence + 1)}); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		false,
+	)
+	stream, watchErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if watchErr != nil {
+		t.Fatal(watchErr)
+	}
+	waitState(t, client.session, func() bool { return stream.state.cancelled })
+	client.session.mu.Lock()
+	if stream.state.inCount > maxQueuedFrames || client.session.pending > maxDataPending {
+		t.Error("receive bounds exceeded")
+	}
+	client.session.mu.Unlock()
+	if _, err := stream.Recv(testContext(t)); err == nil {
+		t.Fatal("silent receive loss")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+	if _, err := client.Call(testContext(t), &v1.Request{Id: "other-stream"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startRawServer(t *testing.T, options Options, h Handler) (net.Conn, *session) {
+	t.Helper()
+	o, normalizeErr := normalize(options)
+	if normalizeErr != nil {
+		t.Fatal(normalizeErr)
+	}
+	left, right := net.Pipe()
+	if deadlineErr := left.SetDeadline(time.Now().Add(5 * time.Second)); deadlineErr != nil {
+		t.Fatal(deadlineErr)
+	}
+	c := newSession(
+		testContext(t),
+		right,
+		o,
+		negotiated{maximum: o.MaxFrame, window: o.InitialWindow, instance: "raw-server"},
+		h,
+	)
+	c.start()
+	t.Cleanup(func() { c.shutdown(ErrClosed); _ = left.Close() })
+	return left, c
+}
+
+func sendRequest(t *testing.T, w io.Writer, id uint32, r *v1.Request) {
+	t.Helper()
+	p, marshalErr := proto.Marshal(r)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	if err := writeFrame(w, frame{stream: id, typ: frameRequest, payload: p}, HardMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readWire(t *testing.T, r io.Reader) frame {
+	t.Helper()
+	f, err := readFrame(r, HardMaxFrame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func word(n uint64) []byte {
+	p := make([]byte, 8)
+	binary.BigEndian.PutUint64(p, n)
+	return p
+}
+
+func TestCreditAndControlProgressWhileDataStalls(t *testing.T) {
+	t.Parallel()
+	batch := &v1.Batch{Sequence: 1, NextCursor: strings.Repeat("x", 48)}
+	size := uint64(proto.Size(batch))
+	queued := make(chan struct{})
+	peer, server := startRawServer(
+		t,
+		Options{InitialWindow: size},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			if err := emit(batch); err != nil {
+				return err
+			}
+			if err := emit(batch); err != nil {
+				return err
+			}
+			close(queued)
+			return nil
+		},
+	)
+	sendRequest(t, peer, 1, &v1.Request{Operation: v1.Operation_WATCH})
+	await(t, queued)
+	if f := readWire(t, peer); f.typ != frameResponse || uint64(len(f.payload)) != size {
+		t.Fatalf("first: %#v", f)
+	}
+	waitState(
+		t,
+		server,
+		func() bool { s := server.streams[1]; return s != nil && s.sendCredit == 0 && s.outCount == 1 },
+	)
+	if err := writeFrame(peer, frame{typ: framePing, payload: word(91)}, DefaultMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	if f := readWire(t, peer); f.typ != framePong || binary.BigEndian.Uint64(f.payload) != 91 {
+		t.Fatalf("control blocked behind exhausted data credit: %#v", f)
+	}
+	if err := writeFrame(
+		peer,
+		frame{stream: 1, typ: frameWindowUpdate, payload: word(size)},
+		DefaultMaxFrame,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if f := readWire(t, peer); f.typ != frameData {
+		t.Fatalf("second: %#v", f)
+	}
+	if f := readWire(t, peer); f.typ != frameEnd {
+		t.Fatalf("terminal: %#v", f)
+	}
+}
+
+func TestCreditOverflowAndInvalidState(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		f       frame
+		initial bool
+	}{
+		{"overflow-credit", frame{stream: 1, typ: frameWindowUpdate, payload: word(math.MaxUint64)}, true},
+		{"zero-credit", frame{stream: 1, typ: frameWindowUpdate, payload: word(0)}, true},
+		{"unopened-credit", frame{stream: 3, typ: frameWindowUpdate, payload: word(1)}, true},
+		{"unopened-cancel", frame{stream: 3, typ: frameCancel}, true},
+		{"duplicate-request", frame{stream: 1, typ: frameRequest}, true},
+		{"server-only-frame", frame{stream: 1, typ: frameResponse}, false},
+		{"second-hello", frame{typ: frameHello}, false},
+		{"unsolicited-pong", frame{typ: framePong, payload: word(1)}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			peer, server := startRawServer(
+				t,
+				Options{InitialWindow: 64},
+				func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+					<-ctx.Done()
+					return ctx.Err()
+				},
+			)
+			if tc.initial {
+				sendRequest(t, peer, 1, &v1.Request{Operation: v1.Operation_WATCH})
+			}
+			if err := writeFrame(peer, tc.f, DefaultMaxFrame); err != nil {
+				t.Fatal(err)
+			}
+			if f := readWire(t, peer); f.typ != frameGoAway {
+				t.Fatalf("invalid state did not terminate connection: %#v", f)
+			}
+			await(t, server.done)
+		})
+	}
+}
+
+func TestMalformedProtobufRejectsOnlyRequest(t *testing.T) {
+	t.Parallel()
+	peer, _ := startRawServer(t, Options{}, echoHandler)
+	if err := writeFrame(
+		peer,
+		frame{stream: 1, typ: frameRequest, payload: []byte{0xff}},
+		DefaultMaxFrame,
+	); err != nil {
+		t.Fatal(err)
+	}
+	f := readWire(t, peer)
+	if f.typ != frameError || f.stream != 1 {
+		t.Fatalf("malformed request: %#v", f)
+	}
+	e, err := decodeStatus(f.payload, false)
+	if err != nil || e.Code != v1.Code_INVALID_ARGUMENT {
+		t.Fatalf("status: %v %v", e, err)
+	}
+	sendRequest(t, peer, 3, &v1.Request{Id: "valid"})
+	if f = readWire(t, peer); f.typ != frameResponse {
+		t.Fatal(f.typ)
+	}
+	if f = readWire(t, peer); f.typ != frameEnd {
+		t.Fatal(f.typ)
+	}
+}
+
+func TestOversizedBatchReportsResourceExhausted(t *testing.T) {
+	t.Parallel()
+	client := testPair(
+		t,
+		Options{InitialWindow: 8},
+		Options{InitialWindow: 8},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			return emit(&v1.Batch{NextCursor: strings.Repeat("x", 9)})
+		},
+		false,
+	)
+	if _, err := client.Call(testContext(t), &v1.Request{}); err == nil {
+		t.Fatal("oversized batch accepted")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+}
+
+func TestPendingByteQuota(t *testing.T) {
+	t.Parallel()
+	o, normalizeErr := normalize(Options{MaxFrame: HardMaxFrame})
+	if normalizeErr != nil {
+		t.Fatal(normalizeErr)
+	}
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+	c := newSession(
+		testContext(t),
+		left,
+		o,
+		negotiated{maximum: HardMaxFrame, window: o.InitialWindow, instance: "pending"},
+		nil,
+	)
+	defer c.shutdown(ErrClosed)
+	request := &v1.Request{Probe: strings.Repeat("x", int(DefaultMaxFrame)), Operation: v1.Operation_WATCH}
+	for range 7 {
+		if _, err := c.open(testContext(t), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.open(testContext(t), request); err == nil {
+		t.Fatal("pending quota not enforced")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending > maxDataPending || len(c.streams) != 7 {
+		t.Fatalf("pending=%d streams=%d", c.pending, len(c.streams))
+	}
+}
+
+func TestRequestMemoryCannotDeadlockEmission(t *testing.T) {
+	t.Parallel()
+	o, _ := normalize(Options{})
+	left, right := net.Pipe()
+	defer left.Close()
+	defer right.Close()
+	c := newSession(testContext(t), left, o, negotiated{maximum: o.MaxFrame, window: o.InitialWindow}, echoHandler)
+	defer c.shutdown(ErrClosed)
+	ctx, cancel := context.WithCancel(c.ctx)
+	c.mu.Lock()
+	s := c.newStreamLocked(ctx, 1, cancel, true)
+	c.requestPending, c.pending = maxDataPending-1, maxDataPending-1
+	c.mu.Unlock()
+	if err := c.emit(s, &v1.Batch{Sequence: 1}); err == nil {
+		t.Fatal("emission deadlocked or accepted impossible capacity")
+	} else {
+		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+}
+
+func disconnectedBatchStream(t *testing.T, complete bool) *Stream {
+	t.Helper()
+	client := testPair(
+		t,
+		Options{},
+		Options{},
+		func(ctx context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			if err := emit(&v1.Batch{Sequence: 77}); err != nil {
+				return err
+			}
+			if !complete {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		},
+		false,
+	)
+	stream, watchErr := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if watchErr != nil {
+		t.Fatal(watchErr)
+	}
+	waitState(
+		t,
+		client.session,
+		func() bool { return stream.state.inCount == 1 && (!complete || stream.state.peerEnded) },
+	)
+	_ = client.session.rw.Close()
+	await(t, client.session.done)
+	return stream
+}
+
+func TestDisconnectPreservesReceivedBatches(t *testing.T) {
+	t.Parallel()
+	for _, complete := range []bool{false, true} {
+		t.Run(strconv.FormatBool(complete), func(t *testing.T) {
+			t.Parallel()
+			stream := disconnectedBatchStream(t, complete)
+			batch, err := stream.Recv(testContext(t))
+			if err != nil || batch.GetSequence() != 77 {
+				t.Fatalf("lost decoded batch: %v %v", batch, err)
+			}
+			_, err = stream.Recv(testContext(t))
+			if complete && !errors.Is(err, io.EOF) {
+				t.Fatalf("completed stream: %v", err)
+			}
+			if !complete && (err == nil || errors.Is(err, io.EOF)) {
+				t.Fatalf("unexpected disconnect hidden: %v", err)
+			}
+		})
+	}
+}
+
+func TestCloseAndGoAway(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{}, echoHandler, false)
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	await(t, client.session.done)
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Call(testContext(t), &v1.Request{}); err == nil {
+		t.Fatal("request accepted after GOAWAY")
+	}
+}
+
+func TestOptionValidation(t *testing.T) {
+	t.Parallel()
+	for _, o := range []Options{
+		{MaxFrame: 5}, {MaxFrame: HardMaxFrame + 1}, {MaxStreams: -1}, {MaxStreams: 33},
+		{InitialWindow: uint64(maxPendingBytes) + 1}, {HeartbeatInterval: -1},
+		{HeartbeatInterval: time.Second, HeartbeatTimeout: time.Second}, {InstanceID: strings.Repeat("x", 257)},
+	} {
+		if _, err := normalize(o); err == nil {
+			t.Fatalf("accepted options: %#v", o)
+		}
+	}
+	for _, n := range []uint32{6, DefaultMaxFrame, HardMaxFrame} {
+		if _, err := normalize(Options{MaxFrame: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

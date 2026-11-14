@@ -2,7 +2,9 @@
 
 ## Environment
 
-Use Go 1.26.1 with `GOWORK=off` so a neighboring workspace cannot alter this standalone module. The module's Go language baseline is 1.26. CI and tooling set `GOTOOLCHAIN=local` to avoid implicit toolchain downloads. Docker is required only for Protobuf generation and chosen container integration environments, not for running a built broker. Docker 29.9.2 with Linux arm64 is available in the initial development environment; this is not a platform test result.
+Use Go 1.27.4 with `GOWORK=off` so a neighboring workspace cannot alter this standalone module. The module's Go language baseline is 1.27; its minimum build toolchain is 1.27.4. CI and tooling set `GOTOOLCHAIN=local` to avoid implicit toolchain downloads, so install the pinned toolchain on `PATH` before invoking them. Docker is required only for Protobuf generation and chosen container integration environments, not for running a built broker. Docker 29.9.2 with Linux arm64 is available in the initial development environment; this is not a platform test result.
+
+The build minimum includes the rooted-filesystem fixes in [GO-2026-4970](https://vuln.go.dev/ID/GO-2026-4970.json), which affects `os.OpenInRoot` and was fixed on this branch in Go 1.27.0-rc.2, and [GO-2026-6604](https://vuln.go.dev/ID/GO-2026-6604.json), which covers Windows junction escapes in `os.Root` operations and was fixed in Go 1.27.2. Development, CI, generator containers, and release builds use Go 1.27.4. Historical evidence records the toolchain actually used and is not retroactively upgraded.
 
 Release tooling also requires Bash, Git, `jq`, and either `sha256sum` or `shasum`. GNU Make runs the provided targets. Native tests require each OS, not merely a cross compiler. Linux race tests require a working C compiler because Go's race runtime needs CGO; shipped broker artifacts use `CGO_ENABLED=0` separately.
 
@@ -24,7 +26,7 @@ On Windows, use `.exe` names and native path conventions. Build commands describ
 make generate
 ```
 
-`scripts/generate.sh` builds a version-pinned generator container using Go 1.26.1, Protobuf compiler 33.0, and `protoc-gen-go` 1.36.11. Protoc archives for Linux amd64/arm64 have pinned SHA-256 digests from the upstream release assets. The container installs build utilities from Debian; the base image uses a fixed version tag rather than an immutable image digest. Toolchain updates must review that remaining supply-chain trust boundary. Generated output must remain stable under the pinned compiler/plugin pair.
+`scripts/generate.sh` builds a version-pinned generator container using Go 1.27.4, Protobuf compiler 33.0, and `protoc-gen-go` 1.36.11. Protoc archives for Linux amd64/arm64 have pinned SHA-256 digests from the upstream release assets. The container installs build utilities from Debian; the base image uses a fixed version tag rather than an immutable image digest. Toolchain updates must review that remaining supply-chain trust boundary. Generated output must remain stable under the pinned compiler/plugin pair.
 
 Generation runs without network after image construction, mounts the repository, and uses the invoking UID/GID. Exact generation arguments are:
 

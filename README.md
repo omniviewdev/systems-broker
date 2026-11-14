@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square" alt="Go 1.26 language baseline" /></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square" alt="Go 1.27.4 minimum build toolchain" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7C6DAA?style=flat-square" alt="MIT license" /></a>
   <a href="docs/protocol.md"><img src="https://img.shields.io/badge/protocol-v1-397DA8?style=flat-square" alt="Wire protocol version 1" /></a>
   <a href="docs/implementation-plan.md"><img src="https://img.shields.io/badge/status-in%20development-D99535?style=flat-square" alt="In development" /></a>
@@ -84,7 +84,7 @@ That choice also makes multiplexing and compatibility our responsibility—not a
 
 ## Try it locally
 
-From this checkout, use **Go 1.26.1** and keep the standalone module outside any neighboring Go workspace:
+From this checkout, use **Go 1.27.4** and keep the standalone module outside any neighboring Go workspace. This build minimum includes required rooted-filesystem security fixes; see the [toolchain rationale](docs/development.md#environment).
 
 ```sh
 export GOWORK=off

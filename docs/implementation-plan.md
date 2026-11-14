@@ -2,7 +2,7 @@
 
 ## Status rules
 
-This is the authoritative milestone ledger. Milestone 0 is accepted as an architectural baseline. Milestones 1–10 remain pending runtime acceptance. Parallel implementation adds real code and tests but does not by itself establish correctness. The integration owner records observed commands, environment, results, and defects before acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
+This is the authoritative milestone ledger. Milestones 0 and 1 are accepted for their recorded baseline environments. Milestones 2–10 remain under integration and hardening. Parallel implementation adds real code and tests but does not by itself establish correctness. The integration owner records observed commands, environment, results, and defects before acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
 
 For each milestone, distinguish implementation from evidence. Update implemented files/features, tests added, benchmark results, known defects, remaining work, and decisions as work lands. A buildable stub, successful cross-compilation, CI configuration, or capability descriptor is not completed functionality. Unsupported capabilities must return precise structured status rather than fake data.
 
@@ -28,15 +28,15 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Milestone 1 — Protocol core
 
-**State:** pending acceptance.
+**State:** accepted transport core; final patched-toolchain release revalidation remains part of milestone 10.
 
 **Implementation scope:** generated Protobuf, framing, version negotiation, stream IDs/state machines, multiplexing, unary and streaming exchange, byte credit, bounded queues, cancellation/deadlines, structured errors, heartbeats, graceful shutdown, and arbitrary byte-stream/stdio transport.
 
-**Tests to record:** in-memory client/server exchange; independent version fixtures; partial I/O; malformed/oversized/truncated frames; unknown types/flags; concurrent streams; illegal ordering; cancellation; credit exhaustion/overflow; slow peers; control fairness; disconnect and shutdown; frame and state-machine fuzz targets. No passing results or benchmark runs are recorded yet.
+**Evidence:** golden golangci-lint v2.15.0 reported zero issues for protocol, history, and extension packages. Protocol/history race tests passed. Decoder fuzzing completed 701065 generated cases in ten seconds without a failure. Independent review found control starvation and finite-HISTORY deadline loss; both were fixed with regressions and passing race checks. Independently encoded version fixtures cover v1 negotiation. Measurements used Darwin arm64, Apple M5 Max, Go 1.26.1.
 
 **Acceptance:** real concurrent exchanges and subscriptions complete correctly; no unbounded queues; cancellation and control frames remain live under backpressure; decoder bounds precede allocations; compatibility and fuzz checks pass.
 
-**Remaining work / defects:** record implemented files, test additions, measured framing/Protobuf/round-trip costs, and discovered defects after integration. No protocol validation is accepted yet.
+**Measured paths / remaining gates:** bounded-memory encode-copy benchmarks replaced misleading discard-only throughput. Local `net.Pipe` round trip measured 149877 ns/op; Protobuf buffer-reusing marshal measured 46750 ns/op with zero allocations. These are local microbenchmarks, not SSH or kernel-collection claims. See `docs/evidence/protocol-baseline.txt`. Additive source-generation fields harden runtime replay without changing framing; integrated source lifecycle acceptance belongs to milestones 2 and 6.
 
 **Dependencies / risks / decisions:** depends on 0. Risks include deadlock, close races, stream reuse, overflow, and ambiguous byte accounting. Wire/API/implementation/probe versions remain separate; never reuse Protobuf field numbers.
 

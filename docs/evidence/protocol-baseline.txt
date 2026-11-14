@@ -1,0 +1,26 @@
+Environment: Darwin arm64; Apple M5 Max; Go 1.26.1. Baseline before later Go security/latest-release upgrades.
+
+Commands:
+GOWORK=off .tools/golangci-lint run ./internal/protocol/... ./internal/history/... ./pkg/extension/... --max-issues-per-linter=0 --max-same-issues=0
+Result: 0 issues (golangci-lint v2.15.0, golden config plus performance checks).
+GOWORK=off go test -race ./internal/protocol ./internal/history
+ok github.com/omniviewdev/systems-broker/internal/protocol 1.715s
+ok github.com/omniviewdev/systems-broker/internal/history 1.217s
+
+GOWORK=off go test ./internal/protocol -run='^$' -bench=. -benchmem -count=1
+BenchmarkFrame/decode/128-18             25252989 46.72 ns/op    2953.45 MB/s     192 B/op 3 allocs/op
+BenchmarkFrame/encode-copy/128-18        78298740 15.40 ns/op    8963.50 MB/s      16 B/op 1 allocs/op
+BenchmarkFrame/decode/4096-18             2694586 464.0 ns/op    8848.69 MB/s    4160 B/op 3 allocs/op
+BenchmarkFrame/encode-copy/4096-18       17651406 66.32 ns/op   61911.44 MB/s      16 B/op 1 allocs/op
+BenchmarkFrame/decode/65536-18            321463 4530 ns/op    14469.78 MB/s   65601 B/op 3 allocs/op
+BenchmarkFrame/encode-copy/65536-18      1723434 695.5 ns/op   94249.28 MB/s      16 B/op 1 allocs/op
+BenchmarkFrame/decode/1048570-18          27555 50350 ns/op    20825.90 MB/s 1048644 B/op 3 allocs/op
+BenchmarkFrame/encode-copy/1048570-18     92313 12543 ns/op    83600.67 MB/s      16 B/op 1 allocs/op
+BenchmarkProtobuf/marshal-reuse-18        25783 46750 ns/op      279.40 MB/s       0 B/op 0 allocs/op
+BenchmarkProtobuf/unmarshal-18            18556 64289 ns/op      203.18 MB/s  129496 B/op 2305 allocs/op
+BenchmarkRoundTrip-18                      7933 149877 ns/op      87.15 MB/s  159863 B/op 2344 allocs/op
+
+Frame encode-copy writes into bounded reusable memory, not SSH. Throughput reflects hot-memory copies, not network capacity. Older io.Discard-only encode output measured framing overhead and is not a transport-throughput result.
+RoundTrip uses a local net.Pipe and a typed synthetic process batch, not kernel collection.
+Decoder fuzzing separately completed 701065 executions over ten seconds without failure; seed corpus and independently encoded negotiation fixtures are committed with protocol tests.
+Final release requires revalidation under the requested latest Go toolchain.

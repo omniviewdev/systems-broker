@@ -1,0 +1,220 @@
+package protocol
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+)
+
+func (c *session) rejectRequestLocked(id uint32, err error) error {
+	if !c.queueControlLocked(frame{stream: id, typ: frameError, payload: c.statusPayload(err)}) {
+		return invalid("cannot queue request rejection")
+	}
+	return nil
+}
+
+func (c *session) handleRequest(f frame) error {
+	var request v1.Request
+	decodeErr := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.payload, &request)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.closing {
+		return nil
+	}
+	if f.stream <= c.lastRequest {
+		return invalid("reused or unordered request stream identifier")
+	}
+	c.lastRequest = f.stream
+	if decodeErr != nil {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "malformed request protobuf"))
+	}
+	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_HISTORY {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "unknown operation"))
+	}
+	if len(c.streams) >= c.options.MaxStreams || c.pending+len(f.payload) > maxDataPending {
+		return c.rejectRequestLocked(
+			f.stream,
+			status(v1.Code_RESOURCE_EXHAUSTED, "server stream or pending-byte limit reached"),
+		)
+	}
+	var streamCtx context.Context
+	var cancel context.CancelFunc
+	if request.GetTimeoutMs() != 0 {
+		streamCtx, cancel = context.WithTimeout(c.ctx, time.Duration(request.GetTimeoutMs())*time.Millisecond)
+	} else {
+		streamCtx, cancel = context.WithCancel(c.ctx)
+	}
+	s := c.newStreamLocked(
+		streamCtx,
+		f.stream,
+		cancel,
+		request.GetOperation() == v1.Operation_WATCH || request.GetOperation() == v1.Operation_HISTORY,
+	)
+	s.requestBytes = len(f.payload)
+	c.pending += s.requestBytes
+	c.requestPending += s.requestBytes
+	c.cond.Broadcast()
+	s.stopContext = context.AfterFunc(streamCtx, func() { c.abortServerStream(s, streamCtx.Err()) })
+	go c.runHandler(s, &request)
+	return nil
+}
+
+func (c *session) runHandler(s *streamState, request *v1.Request) {
+	var err error
+	defer func() {
+		if recover() != nil {
+			err = status(v1.Code_INTERNAL, "handler panicked")
+		}
+		c.finishHandler(s, err)
+	}()
+	err = c.handler(s.ctx, request, func(batch *v1.Batch) error { return c.emit(s, batch) })
+}
+
+func (c *session) finishHandler(s *streamState, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	contextErr := s.ctx.Err()
+	s.handlerDone = true
+	if c.closed {
+		return
+	}
+	c.pending -= s.requestBytes
+	c.requestPending -= s.requestBytes
+	s.requestBytes = 0
+	if !s.stopped && !s.wireEnded {
+		if contextErr != nil {
+			c.discardOutboundLocked(s)
+			s.stopped, err = true, contextErr
+		}
+		if err != nil {
+			s.terminal = &frame{stream: s.id, typ: frameError, payload: c.statusPayload(err)}
+		} else {
+			s.terminal = &frame{stream: s.id, typ: frameEnd}
+		}
+	}
+	if s.wireEnded {
+		c.removeLocked(s)
+	}
+	c.cond.Broadcast()
+}
+
+func (c *session) abortServerStream(s *streamState, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || s.stopped || s.wireEnded {
+		return
+	}
+	s.stopped = true
+	s.err = err
+	c.discardOutboundLocked(s)
+	s.terminal = &frame{stream: s.id, typ: frameError, payload: c.statusPayload(err)}
+	s.cancel()
+	c.cond.Broadcast()
+}
+
+func (c *session) emit(s *streamState, batch *v1.Batch) error {
+	select {
+	case s.sendGate <- struct{}{}:
+		defer func() { <-s.sendGate }()
+	case <-s.ctx.Done():
+		return s.ctx.Err()
+	}
+	if batch == nil {
+		err := status(v1.Code_INTERNAL, "handler emitted a nil batch")
+		c.abortServerStream(s, err)
+		return err
+	}
+	n := proto.Size(batch)
+	if !c.batchFits(n) {
+		err := status(
+			v1.Code_RESOURCE_EXHAUSTED,
+			"batch exceeds negotiated frame, window, or pending-byte limit; use bounded pagination",
+		)
+		c.abortServerStream(s, err)
+		return err
+	}
+	if err := c.reserveBatch(s, n); err != nil {
+		if !errors.Is(err, ErrClosed) && s.ctx.Err() == nil {
+			c.abortServerStream(s, err)
+		}
+		return err
+	}
+	p, err := (proto.MarshalOptions{}).MarshalAppend(make([]byte, 0, n), batch)
+	return c.queueBatch(s, p, n, err)
+}
+
+func (c *session) batchFits(n int) bool {
+	if n < 0 || n > maxDataPending || n > int(c.maximum)-int(frameHeader) {
+		return false
+	}
+	return uint64(n) <= c.window
+}
+
+func (c *session) batchStateErrorLocked(s *streamState) error {
+	if err := s.ctx.Err(); err != nil {
+		return err
+	}
+	if c.closed || c.closing || s.stopped || s.handlerDone {
+		return ErrClosed
+	}
+	return nil
+}
+
+func (c *session) reserveBatch(s *streamState, n int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for {
+		if err := c.batchStateErrorLocked(s); err != nil {
+			return err
+		}
+		if !s.streaming && s.responseQueued {
+			return status(v1.Code_INTERNAL, "handler emitted multiple unary batches")
+		}
+		if n > maxDataPending-c.requestPending {
+			return status(v1.Code_RESOURCE_EXHAUSTED, "active requests leave insufficient response capacity")
+		}
+		if s.outCount+s.reserved < maxQueuedFrames && c.pending+n <= maxDataPending {
+			break
+		}
+		c.cond.Wait()
+	}
+	s.reserved++
+	c.pending += n
+	return nil
+}
+
+func (c *session) queueBatch(s *streamState, p []byte, n int, err error) error {
+	c.mu.Lock()
+	s.reserved--
+	if err == nil {
+		err = c.batchStateErrorLocked(s)
+	}
+	if err == nil && len(p) != n {
+		err = status(v1.Code_INTERNAL, "batch changed during encoding")
+	}
+	if err != nil {
+		if !c.closed {
+			c.pending -= n
+		}
+		c.cond.Broadcast()
+		c.mu.Unlock()
+		if !errors.Is(err, ErrClosed) && s.ctx.Err() == nil {
+			c.abortServerStream(s, status(v1.Code_INTERNAL, "batch protobuf encoding failed"))
+		}
+		return err
+	}
+	typ := frameData
+	if !s.responseQueued {
+		typ, s.responseQueued = frameResponse, true
+	}
+	i := (s.outHead + s.outCount) % maxQueuedFrames
+	s.out[i] = outbound{frame: frame{stream: s.id, typ: typ, payload: p}, charge: n}
+	s.outCount++
+	c.cond.Broadcast()
+	c.mu.Unlock()
+	return nil
+}

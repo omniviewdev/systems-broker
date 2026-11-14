@@ -1,34 +1,743 @@
 syntax = "proto3";
+
+// Package broker.v1 defines telemetry payloads for the broker's framed transport.
 package broker.v1;
+
 option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
 
-enum Code { OK = 0; INVALID_ARGUMENT = 1; UNSUPPORTED = 2; PERMISSION_DENIED = 3; POLICY_DENIED = 4; NOT_FOUND = 5; RESOURCE_GONE = 6; STALE_IDENTITY = 7; RESOURCE_EXHAUSTED = 8; DEADLINE_EXCEEDED = 9; CANCELLED = 10; INTERNAL = 11; TRANSPORT = 12; DATA_GAP = 13; RESYNC_REQUIRED = 14; INCOMPATIBLE_VERSION = 15; }
-message Error { Code code = 1; string message = 2; }
-message Hello { uint32 min_version = 1; uint32 max_version = 2; uint32 max_frame = 3; uint64 initial_window = 4; string implementation = 5; }
-message Welcome { uint32 version = 1; uint32 max_frame = 2; uint64 initial_window = 3; string instance_id = 4; string implementation = 5; }
-enum Operation { LIST = 0; GET = 1; WATCH = 2; EXECUTE = 3; HISTORY = 4; }
-message Request { string probe = 1; Operation operation = 2; string id = 3; uint32 limit = 4; string cursor = 5; uint32 interval_ms = 6; uint64 after_sequence = 7; string instance_id = 8; repeated string fields = 9; Filter filter = 10; Action action = 11; uint32 timeout_ms = 12; }
-message Filter { uint32 pid = 1; uint32 port = 2; string protocol = 3; string address = 4; string state = 5; string namespace = 6; }
-message Action { ProcessRef process = 1; int32 signal = 2; }
-message Metadata { string host_id = 1; string boot_id = 2; string namespace = 3; int64 observed_unix_nano = 4; string source = 5; bool partial = 6; repeated string limitations = 7; }
-message ProcessRef { string host_id = 1; string boot_id = 2; string namespace = 3; uint32 pid = 4; uint64 start_token = 5; }
-message Process { ProcessRef ref = 1; uint32 parent_pid = 2; string name = 3; string state = 4; optional string executable = 5; repeated string arguments = 6; string user_id = 7; string group_id = 8; uint64 cpu_user_ns = 9; uint64 cpu_system_ns = 10; uint64 rss_bytes = 11; uint64 virtual_bytes = 12; uint32 threads = 13; optional uint64 read_bytes = 14; optional uint64 write_bytes = 15; string cgroup = 16; optional double cpu_cores = 17; int64 start_unix_nano = 18; ProcessRef parent = 19; }
-message CPU { uint32 index = 1; uint64 user_ns = 2; uint64 system_ns = 3; uint64 idle_ns = 4; uint64 iowait_ns = 5; uint64 nice_ns = 6; uint64 irq_ns = 7; uint64 softirq_ns = 8; uint64 steal_ns = 9; }
-message Host { string hostname = 1; string os = 2; string arch = 3; string kernel = 4; uint32 logical_cpus = 5; int64 boot_unix_nano = 6; uint64 memory_total_bytes = 7; uint64 memory_available_bytes = 8; uint64 swap_total_bytes = 9; uint64 swap_free_bytes = 10; repeated CPU cpus = 11; optional double load1 = 12; optional double load5 = 13; optional double load15 = 14; uint64 monotonic_ns = 15; }
-message Filesystem { string device = 1; string mount = 2; string type = 3; uint64 total_bytes = 4; uint64 free_bytes = 5; uint64 available_bytes = 6; uint64 total_inodes = 7; uint64 free_inodes = 8; bool read_only = 9; }
-message Disk { string name = 1; uint64 read_bytes = 2; uint64 write_bytes = 3; uint64 reads = 4; uint64 writes = 5; uint64 io_time_ms = 6; }
-message Interface { uint32 index = 1; string name = 2; string hardware_address = 3; uint32 mtu = 4; bool up = 5; repeated string addresses = 6; uint64 rx_bytes = 7; uint64 tx_bytes = 8; uint64 rx_packets = 9; uint64 tx_packets = 10; uint64 rx_errors = 11; uint64 tx_errors = 12; string namespace = 13; }
-message Route { string destination = 1; string gateway = 2; uint32 interface_index = 3; uint32 table = 4; uint32 priority = 5; string family = 6; string namespace = 7; }
-message Neighbor { string address = 1; string hardware_address = 2; uint32 interface_index = 3; string state = 4; string namespace = 5; }
-message Socket { string protocol = 1; string family = 2; string local_address = 3; uint32 local_port = 4; string remote_address = 5; uint32 remote_port = 6; string state = 7; uint64 inode = 8; repeated ProcessRef owners = 9; bool ownership_complete = 10; string namespace = 11; uint64 cookie = 12; }
-message Identity { string user_id = 1; string group_id = 2; string name = 3; string display_name = 4; string home = 5; repeated string member_ids = 6; bool group = 7; bool current = 8; string effective_user_id = 9; string source = 10; }
-message Service { string name = 1; string description = 2; string load_state = 3; string active_state = 4; string sub_state = 5; uint32 main_pid = 6; repeated string requires = 7; repeated string wants = 8; string manager = 9; }
-enum CapabilityStatus { AVAILABLE = 0; UNSUPPORTED_OS = 1; UNSUPPORTED_KERNEL = 2; CAP_PERMISSION_DENIED = 3; CAP_POLICY_DENIED = 4; DISABLED = 5; RESOURCE_LIMIT = 6; DEGRADED = 7; FAILED = 8; }
-message Descriptor { string id = 1; string version = 2; string description = 3; string domain = 4; repeated string platforms = 5; repeated Operation operations = 6; string mode = 7; repeated string facilities = 8; repeated string privileges = 9; string cost = 10; string sensitivity = 11; bool default_enabled = 12; repeated string dependencies = 13; string fallback = 14; }
-message Capability { Descriptor descriptor = 1; CapabilityStatus status = 2; string reason = 3; repeated string requirements = 4; string remediation = 5; string source = 6; }
-message Diagnostics { uint64 goroutines = 1; uint64 heap_bytes = 2; uint64 allocated_bytes = 3; uint64 gc_cycles = 4; uint32 active_streams = 5; uint32 active_probes = 6; uint64 collections = 7; uint64 collection_errors = 8; uint64 collection_ns = 9; uint64 backpressure = 10; uint64 history_bytes = 11; uint64 dropped_events = 12; optional uint64 rss_bytes = 13; optional uint64 cpu_ns = 14; uint64 encoded_bytes = 15; uint64 queue_depth = 16; }
-message Trace { string kind = 1; uint32 pid = 2; uint32 parent_pid = 3; uint64 monotonic_ns = 4; string name = 5; string local_address = 6; uint32 local_port = 7; string remote_address = 8; uint32 remote_port = 9; int32 result = 10; uint64 lost = 11; }
-message Record { string id = 1; oneof value { Process process = 2; Host host = 3; Filesystem filesystem = 4; Disk disk = 5; Interface interface = 6; Route route = 7; Neighbor neighbor = 8; Socket socket = 9; Identity identity = 10; Service service = 11; Capability capability = 12; Diagnostics diagnostics = 13; Trace trace = 14; } }
-enum EventKind { SNAPSHOT_START = 0; SNAPSHOT = 1; SNAPSHOT_END = 2; CREATE = 3; UPDATE = 4; DELETE = 5; RESET = 6; GAP = 7; PROGRESS = 8; }
-enum SyncState { SYNCHRONIZED = 0; PARTIAL = 1; GAP_DETECTED = 2; SYNC_RESYNC_REQUIRED = 3; }
-message Batch { Metadata metadata = 1; repeated Record records = 2; string next_cursor = 3; EventKind kind = 4; uint64 sequence = 5; string instance_id = 6; SyncState sync_state = 7; uint64 lost = 8; int64 collection_start_unix_nano = 9; int64 collection_end_unix_nano = 10; uint32 interval_ms = 11; string source_type = 12; }
+// Code classifies failures independently of native operating-system error text.
+// Existing names and numbers are part of the v1 generated and JSON APIs.
+enum Code {
+  // OK means the operation succeeded; zero is intentionally not unspecified.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  OK = 0;
+  // INVALID_ARGUMENT means a request failed validation.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  INVALID_ARGUMENT = 1;
+  // UNSUPPORTED means the requested operation or facility is unavailable.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  UNSUPPORTED = 2;
+  // PERMISSION_DENIED means native permissions prevented access.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  PERMISSION_DENIED = 3;
+  // POLICY_DENIED means broker policy prohibited the operation.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  POLICY_DENIED = 4;
+  // NOT_FOUND means no matching resource was found.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  NOT_FOUND = 5;
+  // RESOURCE_GONE means a previously identified resource disappeared.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  RESOURCE_GONE = 6;
+  // STALE_IDENTITY means an identity no longer matches the native resource.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  STALE_IDENTITY = 7;
+  // RESOURCE_EXHAUSTED means a bounded resource limit was reached.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  RESOURCE_EXHAUSTED = 8;
+  // DEADLINE_EXCEEDED means the operation exceeded its deadline.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  DEADLINE_EXCEEDED = 9;
+  // CANCELLED means the caller or session cancelled the operation.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CANCELLED = 10;
+  // INTERNAL means an internal operation failed.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  INTERNAL = 11;
+  // TRANSPORT means the connection or framing failed.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  TRANSPORT = 12;
+  // DATA_GAP means some events could not be delivered.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  DATA_GAP = 13;
+  // RESYNC_REQUIRED means retained state cannot support continuous replay.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  RESYNC_REQUIRED = 14;
+  // INCOMPATIBLE_VERSION means the peers share no supported wire version.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  INCOMPATIBLE_VERSION = 15;
+}
+
+// Error carries a stable error code and a human-readable explanation.
+message Error {
+  // code is the machine-readable failure classification.
+  Code code = 1;
+  // message describes the failure without exposing secrets.
+  string message = 2;
+}
+
+// Hello advertises the client's supported wire versions and receive limits.
+message Hello {
+  // min_version is the oldest acceptable wire version, inclusive.
+  uint32 min_version = 1;
+  // max_version is the newest acceptable wire version, inclusive.
+  uint32 max_version = 2;
+  // max_frame bounds bytes after the length prefix, including the six-byte header.
+  uint32 max_frame = 3;
+  // initial_window is initial receive credit per response stream, in payload bytes.
+  uint64 initial_window = 4;
+  // implementation identifies client software, not its host or session.
+  string implementation = 5;
+}
+
+// Welcome selects connection limits no greater than either peer advertised.
+message Welcome {
+  // version is the negotiated wire version, separate from the API package version.
+  uint32 version = 1;
+  // max_frame bounds bytes after the length prefix, including the six-byte header.
+  uint32 max_frame = 2;
+  // initial_window is negotiated receive credit per response stream, in bytes.
+  uint64 initial_window = 3;
+  // instance_id identifies the broker runtime; it changes when the runtime restarts.
+  string instance_id = 4;
+  // implementation identifies server software.
+  string implementation = 5;
+}
+
+// Operation selects a probe action; LIST is the intentional proto3 default.
+// Existing labels are fixed v1 generated and JSON API names.
+enum Operation {
+  // LIST reads a bounded page of resources.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  LIST = 0;
+  // GET reads one stable resource identity.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  GET = 1;
+  // WATCH subscribes to snapshots or native events.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  WATCH = 2;
+  // EXECUTE requests a typed action subject to server policy and native permissions.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  EXECUTE = 3;
+  // HISTORY reads retained batches without starting native collection.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  HISTORY = 4;
+}
+
+// Request selects a probe and bounds collection, paging, replay, or execution.
+message Request {
+  // probe is the descriptor ID of the requested probe.
+  string probe = 1;
+  // operation selects the operation; omitted values mean LIST.
+  Operation operation = 2;
+  // id is the opaque stable resource ID used by GET.
+  string id = 3;
+  // limit bounds a page's record count; zero selects the server default.
+  uint32 limit = 4;
+  // cursor is an opaque query-scoped continuation, not a reserved snapshot.
+  string cursor = 5;
+  // interval_ms is the requested watch sampling interval in milliseconds.
+  uint32 interval_ms = 6;
+  // after_sequence requests replay strictly after this stream-local sequence.
+  uint64 after_sequence = 7;
+  // instance_id binds resume and history requests to one broker runtime.
+  string instance_id = 8;
+  // fields explicitly selects optional enrichment; it never enables environment collection.
+  repeated string fields = 9;
+  // filter narrows collection; presence is part of collection-sharing identity.
+  Filter filter = 10;
+  // action contains a typed operation, never an arbitrary command.
+  Action action = 11;
+  // timeout_ms bounds the request in milliseconds; server deadlines still apply.
+  uint32 timeout_ms = 12;
+  // source_generation binds replay to one lifetime of a shared source, including eviction.
+  string source_generation = 14;
+}
+
+// Filter contains probe-specific selectors, validated before native collection.
+message Filter {
+  // pid selects a process ID; zero means no PID selector.
+  uint32 pid = 1;
+  // port selects a transport port in the range 1 through 65535; zero is unfiltered.
+  uint32 port = 2;
+  // protocol selects a native transport protocol.
+  string protocol = 3;
+  // address selects an address interpreted by the selected probe.
+  string address = 4;
+  // state selects a native resource state.
+  string state = 5;
+  // namespace selects a collector-visible namespace identity.
+  string namespace = 6;
+}
+
+// Action requests process control using a complete stable identity.
+message Action {
+  // process must still match the native process when the action executes.
+  ProcessRef process = 1;
+  // signal is a native signal or supported platform-specific termination request.
+  int32 signal = 2;
+}
+
+// Metadata describes collection provenance and visibility, not global atomicity.
+message Metadata {
+  // host_id identifies the observed machine, independently of a broker instance.
+  string host_id = 1;
+  // boot_id identifies the operating-system boot.
+  string boot_id = 2;
+  // namespace identifies the native namespace relevant to this collection.
+  string namespace = 3;
+  // observed_unix_nano is observation wall-clock time in Unix nanoseconds.
+  int64 observed_unix_nano = 4;
+  // source identifies the native facility or collector.
+  string source = 5;
+  // partial reports incomplete fields or visibility; inspect limitations for details.
+  bool partial = 6;
+  // limitations describes unavailable data, coverage bounds, and sampling caveats.
+  repeated string limitations = 7;
+  // enumeration_complete explicitly proves whether resource enumeration finished.
+  // Absence is unknown, not true. Partial scans without true cannot confirm removals.
+  optional bool enumeration_complete = 8;
+}
+
+// ProcessRef identifies one process lifetime; a PID alone is not a safe identity.
+message ProcessRef {
+  // host_id scopes the identity to one machine.
+  string host_id = 1;
+  // boot_id prevents matching a PID from another operating-system boot.
+  string boot_id = 2;
+  // namespace scopes the PID to its native process namespace.
+  string namespace = 3;
+  // pid is the native process ID.
+  uint32 pid = 4;
+  // start_token is the opaque native creation token, not a portable timestamp.
+  uint64 start_token = 5;
+}
+
+// Process describes one observed process lifetime and cumulative resource counters.
+message Process {
+  // ref is the stable lifetime identity.
+  ProcessRef ref = 1;
+  // parent_pid is the observed parent PID, not proof of a stable parent identity.
+  uint32 parent_pid = 2;
+  // name is the native short process name.
+  string name = 3;
+  // state is the native process-state label.
+  string state = 4;
+  // executable is explicit enrichment; absence means unavailable or unrequested.
+  optional string executable = 5;
+  // arguments is explicit enrichment and can contain sensitive caller-supplied text.
+  repeated string arguments = 6;
+  // user_id is a native user identifier, such as a UID or SID.
+  string user_id = 7;
+  // group_id is a native group identifier, such as a GID or SID.
+  string group_id = 8;
+  // cpu_user_ns is cumulative user CPU time in nanoseconds.
+  uint64 cpu_user_ns = 9;
+  // cpu_system_ns is cumulative system CPU time in nanoseconds.
+  uint64 cpu_system_ns = 10;
+  // rss_bytes is resident memory in bytes.
+  uint64 rss_bytes = 11;
+  // virtual_bytes is virtual address-space size in bytes.
+  uint64 virtual_bytes = 12;
+  // threads is the observed thread count.
+  uint32 threads = 13;
+  // read_bytes is cumulative native I/O bytes; absence is not measured zero.
+  optional uint64 read_bytes = 14;
+  // write_bytes is cumulative native I/O bytes; absence is not measured zero.
+  optional uint64 write_bytes = 15;
+  // cgroup contains explicitly requested native control-group membership.
+  string cgroup = 16;
+  // cpu_cores is CPU time divided by elapsed monotonic time between stable samples.
+  // One means one fully used logical CPU; the first sample has no value.
+  optional double cpu_cores = 17;
+  // start_unix_nano is process creation wall-clock time in Unix nanoseconds.
+  int64 start_unix_nano = 18;
+  // parent is present only when a stable parent lifetime identity was established.
+  ProcessRef parent = 19;
+}
+
+// CPU holds cumulative per-logical-CPU time counters in nanoseconds.
+message CPU {
+  // index is the native logical CPU index.
+  uint32 index = 1;
+  // user_ns is cumulative user CPU time.
+  uint64 user_ns = 2;
+  // system_ns is cumulative system CPU time.
+  uint64 system_ns = 3;
+  // idle_ns is cumulative idle time.
+  uint64 idle_ns = 4;
+  // iowait_ns is cumulative I/O-wait time when the platform provides it.
+  uint64 iowait_ns = 5;
+  // nice_ns is cumulative low-priority user CPU time when available.
+  uint64 nice_ns = 6;
+  // irq_ns is cumulative hardware-interrupt CPU time when available.
+  uint64 irq_ns = 7;
+  // softirq_ns is cumulative software-interrupt CPU time when available.
+  uint64 softirq_ns = 8;
+  // steal_ns is cumulative stolen virtual CPU time when available.
+  uint64 steal_ns = 9;
+}
+
+// Host describes machine capacity and counters visible to the native collector.
+message Host {
+  // hostname is the operating-system host name, not a stable machine identity.
+  string hostname = 1;
+  // os is the operating-system family.
+  string os = 2;
+  // arch is the native architecture label.
+  string arch = 3;
+  // kernel is the native kernel version.
+  string kernel = 4;
+  // logical_cpus is the visible logical CPU count.
+  uint32 logical_cpus = 5;
+  // boot_unix_nano is boot wall-clock time in Unix nanoseconds.
+  int64 boot_unix_nano = 6;
+  // memory_total_bytes is visible physical-memory capacity in bytes.
+  uint64 memory_total_bytes = 7;
+  // memory_available_bytes is the platform's available-memory estimate in bytes.
+  uint64 memory_available_bytes = 8;
+  // swap_total_bytes is total swap capacity in bytes.
+  uint64 swap_total_bytes = 9;
+  // swap_free_bytes is free swap capacity in bytes.
+  uint64 swap_free_bytes = 10;
+  // cpus contains visible per-logical-CPU cumulative counters.
+  repeated CPU cpus = 11;
+  // load1 is one-minute load average; absence means unavailable.
+  optional double load1 = 12;
+  // load5 is five-minute load average; absence means unavailable.
+  optional double load5 = 13;
+  // load15 is fifteen-minute load average; absence means unavailable.
+  optional double load15 = 14;
+  // monotonic_ns is a native monotonic clock in nanoseconds, not a Unix timestamp.
+  // Resolution and suspend behavior vary; never compare across hosts or boots.
+  uint64 monotonic_ns = 15;
+}
+
+// Filesystem describes one visible mounted filesystem and its capacity.
+message Filesystem {
+  // device is the native backing-device label.
+  string device = 1;
+  // mount is the visible mount path.
+  string mount = 2;
+  // type is the native filesystem type.
+  string type = 3;
+  // total_bytes is total filesystem capacity in bytes.
+  uint64 total_bytes = 4;
+  // free_bytes is free capacity, including space reserved from unprivileged users.
+  uint64 free_bytes = 5;
+  // available_bytes is capacity available to unprivileged users.
+  uint64 available_bytes = 6;
+  // total_inodes is total inode capacity when the platform provides it.
+  uint64 total_inodes = 7;
+  // free_inodes is free inode capacity when the platform provides it.
+  uint64 free_inodes = 8;
+  // read_only reports the native read-only mount state.
+  bool read_only = 9;
+}
+
+// Disk holds cumulative native block-device I/O counters.
+message Disk {
+  // name is the native device name.
+  string name = 1;
+  // read_bytes is cumulative bytes read.
+  uint64 read_bytes = 2;
+  // write_bytes is cumulative bytes written.
+  uint64 write_bytes = 3;
+  // reads is cumulative completed read operations.
+  uint64 reads = 4;
+  // writes is cumulative completed write operations.
+  uint64 writes = 5;
+  // io_time_ms is cumulative native I/O time in milliseconds.
+  uint64 io_time_ms = 6;
+}
+
+// Interface describes one visible network interface and cumulative traffic counters.
+message Interface {
+  // index is the native interface index within its namespace.
+  uint32 index = 1;
+  // name is the native interface name.
+  string name = 2;
+  // hardware_address is the formatted native link-layer address.
+  string hardware_address = 3;
+  // mtu is the maximum transmission unit in bytes.
+  uint32 mtu = 4;
+  // up reports the native administrative-up state.
+  bool up = 5;
+  // addresses contains native interface addresses and any supplied prefix lengths.
+  repeated string addresses = 6;
+  // rx_bytes is cumulative received bytes.
+  uint64 rx_bytes = 7;
+  // tx_bytes is cumulative transmitted bytes.
+  uint64 tx_bytes = 8;
+  // rx_packets is cumulative received packets.
+  uint64 rx_packets = 9;
+  // tx_packets is cumulative transmitted packets.
+  uint64 tx_packets = 10;
+  // rx_errors is cumulative receive errors.
+  uint64 rx_errors = 11;
+  // tx_errors is cumulative transmit errors.
+  uint64 tx_errors = 12;
+  // namespace scopes the native interface index.
+  string namespace = 13;
+}
+
+// Route describes one native route in the observed network namespace.
+message Route {
+  // destination is the destination prefix.
+  string destination = 1;
+  // gateway is the native next-hop address, if any.
+  string gateway = 2;
+  // interface_index is the egress interface index in namespace.
+  uint32 interface_index = 3;
+  // table is the native routing-table identifier when available.
+  uint32 table = 4;
+  // priority is the native route metric or priority.
+  uint32 priority = 5;
+  // family identifies the native address family.
+  string family = 6;
+  // namespace scopes the route and interface index.
+  string namespace = 7;
+}
+
+// Neighbor describes one observed native neighbor-cache entry.
+message Neighbor {
+  // address is the network-layer neighbor address.
+  string address = 1;
+  // hardware_address is the resolved link-layer address, if available.
+  string hardware_address = 2;
+  // interface_index is the native link index within namespace.
+  uint32 interface_index = 3;
+  // state is the native neighbor reachability state.
+  string state = 4;
+  // namespace scopes the neighbor and interface index.
+  string namespace = 5;
+}
+
+// Socket describes a visible socket; endpoint tuples alone do not prove lifetime identity.
+message Socket {
+  // protocol is the native transport protocol.
+  string protocol = 1;
+  // family is the native address family.
+  string family = 2;
+  // local_address is the local address, retaining native scope when needed.
+  string local_address = 3;
+  // local_port is the local transport port, at most 65535.
+  uint32 local_port = 4;
+  // remote_address is the peer address when the socket has one.
+  string remote_address = 5;
+  // remote_port is the peer transport port, at most 65535.
+  uint32 remote_port = 6;
+  // state is the native socket-state label.
+  string state = 7;
+  // inode is the native socket inode when available.
+  uint64 inode = 8;
+  // owners contains stable process references observed holding this socket.
+  repeated ProcessRef owners = 9;
+  // ownership_complete proves only the collector's stated visible scan coverage.
+  // False with no owners means unknown ownership, not an unowned socket.
+  bool ownership_complete = 10;
+  // namespace scopes native socket identifiers and addresses.
+  string namespace = 11;
+  // cookie is the native socket lifetime cookie when available; zero is not proof.
+  uint64 cookie = 12;
+}
+
+// Identity describes a native user or group without inventing portable numeric IDs.
+message Identity {
+  // user_id is a native user ID, such as a UID or SID.
+  string user_id = 1;
+  // group_id is a native group ID, such as a GID or SID.
+  string group_id = 2;
+  // name is the native account or group name.
+  string name = 3;
+  // display_name is the native human-readable account description.
+  string display_name = 4;
+  // home is the native account home directory when available.
+  string home = 5;
+  // member_ids contains native membership identifiers supplied by the collector.
+  repeated string member_ids = 6;
+  // group distinguishes group records from user records.
+  bool group = 7;
+  // current marks an identity associated with the broker's current credentials.
+  bool current = 8;
+  // effective_user_id is the effective native user identity when available.
+  string effective_user_id = 9;
+  // source identifies the native account database or credential source.
+  string source = 10;
+}
+
+// Service describes a read-only observation of one native service manager entry.
+message Service {
+  // name is the manager's service identifier.
+  string name = 1;
+  // description is the native human-readable service description.
+  string description = 2;
+  // load_state is the manager's load-state label.
+  string load_state = 3;
+  // active_state is the manager's primary activity-state label.
+  string active_state = 4;
+  // sub_state is the manager's detailed activity-state label.
+  string sub_state = 5;
+  // main_pid is an observed process association, not a stable ProcessRef.
+  uint32 main_pid = 6;
+  // requires contains native hard dependencies, including qualified group references.
+  repeated string requires = 7;
+  // wants contains native soft dependencies when the manager supports them.
+  repeated string wants = 8;
+  // manager identifies the native service manager.
+  string manager = 9;
+}
+
+// CapabilityStatus reports availability without treating zero as unspecified.
+// Existing labels are fixed v1 generated and JSON API names.
+enum CapabilityStatus {
+  // AVAILABLE means the capability is available under current policy and visibility.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  AVAILABLE = 0;
+  // UNSUPPORTED_OS means the operating system lacks this backend.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  UNSUPPORTED_OS = 1;
+  // UNSUPPORTED_KERNEL means the native kernel lacks a required facility.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  UNSUPPORTED_KERNEL = 2;
+  // CAP_PERMISSION_DENIED means current native permissions are insufficient.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_PERMISSION_DENIED = 3;
+  // CAP_POLICY_DENIED means server policy denies the capability.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_POLICY_DENIED = 4;
+  // DISABLED means the capability is not enabled.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  DISABLED = 5;
+  // RESOURCE_LIMIT means a bounded native or broker resource prevented availability.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  RESOURCE_LIMIT = 6;
+  // DEGRADED means only partial operation or visibility is available.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  DEGRADED = 7;
+  // FAILED means the capability's operation failed.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  FAILED = 8;
+}
+
+// Descriptor describes a probe contract independently of current host availability.
+message Descriptor {
+  // id is the stable probe identifier.
+  string id = 1;
+  // version is the probe contract version, separate from the wire version.
+  string version = 2;
+  // description summarizes the probe's observations.
+  string description = 3;
+  // domain groups related telemetry.
+  string domain = 4;
+  // platforms lists compiled-in supported operating-system families.
+  repeated string platforms = 5;
+  // operations lists supported typed operations.
+  repeated Operation operations = 6;
+  // mode describes polling or native event delivery.
+  string mode = 7;
+  // facilities lists required native interfaces.
+  repeated string facilities = 8;
+  // privileges describes native permission requirements, not automatic elevation.
+  repeated string privileges = 9;
+  // cost describes expected collection cost.
+  string cost = 10;
+  // sensitivity describes the data's access-policy implications.
+  string sensitivity = 11;
+  // default_enabled states whether normal policy enables the probe.
+  bool default_enabled = 12;
+  // dependencies lists required probe or facility identifiers.
+  repeated string dependencies = 13;
+  // fallback describes an alternate native collection strategy, if any.
+  string fallback = 14;
+}
+
+// Capability pairs a probe descriptor with current availability and remediation.
+message Capability {
+  // descriptor is the advertised probe contract.
+  Descriptor descriptor = 1;
+  // status classifies current availability.
+  CapabilityStatus status = 2;
+  // reason explains status without exposing unsafe native error details.
+  string reason = 3;
+  // requirements lists unmet or relevant native requirements.
+  repeated string requirements = 4;
+  // remediation describes an operator action; it grants no authority.
+  string remediation = 5;
+  // source identifies the backend used to determine availability.
+  string source = 6;
+}
+
+// Diagnostics reports broker runtime gauges and cumulative counters.
+message Diagnostics {
+  // goroutines is the current Go goroutine count.
+  uint64 goroutines = 1;
+  // heap_bytes is currently allocated Go heap memory in bytes.
+  uint64 heap_bytes = 2;
+  // allocated_bytes is cumulative Go heap allocation in bytes.
+  uint64 allocated_bytes = 3;
+  // gc_cycles is the completed garbage-collection count.
+  uint64 gc_cycles = 4;
+  // active_streams is the current active runtime handler count.
+  uint32 active_streams = 5;
+  // active_probes is the current active probe count.
+  uint32 active_probes = 6;
+  // collections is the cumulative collection count.
+  uint64 collections = 7;
+  // collection_errors is the cumulative failed collection count.
+  uint64 collection_errors = 8;
+  // collection_ns is cumulative collection duration in nanoseconds.
+  uint64 collection_ns = 9;
+  // backpressure is the cumulative backpressure observation count.
+  uint64 backpressure = 10;
+  // history_bytes is retained journal size in protobuf bytes.
+  uint64 history_bytes = 11;
+  // dropped_events is the cumulative known event-loss count.
+  uint64 dropped_events = 12;
+  // rss_bytes is broker resident memory; absence means unavailable.
+  optional uint64 rss_bytes = 13;
+  // cpu_ns is cumulative broker CPU time in nanoseconds; absence means unavailable.
+  optional uint64 cpu_ns = 14;
+  // encoded_bytes is cumulative encoded response payload bytes.
+  uint64 encoded_bytes = 15;
+  // queue_depth is the current queued batch count.
+  uint64 queue_depth = 16;
+}
+
+// Trace describes a native event or an explicit native event-loss observation.
+message Trace {
+  // kind identifies the native event type.
+  string kind = 1;
+  // pid is the event's native process ID, not a stable lifetime reference.
+  uint32 pid = 2;
+  // parent_pid is the event's native parent PID when provided.
+  uint32 parent_pid = 3;
+  // monotonic_ns is the native event timestamp in monotonic nanoseconds.
+  uint64 monotonic_ns = 4;
+  // name is the native event or process name.
+  string name = 5;
+  // local_address is the local network address when applicable.
+  string local_address = 6;
+  // local_port is the local transport port when applicable.
+  uint32 local_port = 7;
+  // remote_address is the remote network address when applicable.
+  string remote_address = 8;
+  // remote_port is the remote transport port when applicable.
+  uint32 remote_port = 9;
+  // result is the native event result code when supplied.
+  int32 result = 10;
+  // lost is the known event-loss count reported by this observation.
+  uint64 lost = 11;
+}
+
+// Record binds an opaque stable resource ID to one typed observation.
+// DELETE records may carry only id; payload absence is not a zero-valued observation.
+message Record {
+  // id is stable within the probe's native identity contract.
+  string id = 1;
+  // value selects exactly one telemetry domain when a payload is present.
+  oneof value {
+    // process describes one stable process lifetime.
+    Process process = 2;
+    // host describes the observed machine.
+    Host host = 3;
+    // filesystem describes one visible mounted filesystem.
+    Filesystem filesystem = 4;
+    // disk describes one native block device.
+    Disk disk = 5;
+    // interface describes one visible network interface.
+    Interface interface = 6;
+    // route describes one native route.
+    Route route = 7;
+    // neighbor describes one native neighbor-cache entry.
+    Neighbor neighbor = 8;
+    // socket describes one visible socket.
+    Socket socket = 9;
+    // identity describes one native user or group.
+    Identity identity = 10;
+    // service describes one native service.
+    Service service = 11;
+    // capability describes one probe's availability.
+    Capability capability = 12;
+    // diagnostics describes broker runtime health.
+    Diagnostics diagnostics = 13;
+    // trace describes one native event or loss observation.
+    Trace trace = 14;
+  }
+}
+
+// EventKind distinguishes snapshot boundaries, deltas, and stream control observations.
+// Existing labels, including the zero-valued boundary, are fixed v1 API names.
+enum EventKind {
+  // SNAPSHOT_START begins an immutable replacement view; zero retains this v1 meaning.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  SNAPSHOT_START = 0;
+  // SNAPSHOT carries a bounded chunk of the replacement view.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  SNAPSHOT = 1;
+  // SNAPSHOT_END commits the matching instance-and-sequence replacement view.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  SNAPSHOT_END = 2;
+  // CREATE introduces an observed resource.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CREATE = 3;
+  // UPDATE replaces an observed resource's full payload.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  UPDATE = 4;
+  // DELETE removes a resource identified by Record.id.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  DELETE = 5;
+  // RESET marks a reset of stream state.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  RESET = 6;
+  // GAP reports an observation or delivery discontinuity.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  GAP = 7;
+  // PROGRESS advances stream progress without implying a complete snapshot.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  PROGRESS = 8;
+}
+
+// SyncState describes stream continuity separately from field-level availability.
+// Existing labels are fixed v1 generated and JSON API names.
+enum SyncState {
+  // SYNCHRONIZED is the intentional zero-valued normal continuity state.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  // buf:lint:ignore ENUM_ZERO_VALUE_SUFFIX
+  SYNCHRONIZED = 0;
+  // PARTIAL marks incomplete collection visibility.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  PARTIAL = 1;
+  // GAP_DETECTED marks known event loss.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  GAP_DETECTED = 2;
+  // SYNC_RESYNC_REQUIRED means the consumer must obtain a fresh baseline.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  SYNC_RESYNC_REQUIRED = 3;
+}
+
+// Batch carries bounded records and their collection and stream context.
+// Snapshot boundaries and chunks share an instance and sequence; install only at end.
+message Batch {
+  // metadata describes native provenance, field availability, and enumeration coverage.
+  Metadata metadata = 1;
+  // records contains this page, snapshot chunk, or delta's records.
+  repeated Record records = 2;
+  // next_cursor continues this query; empty means no continuation is supplied.
+  string next_cursor = 3;
+  // kind identifies the snapshot, delta, or control semantics of this batch.
+  EventKind kind = 4;
+  // sequence is local to one canonical stream within instance_id, not globally ordered.
+  uint64 sequence = 5;
+  // instance_id identifies the broker runtime that assigned sequence.
+  string instance_id = 6;
+  // sync_state describes continuity; metadata.partial also signals partial visibility.
+  SyncState sync_state = 7;
+  // lost is the known event-loss count, not proof that all loss can be counted.
+  uint64 lost = 8;
+  // collection_start_unix_nano is collection start wall-clock time in Unix nanoseconds.
+  int64 collection_start_unix_nano = 9;
+  // collection_end_unix_nano is collection end wall-clock time in Unix nanoseconds.
+  // Wall-clock adjustments can move timestamps backward.
+  int64 collection_end_unix_nano = 10;
+  // interval_ms is the collection interval in milliseconds when applicable.
+  uint32 interval_ms = 11;
+  // source_type describes polling or native event provenance.
+  string source_type = 12;
+  // source_generation changes whenever the canonical source is recreated.
+  string source_generation = 13;
+}

@@ -1,8 +1,8 @@
-# Go formatting and lint policy
+# Formatting and lint policy
 
 ## Pinned baseline
 
-Use **golangci-lint v2.15.0** with Go 1.26.1. The configuration derives from
+Use **golangci-lint v2.15.0** with Go 1.27.4. The configuration derives from
 [Marat Reimers's golden configuration](https://github.com/maratori/golangci-lint-config/blob/81dd6bb43a0119cc803491c940de40b18f50ec07/.golangci.yml),
 commit `81dd6bb43a0119cc803491c940de40b18f50ec07`. `.golangci.yml` retains its MIT
 copyright, attribution, and license. Update the tool pin, upstream revision, Makefile,
@@ -33,15 +33,34 @@ changing the module dependencies. `make fmt`, `make fmt-check`, and `make lint`
 install that version automatically and invoke its explicit path. Existing Makefile
 targets remain available.
 
-- `make fmt` applies `goimports` and `golines`.
-- `make fmt-check` prints formatting differences and fails without rewriting files.
-- `make lint` runs the full configured lint and formatter checks.
+- `make fmt` applies `goimports`, `golines`, and canonical Buf Protobuf formatting.
+- `make fmt-check` prints Go and Protobuf formatting differences and fails without rewriting files.
+- `make lint` checks Protobuf formatting and style, then runs the full Go lint and formatter checks.
 - `golangci-lint fmt --diff ./...` prints formatter differences without rewriting
   files. The Makefile and CI explicitly fail if that output is nonempty.
 
 `goimports` separates `github.com/omniviewdev/systems-broker` imports from third-party
 imports. `golines` uses the golden 120-column target. Keep these tools as the single
 formatting convention rather than adding competing import or wrapping rules.
+
+## Protobuf formatting and linting
+
+Use **Buf v1.75.0** through `scripts/proto.sh`, not an unpinned host binary. Official
+release binaries have pinned platform-specific SHA-256 digests and run independently
+of the broker's Go toolchain. Linux, macOS, and Windows Git Bash use the same script.
+
+- `make proto-fmt` formats all handwritten schemas in place.
+- `make proto-fmt-check` prints canonical differences and fails without rewriting.
+- `make proto-lint` enforces Buf `STANDARD` and `COMMENTS` for every schema.
+- `make generate` formats and lints schemas before pinned Protobuf generation.
+
+`.github/workflows/protobuf.yml` checks formatting and lint on all three native
+runner families. No formatting or comment-rule exemptions apply. Existing v1 enum
+labels keep narrowly documented symbol-level naming compatibility directives;
+changing public names or zero meanings for style would break their contract.
+New symbols follow the normal rules.
+See [Protobuf schema quality](protobuf.md) for pins, commands, units, presence,
+identity and snapshot semantics, and the exact naming compatibility rationale.
 
 ## Performance and native layout
 

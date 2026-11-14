@@ -5,7 +5,7 @@ export GOTOOLCHAIN := local
 GOLANGCI_LINT_VERSION := v2.15.0
 GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint$(if $(filter Windows_NT,$(OS)),.exe)
 
-.PHONY: generate build test integration race fuzz bench vet lint-install lint fmt fmt-check release
+.PHONY: generate build test integration race fuzz bench vet lint-install lint fmt fmt-check proto-fmt proto-fmt-check proto-lint release
 
 generate:
 	bash scripts/generate.sh
@@ -42,15 +42,24 @@ vet:
 lint-install:
 	GOBIN="$$(dirname "$(GOLANGCI_LINT)")" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
-lint: lint-install
+lint: lint-install proto-fmt-check proto-lint
 	"$(GOLANGCI_LINT)" run --timeout=10m ./...
 
-fmt: lint-install
+fmt: lint-install proto-fmt
 	"$(GOLANGCI_LINT)" fmt ./...
 
-fmt-check: lint-install
+fmt-check: lint-install proto-fmt-check
 	@set -euo pipefail; diff=$$("$(GOLANGCI_LINT)" fmt --diff ./...); \
 	[[ -z "$$diff" ]] || { printf 'Files need golangci-lint fmt:\n%s\n' "$$diff" >&2; exit 1; }
+
+proto-fmt:
+	bash scripts/proto.sh fmt
+
+proto-fmt-check:
+	bash scripts/proto.sh fmt-check
+
+proto-lint:
+	bash scripts/proto.sh lint
 
 release:
 	bash scripts/release.sh "$(VERSION)"

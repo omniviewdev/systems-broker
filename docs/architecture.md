@@ -6,7 +6,7 @@ This is a new, private `omniviewdev/systems-broker` repository and a standalone 
 
 Initial inventory contained `AGENTS.md`, `.gitignore`, `go.mod`, `api/proto/broker/v1/broker.proto`, and `pkg/extension/probe.go`. There was no pre-existing broker implementation, test suite, CI, release process, or reusable package to migrate. Workspace discovery in `omniview` and `plugin-sdk` found no reusable systems collector, SSH deployment layer, or broker protocol. Existing application UI and plugin architecture are not dependencies.
 
-The initial module requires Go 1.26; development and CI pin Go 1.26.1 and set `GOWORK=off`. Available development infrastructure includes macOS arm64 and a Docker Linux arm64 runtime. Availability is not evidence that any milestone has passed. The host `protoc` cannot start because its Homebrew Abseil dynamic library is missing; generation uses a pinned Linux container instead.
+The initial module used Go 1.26; development and CI now pin Go 1.27.4 and set `GOWORK=off`. The current build minimum includes rooted-filesystem security fixes; see the [toolchain rationale](development.md#environment). Available development infrastructure includes macOS arm64 and a Docker Linux arm64 runtime. Availability is not evidence that any milestone has passed. The host `protoc` cannot start because its Homebrew Abseil dynamic library is missing; generation uses a pinned Linux container instead.
 
 This document records baseline decisions, not acceptance results. [The implementation plan](implementation-plan.md) owns milestone acceptance. [Protocol](protocol.md), [probes](probes.md), [platform support](platform-support.md), and [performance](performance.md) document their respective implementation details.
 
