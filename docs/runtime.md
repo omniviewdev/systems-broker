@@ -10,7 +10,7 @@ Zero-valued runtime options select these defaults:
 | --- | --- | --- |
 | Shared collector groups | 16 | 1–128 |
 | Watch subscriptions across all groups | 32 | 1–256 |
-| Cached successful snapshot bytes across groups | 32 MiB | At least 1 KiB |
+| Cached snapshots plus shared pending polling-publication bytes | 32 MiB | At least 1 KiB |
 | Minimum polling interval | 250 ms | At least 50 ms |
 | Native collection/action deadline | 5 seconds | At least 1 ms |
 | Journal batches per group | 1024 | See [history](history.md) |
@@ -29,11 +29,11 @@ Additional fixed limits apply regardless of options:
 - Request timeout: 300,000 ms. Explicit polling interval: at most 60,000 ms and not below server policy. Native lifecycle batching instead allows up to 512 records and a 10–1000 ms latency; zero selects the native defaults of 128 records and 100 ms. Polling minimums do not reject native batching latencies.
 - Filter strings: address 128 bytes, protocol 16 bytes, state 64 bytes, namespace 256 bytes. Ports cannot exceed 65,535.
 - Action identity strings: host and boot IDs 128 bytes each, namespace 256 bytes.
-- Polling subscriber notification queue: one snapshot. Native event subscriber queue: eight batches.
+- Polling subscriber notification queue: one sequence/error notification, not a copy of the snapshot or a per-reader delta queue. Native event subscriber queue: eight batches.
 
 Text selectors must be valid UTF-8. Snapshot admission accounts for the complete common envelope and reserves room for a maximum-size cursor, event kind, and sequence. Metadata alone cannot bypass the frame limit. Native event validation includes the broker-assigned instance ID, source generation, and actual next journal sequence before append. Snapshot byte accounting sums each record's protobuf field size once, rather than repeatedly sizing an expanding batch.
 
-The snapshot-byte option accounts for the latest successful cached snapshot in each group, including a baseline retained after a failed collection. It is not a hard bound on Go heap usage: active readers, bounded notification queues, journals, and probe-owned native buffers also retain data.
+The snapshot-byte option accounts for the latest successful cached snapshot in each group, including a baseline retained after a failed collection, plus shared pending polling-publication protobuf bytes. A group's pending publication suffix is independently bounded by the existing 8 MiB source limit and 65,536 frames. Those bytes count once per group, not once per reader. It is not a hard Go heap bound: one claimed frame per active emitter, stable snapshots still being emitted, journals, transport queues, and probe-owned native buffers also retain data.
 
 ## Collection sharing and lifecycle
 
@@ -49,7 +49,11 @@ Unreferenced groups expire after one minute. Reaching the group limit first evic
 
 A polling watch registers against one completed immutable snapshot. It emits `SNAPSHOT_START`, bounded `SNAPSHOT` chunks, then `SNAPSHOT_END`, all with the same broker instance, source generation, and sequence. Concurrent collection cannot change that snapshot's records or boundary. Consumers should install a replacement view only after the matching end marker.
 
-Later observations produce sorted CREATE, UPDATE, and identity-only DELETE batches. Changes to partial visibility, synchronization state, enumeration completeness (including optional presence), or limitations produce a sequenced empty UPDATE when records themselves are unchanged. Observation and collection timestamps alone do not manufacture updates. All subscribers replay the original journal batches and assigned sequence values, not independently generated per-subscriber differences. Catch-up reads continue across bounded replay pages through the captured publication boundary. Missing or discontinuous history returns `RESYNC_REQUIRED`; no partial replay is presented as complete catch-up.
+Later observations produce sorted CREATE, UPDATE, and identity-only DELETE batches. Changes to partial visibility, synchronization state, enumeration completeness (including optional presence), or limitations produce a sequenced empty UPDATE when records themselves are unchanged. Observation and collection timestamps alone do not manufacture updates. Every reader receives the same originally assigned batches and sequences, not independently generated differences.
+
+Active polling delivery is independent of the bounded resume journal. Each group owns one shared bounded suffix of immutable publication frames, and each active reader has a scalar sequence cursor. A reader claims one frame at a time without holding the runtime lock while emitting. Consumed prefixes are released immediately; no blocked emitter pins the entire publication. The suffix can span collection boundaries until scheduled delivery is due, without changing subscriber intervals or scheduler timing. A logical publication larger than the history ring therefore remains deliverable to an actively draining subscriber. Even an individual valid frame larger than a custom journal byte limit can be delivered actively; journal rejection still consumes its sequence and correctly makes an older resume token a gap.
+
+The source/global byte and frame bounds are enforced before publication. If an unread suffix would prevent bounded admission, the lowest-cursor cohort fails with `RESYNC_REQUIRED`, its newly unpinned prefix is reclaimed, and admission is retried before any further-ahead reader is expired. Healthy cursors do not stall, and an ahead reader remains active when removing an older cohort frees enough space. A publication that cannot fit the existing source/global budgets fails explicitly with `RESOURCE_EXHAUSTED`. HISTORY and initial resume catch-up still use only the journal and never borrow active-reader retention to revive an expired token. Missing or discontinuous replay returns `RESYNC_REQUIRED`; no automatic snapshot, retry, or partial replay disguises the gap.
 
 If either metadata or synchronization state marks a native snapshot partial, runtime marks both partial. Unless `metadata.enumeration_complete` proves complete enumeration or the source individually proves an old lifetime absent, missing prior records remain in the next snapshot and baseline. Metadata reports this retention. Absent enumeration completeness stays conservative. A complete scan, including a field-partial scan with proven complete enumeration, can confirm all removals. This distinction prevents field-level caveats from retaining removed resources forever. A failed collection preserves the last successful baseline for later reconciliation; the failure remains visible to callers and capability inventory.
 
@@ -63,7 +67,7 @@ HISTORY never starts native collection. It returns bounded owned journal copies 
 
 The last event subscriber cancels the shared source. A new subscriber waits until the old `Run` returns and releases native resources before starting a new invocation. Source generation and journal sequence assignment continue across source restarts while the group remains retained.
 
-Polling queue overflow returns `RESYNC_REQUIRED`; native event queue overflow returns `DATA_GAP`. Journal expiry or eviction can require a fresh snapshot even when the subscriber's own queue did not overflow. Polling only reports observed differences and cannot capture resources born and removed between scans.
+Polling notification overflow or expiration of a bounded active-delivery cursor returns `RESYNC_REQUIRED`; native event queue overflow returns `DATA_GAP`. Journal expiry or eviction still requires resynchronization for an expired resume/HISTORY token, but does not invalidate a live reader whose next frames remain in the shared pending publication. Polling reports only observed differences and cannot capture resources born and removed between scans.
 
 ## Policy and health
 

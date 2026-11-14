@@ -69,7 +69,7 @@ func (r *Runtime) watch(ctx context.Context, q *v1.Request, g *group, emit func(
 		return err
 	}
 
-	return r.watchPolling(ctx, g, sub, current.sequence, emit)
+	return r.watchPolling(ctx, g, sub, emit)
 }
 
 func (r *Runtime) subscribePolling(q *v1.Request, g *group) (*snapshot, *subscriber, error) {
@@ -101,6 +101,7 @@ func (r *Runtime) subscribePolling(q *v1.Request, g *group) (*snapshot, *subscri
 	if current.err != nil {
 		return nil, nil, current.err
 	}
+	sub.sequence = current.sequence
 	g.subscribers[sub] = struct{}{}
 	r.subscriptions++
 	g.next = now.Add(r.opts.MinInterval)
@@ -114,6 +115,9 @@ func (r *Runtime) unsubscribe(g *group, sub *subscriber) {
 	delete(g.subscribers, sub)
 	r.subscriptions--
 	g.lastUsed = time.Now()
+	if !g.eventSource {
+		r.releasePublicationLocked(g)
+	}
 	if g.eventSource && len(g.subscribers) == 0 && g.cancel != nil {
 		g.stopping = true
 		g.cancel()
@@ -124,7 +128,6 @@ func (r *Runtime) watchPolling(
 	ctx context.Context,
 	g *group,
 	sub *subscriber,
-	previous uint64,
 	emit func(*v1.Batch) error,
 ) error {
 	for {
@@ -139,10 +142,9 @@ func (r *Runtime) watchPolling(
 			if next.err != nil {
 				return next.err
 			}
-			if err := replayThrough(g.journal, previous, next.sequence, emit); err != nil {
+			if err := r.deliverPolling(ctx, g, sub, next.sequence, emit); err != nil {
 				return err
 			}
-			previous = next.sequence
 		}
 	}
 }

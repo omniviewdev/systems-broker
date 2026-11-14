@@ -46,6 +46,7 @@ type subscriber struct {
 	next     time.Time
 	interval time.Duration
 	once     sync.Once
+	sequence uint64
 }
 
 // Runtime.mu protects group state; the request and probe never change.
@@ -61,6 +62,7 @@ type group struct {
 	journal     *history.Journal
 	latest      *snapshot
 	lastGood    *snapshot
+	publication *publication
 	ready       chan struct{}
 	readyOnce   sync.Once
 	subscribers map[*subscriber]struct{}
@@ -73,27 +75,28 @@ type group struct {
 
 // Runtime owns one scheduler and a bounded worker pool per broker session.
 type Runtime struct {
-	ctx            context.Context
-	cancel         context.CancelFunc
-	opts           Options
-	instance       string
-	mu             sync.Mutex
-	probes         map[string]extension.Probe
-	health         map[string]*v1.Error
-	groups         map[string]*group
-	subscriptions  int
-	snapshotBytes  int
-	workers        chan struct{}
-	wg             sync.WaitGroup
-	closed         bool
-	nextGeneration uint64
-	collections    atomic.Uint64
-	failures       atomic.Uint64
-	duration       atomic.Uint64
-	pressure       atomic.Uint64
-	active         atomic.Int64
-	encoded        atomic.Uint64
-	actions        chan struct{}
+	ctx              context.Context
+	cancel           context.CancelFunc
+	opts             Options
+	instance         string
+	mu               sync.Mutex
+	probes           map[string]extension.Probe
+	health           map[string]*v1.Error
+	groups           map[string]*group
+	subscriptions    int
+	snapshotBytes    int
+	publicationBytes int
+	workers          chan struct{}
+	wg               sync.WaitGroup
+	closed           bool
+	nextGeneration   uint64
+	collections      atomic.Uint64
+	failures         atomic.Uint64
+	duration         atomic.Uint64
+	pressure         atomic.Uint64
+	active           atomic.Int64
+	encoded          atomic.Uint64
+	actions          chan struct{}
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -177,10 +180,12 @@ func (r *Runtime) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, g := range r.groups {
+		r.dropPublicationLocked(g)
 		g.journal.Close()
 	}
 	clear(r.groups)
 	r.snapshotBytes = 0
+	r.publicationBytes = 0
 
 	return nil
 }

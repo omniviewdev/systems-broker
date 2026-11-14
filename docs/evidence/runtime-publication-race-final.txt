@@ -1,0 +1,6 @@
+--- FAIL: TestRuntimeActivePublicationOutlivesResumeRing (0.00s)
+    --- FAIL: TestRuntimeActivePublicationOutlivesResumeRing/pre-due_publication_remains_available (3.70s)
+        publication_test.go:167: timed out waiting for active publication frame
+FAIL
+FAIL	github.com/omniviewdev/systems-broker/internal/runtime	4.121s
+FAIL

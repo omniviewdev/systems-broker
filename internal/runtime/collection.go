@@ -118,6 +118,7 @@ func (r *Runtime) release(g *group) {
 }
 
 func (r *Runtime) removeLocked(g *group) {
+	r.dropPublicationLocked(g)
 	delete(r.groups, g.key)
 	if g.lastGood != nil {
 		r.snapshotBytes -= g.lastGood.bytes
@@ -297,11 +298,8 @@ func (r *Runtime) publishCollectionLocked(g *group, current *snapshot) {
 	if g.lastGood != nil {
 		previousBytes = g.lastGood.bytes
 	}
-	if current.err == nil && current.bytes > r.opts.MaxSnapshotBytes-(r.snapshotBytes-previousBytes) {
-		current.err = extension.Status(v1.Code_RESOURCE_EXHAUSTED, "connection snapshot budget")
-	}
 	if current.err == nil {
-		current.err = appendSnapshot(g, current)
+		current.err = r.appendSnapshot(g, current)
 	}
 	if current.err == nil {
 		r.snapshotBytes += current.bytes - previousBytes
@@ -321,7 +319,7 @@ func (r *Runtime) publishCollectionLocked(g *group, current *snapshot) {
 	g.readyOnce.Do(func() { close(g.ready) })
 }
 
-func appendSnapshot(g *group, current *snapshot) error {
+func (r *Runtime) appendSnapshot(g *group, current *snapshot) error {
 	var previous map[string]*v1.Record
 	if g.lastGood != nil {
 		previous = g.lastGood.state
@@ -332,16 +330,22 @@ func appendSnapshot(g *group, current *snapshot) error {
 		update.Kind = v1.EventKind_UPDATE
 		deltas = []*v1.Batch{update}
 	}
-	for _, delta := range deltas {
-		stored, err := g.journal.Append(delta)
-		if err != nil {
-			return extension.Status(v1.Code_RESYNC_REQUIRED, "history capacity exceeded; fresh snapshot required")
-		}
-		current.sequence = stored.GetSequence()
-	}
 	if len(deltas) == 0 {
+		if err := r.admitPublicationLocked(g, current, nil); err != nil {
+			return err
+		}
 		_, current.sequence, _ = g.journal.Bounds()
+		return nil
 	}
+	publication, err := r.preparePublicationLocked(g, current, deltas)
+	if err != nil {
+		return err
+	}
+	if err = appendPublication(g, publication); err != nil {
+		return err
+	}
+	current.sequence = publication.last
+	r.installPublicationLocked(g, publication)
 
 	return nil
 }
@@ -386,6 +390,7 @@ func (r *Runtime) notifyPollingLocked(g *group, current *snapshot, now time.Time
 		return r.opts.MinInterval
 	}
 	var interval time.Duration
+	update := &snapshot{sequence: current.sequence, err: current.err}
 	for sub := range g.subscribers {
 		if interval == 0 || sub.interval < interval {
 			interval = sub.interval
@@ -393,10 +398,11 @@ func (r *Runtime) notifyPollingLocked(g *group, current *snapshot, now time.Time
 		if current.err == nil && now.Before(sub.next) {
 			continue
 		}
-		if r.enqueueLocked(sub, current) {
+		if r.enqueueLocked(sub, update) {
 			sub.next = now.Add(sub.interval)
 		}
 	}
+	r.releasePublicationLocked(g)
 
 	return interval
 }
