@@ -490,18 +490,38 @@ func traceWindowsLoader(t *testing.T, command string) string {
 	pathValue := powershellQuote(path)
 	trace := "function Trace-Loader([string]$Phase){[IO.File]::AppendAllText(" + pathValue +
 		",[DateTime]::UtcNow.ToString('o')+' '+$Phase+[Environment]::NewLine)}\n"
-	loader = trace + "Trace-Loader ('entered pid='+$PID+' bits='+([IntPtr]::Size*8))\n" + loader
+	loader = trace + `Trace-Loader ('entered pid='+$PID+' bits='+([IntPtr]::Size*8))
+Trace-Loader ('PSHOME='+$PSHOME)
+Trace-Loader ('PSModulePath='+$env:PSModulePath)
+Trace-Loader ('CLR='+[Environment]::Version+' runtime='+[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory())
+Trace-Loader ('LanguageMode='+$ExecutionContext.SessionState.LanguageMode)
+Trace-Loader ('ZapDisable='+$env:COMPlus_ZapDisable+' ProfilingEnabled='+$env:COR_ENABLE_PROFILING)
+` + loader
 	loader = strings.Replace(
 		loader,
-		"Add-Type -TypeDefinition",
+		"Add-Type -TypeDefinition @'",
 		"$Compiler.TempFiles=[CodeDom.Compiler.TempFileCollection]::new("+powershellQuote(filepath.Dir(path))+
-			",$true)\nTrace-Loader ('codedom-base='+$Compiler.TempFiles.BasePath)\nTrace-Loader 'before-compile'\ntry { Add-Type -TypeDefinition",
+			",$true)\nTrace-Loader ('codedom-base='+$Compiler.TempFiles.BasePath)\n$NativeSource=@'",
 		1,
 	)
 	loader = strings.Replace(
 		loader,
 		"'@ -CompilerParameters $Compiler\n",
-		"'@ -CompilerParameters $Compiler\n} catch {Trace-Loader ('compile-error='+$_.Exception.ToString());throw}\nTrace-Loader 'compiled'\n",
+		`'@
+$Pipeline=$null
+try {
+Trace-Loader 'before-pipeline-create'
+$Pipeline={Add-Type -TypeDefinition $NativeSource -CompilerParameters $Compiler}.GetSteppablePipeline()
+Trace-Loader 'pipeline-created'
+$Pipeline.Begin($false)
+Trace-Loader 'parameters-bound'
+[void]$Pipeline.Process()
+Trace-Loader 'process-complete'
+[void]$Pipeline.End()
+Trace-Loader 'compiled'
+}catch{Trace-Loader ('compile-error='+$_.Exception.ToString());throw}
+finally{if($null -ne $Pipeline){$Pipeline.Dispose()}}
+`,
 		1,
 	)
 	loader = strings.Replace(
@@ -578,6 +598,7 @@ func traceWindowsCompiler(t *testing.T, command *exec.Cmd) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	var diagnostic string
+	captureStack := t.Name() == "TestWindowsPowerShellOverlappedBinaryRelay"
 	go func() {
 		defer close(done)
 		timer := time.NewTimer(10 * time.Second)
@@ -586,6 +607,9 @@ func traceWindowsCompiler(t *testing.T, command *exec.Cmd) {
 		case <-ctx.Done():
 		case <-timer.C:
 			diagnostic = windowsCompilerProcesses(uint32(command.Process.Pid))
+			if captureStack {
+				diagnostic += windowsManagedStack(ctx, command.Process)
+			}
 		}
 	}()
 	t.Cleanup(func() {
@@ -593,6 +617,29 @@ func traceWindowsCompiler(t *testing.T, command *exec.Cmd) {
 		<-done
 		t.Logf("cold ARM compiler process snapshot:\n%s", diagnostic)
 	})
+}
+
+func windowsManagedStack(parent context.Context, target *os.Process) string {
+	path := os.Getenv("SYSTEMS_BROKER_CLR_STACK_TOOL")
+	if path == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	output := newBoundedBuffer(64 << 10)
+	probe := exec.CommandContext(ctx, path, strconv.Itoa(target.Pid))
+	probe.Stdout = output
+	probe.Stderr = output
+	err := probe.Run()
+	text, truncated := output.snapshot()
+	if err != nil {
+		// A killed or crashing diagnostic cannot run Dispose to resume its target.
+		// Kill only the original, owned child through its retained process handle.
+		killErr := target.Kill()
+		return fmt.Sprintf("\nmanaged stack diagnostic failed: probe=%v context=%v target_kill=%v truncated=%t\n%s",
+			err, ctx.Err(), killErr, truncated, text)
+	}
+	return fmt.Sprintf("\nmanaged stack diagnostic: truncated=%t\n%s", truncated, text)
 }
 
 type windowsCompilerEntry struct {
