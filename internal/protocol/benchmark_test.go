@@ -71,6 +71,10 @@ func BenchmarkFrame(b *testing.B) {
 func benchmarkBatch() *v1.Batch {
 	batch := &v1.Batch{Sequence: 1, InstanceId: "benchmark", Kind: v1.EventKind_SNAPSHOT}
 	for pid := range 256 {
+		metrics := struct {
+			rss     uint64
+			threads uint32
+		}{rss: 4096, threads: 4}
 		batch.Records = append(
 			batch.Records,
 			&v1.Record{Id: strconv.Itoa(pid), Value: &v1.Record_Process{Process: &v1.Process{
@@ -82,8 +86,8 @@ func benchmarkBatch() *v1.Batch {
 				},
 				Name:     "process",
 				State:    "running",
-				RssBytes: 4096,
-				Threads:  4,
+				RssBytes: &metrics.rss,
+				Threads:  &metrics.threads,
 			}}},
 		)
 	}

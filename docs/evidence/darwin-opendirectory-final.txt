@@ -1,0 +1,6 @@
+=== RUN   TestNativeIdentityIntegration
+=== PAUSE TestNativeIdentityIntegration
+=== CONT  TestNativeIdentityIntegration
+--- PASS: TestNativeIdentityIntegration (0.03s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	0.500s

@@ -71,7 +71,6 @@ func findNativeSelf(t *testing.T, batch *v1.Batch) *v1.Process {
 	return nil
 }
 
-//nolint:paralleltest // The native environment-leak probe uses t.Setenv to change process-wide environment state.
 func TestNativeProcessConformance(t *testing.T) {
 	requireNativeConformance(t)
 	t.Setenv(nativeSentinelKey, nativeSentinelValue)
@@ -104,6 +103,10 @@ func assertNativeProcessSnapshot(t *testing.T, batch *v1.Batch, self *v1.Process
 	if ref.GetStartToken() == 0 || ref.GetHostId() != metadata.GetHostId() ||
 		ref.GetBootId() != metadata.GetBootId() || ref.GetNamespace() != metadata.GetNamespace() {
 		t.Fatalf("invalid native creation reference: %v", ref)
+	}
+	if self.CpuUserNs == nil || self.CpuSystemNs == nil || self.RssBytes == nil ||
+		self.VirtualBytes == nil || self.Threads == nil {
+		t.Fatalf("native self metric availability missing: %v", self)
 	}
 	if self.GetName() == "" || self.GetRssBytes() == 0 || self.GetVirtualBytes() == 0 || self.GetThreads() == 0 {
 		t.Fatalf("native self metrics missing: %v", self)
@@ -142,6 +145,9 @@ func assertNativeProcessEnrichment(t *testing.T, self, enriched *v1.Process) {
 	}
 	if !reflect.DeepEqual(enriched.GetArguments(), os.Args) {
 		t.Fatalf("native arguments mismatch: got %q, want %q", enriched.GetArguments(), os.Args)
+	}
+	if enriched.CpuUserNs == nil || enriched.CpuSystemNs == nil {
+		t.Fatalf("enriched native CPU availability missing: %v", enriched)
 	}
 	if enriched.GetCpuUserNs() < self.GetCpuUserNs() || enriched.GetCpuSystemNs() < self.GetCpuSystemNs() {
 		t.Fatal("native cumulative CPU counters decreased")

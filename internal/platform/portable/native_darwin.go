@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -82,12 +83,32 @@ func newDarwinAPI() (*darwinAPI, error) {
 	return api, nil
 }
 
-func (api *darwinAPI) call(fn func() int32) (int32, error) {
+// callNative captures thread-local errno without assigning a return convention.
+func (api *darwinAPI) callNative(fn func() int32) (int32, int32) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	*api.errno() = 0
+	errno := api.errno()
+	*errno = 0
 	result := fn()
-	nativeErrno := *api.errno()
+	return result, *errno
+}
+
+// callStatus handles sysctl/gethostuuid: errno is meaningful only after failure.
+func (api *darwinAPI) callStatus(fn func() int32) error {
+	result, nativeErrno := api.callNative(fn)
+	if result >= 0 {
+		return nil
+	}
+	if nativeErrno <= 0 {
+		return unix.EIO
+	}
+	return unix.Errno(uint32(nativeErrno))
+}
+
+// callBytes handles libproc: zero can mean an empty result or an errno failure.
+// Positive byte counts succeed even when errno remains set.
+func (api *darwinAPI) callBytes(fn func() int32) (int32, error) {
+	result, nativeErrno := api.callNative(fn)
 	if result < 0 || result == 0 && nativeErrno != 0 {
 		if nativeErrno <= 0 {
 			return result, unix.EIO
@@ -98,16 +119,17 @@ func (api *darwinAPI) call(fn func() int32) (int32, error) {
 }
 
 func (api *darwinAPI) readSysctl(ctx context.Context, mib []int32, limit int) ([]byte, error) {
-	if len(mib) == 0 || len(mib) > math.MaxUint32 || limit <= 0 {
+	mibSize := uint64(len(mib))
+	if mibSize == 0 || mibSize > math.MaxUint32 || limit <= 0 {
 		return nil, errors.New("invalid native sysctl bounds")
 	}
-	mibLength := uint32(len(mib))
+	mibLength := uint32(mibSize)
 	for range darwinSysctlReadAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		var size uintptr
-		_, err := api.call(func() int32 { return api.sysctl(&mib[0], mibLength, nil, &size, nil, 0) })
+		err := api.callStatus(func() int32 { return api.sysctl(&mib[0], mibLength, nil, &size, nil, 0) })
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +140,7 @@ func (api *darwinAPI) readSysctl(ctx context.Context, mib []int32, limit int) ([
 			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native sysctl exceeds %d bytes", limit)
 		}
 		buffer := make([]byte, int(size))
-		_, err = api.call(
+		err = api.callStatus(
 			func() int32 { return api.sysctl(&mib[0], mibLength, unsafe.Pointer(&buffer[0]), &size, nil, 0) },
 		)
 		if errors.Is(err, unix.ENOMEM) {
@@ -151,7 +173,7 @@ func (api *darwinAPI) identity(ctx context.Context) (nativeIdentity, error) {
 		return nativeIdentity{}, context.DeadlineExceeded
 	}
 	timeout := unix.NsecToTimespec(wait.Nanoseconds())
-	_, err := api.call(func() int32 { return api.gethostuuid(&uuid, &timeout) })
+	err := api.callStatus(func() int32 { return api.gethostuuid(&uuid, &timeout) })
 	if err != nil {
 		return nativeIdentity{}, darwinFailure("gethostuuid", err)
 	}
@@ -163,7 +185,7 @@ func (api *darwinAPI) identity(ctx context.Context) (nativeIdentity, error) {
 	}
 	var boot [darwinBootIDBytes]byte
 	size := uintptr(len(boot))
-	_, err = api.call(
+	err = api.callStatus(
 		func() int32 { return api.sysctlbyname("kern.bootsessionuuid", unsafe.Pointer(&boot[0]), &size, nil, 0) },
 	)
 	if err != nil {
@@ -301,7 +323,7 @@ func (api *darwinAPI) processInfo(ctx context.Context, pid int32) (*unix.KinfoPr
 	mib := [...]int32{unix.CTL_KERN, darwinKernProc, darwinKernProcPID, pid}
 	var info unix.KinfoProc
 	size := unsafe.Sizeof(info)
-	_, err := api.call(
+	err := api.callStatus(
 		func() int32 { return api.sysctl(&mib[0], uint32(len(mib)), unsafe.Pointer(&info), &size, nil, 0) },
 	)
 	if err != nil {
@@ -353,4 +375,10 @@ func parseDarwinArguments(buffer []byte) ([]string, error) {
 		offset++
 	}
 	return args, nil
+}
+
+func (l *limitations) addCount(count int, message string) {
+	if count > 0 {
+		l.add(strconv.Itoa(count) + message)
+	}
 }

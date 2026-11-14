@@ -99,8 +99,8 @@ func (buffer scmBuffer) dependencies(pointer *uint16) ([]string, bool, error) {
 		if decodeErr != nil {
 			return nil, false, decodeErr
 		}
-		if strings.HasPrefix(name, "+") {
-			name = "group:" + strings.TrimPrefix(name, "+")
+		if group, found := strings.CutPrefix(name, "+"); found {
+			name = "group:" + group
 		}
 		result = append(result, name)
 		start = index + 1
@@ -250,7 +250,12 @@ func collectServices(ctx, caller context.Context) (*v1.Batch, error) {
 		return nil, scmError(err, "open local service manager")
 	}
 	manager := &mgr.Mgr{Handle: handle}
-	defer manager.Disconnect()
+	var batch *v1.Batch
+	defer func() {
+		if closeErr := manager.Disconnect(); closeErr != nil && batch != nil {
+			partial(batch, "SCM handle cleanup failed: "+closeErr.Error())
+		}
+	}()
 	services, limited, enumerateErr := enumerateSCM(ctx, handle)
 	if callerErr := caller.Err(); callerErr != nil {
 		return nil, nativeError(callerErr, "enumerate local services")
@@ -258,7 +263,7 @@ func collectServices(ctx, caller context.Context) (*v1.Batch, error) {
 	if enumerateErr != nil && len(services) == 0 {
 		return nil, scmError(enumerateErr, "enumerate local services")
 	}
-	batch := &v1.Batch{
+	batch = &v1.Batch{
 		Metadata: &v1.Metadata{
 			Source:           "windows:local-service-control-manager",
 			ObservedUnixNano: time.Now().UnixNano(),

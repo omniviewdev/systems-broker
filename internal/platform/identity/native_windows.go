@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,14 +22,23 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
-const nativePageBytes = 64 << 10
-const maxTokenBytes = 1 << 20
+const (
+	nativePageBytes       = 64 << 10
+	maxTokenBytes         = 1 << 20
+	initialMemberCapacity = 8
+	userInfoDetailLevel   = 4
+	initialTokenBytes     = 2048
+	tokenReadAttempts     = 3
+	maxLookupSIDBytes     = 256
+	maxLookupDomainUnits  = 1024
+)
 
+//nolint:gochecknoglobals // Fixed, read-only NetAPI bindings retain system DLL symbols for the process lifetime.
 var (
 	netapi                  = windows.NewLazySystemDLL("netapi32.dll")
 	netLocalGroupEnum       = netapi.NewProc("NetLocalGroupEnum")
 	netLocalGroupGetMembers = netapi.NewProc("NetLocalGroupGetMembers")
-	netApiBufferSize        = netapi.NewProc("NetApiBufferSize")
+	netAPIBufferSize        = netapi.NewProc("NetApiBufferSize")
 )
 
 // userInfo4 follows the public USER_INFO_4 ABI. Unused fields preserve layout;
@@ -63,7 +73,7 @@ func inspectBuffer(ptr *byte) (nativeBuffer, error) {
 		return nativeBuffer{}, extension.Status(v1.Code_INTERNAL, "Native account API returned a nil buffer")
 	}
 	var size uint32
-	code, _, _ := netApiBufferSize.Call(uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(&size)))
+	code, _, _ := netAPIBufferSize.Call(uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(&size)))
 	if code != 0 {
 		return nativeBuffer{}, syscall.Errno(code)
 	}
@@ -101,15 +111,19 @@ func (b nativeBuffer) text(ptr *uint16) (string, error) {
 }
 
 func decodeWindowsUTF16(values []uint16) (string, error) {
-	for index := 0; index < len(values); index++ {
-		value := values[index]
+	for remaining := values; len(remaining) > 0; {
+		value := remaining[0]
+		remaining = remaining[1:]
 		if value < 0xD800 || value > 0xDFFF {
 			continue
 		}
-		if value > 0xDBFF || index+1 == len(values) || values[index+1] < 0xDC00 || values[index+1] > 0xDFFF {
+		if value > 0xDBFF || len(remaining) == 0 {
 			return "", extension.Status(v1.Code_INTERNAL, "Native account API returned invalid UTF-16")
 		}
-		index++
+		if remaining[0] < 0xDC00 || remaining[0] > 0xDFFF {
+			return "", extension.Status(v1.Code_INTERNAL, "Native account API returned invalid UTF-16")
+		}
+		remaining = remaining[1:]
 	}
 	return string(utf16.Decode(values)), nil
 }
@@ -142,7 +156,7 @@ func loadDirectory(ctx context.Context) (*directory, error) {
 			"Membership includes direct local alias members and primary groups; nested/domain groups are not expanded",
 		},
 	}
-	for _, proc := range []*windows.LazyProc{netLocalGroupEnum, netLocalGroupGetMembers, netApiBufferSize} {
+	for _, proc := range []*windows.LazyProc{netLocalGroupEnum, netLocalGroupGetMembers, netAPIBufferSize} {
 		if err := proc.Find(); err != nil {
 			return nil, extension.Status(v1.Code_UNSUPPORTED, "Local Windows account API is unavailable: %v", err)
 		}
@@ -164,93 +178,43 @@ func loadDirectory(ctx context.Context) (*directory, error) {
 }
 
 func enumerateWindowsUsers(ctx context.Context, d *directory) ([]account, error) {
-	users := make([]account, 0, 32)
+	scan := windowsUserScan{
+		directory:      d,
+		users:          make([]account, 0, initialAccountCapacity),
+		remainingBytes: maxDirectoryBytes,
+	}
 	var resume uint32
-	budget := maxDirectoryBytes
 	for range maxRecords {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, contextErr
 		}
-		var ptr *byte
-		var read, total uint32
 		previous := resume
-		err := windows.NetUserEnum(nil, 0, 0, &ptr, nativePageBytes, &read, &total, &resume)
-		if err != nil && err != windows.ERROR_MORE_DATA {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			return nil, err
+		more, pageErr := scan.nextPage(ctx, &resume)
+		if pageErr != nil {
+			return nil, pageErr
 		}
-		if read == 0 {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			if err != nil {
-				return nil, extension.Status(v1.Code_INTERNAL, "Local user enumeration made no progress")
-			}
-			return users, nil
-		}
-		buffer, inspectErr := inspectBuffer(ptr)
-		if inspectErr != nil {
-			windows.NetApiBufferFree(ptr)
-			return nil, inspectErr
-		}
-		if uintptr(read) > buffer.size/unsafe.Sizeof(uintptr(0)) {
-			windows.NetApiBufferFree(ptr)
-			return nil, extension.Status(v1.Code_INTERNAL, "Local user count exceeds its native buffer")
-		}
-		entries := unsafe.Slice((**uint16)(unsafe.Pointer(ptr)), int(read))
-		for _, name := range entries {
-			if ctx.Err() != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, ctx.Err()
-			}
-			if len(users) == maxRecords {
-				windows.NetApiBufferFree(ptr)
-				d.partial = true
-				d.limitations = append(d.limitations, "Local user scan limit reached")
-				return users, nil
-			}
-			if _, err := buffer.text(name); err != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, err
-			}
-			user, detailErr := windowsUser(name)
-			if detailErr != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, detailErr
-			}
-			budget -= len(user.id) + len(user.gid) + len(user.name) + len(user.display) + len(user.home)
-			if budget < 0 {
-				windows.NetApiBufferFree(ptr)
-				d.partial = true
-				d.limitations = append(d.limitations, "Local user field byte limit reached")
-				return users, nil
-			}
-			users = append(users, user)
-		}
-		windows.NetApiBufferFree(ptr)
-		if err == nil {
-			return users, nil
+		if !more {
+			return scan.users, nil
 		}
 		if resume == previous {
 			return nil, extension.Status(v1.Code_INTERNAL, "Local user enumeration cursor made no progress")
 		}
 	}
-	d.partial = true
-	d.limitations = append(d.limitations, "Local user native call limit reached")
-	return users, nil
+	markWindowsPartial(d, "Local user native call limit reached")
+	return scan.users, nil
 }
 
 func windowsUser(name *uint16) (account, error) {
 	var ptr *byte
-	if err := windows.NetUserGetInfo(nil, name, 4, &ptr); err != nil {
-		if ptr != nil {
-			windows.NetApiBufferFree(ptr)
-		}
-		return account{}, err
+	nativeErr := windows.NetUserGetInfo(nil, name, userInfoDetailLevel, &ptr)
+	var user account
+	if nativeErr == nil {
+		user, nativeErr = readWindowsUser(ptr)
 	}
-	defer windows.NetApiBufferFree(ptr)
+	return user, releaseNativeBuffer(ptr, nativeErr)
+}
+
+func readWindowsUser(ptr *byte) (account, error) {
 	buffer, err := inspectBuffer(ptr)
 	if err != nil {
 		return account{}, err
@@ -291,7 +255,6 @@ func primaryGroupSID(userSID string, rid uint32) (string, error) {
 }
 
 func enumerateWindowsGroups(ctx context.Context, d *directory) ([]localGroup, error) {
-	groups := make([]localGroup, 0, 32)
 	computer, err := windows.ComputerName()
 	if err != nil {
 		return nil, err
@@ -300,101 +263,33 @@ func enumerateWindowsGroups(ctx context.Context, d *directory) ([]localGroup, er
 	if err != nil {
 		return nil, err
 	}
+	scan := windowsGroupScan{
+		directory:        d,
+		computer:         computer,
+		system:           system,
+		groups:           make([]localGroup, 0, initialAccountCapacity),
+		remainingMembers: maxMemberships,
+		remainingBytes:   maxDirectoryBytes,
+	}
 	var resume uintptr
-	budget := maxMemberships
-	byteBudget := maxDirectoryBytes
 	for range maxRecords {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, contextErr
 		}
-		var ptr *byte
-		var read, total uint32
 		previous := resume
-		code, _, _ := netLocalGroupEnum.Call(
-			0,
-			0,
-			uintptr(unsafe.Pointer(&ptr)),
-			nativePageBytes,
-			uintptr(unsafe.Pointer(&read)),
-			uintptr(unsafe.Pointer(&total)),
-			uintptr(unsafe.Pointer(&resume)),
-		)
-		if code != 0 && code != uintptr(windows.ERROR_MORE_DATA) {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			return nil, syscall.Errno(code)
+		more, pageErr := scan.nextPage(ctx, &resume)
+		if pageErr != nil {
+			return nil, pageErr
 		}
-		if read == 0 {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			if code != 0 {
-				return nil, extension.Status(v1.Code_INTERNAL, "Local group enumeration made no progress")
-			}
-			return groups, nil
-		}
-		buffer, err := inspectBuffer(ptr)
-		if err != nil {
-			windows.NetApiBufferFree(ptr)
-			return nil, err
-		}
-		if uintptr(read) > buffer.size/unsafe.Sizeof(uintptr(0)) {
-			windows.NetApiBufferFree(ptr)
-			return nil, extension.Status(v1.Code_INTERNAL, "Local group count exceeds its native buffer")
-		}
-		for _, name := range unsafe.Slice((**uint16)(unsafe.Pointer(ptr)), int(read)) {
-			if ctx.Err() != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, ctx.Err()
-			}
-			if len(groups) == maxRecords {
-				d.partial = true
-				d.limitations = append(d.limitations, "Local group scan limit reached")
-				windows.NetApiBufferFree(ptr)
-				return groups, nil
-			}
-			text, err := buffer.text(name)
-			if err != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, err
-			}
-			sid, err := localGroupSID(ctx, system, computer, text)
-			if err != nil {
-				windows.NetApiBufferFree(ptr)
-				return nil, err
-			}
-			members, err := windowsGroupMembers(ctx, name, &budget)
-			if err != nil {
-				d.partial = true
-				d.limitations = appendWindowsLimitation(
-					d.limitations,
-					"Some local alias memberships could not be read or exceeded their limits",
-				)
-			}
-			byteBudget -= len(text) + len(sid)
-			for _, member := range members {
-				byteBudget -= len(member)
-			}
-			if byteBudget < 0 {
-				d.partial = true
-				d.limitations = append(d.limitations, "Local group field byte limit reached")
-				windows.NetApiBufferFree(ptr)
-				return groups, nil
-			}
-			groups = append(groups, localGroup{id: sid, name: text, members: members})
-		}
-		windows.NetApiBufferFree(ptr)
-		if code == 0 {
-			return groups, nil
+		if !more {
+			return scan.groups, nil
 		}
 		if resume == previous {
 			return nil, extension.Status(v1.Code_INTERNAL, "Local group enumeration cursor made no progress")
 		}
 	}
-	d.partial = true
-	d.limitations = append(d.limitations, "Local group native call limit reached")
-	return groups, nil
+	markWindowsPartial(d, "Local group native call limit reached")
+	return scan.groups, nil
 }
 
 func localGroupSID(ctx context.Context, system *uint16, computer, name string) (string, error) {
@@ -406,8 +301,8 @@ func localGroupSID(ctx context.Context, system *uint16, computer, name string) (
 		if err != nil {
 			return "", err
 		}
-		var sidBytes [256]byte
-		var domainBytes [1024]uint16
+		var sidBytes [maxLookupSIDBytes]byte
+		var domainBytes [maxLookupDomainUnits]uint16
 		sidSize, domainSize := uint32(len(sidBytes)), uint32(len(domainBytes))
 		var use uint32
 		sid := (*windows.SID)(unsafe.Pointer(&sidBytes[0]))
@@ -443,88 +338,46 @@ func localGroupSID(ctx context.Context, system *uint16, computer, name string) (
 }
 
 func windowsGroupMembers(ctx context.Context, name *uint16, budget *int) ([]string, error) {
-	members := make([]string, 0, 8)
+	scan := windowsMemberScan{
+		members: make([]string, 0, initialMemberCapacity),
+		budget:  budget,
+	}
 	var resume uintptr
 	for range maxMembers {
-		if err := ctx.Err(); err != nil {
-			return members, err
+		if contextErr := ctx.Err(); contextErr != nil {
+			return scan.members, contextErr
 		}
-		if *budget == 0 || len(members) == maxMembers {
-			return members, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Local group membership limit reached")
+		if *budget == 0 || len(scan.members) == maxMembers {
+			return scan.members, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Local group membership limit reached")
 		}
-		var ptr *byte
-		var read, total uint32
 		previous := resume
-		code, _, _ := netLocalGroupGetMembers.Call(
-			0,
-			uintptr(unsafe.Pointer(name)),
-			0,
-			uintptr(unsafe.Pointer(&ptr)),
-			nativePageBytes,
-			uintptr(unsafe.Pointer(&read)),
-			uintptr(unsafe.Pointer(&total)),
-			uintptr(unsafe.Pointer(&resume)),
-		)
-		if code != 0 && code != uintptr(windows.ERROR_MORE_DATA) {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			return members, syscall.Errno(code)
+		more, pageErr := scan.nextPage(ctx, name, &resume)
+		if pageErr != nil {
+			return scan.members, pageErr
 		}
-		if read == 0 {
-			if ptr != nil {
-				windows.NetApiBufferFree(ptr)
-			}
-			if code != 0 {
-				return members, extension.Status(v1.Code_INTERNAL, "Local membership enumeration made no progress")
-			}
-			return members, nil
-		}
-		buffer, err := inspectBuffer(ptr)
-		if err != nil {
-			windows.NetApiBufferFree(ptr)
-			return members, err
-		}
-		if uintptr(read) > buffer.size/unsafe.Sizeof(uintptr(0)) {
-			windows.NetApiBufferFree(ptr)
-			return members, extension.Status(v1.Code_INTERNAL, "Local membership count exceeds its native buffer")
-		}
-		for _, sid := range unsafe.Slice((**windows.SID)(unsafe.Pointer(ptr)), int(read)) {
-			if len(members) == maxMembers || *budget == 0 {
-				windows.NetApiBufferFree(ptr)
-				return members, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Local group membership limit reached")
-			}
-			text, err := buffer.sid(sid)
-			if err != nil {
-				windows.NetApiBufferFree(ptr)
-				return members, err
-			}
-			members = append(members, "sid:"+text)
-			*budget--
-		}
-		windows.NetApiBufferFree(ptr)
-		if code == 0 {
-			return members, nil
+		if !more {
+			return scan.members, nil
 		}
 		if resume == previous {
-			return members, extension.Status(v1.Code_INTERNAL, "Local membership enumeration cursor made no progress")
+			return scan.members, extension.Status(
+				v1.Code_INTERNAL,
+				"Local membership enumeration cursor made no progress",
+			)
 		}
 	}
-	return members, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Local membership native call limit reached")
+	return scan.members, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Local membership native call limit reached")
 }
 
 func appendWindowsLimitation(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }
 
 func tokenBuffer(ctx context.Context, token windows.Token, class uint32) ([]byte, error) {
-	size := uint32(2048)
-	for range 3 {
+	size := uint32(initialTokenBytes)
+	for range tokenReadAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -540,7 +393,7 @@ func tokenBuffer(ctx context.Context, token windows.Token, class uint32) ([]byte
 			}
 			return buffer[:needed], nil
 		}
-		if err != windows.ERROR_INSUFFICIENT_BUFFER {
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
 			return nil, err
 		}
 		if needed <= size {
@@ -598,9 +451,9 @@ func tokenCredentials(ctx context.Context, token windows.Token) (string, string,
 			group.Attributes&(windows.SE_GROUP_USE_FOR_DENY_ONLY|windows.SE_GROUP_INTEGRITY|windows.SE_GROUP_LOGON_ID) != 0 {
 			continue
 		}
-		id, err := (nativeBuffer{ptr: &groupBuffer[0], size: uintptr(len(groupBuffer))}).sid(group.Sid)
-		if err != nil {
-			return "", "", nil, limited, err
+		id, sidErr := (nativeBuffer{ptr: &groupBuffer[0], size: uintptr(len(groupBuffer))}).sid(group.Sid)
+		if sidErr != nil {
+			return "", "", nil, limited, sidErr
 		}
 		groups = append(groups, id)
 	}

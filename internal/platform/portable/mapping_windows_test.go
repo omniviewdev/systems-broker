@@ -79,6 +79,57 @@ func TestWindowsProcessMappingPreservesCreationResolution(t *testing.T) {
 	}
 }
 
+func TestWindowsProcessMetricAvailabilityAndOwnership(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		userTime   int64
+		systemTime int64
+		want       map[string]string
+	}{
+		{
+			name: "measured zero",
+			want: map[string]string{
+				"cpuUserNs": `"0"`, "cpuSystemNs": `"0"`, "rssBytes": `"0"`,
+				"virtualBytes": `"0"`, "threads": "0",
+			},
+		},
+		{
+			name: "negative user counter", userTime: -1,
+			want: map[string]string{
+				"cpuSystemNs": `"0"`, "rssBytes": `"0"`, "virtualBytes": `"0"`, "threads": "0",
+			},
+		},
+		{
+			name: "overflowing system counter", systemTime: math.MaxInt64,
+			want: map[string]string{
+				"cpuUserNs": `"0"`, "rssBytes": `"0"`, "virtualBytes": `"0"`, "threads": "0",
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			identity := nativeIdentity{host: "machine-guid", boot: "boot-guid", namespace: "windows:silo:0"}
+			info := windows.SYSTEM_PROCESS_INFORMATION{
+				UniqueProcessID: 42, CreateTime: 133444736001234567,
+				UserTime: test.userTime, KernelTime: test.systemTime,
+			}
+			entry, err := mapWindowsProcess(identity, &info, "native.exe")
+			if err != nil {
+				t.Fatal(err)
+			}
+			info.WorkingSetSize = 1
+			other, err := mapWindowsProcess(identity, &info, "other.exe")
+			if err != nil {
+				t.Fatal(err)
+			}
+			*other.RssBytes = 2
+			assertNativeProcessMetricJSON(t, entry, test.want)
+		})
+	}
+}
+
 func TestWindowsNativeUTF16StringStaysWithinBuffer(t *testing.T) {
 	t.Parallel()
 	const (

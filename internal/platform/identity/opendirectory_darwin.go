@@ -18,6 +18,7 @@ import (
 const (
 	cfUTF8Encoding                  = 0x08000100
 	maxDarwinStringCharacters       = 16384
+	maxDarwinSingleUTF16Rune        = 0xFFFF
 	darwinRunLoopSliceSeconds       = 0.020
 	darwinPointerBytes              = 8
 	odMatchAny                      = 1
@@ -90,18 +91,11 @@ type openDirectoryAPI struct {
 	recordTypeID, arrayTypeID, dictionaryTypeID, stringTypeID uintptr
 }
 
-var openDirectoryLibrary struct {
-	once sync.Once
-	api  *openDirectoryAPI
-	err  error
-}
-
-func loadOpenDirectory() (*openDirectoryAPI, error) {
-	openDirectoryLibrary.once.Do(func() {
-		openDirectoryLibrary.api, openDirectoryLibrary.err = bindOpenDirectory()
-	})
-	return openDirectoryLibrary.api, openDirectoryLibrary.err
-}
+// Successful bindings and the callback bridge remain valid for late native
+// callbacks, even after their individual queries have retired.
+//
+//nolint:gochecknoglobals // Immutable OnceValues loader retains native entry points for the process lifetime.
+var loadOpenDirectory = sync.OnceValues(bindOpenDirectory)
 
 func bindOpenDirectory() (_ *openDirectoryAPI, result error) {
 	var libraries [darwinLibraryCount]uintptr
@@ -298,7 +292,7 @@ func matchesDarwinStringLength(value []byte, expected int64) bool {
 			return false
 		}
 		length++
-		if r > 0xFFFF {
+		if r > maxDarwinSingleUTF16Rune {
 			length++
 		}
 		value = value[size:]

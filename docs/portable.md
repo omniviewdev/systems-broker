@@ -21,15 +21,15 @@ Process metadata separates field visibility from enumeration coverage. `enumerat
 
 Process discovery uses a bounded `sysctl(KERN_PROC_ALL)` snapshot. The process reference contains the native `gethostuuid` host UUID, `kern.bootsessionuuid`, namespace `host`, PID, and the complete native creation timestamp in microseconds. It never truncates creation identity to milliseconds. Parent references are attached only when an observed parent creation precedes the child.
 
-`proc_pidinfo(PROC_PIDTASKINFO)` provides cumulative user/system CPU time, resident and virtual memory, and thread count. Native `hw.tbfrequency` converts hardware Mach ticks to nanoseconds, including under Rosetta where `mach_timebase_info` can describe a translated timebase instead. Every return size is checked; a denied or short native read does not silently become a valid zero metric. The kernel process state and effective numeric user/group identities come from the native process record. Names use the native short command name and can be truncated by the kernel. Read/write byte counters remain absent because this snapshot does not expose them.
+`proc_pidinfo(PROC_PIDTASKINFO)` provides cumulative user/system CPU time, resident and virtual memory, and thread count. Native `hw.tbfrequency` converts hardware Mach ticks to nanoseconds, including under Rosetta where `mach_timebase_info` can describe a translated timebase instead. Every return size is checked; a denied or short native read leaves all five metric fields absent. A successful read preserves measured zeros. An invalid CPU conversion or negative thread count leaves only the affected field absent. The kernel process state and effective numeric user/group identities come from the native process record. Names use the native short command name and can be truncated by the kernel. Read/write byte counters remain absent because this snapshot does not expose them.
 
 Executable paths use `proc_pidpath` only when `Request.fields` explicitly includes `executable` or `process.executable`. Arguments use `kern.procargs2` only for `arguments` or `process.arguments`. Darwin returns arguments and a trailing environment area in one native buffer. The collector decodes exactly the counted arguments, never decodes the environment area, and immediately clears the entire temporary buffer. Environment fields are policy-denied. Arguments themselves can contain sensitive data and therefore remain opt-in.
 
-Creation identity is rechecked after metrics and lazy enrichment. Exited, inaccessible, or reused PIDs are omitted with explicit partial-visibility metadata. A denied metric read preserves the native process identity while marking metric fields unknown in metadata; the protocol's non-optional numeric fields must not be interpreted as known zeros in that case.
+Creation identity is rechecked after metrics and lazy enrichment. Exited, inaccessible, or reused PIDs are omitted with explicit partial-visibility metadata. A denied metric read preserves the native process identity and marks the collection partial. Each optional metric field distinguishes an absent unknown value from a present measured zero, independently of batch-level visibility caveats.
 
 ### Windows
 
-`NtQuerySystemInformation(SystemProcessInformation)` provides process discovery, parent PID, native 100-nanosecond creation lifetime token, cumulative CPU, working set, virtual memory, thread count, and I/O byte counters. Native creation identity remains at full precision. The host identity is the 64-bit registry view's `MachineGuid`; boot identity is `SystemBootEnvironmentInformation.BootIdentifier`.
+`NtQuerySystemInformation(SystemProcessInformation)` provides process discovery, parent PID, native 100-nanosecond creation lifetime token, cumulative CPU, working set, virtual memory, thread count, and I/O byte counters. Known metrics remain present even when zero; checked CPU conversions leave an invalid counter absent without discarding the other snapshot metrics. Native creation identity remains at full precision. The host identity is the 64-bit registry view's `MachineGuid`; boot identity is `SystemBootEnvironmentInformation.BootIdentifier`.
 
 The process namespace is `windows:silo:<id>`. It comes from `NtQueryInformationProcess(ProcessMembershipInformation)` when supported. Older kernels use the current job's `JobObjectSiloBasicInformation`. `IsProcessInJob` may prove the root silo only when the process belongs to no job. An unresolved namespace remains unknown and partial; it is never falsely labeled as the host silo.
 
@@ -75,7 +75,7 @@ A hard bound failure returns `RESOURCE_EXHAUSTED` rather than silently truncatin
 
 ## Tests
 
-Deterministic tests cover lifetime dimensions, PID reuse, parent references, lazy field policy, cancellation, environment policy, ABI sizes, time conversion, counted argument parsing, sockaddr bounds, native process mapping, TCP/UDP endpoint mapping, and incomplete ownership.
+Deterministic tests cover lifetime dimensions, PID reuse, parent references, lazy field policy, cancellation, environment policy, ABI sizes, time conversion, counted argument parsing, sockaddr bounds, native process mapping, absent versus measured-zero process metrics in JSON, independent record ownership, TCP/UDP endpoint mapping, and incomplete ownership.
 
 Completeness regressions also distinguish field-only caveats from missing process identities and preserve the optional metadata field's unknown, false, and true states.
 

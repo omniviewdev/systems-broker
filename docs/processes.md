@@ -30,6 +30,8 @@ Each numeric process directory is opened as a rooted directory handle. All proce
 
 Basic collection reads stat, status, and the PID namespace link. It always supplies a stable reference, numeric PPID, name, state, cumulative user/system CPU counters, RSS, virtual bytes, and thread count for every returned process. The stat parser finds the final closing parenthesis before parsing numeric fields; spaces, newlines, and parentheses inside `comm` do not shift field offsets.
 
+The five basic metrics (`cpu_user_ns`, `cpu_system_ns`, `rss_bytes`, `virtual_bytes`, and `threads`) have independent protobuf presence. Absent means unavailable; present zero means a measured zero. Linux returns all five present after validating stat and converting its counters, including zero values. Missing, inaccessible, malformed, or overflowing mandatory stat counters still omit the record rather than publishing invented zeros. Each returned record owns its metric storage; later records and snapshots cannot overwrite it.
+
 `user_id` and `group_id` are the real numeric credentials, the first entries in the `Uid` and `Gid` status lines. They are not effective credentials or resolved names. An empty ID means unavailable, never UID/GID zero. Missing or malformed credentials mark the batch partial.
 
 CPU counters are cumulative nanoseconds. Conversion uses the native ELF `AT_CLKTCK` value for `USER_HZ`, not an assumed 100 and not kernel `CONFIG_HZ`. Fractional nanoseconds round down. Missing native clock frequency makes collection unsupported instead of returning incorrectly scaled counters. RSS multiplies stat's page count by the native page size. Virtual memory is already bytes. Overflow or malformed mandatory counters omit the affected record and report partial visibility.

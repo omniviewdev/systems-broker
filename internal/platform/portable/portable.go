@@ -8,9 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"math"
-	"net"
 	"runtime"
 	"slices"
 	"strconv"
@@ -22,25 +19,14 @@ import (
 )
 
 const (
-	maxNativeBytes        = 32 << 20
-	maxProcesses          = 65536
-	maxSockets            = 262144
-	maxInterfaceAddresses = 65536
-	maxInterfaces         = 4096
-	maxArguments          = 32768
-	maxArgumentBytes      = 1 << 20
-	maxCollectionTime     = 10 * time.Second
-	maxLimitations        = 32
-	stringSlotBytes       = 2 * strconv.IntSize / 8
-	processProbe          = "processes"
-	interfaceProbe        = "network.interfaces"
-	socketProbe           = "network.sockets"
-	routeProbe            = "network.routes"
-	neighborProbe         = "network.neighbors"
-	ipv4Family            = "ipv4"
-	ipv6Family            = "ipv6"
-	tcpProtocol           = "tcp"
-	udpProtocol           = "udp"
+	maxCollectionTime = 10 * time.Second
+	maxLimitations    = 32
+	stringSlotBytes   = 2 * strconv.IntSize / 8
+	processProbe      = "processes"
+	interfaceProbe    = "network.interfaces"
+	socketProbe       = "network.sockets"
+	routeProbe        = "network.routes"
+	neighborProbe     = "network.neighbors"
 )
 
 type probe struct{ id string }
@@ -65,12 +51,6 @@ func (l *limitations) add(value string) {
 		l.values = append(l.values, value)
 	} else {
 		l.values[len(l.values)-1] = "additional native limitation details omitted by the metadata bound"
-	}
-}
-
-func (l *limitations) addCount(count int, message string) {
-	if count > 0 {
-		l.add(strconv.Itoa(count) + message)
 	}
 }
 
@@ -325,91 +305,6 @@ func matchesSocket(socket *v1.Socket, filter *v1.Filter) bool {
 	})
 }
 
-type interfaceCounters struct {
-	rxBytes, txBytes, rxPackets, txPackets, rxErrors, txErrors uint64
-}
-
-func collectInterfaces(
-	ctx context.Context,
-	identity nativeIdentity,
-	counters map[uint32]interfaceCounters,
-	notes *limitations,
-) ([]*v1.Record, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	if len(interfaces) > maxInterfaces {
-		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native interface count exceeds %d", maxInterfaces)
-	}
-	records := make([]*v1.Record, 0, len(interfaces))
-	addresses := 0
-	for i := range interfaces {
-		if contextErr := ctx.Err(); contextErr != nil {
-			return nil, contextErr
-		}
-		iface := &interfaces[i]
-		if iface.Index <= 0 || iface.Index > math.MaxUint32 {
-			notes.add("native interface with invalid index omitted")
-			continue
-		}
-		mtu := max(iface.MTU, 0)
-		if mtu > math.MaxUint32 {
-			return nil, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
-		}
-		entry := &v1.Interface{Index: uint32(iface.Index), Name: iface.Name,
-			HardwareAddress: iface.HardwareAddr.String(), Mtu: uint32(mtu),
-			Up: iface.Flags&net.FlagUp != 0, Namespace: identity.namespace}
-		addrs, addressErr := nativeInterfaceAddresses(iface, maxInterfaceAddresses-addresses, notes)
-		if addressErr != nil {
-			return nil, addressErr
-		}
-		entry.Addresses = addrs
-		addresses += len(addrs)
-		if c, ok := counters[entry.GetIndex()]; ok {
-			entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
-			entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets
-			entry.RxErrors, entry.TxErrors = c.rxErrors, c.txErrors
-		} else {
-			notes.add("counters unavailable for one or more native interfaces")
-		}
-		records = append(
-			records,
-			&v1.Record{
-				Id: resourceID(
-					"interface",
-					identity.host,
-					identity.boot,
-					identity.namespace,
-					strconv.Itoa(iface.Index),
-				),
-				Value: &v1.Record_Interface{Interface: entry},
-			},
-		)
-	}
-	return records, nil
-}
-
-func nativeInterfaceAddresses(iface *net.Interface, remaining int, notes *limitations) ([]string, error) {
-	native, err := iface.Addrs()
-	if err != nil {
-		notes.add("addresses unavailable for one or more native interfaces")
-		return nil, nil
-	}
-	if len(native) > remaining {
-		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native interface address limit exceeded")
-	}
-	addresses := make([]string, len(native))
-	for i, address := range native {
-		addresses[i] = address.String()
-	}
-	slices.Sort(addresses)
-	return addresses, nil
-}
-
 func socketRecord(identity nativeIdentity, socket *v1.Socket, nativeKey string) *v1.Record {
 	socket.Namespace = identity.namespace
 	slices.SortFunc(socket.GetOwners(), func(a, b *v1.ProcessRef) int {
@@ -422,9 +317,4 @@ func socketRecord(identity nativeIdentity, socket *v1.Socket, nativeKey string) 
 		Id:    resourceID("socket", identity.host, identity.boot, identity.namespace, nativeKey),
 		Value: &v1.Record_Socket{Socket: socket},
 	}
-}
-
-func endpointKey(socket *v1.Socket) string {
-	return fmt.Sprintf("%s/%s/%s/%d/%s/%d", socket.GetProtocol(), socket.GetFamily(),
-		socket.GetLocalAddress(), socket.GetLocalPort(), socket.GetRemoteAddress(), socket.GetRemotePort())
 }

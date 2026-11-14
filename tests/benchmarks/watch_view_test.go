@@ -87,8 +87,8 @@ func processDelta(baseline *v1.Batch, percent int) *v1.Batch {
 	for i, record := range records[:changed] {
 		updated[i] = proto.Clone(record).(*v1.Record)
 		process := updated[i].GetProcess()
-		process.CpuUserNs = process.GetCpuUserNs() + 100_000_000
-		process.CpuSystemNs = process.GetCpuSystemNs() + 10_000_000
+		*process.CpuUserNs += 100_000_000
+		*process.CpuSystemNs += 10_000_000
 	}
 	return &v1.Batch{
 		Kind:             v1.EventKind_UPDATE,

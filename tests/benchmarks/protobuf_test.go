@@ -31,6 +31,16 @@ func processTable(count int, enriched bool) *v1.Batch {
 	}
 	for i := range count {
 		pid := uint32(i + 100)
+		metrics := struct {
+			user, system, rss, virtual uint64
+			threads                    uint32
+		}{
+			user:    uint64(i+1) * 10_000_000,
+			system:  uint64(i+1) * 1_000_000,
+			rss:     uint64(i%64+1) * 4096,
+			virtual: 64 << 20,
+			threads: uint32(i%8 + 1),
+		}
 		process := &v1.Process{
 			Ref: &v1.ProcessRef{
 				HostId:     "benchmark-host",
@@ -44,11 +54,11 @@ func processTable(count int, enriched bool) *v1.Batch {
 			State:         "S",
 			UserId:        "10001",
 			GroupId:       "10001",
-			CpuUserNs:     uint64(i+1) * 10_000_000,
-			CpuSystemNs:   uint64(i+1) * 1_000_000,
-			RssBytes:      uint64(i%64+1) * 4096,
-			VirtualBytes:  64 << 20,
-			Threads:       uint32(i%8 + 1),
+			CpuUserNs:     &metrics.user,
+			CpuSystemNs:   &metrics.system,
+			RssBytes:      &metrics.rss,
+			VirtualBytes:  &metrics.virtual,
+			Threads:       &metrics.threads,
 			StartUnixNano: 1_800_000_000_000_000_000 - int64(i)*1_000_000,
 		}
 		if enriched {

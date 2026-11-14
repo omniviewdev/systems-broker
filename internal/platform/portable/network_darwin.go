@@ -237,32 +237,40 @@ func (api *darwinAPI) scanSocketProcess(
 		return nil
 	}
 	token, err := darwinToken(process)
-	if err != nil {
-		gaps.unavailable++
-		return nil
-	}
-	fds, err := api.processFDs(pid, maxSockets-gaps.descriptors, notes)
-	if err != nil {
-		if _, bounded := errors.AsType[*extension.Error](err); bounded {
-			return err
+	switch err {
+	case nil:
+		fds, fdErr := api.processFDs(pid, maxSockets-gaps.descriptors, notes)
+		if fdErr != nil {
+			if _, bounded := errors.AsType[*extension.Error](fdErr); bounded {
+				return fdErr
+			}
+			gaps.denied++
+			return nil
 		}
-		gaps.denied++
-		return nil
+		gaps.descriptors += len(fds)
+		if len(fds) == 0 {
+			return nil
+		}
+		local, socketErr := api.processSockets(ctx, pid, fds, gaps)
+		if socketErr != nil {
+			return socketErr
+		}
+		currentToken, tokenErr := api.processToken(ctx, pid)
+		switch {
+		case tokenErr == nil && currentToken == token:
+			if len(local) > 0 {
+				mergeDarwinSocketOwners(entries, local, processRef(*identity, uint32(pid), token))
+			}
+		default:
+			gaps.raced++
+		}
+	default:
+		gaps.unavailable++
 	}
-	gaps.descriptors += len(fds)
-	if len(fds) == 0 {
-		return nil
-	}
-	local, err := api.processSockets(ctx, pid, fds, gaps)
-	if err != nil {
-		return err
-	}
-	currentToken, err := api.processToken(ctx, pid)
-	if err != nil || currentToken != token {
-		gaps.raced++
-		return nil
-	}
-	owner := processRef(*identity, uint32(pid), token)
+	return nil
+}
+
+func mergeDarwinSocketOwners(entries, local map[string]*v1.Socket, owner *v1.ProcessRef) {
 	for key, entry := range local {
 		if prior := entries[key]; prior != nil {
 			prior.Owners = append(prior.GetOwners(), owner)
@@ -271,11 +279,10 @@ func (api *darwinAPI) scanSocketProcess(
 			entries[key] = entry
 		}
 	}
-	return nil
 }
 
 func (api *darwinAPI) processFDs(pid int32, remaining int, notes *limitations) ([]darwinFDInfo, error) {
-	size, err := api.call(func() int32 { return api.pidinfo(pid, darwinPIDListFDs, 0, nil, 0) })
+	size, err := api.callBytes(func() int32 { return api.pidinfo(pid, darwinPIDListFDs, 0, nil, 0) })
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +306,7 @@ func (api *darwinAPI) processFDs(pid int32, remaining int, notes *limitations) (
 	}
 	fds := make([]darwinFDInfo, count)
 	bytes := int32(byteCount)
-	read, err := api.call(func() int32 {
+	read, err := api.callBytes(func() int32 {
 		return api.pidinfo(pid, darwinPIDListFDs, 0, unsafe.Pointer(&fds[0]), bytes)
 	})
 	if err != nil {
@@ -333,7 +340,7 @@ func (api *darwinAPI) processSockets(
 		}
 		var info darwinSocketFDInfo
 		size := int32(unsafe.Sizeof(info))
-		read, err := api.call(func() int32 {
+		read, err := api.callBytes(func() int32 {
 			return api.pidfdinfo(pid, fd.fd, darwinPIDFDSocketInfo, unsafe.Pointer(&info), size)
 		})
 		if err != nil || read != size {

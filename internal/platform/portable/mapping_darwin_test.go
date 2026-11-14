@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 func TestDarwinPublicNativeABILayouts(t *testing.T) {
@@ -204,6 +206,83 @@ func TestDarwinCPUFrequencyConversion(t *testing.T) {
 	}
 	if _, overflowConverted := darwinNanoseconds(^uint64(0), 1); overflowConverted {
 		t.Fatal("overflowing native CPU counter accepted")
+	}
+}
+
+func TestDarwinProcessMetricAvailability(t *testing.T) {
+	t.Parallel()
+	const (
+		taskInfoBytes     = int32(unsafe.Sizeof(darwinTaskInfo{}))
+		hardwareFrequency = 24000000
+	)
+	tests := []struct {
+		name      string
+		metrics   darwinTaskInfo
+		read      int32
+		errno     int32
+		available bool
+		want      map[string]string
+	}{
+		{
+			name: "permission denied", read: 0, errno: int32(unix.EPERM),
+			metrics: darwinTaskInfo{residentSize: 4096, virtualSize: 8192, threadCount: 9},
+		},
+		{
+			name: "short task read", read: taskInfoBytes - 1,
+			metrics: darwinTaskInfo{residentSize: 4096, virtualSize: 8192, threadCount: 9},
+		},
+		{
+			name: "measured zero", read: taskInfoBytes, available: true,
+			want: map[string]string{
+				"cpuUserNs": `"0"`, "cpuSystemNs": `"0"`, "rssBytes": `"0"`,
+				"virtualBytes": `"0"`, "threads": "0",
+			},
+		},
+		{
+			name: "native values with stale errno", read: taskInfoBytes, available: true, errno: int32(unix.EACCES),
+			metrics: darwinTaskInfo{
+				totalUser: hardwareFrequency, totalSystem: hardwareFrequency / 2,
+				residentSize: 4096, virtualSize: 8192, threadCount: 9,
+			},
+			want: map[string]string{
+				"cpuUserNs": `"1000000000"`, "cpuSystemNs": `"500000000"`, "rssBytes": `"4096"`,
+				"virtualBytes": `"8192"`, "threads": "9",
+			},
+		},
+		{
+			name: "invalid user counter", read: taskInfoBytes, available: true,
+			metrics: darwinTaskInfo{totalUser: ^uint64(0)},
+			want: map[string]string{
+				"cpuSystemNs": `"0"`, "rssBytes": `"0"`, "virtualBytes": `"0"`, "threads": "0",
+			},
+		},
+		{
+			name: "invalid thread count", read: taskInfoBytes, available: true,
+			metrics: darwinTaskInfo{threadCount: -1},
+			want: map[string]string{
+				"cpuUserNs": `"0"`, "cpuSystemNs": `"0"`, "rssBytes": `"0"`, "virtualBytes": `"0"`,
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var errno int32
+			api := &darwinAPI{
+				errno: func() *int32 { return &errno },
+				pidinfo: func(_ int32, _ int32, _ uint64, buffer unsafe.Pointer, _ int32) int32 {
+					*(*darwinTaskInfo)(buffer) = test.metrics
+					errno = test.errno
+					return test.read
+				},
+			}
+			entry := &v1.Process{}
+			var notes limitations
+			if available := api.processMetrics(42, entry, hardwareFrequency, &notes); available != test.available {
+				t.Fatalf("native task read available: got %v, want %v", available, test.available)
+			}
+			assertNativeProcessMetricJSON(t, entry, test.want)
+		})
 	}
 }
 

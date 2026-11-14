@@ -201,10 +201,15 @@ func (r *Runtime) collectSelfUsage(ctx context.Context, diagnostics *v1.Diagnost
 		if process == nil || process.GetRef() == nil || process.GetRef().GetPid() != selfPID {
 			continue
 		}
-		rss := process.GetRssBytes()
-		cpu := process.GetCpuUserNs() + process.GetCpuSystemNs()
-		diagnostics.RssBytes = &rss
-		diagnostics.CpuNs = &cpu
+		usage := struct{ rss, cpu uint64 }{}
+		if process.RssBytes != nil {
+			usage.rss = process.GetRssBytes()
+			diagnostics.RssBytes = &usage.rss
+		}
+		if process.CpuUserNs != nil && process.CpuSystemNs != nil {
+			usage.cpu = process.GetCpuUserNs() + process.GetCpuSystemNs()
+			diagnostics.CpuNs = &usage.cpu
+		}
 		return
 	}
 }

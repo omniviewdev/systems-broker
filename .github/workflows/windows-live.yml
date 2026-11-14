@@ -16,10 +16,18 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  windows-amd64-live:
-    name: Native Windows amd64 and real loopback SSH
+  windows-live:
+    name: Native Windows ${{ matrix.arch }} and real loopback SSH
     # This privileged fixture must never target self-hosted or persistent hosts.
-    runs-on: windows-2025
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: amd64
+          - os: windows-11-arm
+            arch: arm64
     timeout-minutes: 35
     defaults:
       run:
@@ -50,7 +58,7 @@ jobs:
           $result = Join-Path $root 'result.json'
           $cleanup = Join-Path $root 'cleanup.json'
           @(
-            '## Windows amd64 live evidence'
+            '## Windows ${{ matrix.arch }} live evidence'
             ''
             'This job executes Windows binaries and real OpenSSH; cross-builds and unavailable setup are not passes.'
           ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
@@ -71,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: windows-amd64-native-ssh-${{ github.run_id }}-${{ github.run_attempt }}
+          name: windows-${{ matrix.arch }}-native-ssh-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/systems-broker-windows-live-evidence/result.json
             ${{ runner.temp }}/systems-broker-windows-live-evidence/cleanup.json

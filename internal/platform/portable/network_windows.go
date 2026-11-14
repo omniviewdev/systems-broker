@@ -202,7 +202,7 @@ func appendWindowsSocketTable(
 	if count > maxSockets {
 		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native socket count exceeds limit")
 	}
-	if uint64(count) > uint64((len(buffer)-windowsSocketHeaderBytes)/rowSize) {
+	if int(count) > (len(buffer)-windowsSocketHeaderBytes)/rowSize {
 		return nil, errors.New("native socket table count exceeds bounded buffer")
 	}
 	if int(count) > maxSockets-len(rows) {
@@ -304,17 +304,17 @@ func windowsProcessRefs(ctx context.Context, identity nativeIdentity) (map[uint3
 func windowsSockets(ctx context.Context, identity nativeIdentity, notes *limitations) ([]*v1.Record, error) {
 	ownerIdentity := identity
 	ownerIdentity.namespace, _, _ = strings.Cut(identity.namespace, windowsCompartmentPart)
-	before, err := windowsSocketOwners(ctx, &ownerIdentity, "before", notes)
-	if err != nil {
-		return nil, err
+	before := windowsSocketOwners(ctx, &ownerIdentity, "before", notes)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
 	}
 	rows, err := windowsSocketRows(ctx, notes)
 	if err != nil {
 		return nil, err
 	}
-	after, err := windowsSocketOwners(ctx, &ownerIdentity, "after", notes)
-	if err != nil {
-		return nil, err
+	after := windowsSocketOwners(ctx, &ownerIdentity, "after", notes)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
 	}
 	records := make([]*v1.Record, 0, len(rows))
 	occurrences := make(map[string]int, len(rows))
@@ -348,16 +348,13 @@ func windowsSocketOwners(
 	identity *nativeIdentity,
 	phase string,
 	notes *limitations,
-) (map[uint32]*v1.ProcessRef, error) {
+) map[uint32]*v1.ProcessRef {
 	refs, err := windowsProcessRefs(ctx, *identity)
 	if err == nil {
-		return refs, nil
-	}
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
+		return refs
 	}
 	notes.add("native process identities unavailable " + phase + " socket snapshot; ownership is unknown")
-	return nil, nil
+	return nil
 }
 
 func windowsSocketRows(ctx context.Context, notes *limitations) ([]windowsSocketRow, error) {

@@ -1,0 +1,18 @@
+?   	github.com/omniviewdev/systems-broker/api/v1	[no test files]
+?   	github.com/omniviewdev/systems-broker/cmd/broker	[no test files]
+ok  	github.com/omniviewdev/systems-broker/cmd/brokerctl	1.327s
+ok  	github.com/omniviewdev/systems-broker/internal/history	1.294s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/host	1.282s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	1.450s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork	1.361s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	1.256s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	1.305s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/services	1.300s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	1.335s
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	1.836s
+ok  	github.com/omniviewdev/systems-broker/internal/runtime	1.539s
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	3.997s
+ok  	github.com/omniviewdev/systems-broker/pkg/client	2.220s
+?   	github.com/omniviewdev/systems-broker/pkg/extension	[no test files]
+ok  	github.com/omniviewdev/systems-broker/tests/benchmarks	1.221s [no tests to run]
+?   	github.com/omniviewdev/systems-broker/tests/benchmarks/live	[no test files]

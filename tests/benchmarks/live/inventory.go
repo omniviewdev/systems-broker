@@ -117,11 +117,20 @@ type processStart struct {
 	Ref           *v1.ProcessRef `json:"ref"`
 	ParentPID     uint32         `json:"parent_pid"`
 	StartUnixNano *int64         `json:"native_start_unix_ns"`
-	Threads       uint32         `json:"threads_observed"`
+	Threads       *uint32        `json:"threads_observed"`
+	ThreadsStatus string         `json:"threads_status"`
 }
 
 func processIdentity(p *v1.Process) processStart {
-	start := processStart{Ref: p.GetRef(), ParentPID: p.GetParentPid(), Threads: p.GetThreads()}
+	start := processStart{
+		Ref: p.GetRef(), ParentPID: p.GetParentPid(),
+		ThreadsStatus: "unavailable",
+	}
+	if p.Threads != nil {
+		threads := p.GetThreads()
+		start.Threads = &threads
+		start.ThreadsStatus = optionalStatus(start.Threads)
+	}
 	if p.GetStartUnixNano() != 0 {
 		native := p.GetStartUnixNano()
 		start.StartUnixNano = &native

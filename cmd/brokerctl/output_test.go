@@ -130,6 +130,69 @@ func TestPrintJSONBatchesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPrintProcessMetricAvailability(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		process *v1.Process
+		rss     string
+		cpu     string
+	}{
+		{name: "unknown", process: &v1.Process{}, rss: "-", cpu: "-"},
+		{
+			name: "measured zero",
+			process: &v1.Process{
+				CpuUserNs: proto.Uint64(0), CpuSystemNs: proto.Uint64(0),
+				RssBytes: proto.Uint64(0), VirtualBytes: proto.Uint64(0), Threads: proto.Uint32(0),
+			},
+			rss: "0", cpu: "0",
+		},
+		{
+			name:    "missing user CPU",
+			process: &v1.Process{CpuSystemNs: proto.Uint64(12), RssBytes: proto.Uint64(0)},
+			rss:     "0", cpu: "-",
+		},
+		{
+			name:    "missing system CPU",
+			process: &v1.Process{CpuUserNs: proto.Uint64(12)},
+			rss:     "-", cpu: "-",
+		},
+		{
+			name: "measured nonzero",
+			process: &v1.Process{
+				CpuUserNs: proto.Uint64(12), CpuSystemNs: proto.Uint64(3), RssBytes: proto.Uint64(4096),
+			},
+			rss: "4096", cpu: "15",
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			batch := &v1.Batch{Records: []*v1.Record{{Value: &v1.Record_Process{Process: test.process}}}}
+			var out bytes.Buffer
+			if err := printBatch(&out, batch, false); err != nil {
+				t.Fatal(err)
+			}
+			fields := strings.Fields(out.String())
+			want := []string{test.rss, "B", "RSS", test.cpu, "ns", "CPU"}
+			if len(fields) < len(want) || !slices.Equal(fields[len(fields)-len(want):], want) {
+				t.Fatalf("human metric availability lost: %q; want suffix %v", out.String(), want)
+			}
+			out.Reset()
+			if err := printBatch(&out, batch, true); err != nil {
+				t.Fatal(err)
+			}
+			var decoded v1.Batch
+			if err := protojson.Unmarshal(out.Bytes(), &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(&decoded, batch) {
+				t.Fatalf("JSON loses metric presence or values: %s", out.String())
+			}
+		})
+	}
+}
+
 func TestPrintHumanRecords(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

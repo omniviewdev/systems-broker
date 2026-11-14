@@ -1183,16 +1183,16 @@ type Process struct {
 	UserId string `protobuf:"bytes,7,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	// group_id is a native group identifier, such as a GID or SID.
 	GroupId string `protobuf:"bytes,8,opt,name=group_id,json=groupId,proto3" json:"group_id,omitempty"`
-	// cpu_user_ns is cumulative user CPU time in nanoseconds.
-	CpuUserNs uint64 `protobuf:"varint,9,opt,name=cpu_user_ns,json=cpuUserNs,proto3" json:"cpu_user_ns,omitempty"`
-	// cpu_system_ns is cumulative system CPU time in nanoseconds.
-	CpuSystemNs uint64 `protobuf:"varint,10,opt,name=cpu_system_ns,json=cpuSystemNs,proto3" json:"cpu_system_ns,omitempty"`
-	// rss_bytes is resident memory in bytes.
-	RssBytes uint64 `protobuf:"varint,11,opt,name=rss_bytes,json=rssBytes,proto3" json:"rss_bytes,omitempty"`
-	// virtual_bytes is virtual address-space size in bytes.
-	VirtualBytes uint64 `protobuf:"varint,12,opt,name=virtual_bytes,json=virtualBytes,proto3" json:"virtual_bytes,omitempty"`
-	// threads is the observed thread count.
-	Threads uint32 `protobuf:"varint,13,opt,name=threads,proto3" json:"threads,omitempty"`
+	// cpu_user_ns is cumulative user CPU nanoseconds; absence means unavailable, not zero.
+	CpuUserNs *uint64 `protobuf:"varint,9,opt,name=cpu_user_ns,json=cpuUserNs,proto3,oneof" json:"cpu_user_ns,omitempty"`
+	// cpu_system_ns is cumulative system CPU nanoseconds; absence means unavailable, not zero.
+	CpuSystemNs *uint64 `protobuf:"varint,10,opt,name=cpu_system_ns,json=cpuSystemNs,proto3,oneof" json:"cpu_system_ns,omitempty"`
+	// rss_bytes is resident bytes; absence means unavailable, not zero bytes.
+	RssBytes *uint64 `protobuf:"varint,11,opt,name=rss_bytes,json=rssBytes,proto3,oneof" json:"rss_bytes,omitempty"`
+	// virtual_bytes is virtual address-space bytes; absence means unavailable.
+	VirtualBytes *uint64 `protobuf:"varint,12,opt,name=virtual_bytes,json=virtualBytes,proto3,oneof" json:"virtual_bytes,omitempty"`
+	// threads is the observed thread count; absence means unavailable.
+	Threads *uint32 `protobuf:"varint,13,opt,name=threads,proto3,oneof" json:"threads,omitempty"`
 	// read_bytes is cumulative native I/O bytes; absence is not measured zero.
 	ReadBytes *uint64 `protobuf:"varint,14,opt,name=read_bytes,json=readBytes,proto3,oneof" json:"read_bytes,omitempty"`
 	// write_bytes is cumulative native I/O bytes; absence is not measured zero.
@@ -1297,36 +1297,36 @@ func (x *Process) GetGroupId() string {
 }
 
 func (x *Process) GetCpuUserNs() uint64 {
-	if x != nil {
-		return x.CpuUserNs
+	if x != nil && x.CpuUserNs != nil {
+		return *x.CpuUserNs
 	}
 	return 0
 }
 
 func (x *Process) GetCpuSystemNs() uint64 {
-	if x != nil {
-		return x.CpuSystemNs
+	if x != nil && x.CpuSystemNs != nil {
+		return *x.CpuSystemNs
 	}
 	return 0
 }
 
 func (x *Process) GetRssBytes() uint64 {
-	if x != nil {
-		return x.RssBytes
+	if x != nil && x.RssBytes != nil {
+		return *x.RssBytes
 	}
 	return 0
 }
 
 func (x *Process) GetVirtualBytes() uint64 {
-	if x != nil {
-		return x.VirtualBytes
+	if x != nil && x.VirtualBytes != nil {
+		return *x.VirtualBytes
 	}
 	return 0
 }
 
 func (x *Process) GetThreads() uint32 {
-	if x != nil {
-		return x.Threads
+	if x != nil && x.Threads != nil {
+		return *x.Threads
 	}
 	return 0
 }
@@ -3679,7 +3679,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\tnamespace\x18\x03 \x01(\tR\tnamespace\x12\x10\n" +
 	"\x03pid\x18\x04 \x01(\rR\x03pid\x12\x1f\n" +
 	"\vstart_token\x18\x05 \x01(\x04R\n" +
-	"startToken\"\xa9\x05\n" +
+	"startToken\"\x90\x06\n" +
 	"\aProcess\x12'\n" +
 	"\x03ref\x18\x01 \x01(\v2\x15.broker.v1.ProcessRefR\x03ref\x12\x1d\n" +
 	"\n" +
@@ -3691,22 +3691,29 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"executable\x88\x01\x01\x12\x1c\n" +
 	"\targuments\x18\x06 \x03(\tR\targuments\x12\x17\n" +
 	"\auser_id\x18\a \x01(\tR\x06userId\x12\x19\n" +
-	"\bgroup_id\x18\b \x01(\tR\agroupId\x12\x1e\n" +
-	"\vcpu_user_ns\x18\t \x01(\x04R\tcpuUserNs\x12\"\n" +
+	"\bgroup_id\x18\b \x01(\tR\agroupId\x12#\n" +
+	"\vcpu_user_ns\x18\t \x01(\x04H\x01R\tcpuUserNs\x88\x01\x01\x12'\n" +
 	"\rcpu_system_ns\x18\n" +
-	" \x01(\x04R\vcpuSystemNs\x12\x1b\n" +
-	"\trss_bytes\x18\v \x01(\x04R\brssBytes\x12#\n" +
-	"\rvirtual_bytes\x18\f \x01(\x04R\fvirtualBytes\x12\x18\n" +
-	"\athreads\x18\r \x01(\rR\athreads\x12\"\n" +
+	" \x01(\x04H\x02R\vcpuSystemNs\x88\x01\x01\x12 \n" +
+	"\trss_bytes\x18\v \x01(\x04H\x03R\brssBytes\x88\x01\x01\x12(\n" +
+	"\rvirtual_bytes\x18\f \x01(\x04H\x04R\fvirtualBytes\x88\x01\x01\x12\x1d\n" +
+	"\athreads\x18\r \x01(\rH\x05R\athreads\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"read_bytes\x18\x0e \x01(\x04H\x01R\treadBytes\x88\x01\x01\x12$\n" +
-	"\vwrite_bytes\x18\x0f \x01(\x04H\x02R\n" +
+	"read_bytes\x18\x0e \x01(\x04H\x06R\treadBytes\x88\x01\x01\x12$\n" +
+	"\vwrite_bytes\x18\x0f \x01(\x04H\aR\n" +
 	"writeBytes\x88\x01\x01\x12\x16\n" +
 	"\x06cgroup\x18\x10 \x01(\tR\x06cgroup\x12 \n" +
-	"\tcpu_cores\x18\x11 \x01(\x01H\x03R\bcpuCores\x88\x01\x01\x12&\n" +
+	"\tcpu_cores\x18\x11 \x01(\x01H\bR\bcpuCores\x88\x01\x01\x12&\n" +
 	"\x0fstart_unix_nano\x18\x12 \x01(\x03R\rstartUnixNano\x12-\n" +
 	"\x06parent\x18\x13 \x01(\v2\x15.broker.v1.ProcessRefR\x06parentB\r\n" +
-	"\v_executableB\r\n" +
+	"\v_executableB\x0e\n" +
+	"\f_cpu_user_nsB\x10\n" +
+	"\x0e_cpu_system_nsB\f\n" +
+	"\n" +
+	"_rss_bytesB\x10\n" +
+	"\x0e_virtual_bytesB\n" +
+	"\n" +
+	"\b_threadsB\r\n" +
 	"\v_read_bytesB\x0e\n" +
 	"\f_write_bytesB\f\n" +
 	"\n" +

@@ -1,7 +1,7 @@
 #requires -Version 7.4
 <#
 .SYNOPSIS
-Build and prove the real Windows amd64 broker on a disposable GitHub-hosted VM.
+Build and prove native Windows amd64 or arm64 on a disposable GitHub-hosted VM.
 .DESCRIPTION
 Runs local native conformance before a loopback-only OpenSSH bootstrap proof.
 Uses a temporary nonadministrator account and a demand-start SYSTEM task, not
@@ -21,10 +21,15 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandArgumentPassing = 'Standard'
 $script:State = $null
+$script:NativeArchitecture = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
+    'X64' { 'amd64' }
+    'Arm64' { 'arm64' }
+    default { 'unsupported' }
+}
 $script:Result = [ordered]@{
     schema_version = 1
     platform = 'windows'
-    architecture = 'amd64'
+    architecture = $script:NativeArchitecture
     native = 'not_run'
     ssh = 'not_run'
     cleanup = 'pending'
@@ -78,8 +83,9 @@ function Assert-EphemeralRunner {
     if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
         throw 'UNAVAILABLE: this privileged harness runs only on disposable GitHub-hosted Windows VMs'
     }
-    if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64' -or -not [Environment]::Is64BitProcess) {
-        throw 'UNAVAILABLE: native Windows amd64 execution is required, not cross-compilation'
+    $architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+    if ($script:NativeArchitecture -eq 'unsupported' -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne $architecture) {
+        throw 'UNAVAILABLE: native Windows amd64 or arm64 execution is required, not emulation or cross-compilation'
     }
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -101,16 +107,16 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
     $hostOS = & go env GOHOSTOS
     if ($LASTEXITCODE -ne 0 -or $hostOS.Trim() -ne 'windows') { throw 'Go host is not Windows' }
     $hostArch = & go env GOHOSTARCH
-    if ($LASTEXITCODE -ne 0 -or $hostArch.Trim() -ne 'amd64') { throw 'Go host is not amd64' }
+    if ($LASTEXITCODE -ne 0 -or $hostArch.Trim() -ne $script:NativeArchitecture) { throw 'Go host architecture does not match the native OS' }
     $env:GOOS = 'windows'
-    $env:GOARCH = 'amd64'
+    $env:GOARCH = $script:NativeArchitecture
     $commit = & git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Build provenance requires the actual checkout commit' }
     $commit = $commit.Trim()
     $goVersion = & go env GOVERSION
     if ($LASTEXITCODE -ne 0) { throw 'Could not read the actual Go toolchain version' }
     $version = 'windows-live-' + $commit.Substring(0, 12)
-    $name = "systems-broker_${version}_windows_amd64.exe"
+    $name = "systems-broker_${version}_windows_$($script:NativeArchitecture).exe"
     $broker = Join-Path $ArtifactDir $name
     $brokerctl = Join-Path $ArtifactDir 'brokerctl.exe'
     $workload = Join-Path $ArtifactDir 'workload.exe'
@@ -122,7 +128,7 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
         artifacts = @([ordered]@{
             name = $name
             platform = 'windows'
-            arch = 'amd64'
+            arch = $script:NativeArchitecture
             version = $version
             sha256 = (Get-FileHash -LiteralPath $broker -Algorithm SHA256).Hash.ToLowerInvariant()
             size = (Get-Item -LiteralPath $broker).Length

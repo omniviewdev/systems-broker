@@ -115,7 +115,7 @@ func parseCgroup(data []byte) (string, error) {
 }
 
 func (s *scan) fillStats(value *v1.Process, stat *processStat, bootNS int64) error {
-	value.Name, value.State, value.ParentPid, value.Threads = stat.name, stat.state, stat.parent, stat.threads
+	value.Name, value.State, value.ParentPid = stat.name, stat.state, stat.parent
 	userNS, err := ticksToNS(stat.user, s.p.hz)
 	if err != nil {
 		return err
@@ -124,11 +124,19 @@ func (s *scan) fillStats(value *v1.Process, stat *processStat, bootNS int64) err
 	if err != nil {
 		return err
 	}
-	value.CpuUserNs, value.CpuSystemNs = userNS, systemNS
 	if stat.rssPages > math.MaxUint64/s.p.page {
 		return errMalformed
 	}
-	value.RssBytes, value.VirtualBytes = stat.rssPages*s.p.page, stat.virtual
+	// Each record owns one backing allocation for its optional stat counters.
+	metrics := struct {
+		user, system, rss, virtual uint64
+		threads                    uint32
+	}{
+		user: userNS, system: systemNS, rss: stat.rssPages * s.p.page,
+		virtual: stat.virtual, threads: stat.threads,
+	}
+	value.CpuUserNs, value.CpuSystemNs = &metrics.user, &metrics.system
+	value.RssBytes, value.VirtualBytes, value.Threads = &metrics.rss, &metrics.virtual, &metrics.threads
 	startNS, err := ticksToNS(stat.start, s.p.hz)
 	if err != nil || startNS > math.MaxInt64 || bootNS > math.MaxInt64-int64(startNS) {
 		s.issue(errMalformed)

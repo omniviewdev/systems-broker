@@ -105,7 +105,7 @@ func (m *measurement) diagnostics(ctx context.Context) (*diagnosticSample, error
 	}, nil
 }
 
-func optionalStatus(value *uint64) string {
+func optionalStatus[T ~uint32 | ~uint64](value *T) string {
 	if value == nil {
 		return "unknown_native_counter_unavailable"
 	}

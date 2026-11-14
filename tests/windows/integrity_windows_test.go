@@ -15,9 +15,10 @@ import (
 	"sync"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/client"
-	"golang.org/x/crypto/ssh"
 )
 
 // integrityFaultConn forwards real SSH ciphertext unchanged. Before the first
@@ -57,7 +58,13 @@ func (connection *integrityFaultConn) didInject() bool {
 	return connection.injected
 }
 
-func assertCorruptedUploadRejected(t *testing.T, ctx context.Context, observer *ssh.Client, cfg configuration, options bootstrap.Options) {
+func assertCorruptedUploadRejected(
+	t *testing.T,
+	ctx context.Context,
+	observer *ssh.Client,
+	cfg configuration,
+	options bootstrap.Options,
+) {
 	t.Helper()
 	artifact := options.Manifest.Artifacts[0]
 	if artifact.Size <= 64<<10 {
@@ -94,7 +101,9 @@ func assertCorruptedUploadRejected(t *testing.T, ctx context.Context, observer *
 		t.Fatalf("integrity fault did not reach a real staged Windows upload: %v", err)
 	}
 	var integrity *bootstrap.Error
-	if !errors.As(err, &integrity) || integrity.Stage != "remote integrity" || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if !errors.As(err, &integrity) || integrity.Stage != "remote integrity" ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, context.Canceled) {
 		t.Fatalf("corrupted real upload did not fail remote integrity before launch: %v", err)
 	}
 	assertNoSessions(t, ctx, observer, badConfig)
@@ -135,7 +144,11 @@ func corruptUnreadByte(path string, offset int64) error {
 }
 
 func remoteDirectoryPrepared(ctx context.Context, observer *ssh.Client, cfg configuration) (bool, error) {
-	script := `$Count=@(Get-ChildItem -LiteralPath ` + powershellQuote(cfg.DeployDir) + ` -Directory -Force -Filter ` + powershellQuote(".systems-broker-"+cfg.Owner+"-*") + `).Count
+	script := `$Count=@(Get-ChildItem -LiteralPath ` + powershellQuote(
+		cfg.DeployDir,
+	) + ` -Directory -Force -Filter ` + powershellQuote(
+		".systems-broker-"+cfg.Owner+"-*",
+	) + `).Count
 [Console]::Out.WriteLine((ConvertTo-Json -InputObject @{prepared=($Count -gt 0)} -Compress))`
 	data, err := runPowerShell(ctx, observer, script)
 	if err != nil {

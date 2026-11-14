@@ -240,10 +240,7 @@ func waitGone(ctx context.Context, pid int) error {
 func churnNative(ctx context.Context, listener net.Listener) error {
 	for ctx.Err() == nil {
 		iterationErr := churnOnce(ctx, listener)
-		if ctx.Err() != nil {
-			return nil
-		}
-		if iterationErr != nil {
+		if ctx.Err() == nil && iterationErr != nil {
 			return iterationErr
 		}
 	}

@@ -223,16 +223,16 @@ message Process {
   string user_id = 7;
   // group_id is a native group identifier, such as a GID or SID.
   string group_id = 8;
-  // cpu_user_ns is cumulative user CPU time in nanoseconds.
-  uint64 cpu_user_ns = 9;
-  // cpu_system_ns is cumulative system CPU time in nanoseconds.
-  uint64 cpu_system_ns = 10;
-  // rss_bytes is resident memory in bytes.
-  uint64 rss_bytes = 11;
-  // virtual_bytes is virtual address-space size in bytes.
-  uint64 virtual_bytes = 12;
-  // threads is the observed thread count.
-  uint32 threads = 13;
+  // cpu_user_ns is cumulative user CPU nanoseconds; absence means unavailable, not zero.
+  optional uint64 cpu_user_ns = 9;
+  // cpu_system_ns is cumulative system CPU nanoseconds; absence means unavailable, not zero.
+  optional uint64 cpu_system_ns = 10;
+  // rss_bytes is resident bytes; absence means unavailable, not zero bytes.
+  optional uint64 rss_bytes = 11;
+  // virtual_bytes is virtual address-space bytes; absence means unavailable.
+  optional uint64 virtual_bytes = 12;
+  // threads is the observed thread count; absence means unavailable.
+  optional uint32 threads = 13;
   // read_bytes is cumulative native I/O bytes; absence is not measured zero.
   optional uint64 read_bytes = 14;
   // write_bytes is cumulative native I/O bytes; absence is not measured zero.

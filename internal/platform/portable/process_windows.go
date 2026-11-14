@@ -39,20 +39,32 @@ func mapWindowsProcess(
 	}
 	user, userOK := windows100ns(info.UserTime)
 	system, systemOK := windows100ns(info.KernelTime)
-	if !userOK || !systemOK {
-		return nil, errors.New("native process CPU counter exceeds bound")
-	}
 	if info.ReadTransferCount < 0 || info.WriteTransferCount < 0 {
 		return nil, errors.New("native process I/O counter is negative")
 	}
-	read, write := uint64(info.ReadTransferCount), uint64(info.WriteTransferCount)
-	return &v1.Process{
+	// Keep optional metric values in one owned allocation per process.
+	values := struct {
+		user, system, resident, virtual, read, write uint64
+		threads                                      uint32
+	}{
+		user: user, system: system,
+		resident: uint64(info.WorkingSetSize), virtual: uint64(info.VirtualSize),
+		read: uint64(info.ReadTransferCount), write: uint64(info.WriteTransferCount),
+		threads: info.NumberOfThreads,
+	}
+	entry := &v1.Process{
 		Ref:       processRef(identity, uint32(info.UniqueProcessID), uint64(info.CreateTime)),
 		ParentPid: uint32(info.InheritedFromUniqueProcessID), Name: name,
-		CpuUserNs: user, CpuSystemNs: system,
-		RssBytes: uint64(info.WorkingSetSize), VirtualBytes: uint64(info.VirtualSize),
-		Threads: info.NumberOfThreads, ReadBytes: &read, WriteBytes: &write, StartUnixNano: started,
-	}, nil
+		RssBytes: &values.resident, VirtualBytes: &values.virtual,
+		Threads: &values.threads, ReadBytes: &values.read, WriteBytes: &values.write, StartUnixNano: started,
+	}
+	if userOK {
+		entry.CpuUserNs = &values.user
+	}
+	if systemOK {
+		entry.CpuSystemNs = &values.system
+	}
+	return entry, nil
 }
 
 func windowsProcesses(
@@ -95,6 +107,9 @@ func windowsProcesses(
 			notes.add("one or more native processes lacked a usable creation identity or counter; records were omitted")
 			continue
 		}
+		if entry.CpuUserNs == nil || entry.CpuSystemNs == nil {
+			notes.add("native process CPU counter conversion exceeded its bound; affected CPU fields are unknown")
+		}
 		windowsEnrichProcess(ctx, entry, request, notes)
 		enrichmentBytes += processEnrichmentBytes(entry)
 		if enrichmentBytes > maxNativeBytes {
@@ -126,8 +141,8 @@ func windowsProcessRecord(
 	if info.NextEntryOffset == 0 {
 		return info, len(buffer), nil
 	}
-	if uint64(info.NextEntryOffset) < uint64(windowsProcessHeaderBytes) ||
-		uint64(info.NextEntryOffset) > uint64(len(buffer)-offset-windowsProcessHeaderBytes) {
+	if int64(info.NextEntryOffset) < int64(windowsProcessHeaderBytes) ||
+		int64(info.NextEntryOffset) > int64(len(buffer)-offset-windowsProcessHeaderBytes) {
 		return nil, 0, extension.Status(v1.Code_INTERNAL, "invalid native process record offset")
 	}
 	return info, offset + int(info.NextEntryOffset), nil

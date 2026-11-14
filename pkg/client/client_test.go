@@ -320,6 +320,54 @@ func TestViewClonesInputAndSnapshotOwnership(t *testing.T) {
 	assertView(t, &view, 2, v1.SyncState_SYNCHRONIZED, wantUpdate)
 }
 
+func TestViewPreservesMetricAvailabilityAndOwnership(t *testing.T) {
+	t.Parallel()
+	const generation = "metric-availability-source"
+	var view client.View
+	unknown := processRecord("a", 42, 100, "partially measured")
+	seedGeneration(t, &view, 1, generation, unknown)
+	initial, _, _, _ := view.Snapshot()
+
+	metrics := struct {
+		cpuUserNs, cpuSystemNs, rssBytes, virtualBytes uint64
+		threads                                        uint32
+	}{}
+	measured := proto.CloneOf(unknown)
+	process := measured.GetProcess()
+	process.CpuUserNs = &metrics.cpuUserNs
+	process.CpuSystemNs = &metrics.cpuSystemNs
+	process.RssBytes = &metrics.rssBytes
+	process.VirtualBytes = &metrics.virtualBytes
+	process.Threads = &metrics.threads
+	wantMeasured := proto.CloneOf(measured)
+	update := generatedEvent(v1.EventKind_UPDATE, 2, generation, measured)
+	update.SyncState = v1.SyncState_PARTIAL
+	apply(t, &view, update)
+	metrics.cpuUserNs = 11
+	metrics.cpuSystemNs = 12
+	metrics.rssBytes = 13
+	metrics.virtualBytes = 14
+	metrics.threads = 15
+	assertView(t, &view, 2, v1.SyncState_PARTIAL, wantMeasured)
+
+	snapshot, _, _, _ := view.Snapshot()
+	*snapshot[0].GetProcess().CpuUserNs = 21
+	*snapshot[0].GetProcess().CpuSystemNs = 22
+	*snapshot[0].GetProcess().RssBytes = 23
+	*snapshot[0].GetProcess().VirtualBytes = 24
+	*snapshot[0].GetProcess().Threads = 25
+	assertView(t, &view, 2, v1.SyncState_PARTIAL, wantMeasured)
+	previous, _, _, _ := view.Snapshot()
+
+	update = generatedEvent(v1.EventKind_UPDATE, 3, generation, unknown)
+	update.SyncState = v1.SyncState_PARTIAL
+	apply(t, &view, update)
+	assertView(t, &view, 3, v1.SyncState_PARTIAL, unknown)
+	if !proto.Equal(initial[0], unknown) || !proto.Equal(previous[0], wantMeasured) {
+		t.Fatalf("availability updates mutated earlier snapshots: initial=%v measured=%v", initial, previous)
+	}
+}
+
 func TestViewPreservesPartialState(t *testing.T) {
 	t.Parallel()
 	var view client.View

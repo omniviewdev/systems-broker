@@ -16,11 +16,15 @@ func benchmarkBatch(records int) *v1.Batch {
 		SourceType: "sampled", Records: make([]*v1.Record, records),
 	}
 	for i := range batch.GetRecords() {
+		metrics := struct {
+			rss     uint64
+			threads uint32
+		}{rss: 1 << 20, threads: 4}
 		batch.GetRecords()[i] = &v1.Record{
 			Id: fmt.Sprintf("process-%d", i),
 			Value: &v1.Record_Process{Process: &v1.Process{
 				Ref:  &v1.ProcessRef{HostId: "host", BootId: "boot", Pid: uint32(i + 1), StartToken: 42},
-				Name: "process", State: "running", RssBytes: 1 << 20, Threads: 4,
+				Name: "process", State: "running", RssBytes: &metrics.rss, Threads: &metrics.threads,
 			}},
 		}
 	}

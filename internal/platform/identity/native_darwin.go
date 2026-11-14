@@ -5,6 +5,7 @@ package identity
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,15 +15,20 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
-// OpenDirectory is serialized across probe sets, not merely within one cache.
-// Each scheduled query owns one collecting thread and one native callback slot.
-var darwinDirectoryGate = make(chan struct{}, 1)
+const darwinIDModulus = 1 << 32
 
-var activeOpenDirectoryQuery struct {
-	sync.Mutex
+type openDirectoryRuntime struct {
+	gate  chan struct{}
+	mu    sync.Mutex
 	next  uintptr
 	query *openDirectoryQuery
 }
+
+// OpenDirectory is serialized across probe sets, not merely within one cache.
+// The native callback bridge resolves integer tokens through this process owner.
+//
+//nolint:gochecknoglobals // One native callback registry and cancellable gate must span all probe sets.
+var darwinOpenDirectory = openDirectoryRuntime{gate: make(chan struct{}, 1)}
 
 type openDirectoryStore struct {
 	api              *openDirectoryAPI
@@ -31,7 +37,8 @@ type openDirectoryStore struct {
 }
 
 type openDirectoryQuery struct {
-	sync.Mutex
+	mu                              sync.Mutex
+	owner                           *openDirectoryRuntime
 	store                           *openDirectoryStore
 	ctx                             context.Context
 	directory                       *directory
@@ -50,12 +57,13 @@ func loadDirectory(ctx context.Context) (*directory, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	owner := &darwinOpenDirectory
 	select {
-	case darwinDirectoryGate <- struct{}{}:
+	case owner.gate <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	defer func() { <-darwinDirectoryGate }()
+	defer func() { <-owner.gate }()
 	api, err := loadOpenDirectory()
 	if err != nil {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "Native OpenDirectory framework unavailable: %v", err)
@@ -72,18 +80,18 @@ func loadDirectory(ctx context.Context) (*directory, error) {
 	d := &directory{observed: time.Now(), source: "darwin:OpenDirectory:/Local/Default"}
 	for _, groups := range []bool{false, true} {
 		query := &openDirectoryQuery{
-			store: store, ctx: ctx, directory: d, groups: groups,
+			owner: owner, store: store, ctx: ctx, directory: d, groups: groups,
 			bytesLeft: maxDirectoryBytes, membersLeft: maxMemberships,
 			seen: make(map[string]struct{}),
 		}
-		err := query.run()
+		queryErr := query.run()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if groups {
-			d.groupErr = err
+			d.groupErr = queryErr
 		} else {
-			d.userErr = err
+			d.userErr = queryErr
 		}
 	}
 	if d.groupErr != nil {
@@ -127,22 +135,24 @@ func (store *openDirectoryStore) close() {
 }
 
 func (query *openDirectoryQuery) activate() error {
-	activeOpenDirectoryQuery.Lock()
-	defer activeOpenDirectoryQuery.Unlock()
-	if activeOpenDirectoryQuery.query != nil || activeOpenDirectoryQuery.next == ^uintptr(0) {
+	owner := query.owner
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	if owner.query != nil || owner.next == ^uintptr(0) {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "OpenDirectory native query slot is unavailable")
 	}
-	activeOpenDirectoryQuery.next++
-	query.token = activeOpenDirectoryQuery.next
-	activeOpenDirectoryQuery.query = query
+	owner.next++
+	query.token = owner.next
+	owner.query = query
 	return nil
 }
 
 func (query *openDirectoryQuery) retire() {
-	activeOpenDirectoryQuery.Lock()
-	defer activeOpenDirectoryQuery.Unlock()
-	if activeOpenDirectoryQuery.query == query {
-		activeOpenDirectoryQuery.query = nil
+	owner := query.owner
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	if owner.query == query {
+		owner.query = nil
 	}
 }
 
@@ -190,14 +200,14 @@ func (query *openDirectoryQuery) run() error {
 		if err := query.ctx.Err(); err != nil {
 			return err
 		}
-		query.Lock()
+		query.mu.Lock()
 		done, err := query.done, query.err
-		query.Unlock()
+		query.mu.Unlock()
 		if done {
 			return err
 		}
-		if err := query.poll(); err != nil {
-			return err
+		if pollErr := query.poll(); pollErr != nil {
+			return pollErr
 		}
 	}
 }
@@ -208,9 +218,9 @@ func (query *openDirectoryQuery) poll() error {
 	case cfRunLoopTimedOut, cfRunLoopHandledSource:
 		return nil
 	case cfRunLoopFinished, cfRunLoopStopped:
-		query.Lock()
+		query.mu.Lock()
 		done := query.done
-		query.Unlock()
+		query.mu.Unlock()
 		if done {
 			return nil
 		}
@@ -221,9 +231,9 @@ func (query *openDirectoryQuery) poll() error {
 }
 
 func (query *openDirectoryQuery) close() {
-	query.Lock()
+	query.mu.Lock()
 	query.closed = true
-	query.Unlock()
+	query.mu.Unlock()
 	query.retire()
 	api := query.store.api
 	if query.scheduled {
@@ -234,15 +244,16 @@ func (query *openDirectoryQuery) close() {
 }
 
 func openDirectoryCallback(handle, records, nativeError, token uintptr) {
-	activeOpenDirectoryQuery.Lock()
-	query := activeOpenDirectoryQuery.query
+	owner := &darwinOpenDirectory
+	owner.mu.Lock()
+	query := owner.query
 	if query == nil || query.token != token {
-		activeOpenDirectoryQuery.Unlock()
+		owner.mu.Unlock()
 		return
 	}
-	activeOpenDirectoryQuery.Unlock()
-	query.Lock()
-	defer query.Unlock()
+	owner.mu.Unlock()
+	query.mu.Lock()
+	defer query.mu.Unlock()
 	if query.closed || query.done || query.handle != handle {
 		return
 	}
@@ -420,8 +431,8 @@ func (query *openDirectoryQuery) group(details uintptr) error {
 	query.seen[gid] = struct{}{}
 	group := localGroup{id: gid, name: name}
 	for _, field := range []int{darwinAttributeGroupNames, darwinAttributeMemberUUIDs, darwinAttributeNestedUUIDs} {
-		if err := query.members(details, field, &group); err != nil {
-			return err
+		if memberErr := query.members(details, field, &group); memberErr != nil {
+			return memberErr
 		}
 		if query.done {
 			break
@@ -438,16 +449,16 @@ func (query *openDirectoryQuery) members(details uintptr, field int, group *loca
 	}
 	api := query.store.api
 	for index := range count {
-		if err := query.ctx.Err(); err != nil {
-			return err
+		if ctxErr := query.ctx.Err(); ctxErr != nil {
+			return ctxErr
 		}
 		if query.membersLeft == 0 || len(group.members) == maxMembers {
 			query.markPartial("OpenDirectory direct membership limit reached")
 			return nil
 		}
-		member, err := api.text(api.arrayValue(values, index), query.store.buffer)
-		if err != nil {
-			return err
+		member, textErr := api.text(api.arrayValue(values, index), query.store.buffer)
+		if textErr != nil {
+			return textErr
 		}
 		if member == "" {
 			continue
@@ -497,14 +508,12 @@ func darwinNumericID(value string) (string, bool) {
 	if err != nil || id >= 0 {
 		return "", false
 	}
-	return strconv.FormatUint(uint64(uint32(int32(id))), 10), true
+	return strconv.FormatInt(id+darwinIDModulus, 10), true
 }
 
 func appendUnique(values []string, value string) []string {
-	for _, existing := range values {
-		if existing == value {
-			return values
-		}
+	if slices.Contains(values, value) {
+		return values
 	}
 	return append(values, value)
 }

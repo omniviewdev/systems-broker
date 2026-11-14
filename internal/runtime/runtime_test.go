@@ -221,8 +221,96 @@ func runtimeTestRecord(id string, version uint64) *v1.Record {
 		},
 		Name:     id,
 		State:    "running",
-		RssBytes: version,
+		RssBytes: &version,
 	}}}
+}
+
+func TestRuntimeDiffPublishesMetricAvailabilityChanges(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		measure func(*v1.Process)
+	}{
+		{"user CPU", func(process *v1.Process) { process.CpuUserNs = proto.Uint64(0) }},
+		{"system CPU", func(process *v1.Process) { process.CpuSystemNs = proto.Uint64(0) }},
+		{"RSS", func(process *v1.Process) { process.RssBytes = proto.Uint64(0) }},
+		{"virtual memory", func(process *v1.Process) { process.VirtualBytes = proto.Uint64(0) }},
+		{"threads", func(process *v1.Process) { process.Threads = proto.Uint32(0) }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			unknown := runtimeTestRecord("process", 0)
+			unknown.GetProcess().RssBytes = nil
+			measured := runtimeTestClone(unknown)
+			tc.measure(measured.GetProcess())
+			before := unknown
+			for _, after := range []*v1.Record{measured, unknown} {
+				deltas := diff(
+					map[string]*v1.Record{before.GetId(): before},
+					map[string]*v1.Record{after.GetId(): after},
+					runtimeTestBatch(),
+				)
+				if len(deltas) != 1 || deltas[0].GetKind() != v1.EventKind_UPDATE ||
+					len(deltas[0].GetRecords()) != 1 || !proto.Equal(deltas[0].GetRecords()[0], after) {
+					t.Fatalf("metric availability transition lost full-record update: %v", deltas)
+				}
+				before = after
+			}
+		})
+	}
+}
+
+func TestRuntimeSelfUsagePreservesMetricAvailability(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		process *v1.Process
+		want    *v1.Diagnostics
+	}{
+		{"unknown", &v1.Process{}, &v1.Diagnostics{}},
+		{"RSS zero", &v1.Process{RssBytes: proto.Uint64(0)}, &v1.Diagnostics{RssBytes: proto.Uint64(0)}},
+		{"missing system CPU", &v1.Process{CpuUserNs: proto.Uint64(5)}, &v1.Diagnostics{}},
+		{"missing user CPU", &v1.Process{CpuSystemNs: proto.Uint64(7)}, &v1.Diagnostics{}},
+		{
+			"CPU zero",
+			&v1.Process{CpuUserNs: proto.Uint64(0), CpuSystemNs: proto.Uint64(0)},
+			&v1.Diagnostics{CpuNs: proto.Uint64(0)},
+		},
+		{
+			"measured",
+			&v1.Process{RssBytes: proto.Uint64(1024), CpuUserNs: proto.Uint64(5), CpuSystemNs: proto.Uint64(7)},
+			&v1.Diagnostics{RssBytes: proto.Uint64(1024), CpuNs: proto.Uint64(12)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			probe := newRuntimeTestProbe(processesProbeID)
+			r := runtimeTestNew(t, Options{}, probe)
+			diagnostics := &v1.Diagnostics{}
+			done := make(chan struct{})
+			go func() {
+				r.collectSelfUsage(t.Context(), diagnostics)
+				close(done)
+			}()
+			call := runtimeTestAwait(t, probe.calls, "self usage collection")
+			tc.process.Ref = &v1.ProcessRef{Pid: call.request.GetFilter().GetPid()}
+			runtimeTestReply(call, &v1.Record{Id: "self", Value: &v1.Record_Process{Process: tc.process}})
+			runtimeTestAwait(t, done, "self usage derivation")
+			if !proto.Equal(diagnostics, tc.want) {
+				t.Fatalf("self usage = %v, want %v", diagnostics, tc.want)
+			}
+			for _, slot := range []**uint64{&tc.process.RssBytes, &tc.process.CpuUserNs, &tc.process.CpuSystemNs} {
+				if *slot != nil {
+					**slot = 999
+				}
+			}
+			if !proto.Equal(diagnostics, tc.want) {
+				t.Fatalf("self usage retained mutable source metrics: %v", diagnostics)
+			}
+		})
+	}
 }
 
 func runtimeTestBatch(records ...*v1.Record) *v1.Batch {
@@ -1614,12 +1702,16 @@ func benchmarkRuntimeStates(records int) (map[string]*v1.Record, map[string]*v1.
 			strings.Repeat("stable-argument", 16),
 		}
 		process.Cgroup = "/workloads/worker.slice/service.scope"
-		process.Threads = 8
-		process.CpuUserNs = 123456
+		metrics := struct {
+			threads   uint32
+			cpuUserNs uint64
+		}{threads: 8, cpuUserNs: 123456}
+		process.Threads = &metrics.threads
+		process.CpuUserNs = &metrics.cpuUserNs
 		old[record.GetId()] = record
 		changed := runtimeTestClone(record)
-		changed.GetProcess().RssBytes += 4096
-		changed.GetProcess().CpuUserNs += 100
+		*changed.GetProcess().RssBytes += 4096
+		*changed.GetProcess().CpuUserNs += 100
 		current[record.GetId()] = changed
 	}
 	return old, current, &v1.Batch{
@@ -1711,12 +1803,21 @@ func benchmarkRuntimeProcessChanges(before, after *v1.Process) (*v1.Process, *fi
 	const changedFieldCount = 2
 	value := &v1.Process{}
 	mask := &fieldmaskpb.FieldMask{Paths: make([]string, 0, changedFieldCount)}
-	if before.GetRssBytes() != after.GetRssBytes() {
-		value.RssBytes = after.GetRssBytes()
+	metrics := struct{ rssBytes, cpuUserNs uint64 }{
+		rssBytes: after.GetRssBytes(), cpuUserNs: after.GetCpuUserNs(),
+	}
+	beforeRSS, afterRSS := before != nil && before.RssBytes != nil, after != nil && after.RssBytes != nil
+	beforeCPU, afterCPU := before != nil && before.CpuUserNs != nil, after != nil && after.CpuUserNs != nil
+	if beforeRSS != afterRSS || before.GetRssBytes() != after.GetRssBytes() {
+		if afterRSS {
+			value.RssBytes = &metrics.rssBytes
+		}
 		mask.Paths = append(mask.GetPaths(), "process.rss_bytes")
 	}
-	if before.GetCpuUserNs() != after.GetCpuUserNs() {
-		value.CpuUserNs = after.GetCpuUserNs()
+	if beforeCPU != afterCPU || before.GetCpuUserNs() != after.GetCpuUserNs() {
+		if afterCPU {
+			value.CpuUserNs = &metrics.cpuUserNs
+		}
 		mask.Paths = append(mask.GetPaths(), "process.cpu_user_ns")
 	}
 	return value, mask

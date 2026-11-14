@@ -202,9 +202,15 @@ func printProcess(w io.Writer, process *v1.Process, processes map[uint32]*v1.Pro
 		pid = strconv.FormatUint(uint64(process.GetRef().GetPid()), decimalBase)
 	}
 	indent := processIndentation[:processIndentWidth*processDepth(process, processes)]
-	_, err := fmt.Fprintf(w, "%s\t%d\t%s%s\t%s\t%d B RSS\t%d ns CPU\n", pid, process.GetParentPid(),
-		indent, process.GetName(), process.GetState(), process.GetRssBytes(),
-		process.GetCpuUserNs()+process.GetCpuSystemNs())
+	rss, cpu := "-", "-"
+	if process.RssBytes != nil {
+		rss = strconv.FormatUint(process.GetRssBytes(), decimalBase)
+	}
+	if process.CpuUserNs != nil && process.CpuSystemNs != nil {
+		cpu = strconv.FormatUint(process.GetCpuUserNs()+process.GetCpuSystemNs(), decimalBase)
+	}
+	_, err := fmt.Fprintf(w, "%s\t%d\t%s%s\t%s\t%s B RSS\t%s ns CPU\n", pid, process.GetParentPid(),
+		indent, process.GetName(), process.GetState(), rss, cpu)
 	return err
 }
 

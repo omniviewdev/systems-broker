@@ -20,10 +20,11 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"golang.org/x/crypto/ssh"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/client"
-	"golang.org/x/crypto/ssh"
 )
 
 func TestWindowsRemoteBootstrap(t *testing.T) {
@@ -66,7 +67,8 @@ func TestWindowsRemoteBootstrap(t *testing.T) {
 			_ = broker.Close()
 		}
 		var integrity *bootstrap.Error
-		if !errors.As(err, &integrity) || integrity.Stage != "local integrity" || !strings.Contains(err.Error(), "SHA256 mismatch") {
+		if !errors.As(err, &integrity) || integrity.Stage != "local integrity" ||
+			!strings.Contains(err.Error(), "SHA256 mismatch") {
 			t.Fatalf("wrong artifact hash did not fail local integrity before upload: %v", err)
 		}
 		assertNoSessions(t, ctx, observer, cfg)
@@ -85,12 +87,19 @@ func TestWindowsRemoteBootstrap(t *testing.T) {
 			}
 		})
 		session := inspectUploadedBroker(t, ctx, observer, cfg, options)
-		process := call(t, ctx, broker, &v1.Request{Probe: "processes", Filter: &v1.Filter{Pid: session.Child}, Fields: []string{"executable"}})
+		process := call(
+			t,
+			ctx,
+			broker,
+			&v1.Request{Probe: "processes", Filter: &v1.Filter{Pid: session.Child}, Fields: []string{"executable"}},
+		)
 		if len(process.Records) != 1 || process.Records[0].GetProcess() == nil {
 			t.Fatal("uploaded broker did not appear in its real native process snapshot")
 		}
 		uploaded := process.Records[0].GetProcess()
-		if uploaded.Ref == nil || uploaded.Ref.StartToken == 0 || uploaded.UserId != cfg.ExpectedSID || uploaded.Executable == nil || !strings.EqualFold(filepath.Clean(*uploaded.Executable), filepath.Join(session.Directory, "broker.exe")) {
+		if uploaded.Ref == nil || uploaded.Ref.StartToken == 0 || uploaded.UserId != cfg.ExpectedSID ||
+			uploaded.Executable == nil ||
+			!strings.EqualFold(filepath.Clean(*uploaded.Executable), filepath.Join(session.Directory, "broker.exe")) {
 			t.Fatal("bootstrap launched the wrong executable, user, or native process lifetime")
 		}
 		runNativeConformance(t, ctx, broker, cfg, func() *workload {
@@ -114,7 +123,8 @@ func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Platform != "windows" || manifest.Artifacts[0].Arch != "amd64" {
+	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Platform != "windows" ||
+		manifest.Artifacts[0].Arch != "amd64" {
 		t.Fatal("native proof requires the actual Windows amd64 broker artifact")
 	}
 	key, err := os.ReadFile(cfg.ClientKey)
@@ -175,7 +185,9 @@ func powershellCommand(script string) string {
 	for index, unit := range units {
 		data[2*index], data[2*index+1] = byte(unit), byte(unit>>8)
 	}
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(data)
+	return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(
+		data,
+	)
 }
 
 type cappedOutput struct {
@@ -251,7 +263,13 @@ $Sessions=@(Get-ChildItem -LiteralPath ` + powershellQuote(cfg.DeployDir) + ` -D
 	return sessions, nil
 }
 
-func inspectUploadedBroker(t *testing.T, ctx context.Context, observer *ssh.Client, cfg configuration, options bootstrap.Options) uploadedSession {
+func inspectUploadedBroker(
+	t *testing.T,
+	ctx context.Context,
+	observer *ssh.Client,
+	cfg configuration,
+	options bootstrap.Options,
+) uploadedSession {
 	t.Helper()
 	sessions, err := remoteSessions(ctx, observer, cfg)
 	if err != nil {
@@ -262,7 +280,8 @@ func inspectUploadedBroker(t *testing.T, ctx context.Context, observer *ssh.Clie
 	}
 	session := sessions[0]
 	artifact := options.Manifest.Artifacts[0]
-	if session.Magic != "SB_SESSION_V1" || session.Owner != cfg.Owner || session.Phase != "running" || session.Child == 0 {
+	if session.Magic != "SB_SESSION_V1" || session.Owner != cfg.Owner || session.Phase != "running" ||
+		session.Child == 0 {
 		t.Fatal("real upload omitted its running, owner-scoped session marker")
 	}
 	if session.SHA256 != artifact.SHA256 || session.Size != artifact.Size {
@@ -285,7 +304,13 @@ func assertNoSessions(t *testing.T, ctx context.Context, observer *ssh.Client, c
 	}
 }
 
-func assertNormalRemoteCleanup(t *testing.T, ctx context.Context, observer *ssh.Client, cfg configuration, process *v1.ProcessRef) {
+func assertNormalRemoteCleanup(
+	t *testing.T,
+	ctx context.Context,
+	observer *ssh.Client,
+	cfg configuration,
+	process *v1.ProcessRef,
+) {
 	t.Helper()
 	await(t, ctx, "normal Windows .exe and session removal", func() (bool, error) {
 		sessions, err := remoteSessions(ctx, observer, cfg)

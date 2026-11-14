@@ -69,7 +69,7 @@ func (api *darwinAPI) timeFrequency(ctx context.Context) (uint64, error) {
 	}
 	var frequency uint64
 	size := unsafe.Sizeof(frequency)
-	_, err := api.call(func() int32 {
+	err := api.callStatus(func() int32 {
 		return api.sysctlbyname("hw.tbfrequency", unsafe.Pointer(&frequency), &size, nil, 0)
 	})
 	if err != nil {
@@ -176,21 +176,36 @@ func mapDarwinProcess(identity *nativeIdentity, info *unix.KinfoProc, pid uint32
 func (api *darwinAPI) processMetrics(pid int32, entry *v1.Process, frequency uint64, notes *limitations) bool {
 	var metrics darwinTaskInfo
 	size := int32(unsafe.Sizeof(metrics))
-	read, err := api.call(func() int32 {
+	read, err := api.callBytes(func() int32 {
 		return api.pidinfo(pid, darwinPIDTaskInfo, 0, unsafe.Pointer(&metrics), size)
 	})
 	if err != nil || read != size {
 		return false
 	}
-	user, userOK := darwinNanoseconds(metrics.totalUser, frequency)
-	system, systemOK := darwinNanoseconds(metrics.totalSystem, frequency)
-	if userOK && systemOK {
-		entry.CpuUserNs, entry.CpuSystemNs = user, system
-	} else {
+	// Keep optional metric values in one owned allocation per process.
+	values := struct {
+		user, system, resident, virtual uint64
+		threads                         uint32
+	}{resident: metrics.residentSize, virtual: metrics.virtualSize}
+	var userOK, systemOK bool
+	values.user, userOK = darwinNanoseconds(metrics.totalUser, frequency)
+	values.system, systemOK = darwinNanoseconds(metrics.totalSystem, frequency)
+	if userOK {
+		entry.CpuUserNs = &values.user
+	}
+	if systemOK {
+		entry.CpuSystemNs = &values.system
+	}
+	if !userOK || !systemOK {
 		notes.add("native CPU counter conversion exceeded its bound")
 	}
-	entry.RssBytes, entry.VirtualBytes = metrics.residentSize, metrics.virtualSize
-	entry.Threads = uint32(max(metrics.threadCount, 0))
+	entry.RssBytes, entry.VirtualBytes = &values.resident, &values.virtual
+	if metrics.threadCount >= 0 {
+		values.threads = uint32(metrics.threadCount)
+		entry.Threads = &values.threads
+	} else {
+		notes.add("native thread count is negative; thread count fields are unknown")
+	}
 	return true
 }
 
@@ -221,7 +236,7 @@ func (api *darwinAPI) enrichDarwinProcess(
 
 func (api *darwinAPI) processExecutable(pid int32) (string, error) {
 	var path [darwinProcessPathSize]byte
-	read, err := api.call(func() int32 {
+	read, err := api.callBytes(func() int32 {
 		return api.pidpath(pid, unsafe.Pointer(&path[0]), uint32(len(path)))
 	})
 	if err != nil {

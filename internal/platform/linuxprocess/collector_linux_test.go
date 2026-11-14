@@ -124,6 +124,10 @@ func TestCollectBasicStableReference(t *testing.T) {
 	if !proto.Equal(value.GetParent(), processRecord(t, batch, 10).GetProcess().GetRef()) {
 		t.Fatal("parent reference differs from the verified parent record")
 	}
+	if value.CpuUserNs == nil || value.CpuSystemNs == nil || value.RssBytes == nil ||
+		value.VirtualBytes == nil || value.Threads == nil {
+		t.Fatalf("available stat counters lack presence: %v", value)
+	}
 	if value.GetCpuUserNs() != 1_510_000_000 || value.GetCpuSystemNs() != 290_000_000 ||
 		value.GetRssBytes() != 20480 || value.GetVirtualBytes() != 81920 || value.GetThreads() != 3 ||
 		value.GetStartUnixNano() != 1_700_000_004_200_000_000 {
@@ -291,11 +295,14 @@ func TestCollectPIDSelectorAbsentVisibilityIsIncomplete(t *testing.T) {
 
 func TestCollectLazyEnrichmentAndImmutability(t *testing.T) {
 	t.Parallel()
-	p, root := fixtureProbe(t, 42)
-	fixtureLink(t, root, "proc/42/exe", "/usr/bin/worker (deleted)")
-	fixtureWrite(t, root, "proc/42/cmdline", "worker\x00--public-fixture\x00\x00")
-	fixtureWrite(t, root, "proc/42/io", "rchar: 999\nwchar: 999\nread_bytes: 0\nwrite_bytes: 8192\n")
-	fixtureWrite(t, root, "proc/42/cgroup", "0::/user.slice/workload\n2:cpu,cpuacct:/legacy\n")
+	p, root := fixtureProbe(t, 10, 42)
+	for _, pid := range []string{"10", "42"} {
+		prefix := "proc/" + pid + "/"
+		fixtureLink(t, root, prefix+"exe", "/usr/bin/worker (deleted)")
+		fixtureWrite(t, root, prefix+"cmdline", "worker\x00--public-fixture\x00\x00")
+		fixtureWrite(t, root, prefix+"io", "rchar: 999\nwchar: 999\nread_bytes: 0\nwrite_bytes: 8192\n")
+		fixtureWrite(t, root, prefix+"cgroup", "0::/user.slice/workload\n2:cpu,cpuacct:/legacy\n")
+	}
 	reads := make(map[string]int)
 	p.readFile = func(ctx context.Context, dir *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
 		if name == "environ" {
@@ -317,6 +324,10 @@ func TestCollectLazyEnrichmentAndImmutability(t *testing.T) {
 			t.Fatalf("eager read %s", path)
 		}
 	}
+	zeroStat := strings.Fields(statFixture(42, 0, "worker", 420, 0, 0, 0))
+	zeroStat[19] = "0" // stat field 20: thread count.
+	zeroStat[22] = "0" // stat field 23: virtual bytes.
+	fixtureWrite(t, root, "proc/42/stat", strings.Join(zeroStat, " ")+"\n")
 	enriched := mustCollect(t, p, "executable", "arguments", "read_bytes", "write_bytes", "cgroup")
 	value = processRecord(t, enriched, 42).GetProcess()
 	if value.Executable == nil || value.GetExecutable() != "/usr/bin/worker (deleted)" ||
@@ -326,6 +337,7 @@ func TestCollectLazyEnrichmentAndImmutability(t *testing.T) {
 		value.GetCgroup() != "0::/user.slice/workload\n2:cpu,cpuacct:/legacy" {
 		t.Fatalf("bad enrichment: %v", value)
 	}
+	assertProcessMetricIsolation(t, enriched)
 	if enriched.GetMetadata().GetPartial() {
 		t.Fatalf("unexpected partial: %v", enriched.GetMetadata().GetLimitations())
 	}
@@ -795,5 +807,21 @@ func BenchmarkSequentialScan(b *testing.B) {
 				b.Fatalf("scanned %d processes; want %d", len(scanned.GetRecords()), count)
 			}
 		})
+	}
+}
+
+func assertProcessMetricIsolation(t *testing.T, batch *v1.Batch) {
+	t.Helper()
+	zero := processRecord(t, batch, 42).GetProcess()
+	if zero.CpuUserNs == nil || zero.CpuSystemNs == nil || zero.RssBytes == nil ||
+		zero.VirtualBytes == nil || zero.Threads == nil ||
+		zero.GetCpuUserNs() != 0 || zero.GetCpuSystemNs() != 0 || zero.GetRssBytes() != 0 ||
+		zero.GetVirtualBytes() != 0 || zero.GetThreads() != 0 {
+		t.Fatalf("measured zero stat counters became unavailable: %v", zero)
+	}
+	other := processRecord(t, batch, 10).GetProcess()
+	if other.GetCpuUserNs() != 1_510_000_000 || other.GetCpuSystemNs() != 290_000_000 ||
+		other.GetRssBytes() != 20480 || other.GetVirtualBytes() != 81920 || other.GetThreads() != 3 {
+		t.Fatalf("stat counter storage leaked across records: %v", other)
 	}
 }

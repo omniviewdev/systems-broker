@@ -1,0 +1,122 @@
+//go:build darwin || windows
+
+package portable
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net"
+	"slices"
+	"strconv"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const (
+	maxNativeBytes        = 32 << 20
+	maxProcesses          = 65536
+	maxSockets            = 262144
+	maxInterfaceAddresses = 65536
+	maxInterfaces         = 4096
+	maxArguments          = 32768
+	maxArgumentBytes      = 1 << 20
+	ipv4Family            = "ipv4"
+	ipv6Family            = "ipv6"
+	tcpProtocol           = "tcp"
+	udpProtocol           = "udp"
+)
+
+type interfaceCounters struct {
+	rxBytes, txBytes, rxPackets, txPackets, rxErrors, txErrors uint64
+}
+
+func collectInterfaces(
+	ctx context.Context,
+	identity nativeIdentity,
+	counters map[uint32]interfaceCounters,
+	notes *limitations,
+) ([]*v1.Record, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	if len(interfaces) > maxInterfaces {
+		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native interface count exceeds %d", maxInterfaces)
+	}
+	records := make([]*v1.Record, 0, len(interfaces))
+	addresses := 0
+	for i := range interfaces {
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, contextErr
+		}
+		iface := &interfaces[i]
+		if iface.Index <= 0 || iface.Index > math.MaxUint32 {
+			notes.add("native interface with invalid index omitted")
+			continue
+		}
+		mtu := max(iface.MTU, 0)
+		if iface.MTU < 0 {
+			notes.add("MTU unavailable for one or more native interfaces; zero denotes an unreported value")
+		}
+		if mtu > math.MaxUint32 {
+			return nil, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
+		}
+		entry := &v1.Interface{Index: uint32(iface.Index), Name: iface.Name,
+			HardwareAddress: iface.HardwareAddr.String(), Mtu: uint32(mtu),
+			Up: iface.Flags&net.FlagUp != 0, Namespace: identity.namespace}
+		addrs, addressErr := nativeInterfaceAddresses(iface, maxInterfaceAddresses-addresses, notes)
+		if addressErr != nil {
+			return nil, addressErr
+		}
+		entry.Addresses = addrs
+		addresses += len(addrs)
+		if c, ok := counters[entry.GetIndex()]; ok {
+			entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
+			entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets
+			entry.RxErrors, entry.TxErrors = c.rxErrors, c.txErrors
+		} else {
+			notes.add("counters unavailable for one or more native interfaces")
+		}
+		records = append(
+			records,
+			&v1.Record{
+				Id: resourceID(
+					"interface",
+					identity.host,
+					identity.boot,
+					identity.namespace,
+					strconv.Itoa(iface.Index),
+				),
+				Value: &v1.Record_Interface{Interface: entry},
+			},
+		)
+	}
+	return records, nil
+}
+
+func nativeInterfaceAddresses(iface *net.Interface, remaining int, notes *limitations) ([]string, error) {
+	native, err := iface.Addrs()
+	if err == nil {
+		if len(native) > remaining {
+			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native interface address limit exceeded")
+		}
+		addresses := make([]string, len(native))
+		for i, address := range native {
+			addresses[i] = address.String()
+		}
+		slices.Sort(addresses)
+		return addresses, nil
+	}
+	notes.add("addresses unavailable for one or more native interfaces")
+	return nil, nil
+}
+
+func endpointKey(socket *v1.Socket) string {
+	return fmt.Sprintf("%s/%s/%s/%d/%s/%d", socket.GetProtocol(), socket.GetFamily(),
+		socket.GetLocalAddress(), socket.GetLocalPort(), socket.GetRemoteAddress(), socket.GetRemotePort())
+}

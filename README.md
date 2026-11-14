@@ -74,6 +74,8 @@ sequenceDiagram
 
 Build your initial view from the snapshot. Apply later deltas using stable resource IDs, not a PID or socket address alone. Updates carry complete records, so clients do not need a field-by-field patch engine.
 
+Unavailable process metrics stay absent, not disguised as measured zero. Restricted visibility and polling limitations travel with the data.
+
 Polling reports **observed changes**, not every event between samples. History stays bounded and in memory. A gap, expired history, or new broker instance requires a fresh snapshot rather than invented continuity. See [history and resume](docs/history.md).
 
 ### Why Protobuf and a small custom protocol?
@@ -131,9 +133,9 @@ These are design boundaries, not a security certification. Read the [security mo
 
 ## Where it stands
 
-**Private repository, active development.** Native host checks have passed on Darwin arm64 and Docker Linux arm64. History unit/race checks and initial synthetic benchmarks are recorded.
+**Private repository, active development.** Real Linux SSH lifecycle, native systemd updates, and privileged process/TCP tracing have passed. Darwin arm64 native inspection also runs without CGO. Raw tests and controlled live workloads are recorded.
 
-Full broker/SSH acceptance, Windows runtime, privileged tracing, and performance targets remain open. The [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) track what has actually been verified. Cross-compilation alone is not platform support.
+Windows native/OpenSSH and final release gates remain tracked in the [acceptance ledger](docs/implementation-plan.md). See [platform support](docs/platform-support.md) and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support.
 
 ## Go deeper
 

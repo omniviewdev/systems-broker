@@ -3,7 +3,6 @@ package identity
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -151,33 +150,4 @@ func numericID(value string) (string, bool) {
 		return "", false
 	}
 	return strconv.FormatUint(id, 10), true
-}
-
-func applyReport(d *directory, name string, report parseReport) {
-	if report.malformed > 0 {
-		d.partial = true
-		d.limitations = append(
-			d.limitations,
-			fmt.Sprintf("%s: skipped %d malformed or duplicate-ID records", name, report.malformed),
-		)
-	}
-	if report.directives > 0 {
-		d.partial = true
-		d.limitations = append(
-			d.limitations,
-			fmt.Sprintf(
-				"%s: skipped %d NIS compatibility directives; no network identity lookup",
-				name,
-				report.directives,
-			),
-		)
-	}
-	if report.limited {
-		d.partial = true
-		d.limitations = append(d.limitations, name+": account, file, line or membership scan limit reached")
-	}
-	if report.readErr != nil {
-		d.partial = true
-		d.limitations = append(d.limitations, fmt.Sprintf("%s: structured read stopped: %v", name, report.readErr))
-	}
 }

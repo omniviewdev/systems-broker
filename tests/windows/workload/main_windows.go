@@ -15,6 +15,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const (
+	ipv4LoopbackPrefix   = 127
+	stdinReadBufferBytes = 64
+	fixtureMaxLifetime   = 2 * time.Minute
+)
+
 type readiness struct {
 	PID        uint32 `json:"pid"`
 	StartToken uint64 `json:"start_token"`
@@ -38,12 +44,12 @@ func run() error {
 	if *marker == "" || flag.NArg() != 0 {
 		return errors.New("exactly one nonempty -marker is required")
 	}
-	tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	tcp, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(ipv4LoopbackPrefix, 0, 0, 1)})
 	if err != nil {
 		return fmt.Errorf("TCP listener: %w", err)
 	}
 	defer tcp.Close()
-	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(ipv4LoopbackPrefix, 0, 0, 1)})
 	if err != nil {
 		return fmt.Errorf("UDP socket: %w", err)
 	}
@@ -52,19 +58,25 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	info.TCPPort = tcp.Addr().(*net.TCPAddr).Port
-	info.UDPPort = udp.LocalAddr().(*net.UDPAddr).Port
+	info.TCPPort, err = fixturePort(tcp.Addr())
+	if err != nil {
+		return err
+	}
+	info.UDPPort, err = fixturePort(udp.LocalAddr())
+	if err != nil {
+		return err
+	}
 	info.Marker = *marker
-	if err := json.NewEncoder(os.Stdout).Encode(info); err != nil {
-		return fmt.Errorf("readiness: %w", err)
+	if encodeErr := json.NewEncoder(os.Stdout).Encode(info); encodeErr != nil {
+		return fmt.Errorf("readiness: %w", encodeErr)
 	}
 	stopped := make(chan struct{})
 	go func() {
-		reader := bufio.NewReaderSize(os.Stdin, 64)
+		reader := bufio.NewReaderSize(os.Stdin, stdinReadBufferBytes)
 		_, _ = reader.ReadSlice('\n')
 		close(stopped)
 	}()
-	timer := time.NewTimer(2 * time.Minute)
+	timer := time.NewTimer(fixtureMaxLifetime)
 	defer timer.Stop()
 	select {
 	case <-stopped:
@@ -79,11 +91,7 @@ func nativeReadiness() (readiness, error) {
 	if err := windows.GetProcessTimes(windows.CurrentProcess(), &created, &exited, &kernel, &user); err != nil {
 		return readiness{}, fmt.Errorf("GetProcessTimes: %w", err)
 	}
-	token, err := windows.OpenCurrentProcessToken()
-	if err != nil {
-		return readiness{}, fmt.Errorf("OpenCurrentProcessToken: %w", err)
-	}
-	defer token.Close()
+	token := windows.GetCurrentProcessToken()
 	account, err := token.GetTokenUser()
 	if err != nil {
 		return readiness{}, fmt.Errorf("GetTokenUser: %w", err)
@@ -98,4 +106,15 @@ func nativeReadiness() (readiness, error) {
 		SID:        account.User.Sid.String(),
 		GroupSID:   group.PrimaryGroup.String(),
 	}, nil
+}
+
+func fixturePort(address net.Addr) (int, error) {
+	switch address := address.(type) {
+	case *net.TCPAddr:
+		return address.Port, nil
+	case *net.UDPAddr:
+		return address.Port, nil
+	default:
+		return 0, errors.New("native socket returned an unexpected address type")
+	}
 }

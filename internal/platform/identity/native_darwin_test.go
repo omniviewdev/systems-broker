@@ -1,5 +1,6 @@
 //go:build darwin
 
+//nolint:testpackage // Private ABI, token-retirement and bounded-conversion fixtures must access native internals.
 package identity
 
 import (
@@ -18,7 +19,7 @@ func TestDarwinSignedDirectoryIDs(t *testing.T) {
 		input, want string
 		valid       bool
 	}{
-		{"501", "501", true}, {"0", "0", true}, {"-2", "4294967294", true},
+		{"501", "501", true}, {"0", "0", true}, {"-1", "4294967295", true}, {"-2", "4294967294", true},
 		{"-2147483648", "2147483648", true}, {"4294967295", "4294967295", true},
 		{"", "", false}, {"-2147483649", "", false}, {"4294967296", "", false}, {"user", "", false},
 	} {
@@ -45,13 +46,13 @@ func TestOpenDirectoryFrameworkABI(t *testing.T) {
 		t.Fatal("native CFString allocation failed")
 	}
 	defer api.release(native)
-	if got, err := api.text(native, buffer); err != nil || got != value {
-		t.Fatalf("native UTF-8 round trip=%q err=%v", got, err)
+	if got, textErr := api.text(native, buffer); textErr != nil || got != value {
+		t.Fatalf("native UTF-8 round trip=%q err=%v", got, textErr)
 	}
 	for _, attribute := range api.attributes {
-		got, err := api.text(attribute, buffer)
-		if err != nil || !strings.HasPrefix(got, "dsAttrTypeStandard:") {
-			t.Fatalf("native attribute=%q err=%v", got, err)
+		got, textErr := api.text(attribute, buffer)
+		if textErr != nil || !strings.HasPrefix(got, "dsAttrTypeStandard:") {
+			t.Fatalf("native attribute=%q err=%v", got, textErr)
 		}
 	}
 	array := api.arrayCreate(0, &api.attributes[0], int64(len(api.attributes)), api.arrayCallbacks)
@@ -65,7 +66,7 @@ func TestOpenDirectoryFrameworkABI(t *testing.T) {
 	if api.arrayValue(array, 0) != api.attributes[0] || api.runLoopCurrent() == 0 {
 		t.Fatal("native CFArray or CFRunLoop ABI returned an invalid reference")
 	}
-	if _, err := api.text(native, buffer[:1]); err == nil {
+	if _, conversionErr := api.text(native, buffer[:1]); conversionErr == nil {
 		t.Fatal("native conversion accepted an undersized output buffer")
 	}
 	large := api.stringCreate(0, strings.Repeat("x", maxDarwinStringCharacters+1), cfUTF8Encoding)
@@ -74,21 +75,27 @@ func TestOpenDirectoryFrameworkABI(t *testing.T) {
 	}
 	defer api.release(large)
 	var status *extension.Error
-	if _, err := api.text(large, buffer); !errors.As(err, &status) || status.Code != v1.Code_RESOURCE_EXHAUSTED {
-		t.Fatalf("native field bound=%v", err)
+	if _, limitErr := api.text(
+		large,
+		buffer,
+	); !errors.As(limitErr, &status) ||
+		status.Code != v1.Code_RESOURCE_EXHAUSTED {
+		t.Fatalf("native field bound=%v", limitErr)
 	}
 }
 
 func TestDarwinQueryTokensRejectLateCallbacks(t *testing.T) {
 	t.Parallel()
-	darwinDirectoryGate <- struct{}{}
-	defer func() { <-darwinDirectoryGate }()
-	first := &openDirectoryQuery{handle: 42}
+	owner := &darwinOpenDirectory
+	owner.gate <- struct{}{}
+	defer func() { <-owner.gate }()
+	first := &openDirectoryQuery{owner: owner, handle: 42}
 	if err := first.activate(); err != nil {
 		t.Fatal(err)
 	}
 	defer first.retire()
-	blocked := &openDirectoryQuery{handle: 43}
+	// Native handles may be reused; retired tokens alone must reject old callbacks.
+	blocked := &openDirectoryQuery{owner: owner, handle: first.handle}
 	var status *extension.Error
 	if err := blocked.activate(); !errors.As(err, &status) || status.Code != v1.Code_RESOURCE_EXHAUSTED {
 		t.Fatalf("native concurrency bound=%v", err)
