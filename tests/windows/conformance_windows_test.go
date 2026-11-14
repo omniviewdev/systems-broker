@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"debug/pe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -68,8 +70,24 @@ func (work *workload) close() error {
 
 func loadConfiguration(t *testing.T) configuration {
 	t.Helper()
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
-		t.Fatal("this proof requires actual Windows amd64 execution")
+	if runtime.GOOS != "windows" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Fatal("this proof requires native Windows amd64 or arm64 execution")
+	}
+	var processMachine, nativeMachine uint16
+	if err := windows.IsWow64Process2(windows.CurrentProcess(), &processMachine, &nativeMachine); err != nil {
+		t.Fatalf("query native Windows process architecture: %v", err)
+	}
+	expectedMachine := uint16(pe.IMAGE_FILE_MACHINE_AMD64)
+	if runtime.GOARCH == "arm64" {
+		expectedMachine = pe.IMAGE_FILE_MACHINE_ARM64
+	}
+	if processMachine != pe.IMAGE_FILE_MACHINE_UNKNOWN || nativeMachine != expectedMachine {
+		t.Fatalf(
+			"proof process must match native Windows %s without emulation: process=0x%x native=0x%x",
+			runtime.GOARCH,
+			processMachine,
+			nativeMachine,
+		)
 	}
 	path := os.Getenv("SB_WINDOWS_LIVE_CONFIG")
 	if path == "" {
@@ -198,7 +216,7 @@ func assertHostBatch(t *testing.T, batch *v1.Batch) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.EqualFold(host.Hostname, hostname) || host.Os != "windows" || host.Arch != "amd64" ||
+	if !strings.EqualFold(host.Hostname, hostname) || host.Os != "windows" || host.Arch != runtime.GOARCH ||
 		host.Kernel == "" {
 		t.Fatal("native host platform or hostname disagreed with the running Windows VM")
 	}

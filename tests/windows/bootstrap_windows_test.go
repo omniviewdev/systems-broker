@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -124,8 +125,8 @@ func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
 		t.Fatal(err)
 	}
 	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Platform != "windows" ||
-		manifest.Artifacts[0].Arch != "amd64" {
-		t.Fatal("native proof requires the actual Windows amd64 broker artifact")
+		manifest.Artifacts[0].Arch != runtime.GOARCH {
+		t.Fatalf("native proof requires the actual Windows %s broker artifact", runtime.GOARCH)
 	}
 	key, err := os.ReadFile(cfg.ClientKey)
 	if err != nil {

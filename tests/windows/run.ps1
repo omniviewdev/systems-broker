@@ -4,8 +4,9 @@
 Build and prove native Windows amd64 or arm64 on a disposable GitHub-hosted VM.
 .DESCRIPTION
 Runs local native conformance before a loopback-only OpenSSH bootstrap proof.
-Uses a temporary nonadministrator account and a demand-start SYSTEM task, not
-an existing sshd service. No global firewall profile or shell setting changes.
+Uses a temporary nonadministrator account and a demand-start SYSTEM task.
+Existing sshd services and firewall rules stay unchanged. The fixture owns
+its loopback port, configuration, keys, logs, and firewall rules.
 Unavailable SSH installation is recorded separately and exits unsuccessfully.
 The workflow's always-running cleanup step can recover an interrupted run.
 #>
@@ -175,32 +176,41 @@ function Invoke-NativeTest([string]$TestName, [string]$LogName) {
 }
 
 function Add-TestFirewallRule([string]$Name, [hashtable]$Parameters) {
+    if (Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue) {
+        throw 'Refusing to replace an existing firewall rule'
+    }
     $script:State.FirewallNames += $Name
     Save-State
-    New-NetFirewallRule -Name $Name -DisplayName $Name @Parameters | Out-Null
+    New-NetFirewallRule -Name $Name -DisplayName $Name -Group $script:State.ResourceName @Parameters | Out-Null
 }
 
 function Find-OpenSSH {
     $sshd = Join-Path $env:WINDIR 'System32\OpenSSH\sshd.exe'
-    $defaultService = Get-Service -Name sshd -ErrorAction SilentlyContinue
-    if ($defaultService -and $defaultService.Status -ne 'Stopped') {
-        throw 'UNAVAILABLE: an existing global sshd service is active; this harness will not reconfigure it'
-    }
-    # Installation may create a broad port-22 allow rule. Block non-loopback
-    # sources first, without disabling any firewall profile or broadening access.
+    # Reuse installed binaries without changing an existing global service.
+    # Each test daemon has its own configuration, keys, port, and log.
     $script:State.SSHD = $sshd
     Save-State
-    Add-TestFirewallRule ($script:State.ResourceName + '-external-block') @{
-        Direction = 'Inbound'; Action = 'Block'; Enabled = 'True'; Profile = 'Any'
-        Protocol = 'TCP'; Program = $sshd
-        RemoteAddress = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
-    }
     if (-not (Test-Path -LiteralPath $sshd)) {
+        if (Get-Service -Name sshd -ErrorAction SilentlyContinue) {
+            throw 'UNAVAILABLE: an existing global sshd service has no native server executable; refusing to change it'
+        }
+        $defaultFirewallName = 'OpenSSH-Server-In-TCP'
+        if (Get-NetFirewallRule -Name $defaultFirewallName -ErrorAction SilentlyContinue) {
+            throw 'UNAVAILABLE: optional server installation would change an existing OpenSSH firewall rule'
+        }
         try {
             $capability = Get-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
-            if (-not $capability -or $capability.State -eq 'Installed') {
-                throw 'OpenSSH server executable is unavailable despite installed capability metadata'
+            if (-not $capability -or $capability.State -ne 'NotPresent') {
+                throw 'OpenSSH server capability is not absent; refusing to change a shared installation'
             }
+            # Installation owns the new service and its documented default
+            # firewall rule. Block remote sources before setup can expose it.
+            Add-TestFirewallRule ($script:State.ResourceName + '-install-external-block') @{
+                Direction = 'Inbound'; Action = 'Block'; Enabled = 'True'; Profile = 'Any'
+                Protocol = 'TCP'; Program = $sshd
+                RemoteAddress = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
+            }
+            $script:State.InstalledServerFirewallName = $defaultFirewallName
             $script:State.InstalledServer = $true
             Save-State
             $installed = Add-WindowsCapability -Online -Name $capability.Name
@@ -212,11 +222,7 @@ function Find-OpenSSH {
         }
         Stop-Service -Name sshd -ErrorAction SilentlyContinue
         Set-Service -Name sshd -StartupType Disabled
-    }
-    foreach ($rule in @(Get-NetFirewallRule -Name 'OpenSSH*' -ErrorAction SilentlyContinue)) {
-        if ($rule.Name -notin $script:State.OriginalOpenSSHFirewallNames) {
-            Disable-NetFirewallRule -InputObject $rule | Out-Null
-        }
+        Get-NetFirewallRule -Name $script:State.InstalledServerFirewallName -ErrorAction SilentlyContinue | Disable-NetFirewallRule
     }
     $keygen = Join-Path (Split-Path -Parent $sshd) 'ssh-keygen.exe'
     if (-not (Test-Path -LiteralPath $keygen)) { throw 'UNAVAILABLE: native OpenSSH ssh-keygen.exe is missing' }
@@ -300,6 +306,14 @@ LogLevel VERBOSE
     [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
     & $OpenSSH.SSHD -t -f $configPath
     if ($LASTEXITCODE -ne 0) { throw 'Isolated Windows sshd rejected its loopback-only configuration' }
+    # A program-wide block would also change an existing global sshd.
+    # Restrict this rule to the fixture's independently reserved endpoint.
+    Add-TestFirewallRule ($script:State.ResourceName + '-external-block') @{
+        Direction = 'Inbound'; Action = 'Block'; Enabled = 'True'; Profile = 'Any'
+        Protocol = 'TCP'; Program = $OpenSSH.SSHD; LocalPort = $port
+        LocalAddress = '127.0.0.1'
+        RemoteAddress = @('0.0.0.0-126.255.255.255', '128.0.0.0-255.255.255.255', '::/0')
+    }
     Add-TestFirewallRule ($script:State.ResourceName + '-loopback') @{
         Direction = 'Inbound'; Action = 'Allow'; Enabled = 'True'; Profile = 'Any'
         Protocol = 'TCP'; Program = $OpenSSH.SSHD; LocalPort = $port
@@ -309,7 +323,7 @@ LogLevel VERBOSE
     $arguments = '-D -f "' + $configPath + '" -E "' + $log + '"'
     $action = New-ScheduledTaskAction -Execute $OpenSSH.SSHD -Argument $arguments
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $script:State.TaskName -Action $action -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
+    Register-ScheduledTask -TaskName $script:State.TaskName -Description ('Disposable systems-broker live sshd ' + $script:State.Token) -Action $action -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
     Start-ScheduledTask -TaskName $script:State.TaskName
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
@@ -376,7 +390,10 @@ function Remove-LiveEnvironment {
     if (-not (Test-Path -LiteralPath $StatePath)) { return }
     $script:State = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
     $expectedRoot = Join-Path $env:ProgramData ('systems-broker-windows-live-' + $script:State.Token)
-    if ($script:State.Magic -ne 'SB_WINDOWS_LIVE_V1' -or $script:State.Token -notmatch '^[0-9a-f]{32}$' -or $script:State.Root -ne $expectedRoot) {
+    $expectedResource = 'systems-broker-windows-live-' + $script:State.Token
+    if ($script:State.Magic -ne 'SB_WINDOWS_LIVE_V1' -or $script:State.Token -notmatch '^[0-9a-f]{32}$' -or $script:State.Root -ne $expectedRoot -or
+        $script:State.ResourceName -ne $expectedResource -or $script:State.TaskName -ne $expectedResource -or
+        $script:State.UserName -ne ('sbw' + $script:State.Token.Substring(0, 12))) {
         throw 'Refusing cleanup for an invalid or foreign state file'
     }
     $failures = [Collections.Generic.List[string]]::new()
@@ -384,6 +401,12 @@ function Remove-LiveEnvironment {
     try {
         $task = Get-ScheduledTask -TaskName $script:State.TaskName -ErrorAction SilentlyContinue
         if ($task) {
+            $actions = @($task.Actions)
+            $arguments = '-D -f "' + $script:State.SSHDConfig + '" -E "' + (Join-Path $script:State.Root 'control\sshd.log') + '"'
+            if ($task.Description -ne ('Disposable systems-broker live sshd ' + $script:State.Token) -or
+                $actions.Count -ne 1 -or $actions[0].Execute -ne $script:State.SSHD -or $actions[0].Arguments -ne $arguments) {
+                throw 'Scheduled task identity changed; refusing to remove another task'
+            }
             Stop-ScheduledTask -InputObject $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -InputObject $task -Confirm:$false
         }
@@ -415,17 +438,21 @@ function Remove-LiveEnvironment {
     } catch { $failures.Add($_.Exception.Message) }
     try {
         if ($script:State.InstalledServer) {
+            if ($script:State.InstalledServerFirewallName -ne 'OpenSSH-Server-In-TCP') {
+                throw 'Refusing to remove an unrecognized optional OpenSSH installation'
+            }
             Stop-Service -Name sshd -ErrorAction SilentlyContinue
             $removed = Remove-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0'
             if ($removed.RestartNeeded) { throw 'OpenSSH capability removal requested a reboot' }
-        }
-        foreach ($rule in @(Get-NetFirewallRule -Name 'OpenSSH*' -ErrorAction SilentlyContinue)) {
-            if ($rule.Name -notin $script:State.OriginalOpenSSHFirewallNames) {
-                Remove-NetFirewallRule -InputObject $rule
-            }
+            Get-NetFirewallRule -Name $script:State.InstalledServerFirewallName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
         }
         foreach ($name in $script:State.FirewallNames) {
-            Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            foreach ($rule in @(Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
+                if ($rule.Group -ne $script:State.ResourceName -or $rule.DisplayName -ne $name) {
+                    throw 'Firewall rule identity changed; refusing to remove another rule'
+                }
+                Remove-NetFirewallRule -InputObject $rule
+            }
         }
     } catch { $failures.Add($_.Exception.Message) }
     $cleanup = if ($failures.Count -eq 0) { 'passed' } else { 'failed' }
@@ -466,7 +493,7 @@ try {
         Port = 0
         InstalledServer = $false
         FirewallNames = @()
-        OriginalOpenSSHFirewallNames = @(Get-NetFirewallRule -Name 'OpenSSH*' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+        InstalledServerFirewallName = ''
     }
     Save-State
     New-Item -ItemType Directory -Path $root | Out-Null
