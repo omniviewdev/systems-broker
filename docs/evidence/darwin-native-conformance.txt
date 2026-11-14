@@ -1,0 +1,39 @@
+=== RUN   TestNativeProcessConformance
+--- PASS: TestNativeProcessConformance (0.18s)
+=== RUN   TestNativeInterfaceAndSocketConformance
+--- PASS: TestNativeInterfaceAndSocketConformance (0.10s)
+=== RUN   TestNativeRouteAndNeighborConformance
+--- PASS: TestNativeRouteAndNeighborConformance (0.00s)
+=== RUN   TestDarwinPublicNativeABILayouts
+--- PASS: TestDarwinPublicNativeABILayouts (0.00s)
+=== RUN   TestDarwinCreationIdentityKeepsMicroseconds
+--- PASS: TestDarwinCreationIdentityKeepsMicroseconds (0.00s)
+=== RUN   TestDarwinArgumentsStopBeforeEnvironment
+--- PASS: TestDarwinArgumentsStopBeforeEnvironment (0.00s)
+=== RUN   TestDarwinSocketAddressAndStateMapping
+--- PASS: TestDarwinSocketAddressAndStateMapping (0.00s)
+=== RUN   TestDarwinRouteSockaddrBoundsAndCompressedMask
+--- PASS: TestDarwinRouteSockaddrBoundsAndCompressedMask (0.00s)
+=== RUN   TestDarwinCPUFrequencyConversion
+--- PASS: TestDarwinCPUFrequencyConversion (0.00s)
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension
+--- PASS: TestProcessIdentityIncludesEveryLifetimeDimension (0.00s)
+=== RUN   TestParentReferenceRejectsReusedParentPID
+--- PASS: TestParentReferenceRejectsReusedParentPID (0.00s)
+=== RUN   TestSocketFiltersPreserveKnownOwners
+--- PASS: TestSocketFiltersPreserveKnownOwners (0.00s)
+=== RUN   TestPortableDescriptorsAndLazyFields
+--- PASS: TestPortableDescriptorsAndLazyFields (0.00s)
+=== RUN   TestPortableCancellationAndEnvironmentPolicy
+--- PASS: TestPortableCancellationAndEnvironmentPolicy (0.00s)
+=== RUN   TestPortableLimitationsAreBoundedAndReportOverflow
+--- PASS: TestPortableLimitationsAreBoundedAndReportOverflow (0.00s)
+=== RUN   TestDedicatedPlatformsDoNotUsePortableFallback
+    portable_test.go:146: native portable platform
+--- SKIP: TestDedicatedPlatformsDoNotUsePortableFallback (0.00s)
+=== RUN   TestProcessEnrichmentBudgetCountsEmptyArgumentSlots
+--- PASS: TestProcessEnrichmentBudgetCountsEmptyArgumentSlots (0.00s)
+=== RUN   TestNativeCapabilityPreservesPermissionAndBounds
+--- PASS: TestNativeCapabilityPreservesPermissionAndBounds (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	1.426s

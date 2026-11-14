@@ -1,0 +1,15 @@
+Environment: Darwin arm64, Apple M5 Max, Go 1.26.1.
+Command: GOWORK=off go test -race ./internal/history ./internal/platform/host
+ok github.com/omniviewdev/systems-broker/internal/history 1.232s
+ok github.com/omniviewdev/systems-broker/internal/platform/host 1.219s
+
+Command: GOWORK=off go test ./internal/history ./internal/platform/host -run '^$' -bench . -benchmem -count=1
+BenchmarkAppend/records=1-18       1000000  1002 ns/op    1568 B/op    14 allocs/op
+BenchmarkAppend/records=32-18        68344 17610 ns/op   30832 B/op   272 allocs/op
+BenchmarkAppend/records=256-18        9003 129595 ns/op 243056 B/op  2070 allocs/op
+BenchmarkReplay/page=1-18           964129 1210 ns/op     2208 B/op    22 allocs/op
+BenchmarkReplay/page=32-18           31564 37844 ns/op   70656 B/op   673 allocs/op
+BenchmarkReplay/page=256-18           3782 315126 ns/op 565504 B/op  5377 allocs/op
+BenchmarkConvertCPU-18          21601948 52.16 ns/op      112 B/op     1 allocs/op
+
+These are synthetic journal/CPU-conversion microbenchmarks, not live process scans or SSH measurements. Journal cloning preserves ownership at a measurable allocation cost.

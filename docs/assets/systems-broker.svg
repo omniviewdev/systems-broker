@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="260" viewBox="0 0 560 260" role="img" aria-labelledby="title description">
+  <title id="title">Systems Broker — a small systems courier</title>
+  <desc id="description">An original smiling capsule mascot carries a structured-data parcel along a dotted route between two nodes. Little packets and sparks trail behind it.</desc>
+  <style>
+    :root { color-scheme: light dark; color: var(--fg, currentColor); }
+    @media (prefers-color-scheme: dark) {
+      :root { filter: invert(1); }
+    }
+    .outline { stroke: currentColor; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+    .route { fill: none; stroke: var(--border, currentColor); stroke-width: 3; stroke-linecap: round; opacity: .55; }
+    .fine { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .tint { fill-opacity: .14; }
+  </style>
+  <g aria-hidden="true">
+    <path class="route" stroke-dasharray="2 11" d="M65 156C113 206 202 225 306 213S449 155 495 92"/>
+    <circle class="outline" cx="63" cy="153" r="12" fill="var(--surface, none)"/>
+    <circle cx="63" cy="153" r="4" fill="var(--accent, currentColor)"/>
+    <circle class="outline" cx="497" cy="88" r="12" fill="var(--surface, none)"/>
+    <circle cx="497" cy="88" r="4" fill="var(--warning, currentColor)"/>
+
+    <g transform="translate(111 94) rotate(-13)">
+      <rect class="outline" width="42" height="48" rx="10" fill="var(--surface, none)"/>
+      <path class="fine" d="M12 15h18M12 24h12M12 33h15"/>
+    </g>
+    <path class="route" d="M176 117h20M166 131h24M181 145h11"/>
+    <g transform="translate(416 146) rotate(13)">
+      <rect class="outline" width="29" height="34" rx="8" fill="var(--surface, none)"/>
+      <path class="fine" d="M9 12h11M9 21h7"/>
+    </g>
+
+    <g transform="translate(216 26) rotate(-10 76 100)">
+      <path class="outline" d="M57 169l-12 18H29M94 169l10 18h17" fill="none"/>
+      <path class="outline tint" d="M38 116c-19 0-24 23-11 29l13-9" fill="var(--accent, currentColor)"/>
+      <path class="outline" d="M112 112c5-5 13-7 20-4" fill="none"/>
+      <path class="outline tint" d="M35 112v31c0 20 14 33 34 33h14c20 0 34-13 34-33v-31" fill="var(--accent, currentColor)"/>
+      <path class="outline" d="M76 26V14" fill="none"/>
+      <circle class="outline tint" cx="76" cy="10" r="6" fill="var(--warning, currentColor)"/>
+      <rect class="outline" x="24" y="28" width="104" height="86" rx="42" fill="var(--surface, none)"/>
+      <rect class="outline" x="37" y="46" width="78" height="54" rx="27" fill="var(--surface, none)"/>
+      <path d="M48 66c2-6 6-10 12-12" fill="none" stroke="var(--muted, currentColor)" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+      <path d="M60 72v5M92 72v5" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+      <path class="fine" d="M70 86q6 6 12 0"/>
+      <path class="outline" d="M40 112l20 15M79 142l23 17" fill="none"/>
+      <rect class="outline" x="53" y="127" width="26" height="23" rx="6" fill="var(--surface, none)"/>
+      <path class="fine" d="M60 138h12"/>
+      <circle cx="60" cy="138" r="3" fill="currentColor"/>
+      <circle cx="72" cy="138" r="3" fill="currentColor"/>
+      <g transform="translate(110 117) rotate(8 31 25)">
+        <rect class="outline tint" width="62" height="50" rx="11" fill="var(--warning, currentColor)"/>
+        <path class="fine" d="M21 16l-8 9 8 9M41 16l8 9-8 9M33 16l-4 18"/>
+      </g>
+    </g>
+
+    <path class="fine" d="M168 52v12M162 58h12M411 49v14M404 56h14"/>
+    <circle cx="384" cy="101" r="4" fill="var(--accent, currentColor)"/>
+    <circle cx="188" cy="193" r="4" fill="var(--warning, currentColor)"/>
+    <path class="route" d="M357 204l7 4-6 7"/>
+  </g>
+</svg>

@@ -1,0 +1,2 @@
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	1.841s
+ok  	github.com/omniviewdev/systems-broker/pkg/client	2.182s

@@ -2,7 +2,10 @@ SHELL := /bin/bash
 export GOWORK := off
 export GOTOOLCHAIN := local
 
-.PHONY: generate build test integration race fuzz bench vet fmt-check release
+GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT := $(shell go env GOPATH)/bin/golangci-lint$(if $(filter Windows_NT,$(OS)),.exe)
+
+.PHONY: generate build test integration race fuzz bench vet lint-install lint fmt fmt-check release
 
 generate:
 	bash scripts/generate.sh
@@ -36,9 +39,18 @@ bench:
 vet:
 	go vet ./...
 
-fmt-check:
-	@set -euo pipefail; files=$$(gofmt -l $$(find . -name '*.go' -not -path './.git/*' -not -path './dist/*')); \
-	[[ -z "$$files" ]] || { printf 'Files need gofmt:\n%s\n' "$$files" >&2; exit 1; }
+lint-install:
+	GOBIN="$$(dirname "$(GOLANGCI_LINT)")" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+lint: lint-install
+	"$(GOLANGCI_LINT)" run --timeout=10m ./...
+
+fmt: lint-install
+	"$(GOLANGCI_LINT)" fmt ./...
+
+fmt-check: lint-install
+	@set -euo pipefail; diff=$$("$(GOLANGCI_LINT)" fmt --diff ./...); \
+	[[ -z "$$diff" ]] || { printf 'Files need golangci-lint fmt:\n%s\n' "$$diff" >&2; exit 1; }
 
 release:
 	bash scripts/release.sh "$(VERSION)"

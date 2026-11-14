@@ -1,12 +1,90 @@
-# Systems Broker
+<p align="center">
+  <img src="docs/assets/systems-broker.svg" width="460" alt="Systems Broker's smiling courier capsule carrying a typed-data parcel between two nodes." />
+</p>
 
-An in-progress, standalone Go systems API for ephemeral execution over SSH. The intended path is native OS telemetry → typed Protobuf → multiplexed SSH stdio → Go SDK. No permanent agent, default network listener, shell-output telemetry parsing, or UI dependency.
+<h1 align="center">Systems Broker</h1>
 
-**Development status:** this new repository is private. All milestones remain pending acceptance until actual integration results are recorded. Do not treat generated contracts, CI configuration, cross-compiled artifacts, or this README as production-readiness or platform-support evidence. Windows runtime support, advanced tracing, native architecture coverage, secure deployment, and performance require explicit verification. See the [acceptance ledger](docs/implementation-plan.md) and [platform support](docs/platform-support.md).
+<p align="center">
+  <strong>Connect over SSH. Ask the OS directly. Bring typed answers home.</strong>
+</p>
 
-## Development usage
+<p align="center">
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square" alt="Go 1.26 language baseline" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7C6DAA?style=flat-square" alt="MIT license" /></a>
+  <a href="docs/protocol.md"><img src="https://img.shields.io/badge/protocol-v1-397DA8?style=flat-square" alt="Wire protocol version 1" /></a>
+  <a href="docs/implementation-plan.md"><img src="https://img.shields.io/badge/status-in%20development-D99535?style=flat-square" alt="In development" /></a>
+</p>
 
-Requires Go 1.26.1. These commands describe the development CLI surface; APIs and commands may change before a release. Build and run only in a trusted development environment until security and runtime acceptance are recorded.
+<p align="center">
+  <a href="#why-it-exists">Why it exists</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#try-it-locally">Try it locally</a> ·
+  <a href="#go-deeper">Go deeper</a>
+</p>
+
+Systems Broker gives Go applications a structured view of a host without installing a permanent agent. An SSH session launches a short-lived broker, native probes collect system data, and the SDK brings back typed records and live updates.
+
+## Why it exists
+
+SSH gets you onto a machine. It does not give your application a stable systems API.
+
+Building a systems explorer, troubleshooting tool, or remote inventory view should not mean parsing tables from `ps`, guessing what a missing field means, or maintaining a background service on every host.
+
+Systems Broker separates those jobs:
+
+- **Inspect the host.** Query processes, sockets, host metrics, local identity, and services where the host exposes them.
+- **Follow changes.** Start with a snapshot, then keep your application state current with observed deltas.
+- **Embed the API.** Use the Go SDK in your application; `brokerctl` uses that same SDK.
+
+It is **not a terminal emulator or an arbitrary command runner**. The broker speaks a binary systems protocol over stdin/stdout, not an interactive shell. It is a process launched for the session, not a daemon to install.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Local["Your machine"]
+        App["Your app or brokerctl"] <-->|"typed API"| SDK["Go SDK"]
+    end
+    subgraph Remote["Remote host"]
+        Broker["Short-lived broker"] <-->|"native collection"| OS["Operating system APIs"]
+    end
+    SDK -->|"SSH: verify, deploy, launch"| Broker
+    Broker -->|"Framed Protobuf over SSH stdio"| SDK
+```
+
+The SDK verifies the SSH host key, selects a compatible artifact from a manifest you trust, and launches it in a private temporary directory without a PTY. The broker calls native OS interfaces rather than parsing human-facing command output.
+
+Queries and watches share the connection. Ending the session stops the broker and triggers best-effort file cleanup; cleanup cannot survive every forced termination or host failure. Local mode skips SSH and launches the same broker as a child process.
+
+### First a picture, then the changes
+
+A watch is a small state-reconstruction story:
+
+```mermaid
+sequenceDiagram
+    participant App as Your application
+    participant Broker as Broker
+    App->>Broker: Watch a probe
+    Broker-->>App: Snapshot begin
+    Broker-->>App: Current records in bounded chunks
+    Broker-->>App: Snapshot end
+    Broker-->>App: Add / full-record update / remove
+    Broker-->>App: More observed changes
+```
+
+Build your initial view from the snapshot. Apply later deltas using stable resource IDs, not a PID or socket address alone. Updates carry complete records, so clients do not need a field-by-field patch engine.
+
+Polling reports **observed changes**, not every event between samples. History stays bounded and in memory. A gap, expired history, or new broker instance requires a fresh snapshot rather than invented continuity. See [history and resume](docs/history.md).
+
+### Why Protobuf and a small custom protocol?
+
+SSH already provides an authenticated, encrypted byte stream. Protobuf gives it generated, typed records; a small framing layer lets queries and watches share one session with cancellation and flow control. No extra HTTP listener or second login is needed.
+
+That choice also makes multiplexing and compatibility our responsibility—not a free performance win. The [architecture tradeoffs](docs/architecture.md#protocol-decision-and-alternatives) explain the choice; the [protocol reference](docs/protocol.md) defines the contract.
+
+## Try it locally
+
+From this checkout, use **Go 1.26.1** and keep the standalone module outside any neighboring Go workspace:
 
 ```sh
 export GOWORK=off
@@ -17,17 +95,19 @@ go build -o .tools/brokerctl ./cmd/brokerctl
 .tools/brokerctl capabilities --local --broker .tools/broker --json
 .tools/brokerctl processes list --local --broker .tools/broker
 .tools/brokerctl processes watch --local --broker .tools/broker --duration 10s
-.tools/brokerctl network sockets --local --broker .tools/broker --json
-.tools/brokerctl host metrics --local --broker .tools/broker
 ```
 
-The SDK and CLI must report unsupported or restricted capabilities explicitly. Polling watches observe sampled changes, not every process/socket lifecycle event. Process arguments may contain secrets and must not be collected by default. Running `.tools/broker --stdio` directly expects binary protocol on stdin/stdout; it is not an interactive shell command or JSON endpoint. Stderr is reserved for diagnostics. Windows uses `.exe` filenames and native paths.
+Start with `capabilities`: availability depends on the OS, account permissions, and native facilities. Add `--json` to receive newline-delimited Protobuf JSON batches. On Windows, use `.exe` filenames and native paths.
 
-### Remote development
+Want another view? Try `host metrics` or `network sockets` in place of `processes list`. Running `broker --stdio` directly expects binary protocol input; use `brokerctl` for human-readable output.
 
-A remote connection needs a verified SSH host key, supported authentication, a compatible broker artifact directory, and a trusted manifest. Prepare six-target development artifacts from a real Git commit with `VERSION=v0.1.0 make release`, then use the remote CLI surface:
+### Take it over SSH
+
+Prepare development artifacts from a real Git checkout, then connect to a host whose SSH key you have already verified:
 
 ```sh
+VERSION=v0.1.0 make release
+
 .tools/brokerctl processes watch \
   --host user@example.test:22 \
   --key "$HOME/.ssh/id_ed25519" \
@@ -36,37 +116,40 @@ A remote connection needs a verified SSH host key, supported authentication, a c
   --duration 10s
 ```
 
-This is a usage example, not a claim that a real SSH deployment has passed. Do not disable host-key verification or upload an untrusted executable. SHA-256 proves integrity relative to the manifest, not publisher authenticity. Optional signature verification requires a separately trusted public key and a detached signature over exact manifest bytes; use the SDK's verified-manifest API when that trust policy is required. No signing keys or production artifacts ship in this repository.
+Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
 
-Remote execution must use a private temporary directory, no PTY, no automatic elevation, and best-effort cleanup. Caching is opt-in. Cleanup cannot be guaranteed after power failure or forced termination. Linux/macOS/Windows binaries do not establish equal native capability coverage.
+## Small on purpose
 
-## Build and validation
+The defaults keep a useful visit from becoming a permanent foothold:
 
-```sh
-make generate     # Docker: pinned protoc and Go plugin, no host protoc required
-make test         # Native unit/platform tests
-make integration  # Linux integration-tagged tests in a suitable environment
-make race
-make fuzz
-make bench
-VERSION=v0.1.0 make release
-```
+- **No default listener, daemon installation, PTY, or automatic elevation.**
+- **Read-only by default.** Typed process-control actions require explicit broker policy and OS permission.
+- **No arbitrary command API or environment collection.** Sensitive process enrichment, including arguments, is opt-in.
+- **Bounded work and memory.** Queues, subscriptions, and history have limits. Restricted visibility and data loss must be explicit.
 
-Release tooling builds Linux, macOS, and Windows on amd64/arm64 with `CGO_ENABLED=0`, then emits `manifest.json` and `SHA256SUMS` under ignored `dist/`. A failed target fails the release instead of claiming support. Release workflow creates a draft only. Native runtime tests, security review, benchmark evidence, and release-scope review are still required. Never commit binaries.
+These are design boundaries, not a security certification. Read the [security model](docs/security.md) before deploying beyond a trusted development environment.
 
-See [development](docs/development.md) for prerequisites, generation pins, CI limits, signatures, artifact metadata, and detailed check commands. No test or benchmark result is asserted here.
+## Where it stands
 
-## Documentation
+**Private repository, active development.** Native host checks have passed on Darwin arm64 and Docker Linux arm64. History unit/race checks and initial synthetic benchmarks are recorded.
 
-- [Architecture, inventory, dependencies, and transport tradeoffs](docs/architecture.md)
-- [Wire protocol and compatibility](docs/protocol.md)
-- [Probe contracts and extension boundaries](docs/probes.md)
-- [Security and trust model](docs/security.md)
-- [Platform support and limitations](docs/platform-support.md)
-- [Performance methodology and recorded evidence](docs/performance.md)
-- [Development and release workflow](docs/development.md)
-- [Eleven-milestone acceptance ledger](docs/implementation-plan.md)
+Full broker/SSH acceptance, Windows runtime, privileged tracing, and performance targets remain open. The [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) track what has actually been verified. Cross-compilation alone is not platform support.
 
-## License
+## Go deeper
 
-[MIT](LICENSE). Repository visibility and release publication remain owner-controlled during development.
+Keep this page for the big picture. Take the details where they belong:
+
+| You want to… | Start here |
+| --- | --- |
+| Understand the design and tradeoffs | [Architecture](docs/architecture.md) |
+| Build against the wire contract | [Protocol v1](docs/protocol.md) |
+| Understand snapshots, gaps, and resume | [Transient history](docs/history.md) |
+| Explore or add native probes | [Probe contracts and runtime](docs/probes.md) |
+| Connect to remote hosts safely | [SSH bootstrap](docs/bootstrap.md) · [Security model](docs/security.md) |
+| Check coverage and measured costs | [Platform support](docs/platform-support.md) · [Performance](docs/performance.md) |
+| Work on the project | [Development](docs/development.md) · [Strict lint policy](docs/linting.md) |
+| See what remains before acceptance | [Implementation plan](docs/implementation-plan.md) |
+
+---
+
+[MIT licensed](LICENSE). The little courier is original, self-contained SVG artwork.
