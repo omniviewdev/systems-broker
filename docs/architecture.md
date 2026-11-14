@@ -69,3 +69,11 @@ Linux structured `/proc`, `/sys`, netlink, socket diagnostics, and D-Bus are pre
 ## Baseline risks
 
 The highest-risk areas are custom flow-control deadlocks, partial writes, close/cancel races, PID and socket reuse, inaccessible namespaces, incomplete scans becoming false deletions, snapshot/event races, unbounded native responses, enterprise identity lookups, unsafe bootstrap quoting, temporary-file ownership, and cleanup after transport loss. Runtime platform tests, negative-permission tests, failure injection, fuzzing, race tests, compatibility fixtures, and real benchmark reports are release gates. No performance improvement or cross-platform support is claimed here.
+
+## Investigation and remediation extensions
+
+Filesystem navigation, streamed directory changes, conditional file edits, agent commands, and package management are accepted future product directions. Their research and phased acceptance criteria are recorded in the [investigation roadmap](investigation-roadmap.md).
+
+Do not overload mounted-filesystem metrics, process actions, telemetry filters, or history with paths, commands, package transactions, or file contents. Future root-scoped file access and mutations require independent authorization. General command execution remains outside the telemetry broker; applications may use a separately authorized SSH connection. Package inventory, repository refresh, and transactions have separate coverage, network, privilege, and lifetime boundaries.
+
+The current probe contract remains a typed bounded telemetry contract. Large file transfers, bidirectional uploads, and supervised transactions need explicit domain and protocol capabilities rather than arbitrary untyped probe payloads. These features are deliberately deferred until current core hardening is accepted; no unimplemented capability is advertised.

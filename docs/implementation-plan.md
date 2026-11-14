@@ -165,3 +165,19 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 **Remaining work / defects:** all final integration, measured performance, API/security review, release notes, signing/trust setup, artifact execution, and publication approval. No binary artifacts belong in source control.
 
 **Dependencies / risks / decisions:** depends on all advertised features' acceptance. Six builds are required where pure-Go implementations permit; any unsupported build fails visibly. Review final dependencies, sums, licenses, and vulnerabilities. Draft publication is intentional until acceptance and optional manifest-signature policy are settled.
+
+## Researched investigation and remediation follow-ups
+
+The user requested filesystem browsing and streamed updates, optional file edits, agent commands, and package management. Sol research is complete; implementation is deliberately deferred until current core hardening is accepted. The [investigation roadmap](investigation-roadmap.md) records the cohesive model, security boundaries, ordering, and acceptance gates. This is an explicit scope decision, not an implemented capability.
+
+| Follow-up | First accepted slice | Required gate before expansion |
+| --- | --- | --- |
+| F1 Filesystem inspection | Named-root metadata, incremental directory pages, bounded range reads | Native containment and policy tests on Linux, Darwin, and Windows; no whole-tree/file buffering |
+| F2 Filesystem updates | Shared directory watches and reconciliation | Native loss, recursive coverage, source generations, bounded handles, resynchronization |
+| F3 Conditional edits | Explicit staged write with expected revision | Independent write policy, atomic replacement/durability conflicts, mode/ownership semantics, race tests |
+| C1 Agent commands | Separately authorized application-owned SSH sessions | Exact shell semantics, bounded byte I/O, approval and audit; no implied broker executor |
+| C2 Supervised execution | Versioned native executor only after proven need | Independent policy, native argv, descendant lifecycle, cancellation and disconnect proof |
+| P1 Package inspection | Offline provider-qualified installed inventory | Native coverage and revision semantics; no implicit refresh, repair, downloads, or elevation |
+| P2 Package advice and mutation | Cached advice, then authorized planning and apply | Separate network authorization, provider locks and irreversible phases, recovery lifetime, post-apply verification |
+
+No path/command/package strings are added to telemetry selectors or process actions. File contents bypass telemetry journals. Package transactions do not inherit transient disconnect cancellation blindly. The initial Go 1.26.1 root-safety findings informed a toolchain upgrade; the active project pin is now the user's requested latest stable Go 1.27.4.

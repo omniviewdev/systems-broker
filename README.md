@@ -149,6 +149,7 @@ Keep this page for the big picture. Take the details where they belong:
 | Check coverage and measured costs | [Platform support](docs/platform-support.md) · [Performance](docs/performance.md) |
 | Work on the project | [Development](docs/development.md) · [Strict lint policy](docs/linting.md) |
 | See what remains before acceptance | [Implementation plan](docs/implementation-plan.md) |
+| Explore filesystem, command, and package workflows | [Investigation and remediation roadmap](docs/investigation-roadmap.md) |
 
 ---
 
