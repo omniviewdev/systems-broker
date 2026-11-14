@@ -78,12 +78,20 @@ type securityHandler struct {
 	done    chan error
 }
 
-func newSecurityRuntime(t *testing.T, options brokerruntime.Options, probes ...extension.Probe) *brokerruntime.Runtime {
+func newSecurityRuntime(
+	t *testing.T,
+	options *brokerruntime.Options,
+	probes ...extension.Probe,
+) *brokerruntime.Runtime {
 	t.Helper()
-	if options.MinInterval == 0 {
-		options.MinInterval = securitySamplingInterval
+	var owned brokerruntime.Options
+	if options != nil {
+		owned = *options
 	}
-	runtime, err := brokerruntime.New(t.Context(), options, probes...)
+	if owned.MinInterval == 0 {
+		owned.MinInterval = securitySamplingInterval
+	}
+	runtime, err := brokerruntime.New(t.Context(), &owned, probes...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -207,7 +215,7 @@ func rejectSecurityResume(t *testing.T, runtime *brokerruntime.Runtime, request 
 func TestRuntimeSecurityEvictedGenerationCannotResumeRecreatedQuery(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("processes")
-	runtime := newSecurityRuntime(t, brokerruntime.Options{MaxGroups: 1}, probe)
+	runtime := newSecurityRuntime(t, &brokerruntime.Options{MaxGroups: 1}, probe)
 	query := &v1.Request{Probe: probe.id, Filter: &v1.Filter{Pid: securityFirstPID}}
 	first := completeSecurityUnary(t, runtime, probe, query, securityRecord("old"))
 	other := completeSecurityUnary(t, runtime, probe, &v1.Request{
@@ -252,7 +260,7 @@ func TestRuntimeSecurityEvictedGenerationCannotResumeRecreatedQuery(t *testing.T
 func TestRuntimeSecurityMissingGenerationCannotStartUnobservedHistory(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("processes")
-	runtime := newSecurityRuntime(t, brokerruntime.Options{}, probe)
+	runtime := newSecurityRuntime(t, nil, probe)
 	for _, operation := range []v1.Operation{v1.Operation_WATCH, v1.Operation_HISTORY} {
 		rejectSecurityResume(t, runtime, &v1.Request{
 			Probe: probe.id, Operation: operation, InstanceId: runtime.InstanceID(), AfterSequence: 1,
@@ -306,7 +314,7 @@ func securityHistory(
 func TestRuntimeSecurityCoverageOnlyTransitionsAreJournaled(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("processes")
-	runtime := newSecurityRuntime(t, brokerruntime.Options{}, probe)
+	runtime := newSecurityRuntime(t, nil, probe)
 	handler := startSecurityHandler(t, runtime, &v1.Request{
 		Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: securitySamplingMillis,
 	})
@@ -353,7 +361,7 @@ func TestRuntimeSecurityCoverageOnlyTransitionsAreJournaled(t *testing.T) {
 func TestRuntimeSecurityCoveragePresenceAndLimitationsAdvanceSequence(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("processes")
-	runtime := newSecurityRuntime(t, brokerruntime.Options{}, probe)
+	runtime := newSecurityRuntime(t, nil, probe)
 	handler := startSecurityHandler(t, runtime, &v1.Request{
 		Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: securitySamplingMillis,
 	})
@@ -449,7 +457,7 @@ func emitSecurityEvent(t *testing.T, run *securityEventRun, records ...*v1.Recor
 func TestRuntimeSecurityNativeBatchingOptionsReachDistinctSharedSources(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityEventProbe()
-	runtime := newSecurityRuntime(t, brokerruntime.Options{MinInterval: time.Second}, probe)
+	runtime := newSecurityRuntime(t, &brokerruntime.Options{MinInterval: time.Second}, probe)
 	options := []struct {
 		limit    uint32
 		interval uint32
@@ -502,7 +510,7 @@ func TestRuntimeSecurityNativeBatchingValidationCannotBeCanonicalizedAway(t *tes
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			runtime := newSecurityRuntime(t, brokerruntime.Options{}, tracing.New(true)...)
+			runtime := newSecurityRuntime(t, nil, tracing.New(true)...)
 			ctx, cancel := context.WithTimeout(t.Context(), securityWaitTimeout)
 			defer cancel()
 			var emitted int
@@ -620,7 +628,7 @@ type securityMembershipSession struct {
 
 func startSecurityMembershipSession(t *testing.T, probe *securityMembershipProbe) securityMembershipSession {
 	t.Helper()
-	runtime := newSecurityRuntime(t, brokerruntime.Options{}, probe)
+	runtime := newSecurityRuntime(t, nil, probe)
 	handler := startSecurityHandler(t, runtime, &v1.Request{
 		Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: securitySamplingMillis,
 	})

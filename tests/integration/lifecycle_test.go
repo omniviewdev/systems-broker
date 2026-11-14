@@ -48,7 +48,7 @@ func TestLocalSDKLifecycle(t *testing.T) {
 		t.Skip("set BROKER_TEST_LOCAL_BINARY to a native broker executable")
 	}
 	ctx := testContext(t)
-	broker, err := client.Local(ctx, path)
+	broker, err := client.Local(ctx, path, client.LocalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

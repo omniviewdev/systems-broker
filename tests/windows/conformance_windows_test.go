@@ -1,11 +1,12 @@
 //go:build windows && windows_live
 
-package windowslive
+package windowslive_test
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"debug/pe"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,7 @@ func (work *workload) close() error {
 	return work.err
 }
 
-func loadConfiguration(t *testing.T) configuration {
+func loadConfiguration(t *testing.T) *configuration {
 	t.Helper()
 	if runtime.GOOS != "windows" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		t.Fatal("this proof requires native Windows amd64 or arm64 execution")
@@ -99,92 +100,120 @@ func loadConfiguration(t *testing.T) configuration {
 		t.Fatal(err)
 	}
 	var cfg configuration
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatal(err)
+	if decodeErr := json.Unmarshal(data, &cfg); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 	for _, executable := range []string{cfg.Broker, cfg.Brokerctl, cfg.Workload, cfg.NativeFixture} {
 		if !filepath.IsAbs(executable) || !strings.HasSuffix(strings.ToLower(executable), ".exe") {
 			t.Fatalf("expected absolute native executable path, got %q", executable)
 		}
 	}
-	return cfg
+	return &cfg
+}
+
+func isolatedConfiguration(t *testing.T, cfg *configuration) *configuration {
+	t.Helper()
+	if !filepath.IsAbs(cfg.DeployDir) {
+		t.Fatal("native proof requires an absolute harness deployment directory")
+	}
+	token := rand.Text()
+	isolated := *cfg
+	isolated.DeployDir = filepath.Join(cfg.DeployDir, "proof-"+token)
+	isolated.Owner = "windows_live_" + token
+	// Create beneath the harness root so the nonadministrator broker inherits
+	// its explicit access grant, unlike directories beneath t.TempDir().
+	if err := os.Mkdir(isolated.DeployDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(isolated.DeployDir); err != nil {
+			t.Errorf("remove owned Windows deployment root: %v", err)
+		}
+	})
+	return &isolated
 }
 
 func TestWindowsLocalNative(t *testing.T) {
-	cfg := loadConfiguration(t)
+	t.Parallel()
+	harness := loadConfiguration(t)
+	cfg := isolatedConfiguration(t, harness)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	broker, err := client.Local(ctx, cfg.Broker)
+	broker, err := client.Local(ctx, cfg.Broker, client.LocalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := broker.Close(); err != nil {
-			t.Errorf("local broker cleanup: %v", err)
+		if closeErr := broker.Close(); closeErr != nil {
+			t.Errorf("local broker cleanup: %v", closeErr)
 		}
 	})
-	runNativeConformance(t, ctx, broker, cfg, func() *workload {
-		return localWorkload(t, ctx, cfg)
+	runNativeConformance(ctx, t, broker, cfg, func() *workload {
+		return localWorkload(ctx, t, cfg)
 	})
 	t.Run("brokerctl_native_json", func(t *testing.T) {
+		t.Parallel()
+		scoped := isolatedConfiguration(t, harness)
+		commandCtx, commandCancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer commandCancel()
 		command := exec.CommandContext(
-			ctx,
-			cfg.Brokerctl,
+			commandCtx,
+			scoped.Brokerctl,
 			"host",
 			"metrics",
 			"--local",
 			"--broker",
-			cfg.Broker,
+			scoped.Broker,
 			"--json",
 			"--duration",
 			"20s",
 		)
-		data, err := command.Output()
-		if err != nil {
-			t.Fatalf("native brokerctl: %v", err)
+		data, outputErr := command.Output()
+		if outputErr != nil {
+			t.Fatalf("native brokerctl: %v", outputErr)
 		}
 		batch := new(v1.Batch)
-		if err := protojson.Unmarshal(bytes.TrimSpace(data), batch); err != nil {
-			t.Fatalf("brokerctl did not return typed Protobuf JSON: %v", err)
+		if decodeErr := protojson.Unmarshal(bytes.TrimSpace(data), batch); decodeErr != nil {
+			t.Fatalf("brokerctl did not return typed Protobuf JSON: %v", decodeErr)
 		}
 		assertHostBatch(t, batch)
 	})
 }
 
 func runNativeConformance(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	broker *client.Client,
-	cfg configuration,
+	cfg *configuration,
 	start func() *workload,
 ) {
 	t.Helper()
-	host := call(t, ctx, broker, &v1.Request{Probe: "host.metrics"})
+	host := call(ctx, t, broker, &v1.Request{Probe: "host.metrics"})
 	assertHostBatch(t, host)
-	assertInterfaces(t, ctx, broker)
-	watch := startProcessWatch(t, ctx, broker)
-	watch.awaitSnapshot(t, ctx)
+	assertInterfaces(ctx, t, broker)
+	watch := startProcessWatch(ctx, t, broker)
+	watch.awaitSnapshot(ctx, t)
 	work := start()
-	created := watch.awaitCreate(t, ctx, work.info)
-	assertProcess(t, ctx, broker, cfg.Workload, work.info, created)
-	assertCurrentSID(t, ctx, broker, work.info)
-	assertSocketOwners(t, ctx, broker, work.info, created.GetProcess().Ref)
+	created := watch.awaitCreate(ctx, t, work.info)
+	assertProcess(ctx, t, broker, cfg.Workload, work.info, created)
+	assertCurrentSID(ctx, t, broker, work.info)
+	assertSocketOwners(ctx, t, broker, work.info, created.GetProcess().GetRef())
 	if err := work.close(); err != nil {
 		t.Fatalf("workload cleanup: %v", err)
 	}
-	watch.awaitDelete(t, ctx, created.Id)
-	await(t, ctx, "advancing native monotonic host clock", func() (bool, error) {
-		after := call(t, ctx, broker, &v1.Request{Probe: "host.metrics"})
+	watch.awaitDelete(ctx, t, created.GetId())
+	await(ctx, t, "advancing native monotonic host clock", func() (bool, error) {
+		after := call(ctx, t, broker, &v1.Request{Probe: "host.metrics"})
 		assertHostBatch(t, after)
-		return after.Records[0].GetHost().MonotonicNs > host.Records[0].GetHost().MonotonicNs, nil
+		return after.GetRecords()[0].GetHost().GetMonotonicNs() > host.GetRecords()[0].GetHost().GetMonotonicNs(), nil
 	})
 }
 
-func call(t *testing.T, ctx context.Context, broker *client.Client, request *v1.Request) *v1.Batch {
+func call(ctx context.Context, t *testing.T, broker *client.Client, request *v1.Request) *v1.Batch {
 	t.Helper()
 	batch, err := broker.Call(ctx, request)
 	if err != nil {
-		t.Fatalf("%s returned an error, not conformance evidence: %v", request.Probe, err)
+		t.Fatalf("%s returned an error, not conformance evidence: %v", request.GetProbe(), err)
 	}
 	assertEnvelope(t, batch, broker.InstanceID())
 	return batch
@@ -192,16 +221,18 @@ func call(t *testing.T, ctx context.Context, broker *client.Client, request *v1.
 
 func assertEnvelope(t *testing.T, batch *v1.Batch, instance string) {
 	t.Helper()
-	if batch == nil || batch.Metadata == nil || batch.Metadata.Source == "" || batch.Metadata.ObservedUnixNano <= 0 {
+	if batch == nil || batch.GetMetadata() == nil || batch.GetMetadata().GetSource() == "" ||
+		batch.GetMetadata().GetObservedUnixNano() <= 0 {
 		t.Fatal("native batch omitted provenance or observation time")
 	}
-	if instance != "" && batch.InstanceId != instance {
+	if instance != "" && batch.GetInstanceId() != instance {
 		t.Fatal("native batch changed broker instance identity")
 	}
-	if batch.Metadata.Partial && len(batch.Metadata.Limitations) == 0 {
+	if batch.GetMetadata().GetPartial() && len(batch.GetMetadata().GetLimitations()) == 0 {
 		t.Fatal("partial native result omitted limitations")
 	}
-	if batch.CollectionStartUnixNano <= 0 || batch.CollectionEndUnixNano < batch.CollectionStartUnixNano {
+	if batch.GetCollectionStartUnixNano() <= 0 ||
+		batch.GetCollectionEndUnixNano() < batch.GetCollectionStartUnixNano() {
 		t.Fatal("native batch omitted ordered collection timestamps")
 	}
 }
@@ -209,23 +240,23 @@ func assertEnvelope(t *testing.T, batch *v1.Batch, instance string) {
 func assertHostBatch(t *testing.T, batch *v1.Batch) {
 	t.Helper()
 	assertEnvelope(t, batch, "")
-	if len(batch.Records) != 1 || batch.Records[0].GetHost() == nil {
+	if len(batch.GetRecords()) != 1 || batch.GetRecords()[0].GetHost() == nil {
 		t.Fatal("host.metrics did not return exactly one typed Host")
 	}
-	host := batch.Records[0].GetHost()
+	host := batch.GetRecords()[0].GetHost()
 	hostname, err := os.Hostname()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.EqualFold(host.Hostname, hostname) || host.Os != "windows" || host.Arch != runtime.GOARCH ||
-		host.Kernel == "" {
+	if !strings.EqualFold(host.GetHostname(), hostname) || host.GetOs() != "windows" ||
+		host.GetArch() != runtime.GOARCH || host.GetKernel() == "" {
 		t.Fatal("native host platform or hostname disagreed with the running Windows VM")
 	}
-	if host.LogicalCpus == 0 || len(host.Cpus) == 0 || host.MemoryTotalBytes == 0 ||
-		host.MemoryAvailableBytes > host.MemoryTotalBytes {
+	if host.GetLogicalCpus() == 0 || len(host.GetCpus()) == 0 || host.GetMemoryTotalBytes() == 0 ||
+		host.GetMemoryAvailableBytes() > host.GetMemoryTotalBytes() {
 		t.Fatal("native CPU or memory metrics were absent or invalid")
 	}
-	if host.BootUnixNano <= 0 || host.BootUnixNano >= time.Now().UnixNano() || host.MonotonicNs == 0 {
+	if host.GetBootUnixNano() <= 0 || host.GetBootUnixNano() >= time.Now().UnixNano() || host.GetMonotonicNs() == 0 {
 		t.Fatal("native boot time or monotonic time was absent or invalid")
 	}
 	if host.Load1 != nil || host.Load5 != nil || host.Load15 != nil {
@@ -244,58 +275,37 @@ func assertHostBatch(t *testing.T, batch *v1.Batch) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	if batch.Metadata.HostId != strings.ToLower(strings.TrimSpace(machine)) || batch.Metadata.BootId == "" {
+	if batch.GetMetadata().GetHostId() != strings.ToLower(strings.TrimSpace(machine)) ||
+		batch.GetMetadata().GetBootId() == "" {
 		t.Fatal("native host or boot identity was absent or disagreed with MachineGuid")
 	}
 }
 
-func assertInterfaces(t *testing.T, ctx context.Context, broker *client.Client) {
+func assertInterfaces(ctx context.Context, t *testing.T, broker *client.Client) {
 	t.Helper()
 	native, err := net.Interfaces()
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := &v1.Request{Probe: "network.interfaces", Limit: 4096}
-	batch := call(t, ctx, broker, request)
-	if batch.NextCursor != "" {
+	batch := call(ctx, t, broker, request)
+	if batch.GetNextCursor() != "" {
 		t.Fatal("native Windows interface table unexpectedly exceeded one maximum-size page")
 	}
-	byIndex := make(map[int]*v1.Interface, len(batch.Records))
-	for _, record := range batch.Records {
+	byIndex := make(map[int]*v1.Interface, len(batch.GetRecords()))
+	for _, record := range batch.GetRecords() {
 		iface := record.GetInterface()
-		if iface == nil || iface.Index == 0 || iface.Namespace == "" {
+		if iface == nil || iface.GetIndex() == 0 || iface.GetNamespace() == "" {
 			t.Fatal("network.interfaces returned an untyped or unidentified native record")
 		}
-		byIndex[int(iface.Index)] = iface
+		byIndex[int(iface.GetIndex())] = iface
 	}
 	checked := 0
 	for _, expected := range native {
 		if expected.Flags&net.FlagUp == 0 {
 			continue
 		}
-		iface := byIndex[expected.Index]
-		wantMTU := max(expected.MTU, 0)
-		if iface == nil || iface.Name != expected.Name || int(iface.Mtu) != wantMTU || !iface.Up {
-			t.Fatalf(
-				"native interface %d disagreed with Windows adapter: got=%v name=%q mtu=%d up=true",
-				expected.Index,
-				iface,
-				expected.Name,
-				wantMTU,
-			)
-		}
-		if expected.MTU < 0 && !batch.GetMetadata().GetPartial() {
-			t.Fatal("unreported native MTU lacked an explicit data-quality caveat")
-		}
-		addresses, err := expected.Addrs()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, address := range addresses {
-			if !slices.Contains(iface.Addresses, address.String()) {
-				t.Fatalf("native interface %d omitted a live adapter address", expected.Index)
-			}
-		}
+		assertNativeInterface(t, &expected, byIndex[expected.Index], batch.GetMetadata().GetPartial())
 		checked++
 	}
 	if checked == 0 {
@@ -303,9 +313,35 @@ func assertInterfaces(t *testing.T, ctx context.Context, broker *client.Client) 
 	}
 }
 
+func assertNativeInterface(t *testing.T, expected *net.Interface, iface *v1.Interface, partial bool) {
+	t.Helper()
+	wantMTU := max(expected.MTU, 0)
+	if iface == nil || iface.GetName() != expected.Name || int(iface.GetMtu()) != wantMTU || !iface.GetUp() {
+		t.Fatalf(
+			"native interface %d disagreed with Windows adapter: got=%v name=%q mtu=%d up=true",
+			expected.Index,
+			iface,
+			expected.Name,
+			wantMTU,
+		)
+	}
+	if expected.MTU < 0 && !partial {
+		t.Fatal("unreported native MTU lacked an explicit data-quality caveat")
+	}
+	addresses, err := expected.Addrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if !slices.Contains(iface.GetAddresses(), address.String()) {
+			t.Fatalf("native interface %d omitted a live adapter address", expected.Index)
+		}
+	}
+}
+
 func assertProcess(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	broker *client.Client,
 	executable string,
 	info workloadInfo,
@@ -313,73 +349,73 @@ func assertProcess(
 ) {
 	t.Helper()
 	request := &v1.Request{Probe: "processes", Filter: &v1.Filter{Pid: info.PID}}
-	plain := call(t, ctx, broker, request)
-	if len(plain.Records) != 1 || plain.Records[0].GetProcess() == nil {
+	plain := call(ctx, t, broker, request)
+	if len(plain.GetRecords()) != 1 || plain.GetRecords()[0].GetProcess() == nil {
 		t.Fatal("PID-filtered native snapshot did not return the real workload")
 	}
-	if process := plain.Records[0].GetProcess(); process.Executable != nil || len(process.Arguments) != 0 {
+	if process := plain.GetRecords()[0].GetProcess(); process.Executable != nil || len(process.GetArguments()) != 0 {
 		t.Fatal("default process snapshot exposed opt-in executable or argument fields")
 	}
 	request.Fields = []string{"executable", "arguments"}
-	enriched := call(t, ctx, broker, request)
-	if len(enriched.Records) != 1 || enriched.Records[0].GetProcess() == nil {
+	enriched := call(ctx, t, broker, request)
+	if len(enriched.GetRecords()) != 1 || enriched.GetRecords()[0].GetProcess() == nil {
 		t.Fatal("enriched native process snapshot lost the workload")
 	}
-	record := enriched.Records[0]
+	record := enriched.GetRecords()[0]
 	process := record.GetProcess()
-	if record.Id != created.Id || process.Ref == nil || process.Ref.StartToken != info.StartToken ||
-		process.Ref.Pid != info.PID {
+	if record.GetId() != created.GetId() || process.GetRef() == nil ||
+		process.GetRef().GetStartToken() != info.StartToken || process.GetRef().GetPid() != info.PID {
 		t.Fatal("native process snapshot and watch disagreed on creation identity")
 	}
-	if process.Ref.HostId == "" || process.Ref.BootId == "" || process.Ref.Namespace == "" ||
-		process.StartUnixNano <= 0 {
+	if process.GetRef().GetHostId() == "" || process.GetRef().GetBootId() == "" ||
+		process.GetRef().GetNamespace() == "" || process.GetStartUnixNano() <= 0 {
 		t.Fatal("native process omitted scoped lifetime identity")
 	}
-	if process.UserId != info.SID || process.GroupId != info.GroupSID ||
-		process.Threads == nil || *process.Threads == 0 || process.RssBytes == nil || *process.RssBytes == 0 {
+	if process.GetUserId() != info.SID || process.GetGroupId() != info.GroupSID ||
+		process.Threads == nil || process.GetThreads() == 0 || process.RssBytes == nil || process.GetRssBytes() == 0 {
 		t.Fatal("native process token identity or live memory/thread metrics were missing")
 	}
 	if process.Executable == nil ||
-		!strings.EqualFold(filepath.Clean(*process.Executable), filepath.Clean(executable)) {
+		!strings.EqualFold(filepath.Clean(process.GetExecutable()), filepath.Clean(executable)) {
 		t.Fatal("native process executable did not match the actual workload .exe")
 	}
-	if !slices.Contains(process.Arguments, info.Marker) {
+	if !slices.Contains(process.GetArguments(), info.Marker) {
 		t.Fatal("opt-in native command-line arguments omitted the fixture marker")
 	}
 	get := call(
-		t,
 		ctx,
+		t,
 		broker,
-		&v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: record.Id, Fields: request.Fields},
+		&v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: record.GetId(), Fields: request.GetFields()},
 	)
-	if len(get.Records) != 1 || get.Records[0].GetProcess() == nil ||
-		!proto.Equal(get.Records[0].GetProcess().Ref, process.Ref) {
+	if len(get.GetRecords()) != 1 || get.GetRecords()[0].GetProcess() == nil ||
+		!proto.Equal(get.GetRecords()[0].GetProcess().GetRef(), process.GetRef()) {
 		t.Fatal("typed process GET changed the workload lifetime identity")
 	}
 }
 
-func assertCurrentSID(t *testing.T, ctx context.Context, broker *client.Client, info workloadInfo) {
+func assertCurrentSID(ctx context.Context, t *testing.T, broker *client.Client, info workloadInfo) {
 	t.Helper()
-	batch := call(t, ctx, broker, &v1.Request{Probe: "identity.current"})
-	if len(batch.Records) != 2 {
+	batch := call(ctx, t, broker, &v1.Request{Probe: "identity.current"})
+	if len(batch.GetRecords()) != 2 {
 		t.Fatal("identity.current omitted real or effective Windows credentials")
 	}
-	for _, record := range batch.Records {
+	for _, record := range batch.GetRecords() {
 		identity := record.GetIdentity()
-		if identity == nil || !identity.Current || identity.UserId != info.SID ||
-			identity.EffectiveUserId != info.SID ||
-			identity.GroupId != info.GroupSID {
+		if identity == nil || !identity.GetCurrent() || identity.GetUserId() != info.SID ||
+			identity.GetEffectiveUserId() != info.SID ||
+			identity.GetGroupId() != info.GroupSID {
 			t.Fatal("broker credentials disagreed with the fixture's real Windows token SIDs")
 		}
-		if !strings.HasPrefix(identity.Source, "windows:") {
+		if !strings.HasPrefix(identity.GetSource(), "windows:") {
 			t.Fatal("Windows identity omitted native token provenance")
 		}
 	}
 }
 
 func assertSocketOwners(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	broker *client.Client,
 	info workloadInfo,
 	process *v1.ProcessRef,
@@ -387,8 +423,8 @@ func assertSocketOwners(
 	t.Helper()
 	for protocol, port := range map[string]uint16{"tcp": info.TCPPort, "udp": info.UDPPort} {
 		batch := call(
-			t,
 			ctx,
+			t,
 			broker,
 			&v1.Request{
 				Probe:  "network.sockets",
@@ -396,31 +432,36 @@ func assertSocketOwners(
 				Filter: &v1.Filter{Protocol: protocol, Port: uint32(port), Pid: info.PID},
 			},
 		)
-		matched := false
-		for _, record := range batch.Records {
-			socket := record.GetSocket()
-			if socket == nil {
-				t.Fatal("network.sockets returned an untyped record")
-			}
-			if socket.LocalPort != uint32(port) || socket.LocalAddress != "127.0.0.1" || socket.Protocol != protocol {
-				continue
-			}
-			for _, owner := range socket.Owners {
-				if proto.Equal(owner, process) {
-					matched = true
-				}
-			}
-			if socket.OwnershipComplete || !batch.Metadata.Partial || len(batch.Metadata.Limitations) == 0 {
-				t.Fatal("Windows IP Helper incorrectly claimed complete shared-handle ownership visibility")
-			}
-		}
-		if !matched {
-			t.Fatalf("native %s socket did not resolve the live workload's exact process lifetime", protocol)
-		}
+		assertSocketOwnerBatch(t, batch, protocol, port, process)
 	}
 }
 
-func localWorkload(t *testing.T, ctx context.Context, cfg configuration) *workload {
+func assertSocketOwnerBatch(t *testing.T, batch *v1.Batch, protocol string, port uint16, process *v1.ProcessRef) {
+	t.Helper()
+	matched := false
+	for _, record := range batch.GetRecords() {
+		socket := record.GetSocket()
+		if socket == nil {
+			t.Fatal("network.sockets returned an untyped record")
+		}
+		if socket.GetLocalPort() != uint32(port) || socket.GetLocalAddress() != "127.0.0.1" ||
+			socket.GetProtocol() != protocol {
+			continue
+		}
+		matched = matched || slices.ContainsFunc(socket.GetOwners(), func(owner *v1.ProcessRef) bool {
+			return proto.Equal(owner, process)
+		})
+		if socket.GetOwnershipComplete() || !batch.GetMetadata().GetPartial() ||
+			len(batch.GetMetadata().GetLimitations()) == 0 {
+			t.Fatal("Windows IP Helper incorrectly claimed complete shared-handle ownership visibility")
+		}
+	}
+	if !matched {
+		t.Fatalf("native %s socket did not resolve the live workload's exact process lifetime", protocol)
+	}
+}
+
+func localWorkload(ctx context.Context, t *testing.T, cfg *configuration) *workload {
 	t.Helper()
 	marker := cfg.Owner + "-local"
 	command := exec.CommandContext(ctx, cfg.Workload, "-marker", marker)
@@ -433,26 +474,26 @@ func localWorkload(t *testing.T, ctx context.Context, cfg configuration) *worklo
 		t.Fatal(err)
 	}
 	command.Stderr = os.Stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
+	if startErr := command.Start(); startErr != nil {
+		t.Fatal(startErr)
 	}
 	work := &workload{stop: func() error {
 		closeErr := stdin.Close()
 		return errors.Join(closeErr, command.Wait())
 	}}
 	t.Cleanup(func() {
-		if err := work.close(); err != nil {
-			t.Errorf("local fixture cleanup: %v", err)
+		if closeErr := work.close(); closeErr != nil {
+			t.Errorf("local fixture cleanup: %v", closeErr)
 		}
 	})
-	work.info = decodeWorkload(t, ctx, stdout, marker)
+	work.info = decodeWorkload(ctx, t, stdout, marker)
 	if int(work.info.PID) != command.Process.Pid {
 		t.Fatal("native fixture PID disagreed with the actual child process")
 	}
 	return work
 }
 
-func decodeWorkload(t *testing.T, ctx context.Context, stdout io.Reader, marker string) workloadInfo {
+func decodeWorkload(ctx context.Context, t *testing.T, stdout io.Reader, marker string) workloadInfo {
 	t.Helper()
 	type result struct {
 		info workloadInfo
@@ -495,7 +536,7 @@ type processWatch struct {
 	done    chan struct{}
 }
 
-func startProcessWatch(t *testing.T, ctx context.Context, broker *client.Client) *processWatch {
+func startProcessWatch(ctx context.Context, t *testing.T, broker *client.Client) *processWatch {
 	t.Helper()
 	watchCtx, cancel := context.WithCancel(ctx)
 	subscription, err := broker.Watch(
@@ -515,15 +556,15 @@ func startProcessWatch(t *testing.T, ctx context.Context, broker *client.Client)
 	go func() {
 		defer close(watch.done)
 		for {
-			batch, err := subscription.Recv(watchCtx)
-			if err != nil {
+			batch, receiveErr := subscription.Recv(watchCtx)
+			if receiveErr != nil {
 				if watchCtx.Err() == nil {
-					watch.setError(err)
+					watch.setError(receiveErr)
 				}
 				return
 			}
-			if err := watch.apply(batch, broker.InstanceID()); err != nil {
-				watch.setError(err)
+			if applyErr := watch.apply(batch, broker.InstanceID()); applyErr != nil {
+				watch.setError(applyErr)
 				return
 			}
 		}
@@ -549,25 +590,28 @@ func (watch *processWatch) setError(err error) {
 func (watch *processWatch) apply(batch *v1.Batch, instance string) error {
 	watch.mu.Lock()
 	defer watch.mu.Unlock()
-	if batch == nil || batch.InstanceId != instance || batch.Lost != 0 || batch.Kind == v1.EventKind_GAP ||
-		batch.Kind == v1.EventKind_RESET {
+	if batch == nil || batch.GetInstanceId() != instance || batch.GetLost() != 0 ||
+		batch.GetKind() == v1.EventKind_GAP || batch.GetKind() == v1.EventKind_RESET {
 		return errors.New("native watch changed instance or lost lifecycle events")
 	}
 	if err := watch.view.Apply(batch); err != nil {
 		return err
 	}
-	if len(watch.created)+len(watch.deleted)+len(batch.Records) > 65536 {
+	if len(watch.created)+len(watch.deleted)+len(batch.GetRecords()) > 65536 {
 		return errors.New("native lifecycle proof exceeded its bounded observation history")
 	}
-	for _, record := range batch.Records {
-		switch batch.Kind {
+	for _, record := range batch.GetRecords() {
+		switch batch.GetKind() {
 		case v1.EventKind_CREATE:
-			watch.created[record.Id] = record
+			watch.created[record.GetId()] = record
 		case v1.EventKind_DELETE:
-			watch.deleted[record.Id] = true
+			watch.deleted[record.GetId()] = true
+		case v1.EventKind_SNAPSHOT_START, v1.EventKind_SNAPSHOT, v1.EventKind_SNAPSHOT_END,
+			v1.EventKind_UPDATE, v1.EventKind_RESET, v1.EventKind_GAP, v1.EventKind_PROGRESS:
+			continue
 		}
 	}
-	if batch.Kind == v1.EventKind_SNAPSHOT_END {
+	if batch.GetKind() == v1.EventKind_SNAPSHOT_END {
 		select {
 		case <-watch.ready:
 			return errors.New("native watch repeated its initial snapshot")
@@ -578,7 +622,7 @@ func (watch *processWatch) apply(batch *v1.Batch, instance string) error {
 	return nil
 }
 
-func (watch *processWatch) awaitSnapshot(t *testing.T, ctx context.Context) {
+func (watch *processWatch) awaitSnapshot(ctx context.Context, t *testing.T) {
 	t.Helper()
 	select {
 	case <-watch.ready:
@@ -598,16 +642,16 @@ func (watch *processWatch) awaitSnapshot(t *testing.T, ctx context.Context) {
 	}
 }
 
-func (watch *processWatch) awaitCreate(t *testing.T, ctx context.Context, info workloadInfo) *v1.Record {
+func (watch *processWatch) awaitCreate(ctx context.Context, t *testing.T, info workloadInfo) *v1.Record {
 	t.Helper()
 	var found *v1.Record
-	await(t, ctx, "native process CREATE", func() (bool, error) {
+	await(ctx, t, "native process CREATE", func() (bool, error) {
 		watch.mu.Lock()
 		defer watch.mu.Unlock()
 		for _, record := range watch.created {
 			process := record.GetProcess()
-			if process != nil && process.Ref != nil && process.Ref.Pid == info.PID &&
-				process.Ref.StartToken == info.StartToken {
+			if process != nil && process.GetRef() != nil && process.GetRef().GetPid() == info.PID &&
+				process.GetRef().GetStartToken() == info.StartToken {
 				found = record
 				return true, watch.err
 			}
@@ -617,9 +661,9 @@ func (watch *processWatch) awaitCreate(t *testing.T, ctx context.Context, info w
 	return found
 }
 
-func (watch *processWatch) awaitDelete(t *testing.T, ctx context.Context, id string) {
+func (watch *processWatch) awaitDelete(ctx context.Context, t *testing.T, id string) {
 	t.Helper()
-	await(t, ctx, "native process DELETE", func() (bool, error) {
+	await(ctx, t, "native process DELETE", func() (bool, error) {
 		watch.mu.Lock()
 		defer watch.mu.Unlock()
 		if !watch.deleted[id] || watch.err != nil {
@@ -627,7 +671,7 @@ func (watch *processWatch) awaitDelete(t *testing.T, ctx context.Context, id str
 		}
 		records, _, _, _ := watch.view.Snapshot()
 		for _, record := range records {
-			if record.Id == id {
+			if record.GetId() == id {
 				return false, errors.New("deleted native process remained in the reconstructed watch view")
 			}
 		}
@@ -635,7 +679,7 @@ func (watch *processWatch) awaitDelete(t *testing.T, ctx context.Context, id str
 	})
 }
 
-func await(t *testing.T, ctx context.Context, description string, predicate func() (bool, error)) {
+func await(ctx context.Context, t *testing.T, description string, predicate func() (bool, error)) {
 	t.Helper()
 	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

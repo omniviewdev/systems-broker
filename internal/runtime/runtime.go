@@ -14,14 +14,17 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
 // Options are server policy, never client-granted authority.
 // Zero-valued limits select bounded defaults.
 type Options struct {
 	AllowProcessControl bool
+	FilesystemRoots     []filesystempolicy.RootGrant
 	MaxGroups           int
 	MaxSubscriptions    int
 	MaxSnapshotBytes    int
@@ -97,12 +100,18 @@ type Runtime struct {
 	active           atomic.Int64
 	encoded          atomic.Uint64
 	actions          chan struct{}
+	filesystem       *filesystem.Service
 }
 
 // New registers probes and starts the shared collection scheduler.
-func New(parent context.Context, options Options, probes ...extension.Probe) (*Runtime, error) {
-	applyOptionDefaults(&options)
-	if err := validateOptions(&options); err != nil {
+// A nil options pointer selects bounded defaults; caller options are never modified.
+func New(parent context.Context, options *Options, probes ...extension.Probe) (*Runtime, error) {
+	var owned Options
+	if options != nil {
+		owned = *options
+	}
+	applyOptionDefaults(&owned)
+	if err := validateOptions(&owned); err != nil {
 		return nil, err
 	}
 
@@ -115,7 +124,7 @@ func New(parent context.Context, options Options, probes ...extension.Probe) (*R
 	r := &Runtime{
 		ctx:      ctx,
 		cancel:   cancel,
-		opts:     options,
+		opts:     owned,
 		instance: hex.EncodeToString(nonce[:]),
 		probes:   make(map[string]extension.Probe, len(probes)+builtinProbeCount),
 		health:   make(map[string]*v1.Error),
@@ -127,6 +136,14 @@ func New(parent context.Context, options Options, probes ...extension.Probe) (*R
 		cancel()
 		return nil, err
 	}
+
+	files, err := filesystem.New(ctx, filesystem.Options{Roots: owned.FilesystemRoots})
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	r.filesystem = files
+	r.opts.FilesystemRoots = nil
 
 	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
 	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
@@ -145,7 +162,7 @@ func (r *Runtime) register(probes []extension.Probe) error {
 		if id == "" {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
-		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID {
+		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID || id == filesystemProbeID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -175,6 +192,7 @@ func (r *Runtime) Close() error {
 		}
 	}
 	r.mu.Unlock()
+	filesystemErr := r.filesystem.Close()
 
 	r.wg.Wait()
 	r.mu.Lock()
@@ -187,7 +205,7 @@ func (r *Runtime) Close() error {
 	r.snapshotBytes = 0
 	r.publicationBytes = 0
 
-	return nil
+	return filesystemErr
 }
 
 // Handle implements the protocol handler without depending on transport internals.
@@ -213,11 +231,14 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		defer cancel()
 	}
 
+	output := r.countOutput(emit)
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
+		return r.handleFilesystem(ctx, q.GetFilesystem(), output)
+	}
 	probe, err := r.lookup(q.GetProbe())
 	if err != nil {
 		return err
 	}
-	output := r.countOutput(emit)
 	if q.GetOperation() == v1.Operation_EXECUTE {
 		return r.execute(ctx, q, probe, output)
 	}

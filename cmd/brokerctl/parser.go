@@ -11,6 +11,7 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
 const (
@@ -25,27 +26,31 @@ const (
 )
 
 type cliOptions struct {
-	host       string
-	key        string
-	knownHosts string
-	artifacts  string
-	manifest   string
-	broker     string
-	local      bool
-	json       bool
-	duration   time.Duration
-	interval   time.Duration
+	host                  string
+	key                   string
+	knownHosts            string
+	artifacts             string
+	manifest              string
+	broker                string
+	filesystemRoots       []filesystem.RootGrant
+	filesystemReadContent []string
+	local                 bool
+	json                  bool
+	duration              time.Duration
+	interval              time.Duration
 }
 
 type invocation struct {
-	options cliOptions
-	request *v1.Request
+	options    cliOptions
+	request    *v1.Request
+	filesystem *filesystemCommand
 }
 
 type command struct {
-	probe     string
-	operation v1.Operation
-	target    string
+	probe            string
+	operation        v1.Operation
+	target           string
+	filesystemAction string
 }
 
 type requestFlags struct {
@@ -76,8 +81,14 @@ func parseInvocation(args []string) (invocation, error) {
 	flags := flag.NewFlagSet("brokerctl", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	connectionFlags(flags, &options, selected.target)
-	outputFlags(flags, &options)
-	queryFlags(flags, &selectors)
+	var fsCommand filesystemCommand
+	if selected.operation == v1.Operation_OPERATION_FILESYSTEM {
+		fsCommand.action = selected.filesystemAction
+		filesystemFlags(flags, &options, &fsCommand)
+	} else {
+		outputFlags(flags, &options)
+		queryFlags(flags, &selectors)
+	}
 	if parseErr := flags.Parse(remaining); parseErr != nil {
 		return invocation{}, fmt.Errorf("parse flags: %w", parseErr)
 	}
@@ -86,6 +97,12 @@ func parseInvocation(args []string) (invocation, error) {
 	}
 	if validationErr := validateOptions(&options, &selectors); validationErr != nil {
 		return invocation{}, validationErr
+	}
+	if selected.operation == v1.Operation_OPERATION_FILESYSTEM {
+		if validationErr := validateFilesystemCommand(&fsCommand, options.json); validationErr != nil {
+			return invocation{}, validationErr
+		}
+		return invocation{options: options, filesystem: &fsCommand}, nil
 	}
 	request, err := makeRequest(selected, &options, &selectors)
 	if err != nil {
@@ -112,7 +129,7 @@ func parseCommand(args []string) (command, []string, error) {
 			remaining = remaining[1:]
 		}
 		return selected, remaining, nil
-	case "processes", "network", "host", "services", "identity", "history", "trace":
+	case "processes", "network", "host", "services", "identity", "history", "trace", "filesystem":
 		if len(args) < subcommandArgCount {
 			return command{}, nil, fmt.Errorf("%s requires a subcommand", args[0])
 		}
@@ -151,6 +168,10 @@ func parseSubcommand(group, action string) (command, error) {
 	case "trace network":
 		selected.probe = "network.lifecycle"
 		selected.operation = v1.Operation_WATCH
+	case "filesystem roots", "filesystem stat", "filesystem list", "filesystem read":
+		selected.probe = "filesystem"
+		selected.operation = v1.Operation_OPERATION_FILESYSTEM
+		selected.filesystemAction = action
 	default:
 		return command{}, fmt.Errorf("unknown %s subcommand %q", group, action)
 	}
@@ -169,6 +190,7 @@ func connectionFlags(flags *flag.FlagSet, options *cliOptions, target string) {
 	flags.StringVar(&options.knownHosts, "known-hosts", "", "Known-hosts file (default ~/.ssh/known_hosts)")
 	flags.StringVar(&options.artifacts, "artifacts", "dist", "Broker artifact directory")
 	flags.StringVar(&options.manifest, "manifest", "dist/manifest.json", "Artifact manifest")
+	filesystemGrantFlags(flags, options)
 }
 
 func outputFlags(flags *flag.FlagSet, options *cliOptions) {
@@ -219,7 +241,7 @@ func validateOptions(options *cliOptions, selectors *requestFlags) error {
 	if options.duration < 0 {
 		return errors.New("--duration must not be negative")
 	}
-	return nil
+	return validateFilesystemGrants(options)
 }
 
 func makeRequest(selected command, options *cliOptions, selectors *requestFlags) (*v1.Request, error) {
@@ -287,6 +309,7 @@ func usage(w io.Writer) error {
   processes list|watch
   network sockets|watch|interfaces|routes|neighbors
   host metrics|filesystems|disks
+  filesystem roots|stat|list|read
   capabilities | diagnostics
   services list|watch
   identity users|groups|current
@@ -297,7 +320,14 @@ Common flags: --local --broker PATH --host TARGET --key PATH --known-hosts PATH
               --artifacts DIR --manifest PATH --json --watch --interval 1s --duration 5s
               --limit 256 --id ID --fields executable,read_bytes --source PROBE
               --after N --instance ID --generation GENERATION --pid PID --port PORT
-              --protocol PROTOCOL --address ADDRESS --state STATE --namespace NAMESPACE`)
+              --protocol PROTOCOL --address ADDRESS --state STATE --namespace NAMESPACE
+Startup grants: --fs-root ID=PATH (repeatable) --fs-read-content ID (repeatable)
+                No implicit filesystem roots; --root does not grant access.
+Filesystem flags: --root ID --path RELATIVE/UNICODE --components-json '["BASE64"]'
+                  --limit 128 --metadata (list); --offset 0 --length 4096 --raw (read)
+                  --json --duration 5s (all); no telemetry/watch/resume selectors.
+                  Lists stream live native-order pages, not a directory snapshot.
+                  Names and content are escaped by default; --raw emits exact bytes.`)
 	if err != nil {
 		return fmt.Errorf("write usage: %w", err)
 	}

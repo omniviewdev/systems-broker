@@ -1,6 +1,6 @@
 //go:build windows && windows_live
 
-package windowslive
+package windowslive_test
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,95 +29,137 @@ import (
 )
 
 func TestWindowsRemoteBootstrap(t *testing.T) {
-	cfg := loadConfiguration(t)
-	if cfg.Address == "" || cfg.User == "" || cfg.ExpectedSID == "" || cfg.DeployDir == "" {
+	t.Parallel()
+	harness := loadConfiguration(t)
+	if harness.Address == "" || harness.User == "" || harness.ExpectedSID == "" || harness.DeployDir == "" {
 		t.Fatal("real Windows OpenSSH setup is required; unavailable setup is not a passing or skipped proof")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer cancel()
+	cfg := isolatedConfiguration(t, harness)
+	tests := []struct {
+		name   string
+		assert func(context.Context, *testing.T, *ssh.Client, *configuration, *bootstrap.Options)
+	}{
+		{"wrong_host_key_is_rejected", assertWrongHostKeyRejected},
+		{"wrong_artifact_hash_is_rejected", assertWrongArtifactHashRejected},
+		{"corrupted_real_upload_is_rejected", assertCorruptedUploadRejected},
+		{"real_upload_launch_native_and_exe_cleanup", assertRemoteBootstrap},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			scoped := isolatedConfiguration(t, harness)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+			t.Cleanup(cancel)
+			options := remoteOptions(t, scoped)
+			observer := dialSSH(ctx, t, scoped.Address, options.SSHConfig)
+			test.assert(ctx, t, observer, scoped, options)
+		})
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
 	options := remoteOptions(t, cfg)
-	observer := dialSSH(t, ctx, cfg.Address, options.SSHConfig)
-	t.Run("wrong_host_key_is_rejected", func(t *testing.T) {
-		public, _, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wrong, err := ssh.NewPublicKey(public)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bad := options
-		config := *options.SSHConfig
-		config.HostKeyCallback = ssh.FixedHostKey(wrong)
-		bad.SSHConfig = &config
-		started := time.Now()
-		broker, err := client.Remote(ctx, &bad)
-		t.Logf("host-key rejection elapsed: %s", time.Since(started))
-		if broker != nil {
-			_ = broker.Close()
-		}
-		if err == nil || !strings.Contains(err.Error(), "host key mismatch") {
-			t.Fatalf("wrong host key did not fail host authentication: %v", err)
-		}
-		assertNoSessions(t, ctx, observer, cfg)
-	})
-	t.Run("wrong_artifact_hash_is_rejected", func(t *testing.T) {
-		bad := options
-		bad.Manifest.Artifacts = append([]bootstrap.Artifact(nil), options.Manifest.Artifacts...)
-		bad.Manifest.Artifacts[0].SHA256 = strings.Repeat("0", 64)
-		broker, err := client.Remote(ctx, &bad)
-		if broker != nil {
-			_ = broker.Close()
-		}
-		var integrity *bootstrap.Error
-		if !errors.As(err, &integrity) || integrity.Stage != "local integrity" ||
-			!strings.Contains(err.Error(), "SHA256 mismatch") {
-			t.Fatalf("wrong artifact hash did not fail local integrity before upload: %v", err)
-		}
-		assertNoSessions(t, ctx, observer, cfg)
-	})
-	t.Run("corrupted_real_upload_is_rejected", func(t *testing.T) {
-		assertCorruptedUploadRejected(t, ctx, observer, cfg, options)
-	})
-	t.Run("real_upload_launch_native_and_exe_cleanup", func(t *testing.T) {
-		broker, err := client.Remote(ctx, &options)
-		if err != nil {
-			t.Fatalf("real Windows SSH bootstrap: %v", err)
-		}
-		t.Cleanup(func() {
-			if err := broker.Close(); err != nil {
-				t.Errorf("remote broker cleanup: %v", err)
-			}
-		})
-		session := inspectUploadedBroker(t, ctx, observer, cfg, options)
-		process := call(
-			t,
-			ctx,
-			broker,
-			&v1.Request{Probe: "processes", Filter: &v1.Filter{Pid: session.Child}, Fields: []string{"executable"}},
-		)
-		if len(process.Records) != 1 || process.Records[0].GetProcess() == nil {
-			t.Fatal("uploaded broker did not appear in its real native process snapshot")
-		}
-		uploaded := process.Records[0].GetProcess()
-		if uploaded.Ref == nil || uploaded.Ref.StartToken == 0 || uploaded.UserId != cfg.ExpectedSID ||
-			uploaded.Executable == nil ||
-			!strings.EqualFold(filepath.Clean(*uploaded.Executable), filepath.Join(session.Directory, "broker.exe")) {
-			t.Fatal("bootstrap launched the wrong executable, user, or native process lifetime")
-		}
-		runNativeConformance(t, ctx, broker, cfg, func() *workload {
-			return remoteWorkload(t, ctx, cfg, options.SSHConfig)
-		})
-		assertLocalAccountSID(t, ctx, broker, cfg)
-		if err := broker.Close(); err != nil {
-			t.Fatalf("normal Windows remote Close: %v", err)
-		}
-		assertNormalRemoteCleanup(t, ctx, observer, cfg, uploaded.Ref)
-	})
-	recordNativeStdioDiagnostic(t, ctx, observer, cfg)
+	observer := dialSSH(ctx, t, cfg.Address, options.SSHConfig)
+	recordNativeStdioDiagnostic(ctx, t, observer, cfg)
 }
 
-func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
+func assertWrongHostKeyRejected(
+	ctx context.Context,
+	t *testing.T,
+	observer *ssh.Client,
+	cfg *configuration,
+	options *bootstrap.Options,
+) {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := *options
+	config := *options.SSHConfig
+	config.HostKeyCallback = ssh.FixedHostKey(wrong)
+	bad.SSHConfig = &config
+	started := time.Now()
+	broker, err := client.Remote(ctx, &bad)
+	t.Logf("host-key rejection elapsed: %s", time.Since(started))
+	if broker != nil {
+		_ = broker.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "host key mismatch") {
+		t.Fatalf("wrong host key did not fail host authentication: %v", err)
+	}
+	assertNoSessions(ctx, t, observer, cfg)
+}
+
+func assertWrongArtifactHashRejected(
+	ctx context.Context,
+	t *testing.T,
+	observer *ssh.Client,
+	cfg *configuration,
+	options *bootstrap.Options,
+) {
+	t.Helper()
+	bad := *options
+	bad.Manifest.Artifacts = append([]bootstrap.Artifact(nil), options.Manifest.Artifacts...)
+	bad.Manifest.Artifacts[0].SHA256 = strings.Repeat("0", 64)
+	broker, err := client.Remote(ctx, &bad)
+	if broker != nil {
+		_ = broker.Close()
+	}
+	integrity, ok := errors.AsType[*bootstrap.Error](err)
+	if !ok || integrity.Stage != "local integrity" || !strings.Contains(err.Error(), "SHA256 mismatch") {
+		t.Fatalf("wrong artifact hash did not fail local integrity before upload: %v", err)
+	}
+	assertNoSessions(ctx, t, observer, cfg)
+}
+
+func assertRemoteBootstrap(
+	ctx context.Context,
+	t *testing.T,
+	observer *ssh.Client,
+	cfg *configuration,
+	options *bootstrap.Options,
+) {
+	t.Helper()
+	broker, err := client.Remote(ctx, options)
+	if err != nil {
+		t.Fatalf("real Windows SSH bootstrap: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := broker.Close(); closeErr != nil {
+			t.Errorf("remote broker cleanup: %v", closeErr)
+		}
+	})
+	session := inspectUploadedBroker(ctx, t, observer, cfg, options)
+	process := call(
+		ctx,
+		t,
+		broker,
+		&v1.Request{Probe: "processes", Filter: &v1.Filter{Pid: session.Child}, Fields: []string{"executable"}},
+	)
+	if len(process.GetRecords()) != 1 || process.GetRecords()[0].GetProcess() == nil {
+		t.Fatal("uploaded broker did not appear in its real native process snapshot")
+	}
+	uploaded := process.GetRecords()[0].GetProcess()
+	if uploaded.GetRef() == nil || uploaded.GetRef().GetStartToken() == 0 || uploaded.GetUserId() != cfg.ExpectedSID ||
+		uploaded.Executable == nil ||
+		!strings.EqualFold(filepath.Clean(uploaded.GetExecutable()), filepath.Join(session.Directory, "broker.exe")) {
+		t.Fatal("bootstrap launched the wrong executable, user, or native process lifetime")
+	}
+	runNativeConformance(ctx, t, broker, cfg, func() *workload {
+		return remoteWorkload(ctx, t, cfg, options.SSHConfig)
+	})
+	assertLocalAccountSID(ctx, t, broker, cfg)
+	if closeErr := broker.Close(); closeErr != nil {
+		t.Fatalf("normal Windows remote Close: %v", closeErr)
+	}
+	assertNormalRemoteCleanup(ctx, t, observer, cfg, uploaded.GetRef())
+}
+
+func remoteOptions(t *testing.T, cfg *configuration) *bootstrap.Options {
 	t.Helper()
 	data, err := os.ReadFile(cfg.Manifest)
 	if err != nil {
@@ -146,7 +189,7 @@ func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bootstrap.Options{
+	return &bootstrap.Options{
 		Address: cfg.Address,
 		SSHConfig: &ssh.ClientConfig{
 			User: cfg.User, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
@@ -158,7 +201,7 @@ func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
 	}
 }
 
-func dialSSH(t *testing.T, ctx context.Context, address string, config *ssh.ClientConfig) *ssh.Client {
+func dialSSH(ctx context.Context, t *testing.T, address string, config *ssh.ClientConfig) *ssh.Client {
 	t.Helper()
 	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -178,7 +221,7 @@ func dialSSH(t *testing.T, ctx context.Context, address string, config *ssh.Clie
 	return connectionClient
 }
 
-func recordNativeStdioDiagnostic(t *testing.T, ctx context.Context, connection *ssh.Client, cfg configuration) {
+func recordNativeStdioDiagnostic(ctx context.Context, t *testing.T, connection *ssh.Client, cfg *configuration) {
 	t.Helper()
 	commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -211,11 +254,21 @@ func recordNativeStdioDiagnostic(t *testing.T, ctx context.Context, connection *
 }
 
 func nativeFixtureCommand(executable string, arguments ...string) string {
-	command := `cmd.exe /d /s /c ""` + executable + `"`
+	size := len(executable) + len(`cmd.exe /d /s /c ""`) + 2
 	for _, argument := range arguments {
-		command += " " + argument
+		size += 1 + len(argument)
 	}
-	return command + `"`
+	var command strings.Builder
+	command.Grow(size)
+	command.WriteString(`cmd.exe /d /s /c ""`)
+	command.WriteString(executable)
+	command.WriteByte('"')
+	for _, argument := range arguments {
+		command.WriteByte(' ')
+		command.WriteString(argument)
+	}
+	command.WriteByte('"')
+	return command.String()
 }
 
 func powershellCommand(script string) string {
@@ -231,6 +284,7 @@ func powershellCommand(script string) string {
 
 type cappedOutput struct {
 	bytes.Buffer
+
 	truncated bool
 }
 
@@ -254,14 +308,10 @@ func runFixtureCommand(ctx context.Context, connection *ssh.Client, command stri
 	openElapsed := time.Since(started)
 	stopOpening()
 	if err != nil {
-		if contextErr := commandCtx.Err(); contextErr != nil {
-			err = contextErr
-		}
 		return nil, fmt.Errorf(
-			"native fixture session open: %w; context=%v; elapsed=%s",
-			err,
-			commandCtx.Err(),
+			"native fixture session open after %s: %w",
 			openElapsed,
+			errors.Join(err, commandCtx.Err()),
 		)
 	}
 	defer session.Close()
@@ -269,15 +319,11 @@ func runFixtureCommand(ctx context.Context, connection *ssh.Client, command stri
 	defer stop()
 	var stdout, stderr cappedOutput
 	session.Stdout, session.Stderr = &stdout, &stderr
-	err = session.Run(command)
-	if contextErr := commandCtx.Err(); contextErr != nil {
-		err = contextErr
-	}
+	err = errors.Join(session.Run(command), commandCtx.Err())
 	if err != nil {
 		return nil, fmt.Errorf(
-			"native fixture command: %w; context=%v; open=%s; total=%s; stdout=%q; stderr=%q",
+			"native fixture command: %w; open=%s; total=%s; stdout=%q; stderr=%q",
 			err,
-			commandCtx.Err(),
 			openElapsed,
 			time.Since(started),
 			stdout.String(),
@@ -302,7 +348,7 @@ type uploadedSession struct {
 	Phase     string `json:"phase"`
 }
 
-func remoteSessions(ctx context.Context, observer *ssh.Client, cfg configuration) ([]uploadedSession, error) {
+func remoteSessions(ctx context.Context, observer *ssh.Client, cfg *configuration) ([]uploadedSession, error) {
 	data, err := runFixtureCommand(ctx, observer, nativeFixtureCommand(cfg.NativeFixture, "inventory",
 		base64.StdEncoding.EncodeToString([]byte(cfg.DeployDir)),
 		base64.StdEncoding.EncodeToString([]byte(cfg.Owner))))
@@ -310,18 +356,18 @@ func remoteSessions(ctx context.Context, observer *ssh.Client, cfg configuration
 		return nil, err
 	}
 	var sessions []uploadedSession
-	if err := json.Unmarshal(bytes.TrimSpace(data), &sessions); err != nil {
-		return nil, fmt.Errorf("native session inventory JSON: %w", err)
+	if decodeErr := json.Unmarshal(bytes.TrimSpace(data), &sessions); decodeErr != nil {
+		return nil, fmt.Errorf("native session inventory JSON: %w", decodeErr)
 	}
 	return sessions, nil
 }
 
 func inspectUploadedBroker(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	observer *ssh.Client,
-	cfg configuration,
-	options bootstrap.Options,
+	cfg *configuration,
+	options *bootstrap.Options,
 ) uploadedSession {
 	t.Helper()
 	sessions, err := remoteSessions(ctx, observer, cfg)
@@ -346,7 +392,7 @@ func inspectUploadedBroker(
 	return session
 }
 
-func assertNoSessions(t *testing.T, ctx context.Context, observer *ssh.Client, cfg configuration) {
+func assertNoSessions(ctx context.Context, t *testing.T, observer *ssh.Client, cfg *configuration) {
 	t.Helper()
 	sessions, err := remoteSessions(ctx, observer, cfg)
 	if err != nil {
@@ -358,20 +404,20 @@ func assertNoSessions(t *testing.T, ctx context.Context, observer *ssh.Client, c
 }
 
 func assertNormalRemoteCleanup(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	observer *ssh.Client,
-	cfg configuration,
+	cfg *configuration,
 	process *v1.ProcessRef,
 ) {
 	t.Helper()
-	await(t, ctx, "normal Windows .exe and session removal", func() (bool, error) {
+	await(ctx, t, "normal Windows .exe and session removal", func() (bool, error) {
 		sessions, err := remoteSessions(ctx, observer, cfg)
 		if err != nil || len(sessions) != 0 {
 			return false, err
 		}
 		script := `$Live=$false
-try{$P=[Diagnostics.Process]::GetProcessById(` + fmt.Sprint(process.Pid) + `);try{$Live=($P.StartTime.ToUniversalTime().ToFileTimeUtc() -eq ` + fmt.Sprint(process.StartToken) + `)}finally{$P.Dispose()}}catch [ArgumentException]{}
+try{$P=[Diagnostics.Process]::GetProcessById(` + strconv.FormatUint(uint64(process.GetPid()), 10) + `);try{$Live=($P.StartTime.ToUniversalTime().ToFileTimeUtc() -eq ` + strconv.FormatUint(process.GetStartToken(), 10) + `)}finally{$P.Dispose()}}catch [ArgumentException]{}
 [Console]::Out.WriteLine((ConvertTo-Json -InputObject @{live=$Live} -Compress))`
 		data, err := runFixtureCommand(ctx, observer, powershellCommand(script))
 		if err != nil {
@@ -380,20 +426,21 @@ try{$P=[Diagnostics.Process]::GetProcessById(` + fmt.Sprint(process.Pid) + `);tr
 		var status struct {
 			Live bool `json:"live"`
 		}
-		if err := json.Unmarshal(bytes.TrimSpace(data), &status); err != nil {
-			return false, err
+		if decodeErr := json.Unmarshal(bytes.TrimSpace(data), &status); decodeErr != nil {
+			return false, decodeErr
 		}
 		return !status.Live, nil
 	})
 }
 
-func assertLocalAccountSID(t *testing.T, ctx context.Context, broker *client.Client, cfg configuration) {
+func assertLocalAccountSID(ctx context.Context, t *testing.T, broker *client.Client, cfg *configuration) {
 	t.Helper()
-	batch := call(t, ctx, broker, &v1.Request{Probe: "identity.users", Limit: 4096})
-	for _, record := range batch.Records {
+	batch := call(ctx, t, broker, &v1.Request{Probe: "identity.users", Limit: 4096})
+	for _, record := range batch.GetRecords() {
 		identity := record.GetIdentity()
-		if identity != nil && identity.UserId == cfg.ExpectedSID {
-			if !strings.EqualFold(identity.Name, cfg.User) || !strings.HasPrefix(identity.Source, "windows:") {
+		if identity != nil && identity.GetUserId() == cfg.ExpectedSID {
+			if !strings.EqualFold(identity.GetName(), cfg.User) ||
+				!strings.HasPrefix(identity.GetSource(), "windows:") {
 				t.Fatal("local NetAPI account enumeration disagreed with the temporary user's SID")
 			}
 			return
@@ -402,9 +449,9 @@ func assertLocalAccountSID(t *testing.T, ctx context.Context, broker *client.Cli
 	t.Fatal("native local account enumeration omitted the actual SSH test SID")
 }
 
-func remoteWorkload(t *testing.T, ctx context.Context, cfg configuration, config *ssh.ClientConfig) *workload {
+func remoteWorkload(ctx context.Context, t *testing.T, cfg *configuration, config *ssh.ClientConfig) *workload {
 	t.Helper()
-	connection := dialSSH(t, ctx, cfg.Address, config)
+	connection := dialSSH(ctx, t, cfg.Address, config)
 	session, err := connection.NewSession()
 	if err != nil {
 		t.Fatal(err)
@@ -419,17 +466,17 @@ func remoteWorkload(t *testing.T, ctx context.Context, cfg configuration, config
 	}
 	session.Stderr = os.Stderr
 	marker := cfg.Owner + "-remote"
-	if err := session.Start(nativeFixtureCommand(cfg.Workload, "-marker", marker)); err != nil {
+	if startErr := session.Start(nativeFixtureCommand(cfg.Workload, "-marker", marker)); startErr != nil {
 		_ = session.Close()
-		t.Fatal(err)
+		t.Fatal(startErr)
 	}
 	done := make(chan error, 1)
 	go func() { done <- session.Wait() }()
 	work := &workload{stop: func() error {
 		closeErr := stdin.Close()
 		select {
-		case err := <-done:
-			return errors.Join(closeErr, err)
+		case waitErr := <-done:
+			return errors.Join(closeErr, waitErr)
 		case <-time.After(15 * time.Second):
 			_ = session.Close()
 			_ = connection.Close()
@@ -437,11 +484,11 @@ func remoteWorkload(t *testing.T, ctx context.Context, cfg configuration, config
 		}
 	}}
 	t.Cleanup(func() {
-		if err := work.close(); err != nil {
-			t.Errorf("remote native fixture cleanup: %v", err)
+		if closeErr := work.close(); closeErr != nil {
+			t.Errorf("remote native fixture cleanup: %v", closeErr)
 		}
 	})
-	work.info = decodeWorkload(t, ctx, stdout, marker)
+	work.info = decodeWorkload(ctx, t, stdout, marker)
 	if work.info.SID != cfg.ExpectedSID {
 		t.Fatal("SSH fixture did not run as the temporary nonadministrator SID")
 	}

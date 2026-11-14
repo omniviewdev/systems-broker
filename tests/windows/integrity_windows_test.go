@@ -1,6 +1,6 @@
 //go:build windows && windows_live
 
-package windowslive
+package windowslive_test
 
 import (
 	"bytes"
@@ -29,6 +29,7 @@ import (
 // trigger mutation until the real private deployment directory exists.
 type integrityFaultConn struct {
 	net.Conn
+
 	mu       sync.Mutex
 	prepared func() (bool, error)
 	inject   func() error
@@ -44,8 +45,8 @@ func (connection *integrityFaultConn) Write(data []byte) (int, error) {
 			return 0, err
 		}
 		if prepared {
-			if err := connection.inject(); err != nil {
-				return 0, err
+			if injectErr := connection.inject(); injectErr != nil {
+				return 0, injectErr
 			}
 			connection.injected = true
 		}
@@ -60,11 +61,11 @@ func (connection *integrityFaultConn) didInject() bool {
 }
 
 func assertCorruptedUploadRejected(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	observer *ssh.Client,
-	cfg configuration,
-	options bootstrap.Options,
+	cfg *configuration,
+	options *bootstrap.Options,
 ) {
 	t.Helper()
 	artifact := options.Manifest.Artifacts[0]
@@ -74,10 +75,7 @@ func assertCorruptedUploadRejected(
 	directory := t.TempDir()
 	path := filepath.Join(directory, artifact.Name)
 	copyActualArtifact(t, filepath.Join(options.ArtifactDir, artifact.Name), path)
-	badConfig := cfg
-	badConfig.Owner += "_hash"
-	bad := options
-	bad.OwnerID = badConfig.Owner
+	bad := *options
 	bad.ArtifactDir = directory
 	var transport *integrityFaultConn
 	bad.DialContext = func(dialCtx context.Context, network, address string) (net.Conn, error) {
@@ -88,7 +86,7 @@ func assertCorruptedUploadRejected(
 		transport = &integrityFaultConn{
 			Conn: raw,
 			prepared: func() (bool, error) {
-				return remoteDirectoryPrepared(ctx, observer, badConfig)
+				return remoteDirectoryPrepared(ctx, observer, cfg)
 			},
 			inject: func() error { return corruptUnreadByte(path, artifact.Size-1) },
 		}
@@ -101,13 +99,13 @@ func assertCorruptedUploadRejected(
 	if transport == nil || !transport.didInject() {
 		t.Fatalf("integrity fault did not reach a real staged Windows upload: %v", err)
 	}
-	var integrity *bootstrap.Error
-	if !errors.As(err, &integrity) || integrity.Stage != "remote integrity" ||
+	integrity, ok := errors.AsType[*bootstrap.Error](err)
+	if !ok || integrity.Stage != "remote integrity" ||
 		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, context.Canceled) {
 		t.Fatalf("corrupted real upload did not fail remote integrity before launch: %v", err)
 	}
-	assertNoSessions(t, ctx, observer, badConfig)
+	assertNoSessions(ctx, t, observer, cfg)
 }
 
 func copyActualArtifact(t *testing.T, source, destination string) {
@@ -122,8 +120,8 @@ func copyActualArtifact(t *testing.T, source, destination string) {
 		t.Fatal(err)
 	}
 	_, copyErr := io.Copy(output, input)
-	if err := errors.Join(copyErr, output.Close()); err != nil {
-		t.Fatal(err)
+	if transferErr := errors.Join(copyErr, output.Close()); transferErr != nil {
+		t.Fatal(transferErr)
 	}
 }
 
@@ -134,17 +132,17 @@ func corruptUnreadByte(path string, offset int64) error {
 	}
 	defer file.Close()
 	var tail [1]byte
-	if _, err := file.ReadAt(tail[:], offset); err != nil {
-		return err
+	if _, readErr := file.ReadAt(tail[:], offset); readErr != nil {
+		return readErr
 	}
 	tail[0] ^= 0xff
-	if _, err := file.WriteAt(tail[:], offset); err != nil {
-		return err
+	if _, writeErr := file.WriteAt(tail[:], offset); writeErr != nil {
+		return writeErr
 	}
 	return file.Sync()
 }
 
-func remoteDirectoryPrepared(ctx context.Context, observer *ssh.Client, cfg configuration) (bool, error) {
+func remoteDirectoryPrepared(ctx context.Context, observer *ssh.Client, cfg *configuration) (bool, error) {
 	data, err := runFixtureCommand(ctx, observer, nativeFixtureCommand(cfg.NativeFixture, "prepared",
 		base64.StdEncoding.EncodeToString([]byte(cfg.DeployDir)),
 		base64.StdEncoding.EncodeToString([]byte(cfg.Owner))))
@@ -154,8 +152,8 @@ func remoteDirectoryPrepared(ctx context.Context, observer *ssh.Client, cfg conf
 	var status struct {
 		Prepared bool `json:"prepared"`
 	}
-	if err := json.Unmarshal(bytes.TrimSpace(data), &status); err != nil {
-		return false, err
+	if decodeErr := json.Unmarshal(bytes.TrimSpace(data), &status); decodeErr != nil {
+		return false, decodeErr
 	}
 	return status.Prepared, nil
 }

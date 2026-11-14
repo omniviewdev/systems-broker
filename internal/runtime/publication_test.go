@@ -57,7 +57,7 @@ type publicationSession struct {
 func startPublicationSession(
 	t *testing.T,
 	probe *securityProbe,
-	options brokerruntime.Options,
+	options *brokerruntime.Options,
 	interval uint32,
 ) publicationSession {
 	t.Helper()
@@ -175,7 +175,7 @@ func TestRuntimeActivePublicationOutlivesResumeRing(t *testing.T) {
 func testActivePublication(t *testing.T, test publicationCase) {
 	t.Helper()
 	probe := newSecurityProbe("bulk.resources")
-	session := startPublicationSession(t, probe, brokerruntime.Options{
+	session := startPublicationSession(t, probe, &brokerruntime.Options{
 		History: history.Limits{MaxBytes: test.historyBytes},
 	}, test.interval)
 	rows := publicationRows(true, 0)
@@ -273,7 +273,7 @@ func startPublicationSlowReader(
 func TestRuntimeSharedPublicationExpiresSlowCursorWithoutBlockingPeer(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("bulk.resources")
-	session := startPublicationSession(t, probe, brokerruntime.Options{
+	session := startPublicationSession(t, probe, &brokerruntime.Options{
 		MaxSnapshotBytes: publicationConcurrentBudget,
 	}, securitySamplingMillis)
 	release := make(chan struct{})
@@ -309,7 +309,7 @@ func TestRuntimeSharedPublicationExpiresSlowCursorWithoutBlockingPeer(t *testing
 func TestRuntimePublicationUsesExistingGlobalByteBudget(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("bulk.resources")
-	session := startPublicationSession(t, probe, brokerruntime.Options{
+	session := startPublicationSession(t, probe, &brokerruntime.Options{
 		MaxSnapshotBytes: publicationInsufficientBudget,
 	}, securitySamplingMillis)
 	rows := publicationRows(true, 0)
@@ -390,7 +390,7 @@ func publicationSessionForSlowReader(
 func TestRuntimePublicationPressureExpiresOnlyOldestCursorNeededForAdmission(t *testing.T) {
 	t.Parallel()
 	probe := newSecurityProbe("bulk.resources")
-	fast := startPublicationSession(t, probe, brokerruntime.Options{
+	fast := startPublicationSession(t, probe, &brokerruntime.Options{
 		MaxSnapshotBytes: publicationSelectiveBudget,
 	}, securitySamplingMillis)
 	oldestRelease, aheadRelease := make(chan struct{}), make(chan struct{})

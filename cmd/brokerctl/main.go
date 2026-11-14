@@ -51,9 +51,12 @@ func execute(ctx context.Context, invocation *invocation, out io.Writer) error {
 
 	var operationErr error
 	operation := invocation.request.GetOperation()
-	if operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY {
+	switch {
+	case invocation.filesystem != nil:
+		operationErr = consumeFilesystem(ctx, connection, invocation, out)
+	case operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY:
 		operationErr = consumeSubscription(ctx, connection, invocation, out)
-	} else {
+	default:
 		operationErr = consumePages(ctx, connection, invocation, out)
 	}
 	closeErr := connection.Close()
@@ -67,7 +70,9 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 	if options.host != "" {
 		return remote(ctx, options)
 	}
-	connection, err := client.Local(ctx, options.broker)
+	connection, err := client.Local(ctx, options.broker, client.LocalOptions{
+		FilesystemRoots: options.filesystemRoots,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("start local broker: %w", err)
 	}

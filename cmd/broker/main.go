@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	brokerruntime "github.com/omniviewdev/systems-broker/internal/runtime"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
 const (
@@ -34,6 +35,7 @@ type brokerOptions struct {
 	allowProcessControl bool
 	tracingEnabled      bool
 	lifetime            time.Duration
+	filesystemRoots     []filesystem.RootGrant
 }
 
 type stdio struct{}
@@ -85,6 +87,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	flags.BoolVar(&options.tracingEnabled, "enable-tracing", false,
 		"Explicitly activate optional native tracing; never elevate privileges")
 	flags.DurationVar(&options.lifetime, "max-lifetime", defaultSessionLifetime, "Maximum session lifetime")
+	filesystemPolicy := flags.String(
+		"filesystem-policy",
+		"",
+		"Explicit bounded encoded read-only filesystem root policy (disabled by default)",
+	)
 	if err := flags.Parse(args); err != nil {
 		return brokerOptions{}, fmt.Errorf("parse broker flags: %w", err)
 	}
@@ -97,12 +104,18 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	if options.lifetime <= 0 || options.lifetime > maxSessionLifetime {
 		return brokerOptions{}, fmt.Errorf("max-lifetime must be positive and at most %s", maxSessionLifetime)
 	}
+	roots, err := filesystem.DecodePolicy(*filesystemPolicy)
+	if err != nil {
+		return brokerOptions{}, fmt.Errorf("parse filesystem root policy: %w", err)
+	}
+	options.filesystemRoots = roots
 	return options, nil
 }
 
 func serve(ctx context.Context, options brokerOptions) error {
-	engine, err := brokerruntime.New(ctx, brokerruntime.Options{
+	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl: options.allowProcessControl,
+		FilesystemRoots:     options.filesystemRoots,
 	}, nativeProbes(options.tracingEnabled)...)
 	if err != nil {
 		return fmt.Errorf("initialize native runtime: %w", err)

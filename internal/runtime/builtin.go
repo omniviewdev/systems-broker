@@ -63,6 +63,10 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 		Id:    processControlID,
 		Value: &v1.Record_Capability{Capability: processControlCapability(p.runtime.opts.AllowProcessControl)},
 	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    filesystemProbeID,
+		Value: &v1.Record_Capability{Capability: p.runtime.filesystem.Capability()},
+	})
 
 	return out, nil
 }

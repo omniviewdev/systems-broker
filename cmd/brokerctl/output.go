@@ -12,6 +12,7 @@ import (
 	"text/tabwriter"
 
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
@@ -264,4 +265,109 @@ func printJSONRecord(w io.Writer, record *v1.Record) error {
 	}
 	_, err = fmt.Fprintf(w, "%s\n", data)
 	return err
+}
+
+func printFilesystemRoots(w io.Writer, roots *v1.FilesystemRootsResult, jsonOutput bool) error {
+	if roots == nil {
+		return errors.New("cannot print nil filesystem roots")
+	}
+	if jsonOutput {
+		return printFilesystemJSON(w, roots)
+	}
+	limits := fmt.Appendf(nil, "ROOTS=%d max_page_entries=%d max_read_bytes=%d max_cursors=%d cursor_idle_ms=%d\n",
+		len(roots.GetRoots()), roots.GetMaxPageEntries(), roots.GetMaxReadBytes(),
+		roots.GetMaxCursors(), roots.GetCursorIdleMs())
+	if err := writeFilesystemOutput(w, limits); err != nil {
+		return err
+	}
+	for _, root := range roots.GetRoots() {
+		line := fmt.Appendf(nil, "%s\t%s\tread_allowed=%t\tread_supported=%t\tsource=%s\treason=%s\n",
+			strconv.QuoteToASCII(root.GetReference().GetId()), root.GetNameEncoding(),
+			root.GetContentReadAllowed(), root.GetContentReadSupported(),
+			strconv.QuoteToASCII(root.GetSource()), strconv.QuoteToASCII(root.GetContentReadReason()))
+		if err := writeFilesystemOutput(w, line); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func printFilesystemStat(w io.Writer, entry *v1.FilesystemEntry, jsonOutput bool) error {
+	if entry == nil {
+		return errors.New("cannot print a nil filesystem entry")
+	}
+	if jsonOutput {
+		return printFilesystemJSON(w, entry)
+	}
+	return printFilesystemEntry(w, entry)
+}
+
+func printFilesystemListPage(w io.Writer, page *v1.FilesystemListResult, jsonOutput bool) error {
+	if jsonOutput {
+		return printFilesystemJSON(w, page)
+	}
+	for _, entry := range page.GetEntries() {
+		if err := printFilesystemEntry(w, entry); err != nil {
+			return err
+		}
+	}
+	if page.GetEndOfDirectory() {
+		return writeFilesystemOutput(w, []byte("END_OF_DIRECTORY (native EOF; not a snapshot)\n"))
+	}
+	return nil
+}
+
+func printFilesystemEntry(w io.Writer, entry *v1.FilesystemEntry) error {
+	if entry == nil {
+		return errors.New("cannot print a nil filesystem entry")
+	}
+	line := fmt.Appendf(nil, "%s\t%s\taccessible_name=%t\tmetadata_status=%s",
+		entry.GetType(), strconv.QuoteToASCII(entry.GetDisplayName()),
+		entry.GetAccessibleName(), entry.GetMetadataStatus())
+	if entry.GetMetadata() != nil {
+		metadata, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(entry.GetMetadata())
+		if err != nil {
+			return fmt.Errorf("encode filesystem metadata: %w", err)
+		}
+		line = append(line, '\t')
+		line = append(line, metadata...)
+	}
+	line = append(line, '\n')
+	return writeFilesystemOutput(w, line)
+}
+
+func printFilesystemRead(w io.Writer, result *v1.FilesystemReadResult, jsonOutput, raw bool) error {
+	if result == nil {
+		return errors.New("cannot print a nil filesystem read")
+	}
+	if jsonOutput {
+		return printFilesystemJSON(w, result)
+	}
+	if raw {
+		return writeFilesystemOutput(w, result.GetData())
+	}
+	line := fmt.Appendf(nil, "offset=%d requested_length=%d bytes=%d eof=%t source_changed=%t\n%s\n",
+		result.GetOffset(), result.GetRequestedLength(), len(result.GetData()),
+		result.GetEof(), result.GetSourceChanged(), strconv.QuoteToASCII(string(result.GetData())))
+	return writeFilesystemOutput(w, line)
+}
+
+func printFilesystemJSON(w io.Writer, message proto.Message) error {
+	data, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(message)
+	if err != nil {
+		return fmt.Errorf("encode filesystem JSON: %w", err)
+	}
+	data = append(data, '\n')
+	return writeFilesystemOutput(w, data)
+}
+
+func writeFilesystemOutput(w io.Writer, data []byte) error {
+	written, err := w.Write(data)
+	if err == nil && written != len(data) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return fmt.Errorf("write filesystem output: %w", err)
+	}
+	return nil
 }

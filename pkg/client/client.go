@@ -15,6 +15,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
 // Options controls wire resource limits and heartbeat policy.
@@ -59,12 +60,26 @@ func Remote(ctx context.Context, options *bootstrap.Options) (*Client, error) {
 	return Dial(ctx, stream, Options{})
 }
 
+// LocalOptions supplies immutable launch authority for a local broker.
+// FilesystemRoots never defaults to the working directory or the user's home.
+type LocalOptions struct {
+	FilesystemRoots []filesystem.RootGrant
+}
+
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
-func Local(ctx context.Context, path string) (*Client, error) {
+func Local(ctx context.Context, path string, options LocalOptions) (*Client, error) {
+	policy, err := filesystem.EncodePolicy(options.FilesystemRoots)
+	if err != nil {
+		return nil, err
+	}
 	if path == "" {
 		path = "broker"
 	}
-	stream, err := startProcess(ctx, path, "--stdio")
+	args := []string{"--stdio"}
+	if policy != "" {
+		args = append(args, "--filesystem-policy", policy)
+	}
+	stream, err := startProcess(ctx, path, args...)
 	if err != nil {
 		return nil, err
 	}

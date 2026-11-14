@@ -96,15 +96,19 @@ func (p *runtimeTestProbe) Collect(ctx context.Context, q *v1.Request) (*v1.Batc
 	}
 }
 
-func runtimeTestNew(t *testing.T, options Options, probes ...extension.Probe) *Runtime {
+func runtimeTestNew(t *testing.T, options *Options, probes ...extension.Probe) *Runtime {
 	t.Helper()
-	if options.MinInterval == 0 {
-		options.MinInterval = runtimeTestMinInterval
+	var owned Options
+	if options != nil {
+		owned = *options
 	}
-	if options.CollectionTimeout == 0 {
-		options.CollectionTimeout = runtimeTestTimeout
+	if owned.MinInterval == 0 {
+		owned.MinInterval = runtimeTestMinInterval
 	}
-	r, err := New(t.Context(), options, probes...)
+	if owned.CollectionTimeout == 0 {
+		owned.CollectionTimeout = runtimeTestTimeout
+	}
+	r, err := New(t.Context(), &owned, probes...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -287,7 +291,7 @@ func TestRuntimeSelfUsagePreservesMetricAvailability(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			probe := newRuntimeTestProbe(processesProbeID)
-			r := runtimeTestNew(t, Options{}, probe)
+			r := runtimeTestNew(t, nil, probe)
 			diagnostics := &v1.Diagnostics{}
 			done := make(chan struct{})
 			go func() {
@@ -409,7 +413,7 @@ func TestRuntimeSharesCollectionAcrossConcurrentUnaryAndWatchCallers(t *testing.
 		watchCallers = 2
 	)
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	handlers := make([]*runtimeTestHandler, 0, unaryCallers+watchCallers)
 	for i := range unaryCallers {
 		q := &v1.Request{Probe: probe.id, Operation: v1.Operation_LIST, Limit: 1, Fields: []string{"rss", "cpu"}}
@@ -456,7 +460,7 @@ func TestRuntimeSharesCollectionAcrossConcurrentUnaryAndWatchCallers(t *testing.
 func TestRuntimeFilterAndEnrichmentIsolation(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	requests := []*v1.Request{
 		{Probe: probe.id, Filter: &v1.Filter{Pid: 11}, Fields: []string{"rss", "cpu"}},
 		{Probe: probe.id, Filter: &v1.Filter{Pid: 22}, Fields: []string{"rss", "cpu"}},
@@ -494,7 +498,7 @@ func TestRuntimeFilterAndEnrichmentIsolation(t *testing.T) {
 func TestRuntimeSchedulerKeepsSubscriberIntervalsIndependent(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	fast := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 50})
 	slow := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 60000})
 	runtimeTestState(t, r, "two pending watches", func() bool {
@@ -528,7 +532,7 @@ func TestRuntimeSchedulerKeepsSubscriberIntervalsIndependent(t *testing.T) {
 func TestRuntimeDefaultWatchIntervalHonorsServerMinimum(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{MinInterval: 2 * time.Second}, probe)
+	r := runtimeTestNew(t, &Options{MinInterval: 2 * time.Second}, probe)
 	h := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
 	runtimeTestReply(runtimeTestAwait(t, probe.calls, "initial collection"), runtimeTestRecord("item", 1))
 	runtimeTestSnapshot(t, h)
@@ -551,7 +555,7 @@ func TestRuntimeDefaultWatchIntervalHonorsServerMinimum(t *testing.T) {
 func TestRuntimeCancellationKeepsSharedCollectionUntilLastCallerLeaves(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id})
 	second := runtimeTestStart(t, r, &v1.Request{Probe: probe.id})
 	runtimeTestState(t, r, "two references to blocked collection", func() bool {
@@ -585,7 +589,7 @@ func TestRuntimeCancellationKeepsSharedCollectionUntilLastCallerLeaves(t *testin
 func TestRuntimeLastWatchCancellationStopsInFlightNativeCollection(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	h := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 50})
 	runtimeTestReply(runtimeTestAwait(t, probe.calls, "first collection"), runtimeTestRecord("item", 1))
 	runtimeTestSnapshot(t, h)
@@ -644,7 +648,7 @@ func runtimeTestHasFailedSubscriberLocked(r *Runtime) bool {
 func TestRuntimeSlowSubscriberRequiresResyncWithoutBlockingIndependentSubscriber(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	blocked := make(chan struct{}, 1)
 	release := make(chan struct{})
 	var releaseOnce sync.Once
@@ -765,7 +769,7 @@ func runtimeTestAwaitReplay(t *testing.T, probe *runtimeTestProbe, resumed *runt
 func TestRuntimeSourceJournalAndResumeKeepSequenceContinuity(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	watch := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 50})
 	runtimeTestReply(
 		runtimeTestAwait(t, probe.calls, "initial collection"),
@@ -843,7 +847,7 @@ func TestRuntimeSourceJournalAndResumeKeepSequenceContinuity(t *testing.T) {
 func TestRuntimePartialCoverageRetainsUnseenRecordsUntilCompleteCollection(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	watch := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 50})
 	runtimeTestReply(
 		runtimeTestAwait(t, probe.calls, "complete initial collection"),
@@ -911,7 +915,7 @@ func runtimeTestEnumerationMetadata(t *testing.T, batch *v1.Batch, complete *boo
 func runtimeTestEnumerationCase(t *testing.T, enumerationComplete *bool, wantDelete bool) {
 	t.Helper()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	watch := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 50})
 	runtimeTestReply(
 		runtimeTestAwait(t, probe.calls, "initial enumeration"),
@@ -991,7 +995,7 @@ func runtimeTestCapabilities(t *testing.T, r *Runtime) map[string]*v1.Capability
 func TestRuntimeCapabilitiesDegradeOnCollectionFailureAndRecover(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	failed := runtimeTestStart(t, r, &v1.Request{Probe: probe.id})
 	call := runtimeTestAwait(t, probe.calls, "failing native collection")
 	call.reply <- runtimeTestResult{err: extension.Status(v1.Code_PERMISSION_DENIED, "native detail must not enter inventory")}
@@ -1019,7 +1023,7 @@ func TestRuntimeCapabilitiesDegradeOnCollectionFailureAndRecover(t *testing.T) {
 func TestRuntimeRejectsInstanceMismatchBeforeStartingCollection(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	for _, q := range []*v1.Request{
 		{Probe: probe.id, Operation: v1.Operation_WATCH, AfterSequence: 1, InstanceId: "previous-instance"},
 		{Probe: probe.id, Operation: v1.Operation_HISTORY, InstanceId: "previous-instance"},
@@ -1042,7 +1046,7 @@ func TestRuntimeRejectsInstanceMismatchBeforeStartingCollection(t *testing.T) {
 func TestRuntimeIdleUnaryReadRefreshesStaleSnapshot(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id})
 	runtimeTestReply(runtimeTestAwait(t, probe.calls, "first unary collection"), runtimeTestRecord("item", 1))
 	runtimeTestUnary(t, first)
@@ -1232,7 +1236,7 @@ func TestRuntimeSnapshotChunksAndDefaultPagesHaveRecordLimits(t *testing.T) {
 func TestRuntimeRejectsOversizedAndTooFrequentRequests(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe("processes")
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	tests := []struct {
 		name   string
 		change func(*v1.Request)
@@ -1266,7 +1270,7 @@ func TestRuntimeCollectorAndSubscriptionLimits(t *testing.T) {
 	t.Run("collector groups", func(t *testing.T) {
 		t.Parallel()
 		probe := newRuntimeTestProbe("processes")
-		r := runtimeTestNew(t, Options{MaxGroups: 1}, probe)
+		r := runtimeTestNew(t, &Options{MaxGroups: 1}, probe)
 		first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Filter: &v1.Filter{Pid: 1}})
 		call := runtimeTestAwait(t, probe.calls, "first bounded collector")
 		second := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Filter: &v1.Filter{Pid: 2}})
@@ -1282,7 +1286,7 @@ func TestRuntimeCollectorAndSubscriptionLimits(t *testing.T) {
 	t.Run("subscriptions", func(t *testing.T) {
 		t.Parallel()
 		probe := newRuntimeTestProbe("processes")
-		r := runtimeTestNew(t, Options{MaxSubscriptions: 1}, probe)
+		r := runtimeTestNew(t, &Options{MaxSubscriptions: 1}, probe)
 		first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: 60000})
 		runtimeTestReply(
 			runtimeTestAwait(t, probe.calls, "first subscription collection"),
@@ -1307,7 +1311,7 @@ func TestRuntimeCollectorAndSubscriptionLimits(t *testing.T) {
 	t.Run("snapshot bytes", func(t *testing.T) {
 		t.Parallel()
 		probe := newRuntimeTestProbe("processes")
-		r := runtimeTestNew(t, Options{MaxSnapshotBytes: 1024}, probe)
+		r := runtimeTestNew(t, &Options{MaxSnapshotBytes: 1024}, probe)
 		h := runtimeTestStart(t, r, &v1.Request{Probe: probe.id})
 		record := runtimeTestRecord("large", 1)
 		record.GetProcess().Name = strings.Repeat("x", 2048)
@@ -1352,7 +1356,7 @@ func TestRuntimeActionPolicyDeniesByDefaultAndCannotBeClientGranted(t *testing.T
 					return runtimeTestBatch(), nil
 				},
 			}
-			r := runtimeTestNew(t, Options{AllowProcessControl: test.allow}, probe)
+			r := runtimeTestNew(t, &Options{AllowProcessControl: test.allow}, probe)
 			h := runtimeTestStart(t, r, runtimeTestActionRequest(test.id))
 			runtimeTestCode(t, runtimeTestAwait(t, h.done, "server policy denial"), v1.Code_POLICY_DENIED)
 			if probe.executions.Load() != 0 {
@@ -1374,7 +1378,7 @@ func TestRuntimeActionConcurrencyLimitReleasesCancelledSlots(t *testing.T) {
 			return nil, ctx.Err()
 		},
 	}
-	r := runtimeTestNew(t, Options{AllowProcessControl: true}, probe)
+	r := runtimeTestNew(t, &Options{AllowProcessControl: true}, probe)
 	handlers := make([]*runtimeTestHandler, 0, maxConcurrentActions)
 	for range maxConcurrentActions {
 		handlers = append(handlers, runtimeTestStart(t, r, runtimeTestActionRequest(probe.id)))
@@ -1424,7 +1428,7 @@ func TestRuntimeActionsRequireIdentityAndHonorBothDeadlineLimits(t *testing.T) {
 					return nil, ctx.Err()
 				},
 			}
-			r := runtimeTestNew(t, Options{AllowProcessControl: true, CollectionTimeout: test.server}, probe)
+			r := runtimeTestNew(t, &Options{AllowProcessControl: true, CollectionTimeout: test.server}, probe)
 			invalid := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_EXECUTE})
 			runtimeTestCode(t, runtimeTestAwait(t, invalid.done, "missing action identity"), v1.Code_INVALID_ARGUMENT)
 			q := runtimeTestActionRequest(probe.id)
@@ -1518,7 +1522,7 @@ func runtimeTestEmitEvent(t *testing.T, run *runtimeTestEventRun, version uint64
 func TestRuntimeNativeEventProbeSharesRunAndCancelsOnlyLastSubscription(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestEventProbe()
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
 	run := runtimeTestAwait(t, probe.runs, "first native event run")
 	second := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
@@ -1593,7 +1597,7 @@ func TestRuntimeNativeRejoinDuringCancelledRunTeardownStartsFreshRun(t *testing.
 	probe := newRuntimeTestEventProbe()
 	release := make(chan struct{})
 	probe.holdExit = release
-	r := runtimeTestNew(t, Options{}, probe)
+	r := runtimeTestNew(t, nil, probe)
 	var releaseOnce sync.Once
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	first := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
@@ -1622,7 +1626,7 @@ func TestRuntimeNativeRejoinDuringCancelledRunTeardownStartsFreshRun(t *testing.
 func TestRuntimeNativeHistoryExpiryRequiresExplicitResync(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestEventProbe()
-	r := runtimeTestNew(t, Options{History: history.Limits{MaxRecords: 2}}, probe)
+	r := runtimeTestNew(t, &Options{History: history.Limits{MaxRecords: 2}}, probe)
 	watch := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
 	run := runtimeTestAwait(t, probe.runs, "bounded native source")
 	for sequence := uint64(1); sequence <= 4; sequence++ {
@@ -1658,7 +1662,7 @@ func TestRuntimeNativeFrameBoundIncludesBrokerInstance(t *testing.T) {
 	t.Parallel()
 	const budget = 512 << 10
 	probe := newRuntimeTestEventProbe()
-	r := runtimeTestNew(t, Options{History: history.Limits{MaxBytes: 1 << 20}}, probe)
+	r := runtimeTestNew(t, &Options{History: history.Limits{MaxBytes: 1 << 20}}, probe)
 	watch := runtimeTestStart(t, r, &v1.Request{Probe: probe.id, Operation: v1.Operation_WATCH})
 	run := runtimeTestAwait(t, probe.runs, "native frame boundary source")
 	batch := runtimeTestBatch(runtimeTestSizedRecord("event", budget-32))

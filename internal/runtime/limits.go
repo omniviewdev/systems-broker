@@ -19,6 +19,7 @@ const (
 	diagnosticsProbeID  = "diagnostics"
 	processesProbeID    = "processes"
 	processControlID    = "process.control"
+	filesystemProbeID   = "filesystem"
 	pollingSource       = "polling"
 	eventSourceMode     = "event"
 )
@@ -128,8 +129,18 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_HISTORY {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_FILESYSTEM {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
+		if q.GetProbe() != filesystemProbeID || q.GetFilesystem() == nil ||
+			q.GetId() != "" || q.GetLimit() != 0 || q.GetCursor() != "" ||
+			q.GetIntervalMs() != 0 || len(q.GetFields()) != 0 ||
+			q.GetFilter() != nil || q.GetAction() != nil || resumeRequest(q) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem request contains incompatible selectors")
+		}
+	} else if q.GetFilesystem() != nil {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem payload requires filesystem operation")
 	}
 	for _, field := range q.GetFields() {
 		if !validText(field, maxEnrichmentBytes) {
