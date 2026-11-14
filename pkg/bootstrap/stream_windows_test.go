@@ -310,7 +310,10 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 		prefix:      prefix,
 		diagnostics: newBoundedBuffer(4096),
 	}
-	process.command.SysProcAttr = &syscall.SysProcAttr{CmdLine: command}
+	process.command.SysProcAttr = &syscall.SysProcAttr{
+		CmdLine:       command,
+		CreationFlags: windows.CREATE_NO_WINDOW,
+	}
 	process.command.Stdin = childInput
 	process.command.Stdout = childOutput
 	process.command.Stderr = childError

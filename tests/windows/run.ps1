@@ -794,6 +794,38 @@ function Get-OwnedProfileLocks([string]$Path) {
     }
 }
 
+function Wait-OwnedProfileUnload([object]$Profile, [Collections.IDictionary]$Details) {
+    if (-not [string]::Equals($Profile.LocalPath, $script:State.ProfilePath, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Owned profile path changed; refusing cleanup of another profile'
+    }
+    if (-not $Profile.Loaded) { return $Profile }
+    # Process termination does not join the User Profile Service's hive unload.
+    # Observe that prerequisite before deleting the profile, without retrying deletion
+    # or force-unloading registry keys owned by the operating system.
+    $source = 'systems-broker-profile-unload-' + [Guid]::NewGuid().ToString('N')
+    $sid = [Security.Principal.SecurityIdentifier]::new($Profile.SID).Value
+    $query = "SELECT * FROM __InstanceModificationEvent WITHIN 1 WHERE TargetInstance ISA 'Win32_UserProfile' AND TargetInstance.SID='$sid' AND TargetInstance.Loaded=FALSE"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Register-CimIndicationEvent -Query $query -SourceIdentifier $source | Out-Null
+    try {
+        # Recheck after registration so an unload cannot race the subscription.
+        $current = Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$sid'"
+        $Details.unload_signal = 'already-unloaded'
+        if ($current -and $current.Loaded) {
+            $event = Wait-Event -SourceIdentifier $source -Timeout 90
+            $Details.unload_signal = if ($event) { 'received' } else { 'timed-out' }
+        }
+        $current = Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$sid'"
+        $Details.unload_wait_ms = $clock.ElapsedMilliseconds
+        $Details.loaded_after_wait = [bool]($current -and $current.Loaded)
+        if ($Details.loaded_after_wait) { throw 'Owned Windows profile remained loaded after its bounded unload wait' }
+        return $current
+    } finally {
+        Unregister-Event -SourceIdentifier $source -ErrorAction SilentlyContinue
+        Get-Event -SourceIdentifier $source -ErrorAction SilentlyContinue | Remove-Event
+    }
+}
+
 function Remove-LiveEnvironment {
     if (-not (Test-Path -LiteralPath $StatePath)) { return }
     $script:State = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
@@ -854,6 +886,8 @@ function Remove-LiveEnvironment {
                     }
                     $profileStage.profiles += $details
                     try {
+                        $profile = Wait-OwnedProfileUnload $profile $details
+                        if (-not $profile) { continue }
                         Remove-CimInstance -InputObject $profile
                     } catch {
                         $details.error = $_.Exception.Message
@@ -873,6 +907,7 @@ function Remove-LiveEnvironment {
         $accountStage = [ordered]@{ stage = 'account'; status = 'started'; path = $script:State.UserName; sid = $script:State.UserSID }
         $stages.Add($accountStage)
         try {
+            if ($profileStage.status -ne 'passed') { throw 'Retaining owned account until its profile unload and deletion succeed' }
             $user = Get-LocalUser -Name $script:State.UserName -ErrorAction SilentlyContinue
             if ($user) {
                 if ($user.Description -ne $script:State.AccountDescription -or ($script:State.UserSID -and $user.SID.Value -ne $script:State.UserSID)) {
