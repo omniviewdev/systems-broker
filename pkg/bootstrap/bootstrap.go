@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
 const (
@@ -82,6 +84,9 @@ type Options struct {
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
 	Cache              CacheOptions
+	// FilesystemRoots are explicit native directories granted to the launched
+	// broker. Deployment/cache paths never imply filesystem browsing authority.
+	FilesystemRoots []filesystem.RootGrant
 	// DialContext supports caller-owned routing, such as a proxy dialer.
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
@@ -100,6 +105,7 @@ type normalizedOptions struct {
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
 	Cache              CacheOptions
+	FilesystemPolicy   string
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -479,6 +485,10 @@ func normalize(options *Options) (*normalizedOptions, error) {
 	if err := validateConnectionOptions(options); err != nil {
 		return nil, err
 	}
+	filesystemPolicy, err := filesystem.EncodePolicy(options.FilesystemRoots)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid filesystem authority: %w", err)
+	}
 	manifest, err := snapshotManifest(options)
 	if err != nil {
 		return nil, err
@@ -490,6 +500,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache, DialContext: options.DialContext,
+		FilesystemPolicy: filesystemPolicy,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

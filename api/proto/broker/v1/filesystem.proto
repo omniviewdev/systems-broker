@@ -1,0 +1,262 @@
+syntax = "proto3";
+
+// Package broker.v1 defines bounded native systems operations.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// FilesystemNameEncoding preserves native names without Unicode normalization.
+enum FilesystemNameEncoding {
+  // FILESYSTEM_NAME_ENCODING_UNSPECIFIED is never a valid lookup encoding.
+  FILESYSTEM_NAME_ENCODING_UNSPECIFIED = 0;
+  // FILESYSTEM_NAME_ENCODING_POSIX_BYTES carries exact POSIX filename bytes.
+  FILESYSTEM_NAME_ENCODING_POSIX_BYTES = 1;
+  // FILESYSTEM_NAME_ENCODING_WINDOWS_UTF16LE carries little-endian UTF-16 code units.
+  FILESYSTEM_NAME_ENCODING_WINDOWS_UTF16LE = 2;
+}
+
+// FilesystemEntryType classifies a name without implying permission to open it.
+enum FilesystemEntryType {
+  // FILESYSTEM_ENTRY_TYPE_UNSPECIFIED means the native type is not known.
+  FILESYSTEM_ENTRY_TYPE_UNSPECIFIED = 0;
+  // FILESYSTEM_ENTRY_TYPE_REGULAR_FILE identifies an ordinary file.
+  FILESYSTEM_ENTRY_TYPE_REGULAR_FILE = 1;
+  // FILESYSTEM_ENTRY_TYPE_DIRECTORY identifies a directory.
+  FILESYSTEM_ENTRY_TYPE_DIRECTORY = 2;
+  // FILESYSTEM_ENTRY_TYPE_SYMLINK identifies a symbolic link, not its target.
+  FILESYSTEM_ENTRY_TYPE_SYMLINK = 3;
+  // FILESYSTEM_ENTRY_TYPE_OTHER identifies a pipe, socket, device, or other object.
+  FILESYSTEM_ENTRY_TYPE_OTHER = 4;
+  // FILESYSTEM_ENTRY_TYPE_REPARSE_POINT identifies an unsupported Windows reparse object.
+  FILESYSTEM_ENTRY_TYPE_REPARSE_POINT = 5;
+}
+
+// FilesystemMetadataStatus distinguishes omitted detail from failed inspection.
+enum FilesystemMetadataStatus {
+  // FILESYSTEM_METADATA_STATUS_UNSPECIFIED means metadata was not requested.
+  FILESYSTEM_METADATA_STATUS_UNSPECIFIED = 0;
+  // FILESYSTEM_METADATA_STATUS_AVAILABLE means requested native metadata is present.
+  FILESYSTEM_METADATA_STATUS_AVAILABLE = 1;
+  // FILESYSTEM_METADATA_STATUS_PERMISSION_DENIED means native permissions denied inspection.
+  FILESYSTEM_METADATA_STATUS_PERMISSION_DENIED = 2;
+  // FILESYSTEM_METADATA_STATUS_GONE means the observed name disappeared before inspection.
+  FILESYSTEM_METADATA_STATUS_GONE = 3;
+  // FILESYSTEM_METADATA_STATUS_UNSUPPORTED means the requested detail is unavailable.
+  FILESYSTEM_METADATA_STATUS_UNSUPPORTED = 4;
+  // FILESYSTEM_METADATA_STATUS_FAILED means another native inspection error occurred.
+  FILESYSTEM_METADATA_STATUS_FAILED = 5;
+}
+
+// FilesystemRootRef binds an explicitly granted root to one broker-session lifetime.
+message FilesystemRootRef {
+  // id selects an operator-configured root, never an absolute native pathname.
+  string id = 1;
+  // generation changes when the root is opened in a new session.
+  string generation = 2;
+}
+
+// FilesystemPath is a bounded sequence of exact root-relative native names.
+message FilesystemPath {
+  // encoding must match the selected root's advertised encoding.
+  FilesystemNameEncoding encoding = 1;
+  // components excludes separators, empty names, dot, dotdot, and NUL; empty means root.
+  repeated bytes components = 2;
+}
+
+// FilesystemTarget identifies one root-relative name under an existing grant.
+message FilesystemTarget {
+  // root must match a currently granted root and its session generation.
+  FilesystemRootRef root = 1;
+  // path never creates or broadens root authority.
+  FilesystemPath path = 2;
+}
+
+// FilesystemRoot describes discoverable authority without revealing its native path.
+message FilesystemRoot {
+  // reference identifies this held root for subsequent operations.
+  FilesystemRootRef reference = 1;
+  // name_encoding specifies the lossless native path representation.
+  FilesystemNameEncoding name_encoding = 2;
+  // content_read_allowed reports the separate operator content-read grant.
+  bool content_read_allowed = 3;
+  // content_read_supported reports current native backend support, not policy permission.
+  bool content_read_supported = 4;
+  // content_read_reason explains a native restriction without exposing native paths.
+  string content_read_reason = 5;
+  // source identifies the native backend.
+  string source = 6;
+}
+
+// FilesystemTimestamp preserves source times outside the signed UnixNano range.
+message FilesystemTimestamp {
+  // seconds is signed seconds since the Unix epoch.
+  int64 seconds = 1;
+  // nanos is the nonnegative fractional part, less than one billion.
+  uint32 nanos = 2;
+}
+
+// FilesystemMetadata contains native observations, not an immutable file snapshot.
+message FilesystemMetadata {
+  // size is observed logical length when meaningful for the native object.
+  optional uint64 size = 1;
+  // unix_mode contains POSIX permission and special bits, not Windows ACLs.
+  optional uint32 unix_mode = 2;
+  // uid is the native POSIX owner ID when available.
+  optional uint32 uid = 3;
+  // gid is the native POSIX group ID when available.
+  optional uint32 gid = 4;
+  // links is the observed native hard-link count when available.
+  optional uint64 links = 5;
+  // modified is native modification time, absent when unavailable.
+  FilesystemTimestamp modified = 6;
+  // changed is native status-change time, not creation time.
+  FilesystemTimestamp changed = 7;
+  // created is native birth time, absent when unavailable.
+  FilesystemTimestamp created = 8;
+  // identity is opaque native object evidence; IDs can be reused and are not authority.
+  bytes identity = 9;
+  // revision is opaque metadata-only change evidence, not a content hash or atomic precondition.
+  bytes revision = 10;
+}
+
+// FilesystemEntry describes one exact directory name, independently of its target.
+message FilesystemEntry {
+  // name contains one native name in the enclosing root's encoding; root stat uses empty.
+  bytes name = 1;
+  // display_name is escaped valid UTF-8 for presentation, never lookup input.
+  string display_name = 2;
+  // type describes the name itself; symbolic links are never followed in this contract.
+  FilesystemEntryType type = 3;
+  // metadata contains only requested, successfully observed native fields.
+  FilesystemMetadata metadata = 4;
+  // metadata_status distinguishes omitted detail, disappearance, and inspection failure.
+  FilesystemMetadataStatus metadata_status = 5;
+  // accessible_name is false when native enumeration returns a name prohibited by lookup policy.
+  bool accessible_name = 6;
+}
+
+// FilesystemRootsRequest discovers only roots granted to this broker session.
+message FilesystemRootsRequest {}
+
+// FilesystemStatRequest inspects a name without following symbolic links or reparse points.
+message FilesystemStatRequest {
+  // target selects the authorized root and exact relative name.
+  FilesystemTarget target = 1;
+}
+
+// FilesystemListRequest advances one bounded native-order directory iterator.
+message FilesystemListRequest {
+  // target selects the directory; continuation must retain the same target.
+  FilesystemTarget target = 1;
+  // limit bounds entries per page; zero selects the documented default.
+  uint32 limit = 2;
+  // cursor continues the exact session/root/query; empty starts a new iterator.
+  string cursor = 3;
+  // include_metadata explicitly requests per-entry native inspection work.
+  bool include_metadata = 4;
+}
+
+// FilesystemReadRequest requests one bounded range of an authorized regular file.
+message FilesystemReadRequest {
+  // target selects the authorized name; content permission is checked independently.
+  FilesystemTarget target = 1;
+  // offset is checked against the native signed offset range before opening or allocating.
+  uint64 offset = 2;
+  // length must be positive and fit the advertised range and negotiated response bounds.
+  uint32 length = 3;
+  // expected_revision optionally rejects changed metadata before reading; it is not snapshot isolation.
+  bytes expected_revision = 4;
+}
+
+// FilesystemCloseRequest releases a live directory cursor before idle expiry.
+message FilesystemCloseRequest {
+  // root must match the cursor's granted root and generation.
+  FilesystemRootRef root = 1;
+  // cursor identifies the current continuation, not an arbitrary native handle.
+  string cursor = 2;
+}
+
+// FilesystemRequest contains exactly one independently validated read-only operation.
+message FilesystemRequest {
+  // operation selects the typed filesystem operation; missing or unknown alternatives fail closed.
+  oneof operation {
+    // roots discovers the current explicit grants.
+    FilesystemRootsRequest roots = 1;
+    // stat inspects one exact authorized name.
+    FilesystemStatRequest stat = 2;
+    // list returns one bounded native-order directory page.
+    FilesystemListRequest list = 3;
+    // read returns one bounded regular-file range.
+    FilesystemReadRequest read = 4;
+    // close releases one current directory continuation.
+    FilesystemCloseRequest close = 5;
+  }
+}
+
+// FilesystemRootsResult reports root grants and enforced session limits.
+message FilesystemRootsResult {
+  // roots contains no implicit home, drive, current-directory, or filesystem-root grant.
+  repeated FilesystemRoot roots = 1;
+  // max_page_entries is the hard per-page entry-count limit.
+  uint32 max_page_entries = 2;
+  // max_read_bytes is the hard per-range content limit before connection-specific bounds.
+  uint32 max_read_bytes = 3;
+  // max_cursors bounds retained native directory iterators for the session.
+  uint32 max_cursors = 4;
+  // cursor_idle_ms bounds inactivity before a directory continuation expires.
+  uint32 cursor_idle_ms = 5;
+}
+
+// FilesystemStatResult reports native name metadata, not symlink target metadata.
+message FilesystemStatResult {
+  // entry describes the selected name itself.
+  FilesystemEntry entry = 1;
+}
+
+// FilesystemListResult is a live native-order page, never an atomic directory snapshot.
+message FilesystemListResult {
+  // entries preserves native enumeration order and lossless names without global sorting.
+  repeated FilesystemEntry entries = 1;
+  // next_cursor is empty only when no continuation remains.
+  string next_cursor = 2;
+  // end_of_directory means the native iterator reached EOF, not simultaneous membership completeness.
+  bool end_of_directory = 3;
+}
+
+// FilesystemReadResult carries bytes observed through one verified held regular-file handle.
+message FilesystemReadResult {
+  // offset is the actual requested starting offset.
+  uint64 offset = 1;
+  // data is uninterpreted binary content and is never retained in telemetry history.
+  bytes data = 2;
+  // requested_length is the validated requested byte count.
+  uint32 requested_length = 3;
+  // eof means the native read observed end of file; a full-sized read alone does not establish EOF.
+  bool eof = 4;
+  // before contains native metadata observed before the read.
+  FilesystemMetadata before = 5;
+  // after contains native metadata observed after the read.
+  FilesystemMetadata after = 6;
+  // source_changed reports detected metadata changes; false does not prove immutable content.
+  bool source_changed = 7;
+}
+
+// FilesystemCloseResult acknowledges release of the selected live continuation.
+message FilesystemCloseResult {}
+
+// FilesystemResult carries exactly one typed unary result outside telemetry records.
+message FilesystemResult {
+  // result must match the request operation; an absent or different result is not success.
+  oneof result {
+    // roots reports the current explicit grants and limits.
+    FilesystemRootsResult roots = 1;
+    // stat reports one name's native metadata.
+    FilesystemStatResult stat = 2;
+    // list reports one live directory page.
+    FilesystemListResult list = 3;
+    // read reports one bounded binary range.
+    FilesystemReadResult read = 4;
+    // close confirms release of a directory cursor.
+    FilesystemCloseResult close = 5;
+  }
+}

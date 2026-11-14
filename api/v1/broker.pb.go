@@ -4,7 +4,7 @@
 // 	protoc        v6.33.0
 // source: api/proto/broker/v1/broker.proto
 
-// Package broker.v1 defines telemetry payloads for the broker's framed transport.
+// Package broker.v1 defines typed payloads for the broker's framed transport.
 
 package v1
 
@@ -146,7 +146,7 @@ func (Code) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{0}
 }
 
-// Operation selects a probe action; LIST is the intentional proto3 default.
+// Operation selects a request domain and action; LIST is the intentional proto3 default.
 // Existing labels are fixed v1 generated and JSON API names.
 type Operation int32
 
@@ -167,6 +167,8 @@ const (
 	// HISTORY reads retained batches without starting native collection.
 	// buf:lint:ignore ENUM_VALUE_PREFIX
 	Operation_HISTORY Operation = 4
+	// OPERATION_FILESYSTEM executes one typed read-only filesystem operation outside telemetry retention.
+	Operation_OPERATION_FILESYSTEM Operation = 5
 )
 
 // Enum value maps for Operation.
@@ -177,13 +179,15 @@ var (
 		2: "WATCH",
 		3: "EXECUTE",
 		4: "HISTORY",
+		5: "OPERATION_FILESYSTEM",
 	}
 	Operation_value = map[string]int32{
-		"LIST":    0,
-		"GET":     1,
-		"WATCH":   2,
-		"EXECUTE": 3,
-		"HISTORY": 4,
+		"LIST":                 0,
+		"GET":                  1,
+		"WATCH":                2,
+		"EXECUTE":              3,
+		"HISTORY":              4,
+		"OPERATION_FILESYSTEM": 5,
 	}
 )
 
@@ -701,8 +705,10 @@ type Request struct {
 	TimeoutMs uint32 `protobuf:"varint,12,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	// source_generation binds replay to one lifetime of a shared source, including eviction.
 	SourceGeneration string `protobuf:"bytes,14,opt,name=source_generation,json=sourceGeneration,proto3" json:"source_generation,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// filesystem selects a typed filesystem operation and is forbidden on telemetry requests.
+	Filesystem    *FilesystemRequest `protobuf:"bytes,15,opt,name=filesystem,proto3" json:"filesystem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Request) Reset() {
@@ -824,6 +830,13 @@ func (x *Request) GetSourceGeneration() string {
 		return x.SourceGeneration
 	}
 	return ""
+}
+
+func (x *Request) GetFilesystem() *FilesystemRequest {
+	if x != nil {
+		return x.Filesystem
+	}
+	return nil
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -3486,8 +3499,10 @@ type Batch struct {
 	SourceType string `protobuf:"bytes,12,opt,name=source_type,json=sourceType,proto3" json:"source_type,omitempty"`
 	// source_generation changes whenever the canonical source is recreated.
 	SourceGeneration string `protobuf:"bytes,13,opt,name=source_generation,json=sourceGeneration,proto3" json:"source_generation,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// filesystem carries a typed unary filesystem result; file bytes never enter records or history.
+	Filesystem    *FilesystemResult `protobuf:"bytes,14,opt,name=filesystem,proto3" json:"filesystem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Batch) Reset() {
@@ -3611,11 +3626,18 @@ func (x *Batch) GetSourceGeneration() string {
 	return ""
 }
 
+func (x *Batch) GetFilesystem() *FilesystemResult {
+	if x != nil {
+		return x.Filesystem
+	}
+	return nil
+}
+
 var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
 
 const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\n" +
-	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\"F\n" +
+	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\"F\n" +
 	"\x05Error\x12#\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x0f.broker.v1.CodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"\xb5\x01\n" +
@@ -3633,7 +3655,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x0einitial_window\x18\x03 \x01(\x04R\rinitialWindow\x12\x1f\n" +
 	"\vinstance_id\x18\x04 \x01(\tR\n" +
 	"instanceId\x12&\n" +
-	"\x0eimplementation\x18\x05 \x01(\tR\x0eimplementation\"\xb4\x03\n" +
+	"\x0eimplementation\x18\x05 \x01(\tR\x0eimplementation\"\xf2\x03\n" +
 	"\aRequest\x12\x14\n" +
 	"\x05probe\x18\x01 \x01(\tR\x05probe\x122\n" +
 	"\toperation\x18\x02 \x01(\x0e2\x14.broker.v1.OperationR\toperation\x12\x0e\n" +
@@ -3651,7 +3673,10 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x06action\x18\v \x01(\v2\x11.broker.v1.ActionR\x06action\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\f \x01(\rR\ttimeoutMs\x12+\n" +
-	"\x11source_generation\x18\x0e \x01(\tR\x10sourceGeneration\"\x98\x01\n" +
+	"\x11source_generation\x18\x0e \x01(\tR\x10sourceGeneration\x12<\n" +
+	"\n" +
+	"filesystem\x18\x0f \x01(\v2\x1c.broker.v1.FilesystemRequestR\n" +
+	"filesystem\"\x98\x01\n" +
 	"\x06Filter\x12\x10\n" +
 	"\x03pid\x18\x01 \x01(\rR\x03pid\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +
@@ -3938,7 +3963,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"capability\x12:\n" +
 	"\vdiagnostics\x18\r \x01(\v2\x16.broker.v1.DiagnosticsH\x00R\vdiagnostics\x12(\n" +
 	"\x05trace\x18\x0e \x01(\v2\x10.broker.v1.TraceH\x00R\x05traceB\a\n" +
-	"\x05value\"\x9b\x04\n" +
+	"\x05value\"\xd8\x04\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
 	"\arecords\x18\x02 \x03(\v2\x11.broker.v1.RecordR\arecords\x12\x1f\n" +
@@ -3958,7 +3983,10 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"intervalMs\x12\x1f\n" +
 	"\vsource_type\x18\f \x01(\tR\n" +
 	"sourceType\x12+\n" +
-	"\x11source_generation\x18\r \x01(\tR\x10sourceGeneration*\xad\x02\n" +
+	"\x11source_generation\x18\r \x01(\tR\x10sourceGeneration\x12;\n" +
+	"\n" +
+	"filesystem\x18\x0e \x01(\v2\x1b.broker.v1.FilesystemResultR\n" +
+	"filesystem*\xad\x02\n" +
 	"\x04Code\x12\x06\n" +
 	"\x02OK\x10\x00\x12\x14\n" +
 	"\x10INVALID_ARGUMENT\x10\x01\x12\x0f\n" +
@@ -3976,13 +4004,14 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\tTRANSPORT\x10\f\x12\f\n" +
 	"\bDATA_GAP\x10\r\x12\x13\n" +
 	"\x0fRESYNC_REQUIRED\x10\x0e\x12\x18\n" +
-	"\x14INCOMPATIBLE_VERSION\x10\x0f*C\n" +
+	"\x14INCOMPATIBLE_VERSION\x10\x0f*]\n" +
 	"\tOperation\x12\b\n" +
 	"\x04LIST\x10\x00\x12\a\n" +
 	"\x03GET\x10\x01\x12\t\n" +
 	"\x05WATCH\x10\x02\x12\v\n" +
 	"\aEXECUTE\x10\x03\x12\v\n" +
-	"\aHISTORY\x10\x04*\xbb\x01\n" +
+	"\aHISTORY\x10\x04\x12\x18\n" +
+	"\x14OPERATION_FILESYSTEM\x10\x05*\xbb\x01\n" +
 	"\x10CapabilityStatus\x12\r\n" +
 	"\tAVAILABLE\x10\x00\x12\x12\n" +
 	"\x0eUNSUPPORTED_OS\x10\x01\x12\x16\n" +
@@ -4028,72 +4057,76 @@ func file_api_proto_broker_v1_broker_proto_rawDescGZIP() []byte {
 var file_api_proto_broker_v1_broker_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
 var file_api_proto_broker_v1_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_api_proto_broker_v1_broker_proto_goTypes = []any{
-	(Code)(0),             // 0: broker.v1.Code
-	(Operation)(0),        // 1: broker.v1.Operation
-	(CapabilityStatus)(0), // 2: broker.v1.CapabilityStatus
-	(EventKind)(0),        // 3: broker.v1.EventKind
-	(SyncState)(0),        // 4: broker.v1.SyncState
-	(*Error)(nil),         // 5: broker.v1.Error
-	(*Hello)(nil),         // 6: broker.v1.Hello
-	(*Welcome)(nil),       // 7: broker.v1.Welcome
-	(*Request)(nil),       // 8: broker.v1.Request
-	(*Filter)(nil),        // 9: broker.v1.Filter
-	(*Action)(nil),        // 10: broker.v1.Action
-	(*Metadata)(nil),      // 11: broker.v1.Metadata
-	(*ProcessRef)(nil),    // 12: broker.v1.ProcessRef
-	(*Process)(nil),       // 13: broker.v1.Process
-	(*CPU)(nil),           // 14: broker.v1.CPU
-	(*Host)(nil),          // 15: broker.v1.Host
-	(*Filesystem)(nil),    // 16: broker.v1.Filesystem
-	(*Disk)(nil),          // 17: broker.v1.Disk
-	(*Interface)(nil),     // 18: broker.v1.Interface
-	(*Route)(nil),         // 19: broker.v1.Route
-	(*Neighbor)(nil),      // 20: broker.v1.Neighbor
-	(*Socket)(nil),        // 21: broker.v1.Socket
-	(*Identity)(nil),      // 22: broker.v1.Identity
-	(*Service)(nil),       // 23: broker.v1.Service
-	(*Descriptor)(nil),    // 24: broker.v1.Descriptor
-	(*Capability)(nil),    // 25: broker.v1.Capability
-	(*Diagnostics)(nil),   // 26: broker.v1.Diagnostics
-	(*Trace)(nil),         // 27: broker.v1.Trace
-	(*Record)(nil),        // 28: broker.v1.Record
-	(*Batch)(nil),         // 29: broker.v1.Batch
+	(Code)(0),                 // 0: broker.v1.Code
+	(Operation)(0),            // 1: broker.v1.Operation
+	(CapabilityStatus)(0),     // 2: broker.v1.CapabilityStatus
+	(EventKind)(0),            // 3: broker.v1.EventKind
+	(SyncState)(0),            // 4: broker.v1.SyncState
+	(*Error)(nil),             // 5: broker.v1.Error
+	(*Hello)(nil),             // 6: broker.v1.Hello
+	(*Welcome)(nil),           // 7: broker.v1.Welcome
+	(*Request)(nil),           // 8: broker.v1.Request
+	(*Filter)(nil),            // 9: broker.v1.Filter
+	(*Action)(nil),            // 10: broker.v1.Action
+	(*Metadata)(nil),          // 11: broker.v1.Metadata
+	(*ProcessRef)(nil),        // 12: broker.v1.ProcessRef
+	(*Process)(nil),           // 13: broker.v1.Process
+	(*CPU)(nil),               // 14: broker.v1.CPU
+	(*Host)(nil),              // 15: broker.v1.Host
+	(*Filesystem)(nil),        // 16: broker.v1.Filesystem
+	(*Disk)(nil),              // 17: broker.v1.Disk
+	(*Interface)(nil),         // 18: broker.v1.Interface
+	(*Route)(nil),             // 19: broker.v1.Route
+	(*Neighbor)(nil),          // 20: broker.v1.Neighbor
+	(*Socket)(nil),            // 21: broker.v1.Socket
+	(*Identity)(nil),          // 22: broker.v1.Identity
+	(*Service)(nil),           // 23: broker.v1.Service
+	(*Descriptor)(nil),        // 24: broker.v1.Descriptor
+	(*Capability)(nil),        // 25: broker.v1.Capability
+	(*Diagnostics)(nil),       // 26: broker.v1.Diagnostics
+	(*Trace)(nil),             // 27: broker.v1.Trace
+	(*Record)(nil),            // 28: broker.v1.Record
+	(*Batch)(nil),             // 29: broker.v1.Batch
+	(*FilesystemRequest)(nil), // 30: broker.v1.FilesystemRequest
+	(*FilesystemResult)(nil),  // 31: broker.v1.FilesystemResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,  // 0: broker.v1.Error.code:type_name -> broker.v1.Code
 	1,  // 1: broker.v1.Request.operation:type_name -> broker.v1.Operation
 	9,  // 2: broker.v1.Request.filter:type_name -> broker.v1.Filter
 	10, // 3: broker.v1.Request.action:type_name -> broker.v1.Action
-	12, // 4: broker.v1.Action.process:type_name -> broker.v1.ProcessRef
-	12, // 5: broker.v1.Process.ref:type_name -> broker.v1.ProcessRef
-	12, // 6: broker.v1.Process.parent:type_name -> broker.v1.ProcessRef
-	14, // 7: broker.v1.Host.cpus:type_name -> broker.v1.CPU
-	12, // 8: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
-	1,  // 9: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
-	24, // 10: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
-	2,  // 11: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
-	13, // 12: broker.v1.Record.process:type_name -> broker.v1.Process
-	15, // 13: broker.v1.Record.host:type_name -> broker.v1.Host
-	16, // 14: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
-	17, // 15: broker.v1.Record.disk:type_name -> broker.v1.Disk
-	18, // 16: broker.v1.Record.interface:type_name -> broker.v1.Interface
-	19, // 17: broker.v1.Record.route:type_name -> broker.v1.Route
-	20, // 18: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
-	21, // 19: broker.v1.Record.socket:type_name -> broker.v1.Socket
-	22, // 20: broker.v1.Record.identity:type_name -> broker.v1.Identity
-	23, // 21: broker.v1.Record.service:type_name -> broker.v1.Service
-	25, // 22: broker.v1.Record.capability:type_name -> broker.v1.Capability
-	26, // 23: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
-	27, // 24: broker.v1.Record.trace:type_name -> broker.v1.Trace
-	11, // 25: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	28, // 26: broker.v1.Batch.records:type_name -> broker.v1.Record
-	3,  // 27: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	4,  // 28: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	30, // 4: broker.v1.Request.filesystem:type_name -> broker.v1.FilesystemRequest
+	12, // 5: broker.v1.Action.process:type_name -> broker.v1.ProcessRef
+	12, // 6: broker.v1.Process.ref:type_name -> broker.v1.ProcessRef
+	12, // 7: broker.v1.Process.parent:type_name -> broker.v1.ProcessRef
+	14, // 8: broker.v1.Host.cpus:type_name -> broker.v1.CPU
+	12, // 9: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
+	1,  // 10: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
+	24, // 11: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
+	2,  // 12: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
+	13, // 13: broker.v1.Record.process:type_name -> broker.v1.Process
+	15, // 14: broker.v1.Record.host:type_name -> broker.v1.Host
+	16, // 15: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
+	17, // 16: broker.v1.Record.disk:type_name -> broker.v1.Disk
+	18, // 17: broker.v1.Record.interface:type_name -> broker.v1.Interface
+	19, // 18: broker.v1.Record.route:type_name -> broker.v1.Route
+	20, // 19: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
+	21, // 20: broker.v1.Record.socket:type_name -> broker.v1.Socket
+	22, // 21: broker.v1.Record.identity:type_name -> broker.v1.Identity
+	23, // 22: broker.v1.Record.service:type_name -> broker.v1.Service
+	25, // 23: broker.v1.Record.capability:type_name -> broker.v1.Capability
+	26, // 24: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
+	27, // 25: broker.v1.Record.trace:type_name -> broker.v1.Trace
+	11, // 26: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	28, // 27: broker.v1.Batch.records:type_name -> broker.v1.Record
+	3,  // 28: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	4,  // 29: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	31, // 30: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -4101,6 +4134,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	if File_api_proto_broker_v1_broker_proto != nil {
 		return
 	}
+	file_broker_v1_filesystem_proto_init()
 	file_api_proto_broker_v1_broker_proto_msgTypes[6].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[8].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[10].OneofWrappers = []any{}

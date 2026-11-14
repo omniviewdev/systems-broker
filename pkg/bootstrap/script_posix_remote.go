@@ -56,6 +56,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("cache_requested", o.Cache.Directory)
 	assign("cache_marker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	assign("cache_slot", strconv.Itoa(slot))
+	assign("filesystem_policy", o.FilesystemPolicy)
 	bases := `/tmp "${HOME:-}"`
 	if len(o.RemoteDirs) != 0 {
 		quoted := make([]string, len(o.RemoteDirs))
@@ -245,7 +246,11 @@ fi
 write_marker launching 0
 printf 'SB1 RUN %s\n' "$token"
 exec 3<&0
-"$artifact_path" --stdio <&3 &
+set -- --stdio
+if [ -n "$filesystem_policy" ]; then
+    set -- "$@" --filesystem-policy "$filesystem_policy"
+fi
+"$artifact_path" "$@" <&3 &
 child=$!
 exec 3<&-
 write_marker running "$child"

@@ -342,7 +342,7 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// Call executes a unary LIST, GET, or EXECUTE operation and waits for its terminal status.
+// Call executes one unary operation and waits for its terminal status.
 func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
 	if request == nil || request.GetOperation() == v1.Operation_WATCH ||
 		request.GetOperation() == v1.Operation_HISTORY {

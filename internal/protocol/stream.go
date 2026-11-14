@@ -22,7 +22,7 @@ func (c *session) open(ctx context.Context, request *v1.Request) (*Stream, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_HISTORY {
+	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM {
 		return nil, status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	request, err := requestWithDeadline(ctx, request)

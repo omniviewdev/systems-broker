@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 func (c *session) rejectRequestLocked(id uint32, err error) error {
@@ -32,7 +33,7 @@ func (c *session) handleRequest(f frame) error {
 	if decodeErr != nil {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "malformed request protobuf"))
 	}
-	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_HISTORY {
+	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "unknown operation"))
 	}
 	if len(c.streams) >= c.options.MaxStreams || c.pending+len(f.payload) > maxDataPending {
@@ -71,7 +72,12 @@ func (c *session) runHandler(s *streamState, request *v1.Request) {
 		}
 		c.finishHandler(s, err)
 	}()
-	err = c.handler(s.ctx, request, func(batch *v1.Batch) error { return c.emit(s, batch) })
+	budget := min(maxDataPending, int(c.maximum)-int(frameHeader))
+	if c.window < uint64(maxDataPending) {
+		budget = min(budget, int(c.window))
+	}
+	ctx := extension.WithResponseBudget(s.ctx, budget)
+	err = c.handler(ctx, request, func(batch *v1.Batch) error { return c.emit(s, batch) })
 }
 
 func (c *session) finishHandler(s *streamState, err error) {

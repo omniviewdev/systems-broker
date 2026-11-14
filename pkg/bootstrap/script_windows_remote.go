@@ -217,6 +217,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign := func(key, value string) { b.WriteString("$" + key + "=" + powershellQuote(value) + "\n") }
 	assign("Owner", o.OwnerID)
 	assign("Token", token)
+	assign("FilesystemPolicy", o.FilesystemPolicy)
 	assign("CacheRequested", o.Cache.Directory)
 	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	b.WriteString("$StaleLimit=" + strconv.Itoa(o.StaleLimit) + "\n")
@@ -353,6 +354,7 @@ function Valid-Artifact([string]$Path){
 function Start-Broker([string]$Path){
     $Info=New-Object Diagnostics.ProcessStartInfo
     $Info.FileName=$Path;$Info.Arguments='--stdio';$Info.WorkingDirectory=$Session
+    if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
     $Info.UseShellExecute=$false;$Info.CreateNoWindow=$true
     $Info.RedirectStandardInput=$true;$Info.RedirectStandardOutput=$true;$Info.RedirectStandardError=$true
     $P=New-Object Diagnostics.Process
