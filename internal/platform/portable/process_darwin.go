@@ -164,7 +164,7 @@ func mapDarwinProcess(identity *nativeIdentity, info *unix.KinfoProc, pid uint32
 	return &v1.Process{
 		Ref:       processRef(*identity, pid, token),
 		ParentPid: uint32(max(info.Eproc.Ppid, 0)),
-		Name:      strings.TrimRight(string(info.Proc.P_comm[:]), "\x00"),
+		Name:      unix.ByteSliceToString(info.Proc.P_comm[:]),
 		State:     darwinState(info.Proc.P_stat),
 		UserId:    strconv.FormatUint(uint64(info.Eproc.Ucred.Uid), 10),
 		GroupId:   strconv.FormatUint(uint64(info.Eproc.Ucred.Groups[0]), 10),

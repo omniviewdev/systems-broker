@@ -181,8 +181,11 @@ func TestNativeInterfaceConformance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if native.Name != entry.GetName() || uint32(native.MTU) != entry.GetMtu() {
+		if native.Name != entry.GetName() || uint32(max(native.MTU, 0)) != entry.GetMtu() {
 			t.Fatalf("native interface mapping mismatch: %v / %v", native, entry)
+		}
+		if native.MTU < 0 && !interfaces.GetMetadata().GetPartial() {
+			t.Fatal("unavailable native MTU must retain partial visibility")
 		}
 		if entry.GetNamespace() != interfaces.GetMetadata().GetNamespace() {
 			t.Fatal("native interface namespace mismatch")

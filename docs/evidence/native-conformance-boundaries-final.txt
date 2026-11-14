@@ -1,0 +1,17 @@
+=== RUN   TestDarwinProcessNameStopsAtTerminator
+=== PAUSE TestDarwinProcessNameStopsAtTerminator
+=== RUN   TestNativeInterfaceConformance
+=== PAUSE TestNativeInterfaceConformance
+=== CONT  TestDarwinProcessNameStopsAtTerminator
+--- PASS: TestDarwinProcessNameStopsAtTerminator (0.00s)
+=== CONT  TestNativeInterfaceConformance
+--- PASS: TestNativeInterfaceConformance (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	0.632s
+=== RUN   TestPowerShellUnicodePathsRemainData
+=== PAUSE TestPowerShellUnicodePathsRemainData
+=== CONT  TestPowerShellUnicodePathsRemainData
+    security_test.go:169: PowerShell required for native Unicode path quoting regression
+--- SKIP: TestPowerShellUnicodePathsRemainData (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	0.581s

@@ -1,0 +1,8 @@
+=== RUN   TestDarwinProcessNameStopsAtTerminator
+=== PAUSE TestDarwinProcessNameStopsAtTerminator
+=== RUN   TestNativeProcessConformance
+--- PASS: TestNativeProcessConformance (0.05s)
+=== CONT  TestDarwinProcessNameStopsAtTerminator
+--- PASS: TestDarwinProcessNameStopsAtTerminator (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	0.531s

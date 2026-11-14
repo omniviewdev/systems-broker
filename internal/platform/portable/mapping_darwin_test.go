@@ -68,6 +68,16 @@ func TestDarwinCreationIdentityKeepsMicroseconds(t *testing.T) {
 	}
 }
 
+func TestDarwinProcessNameStopsAtTerminator(t *testing.T) {
+	t.Parallel()
+	var info unix.KinfoProc
+	copy(info.Proc.P_comm[:], []byte("worker\x00stale"))
+	process := mapDarwinProcess(&nativeIdentity{}, &info, 42, 1)
+	if process.GetName() != "worker" {
+		t.Fatalf("native C-string padding leaked into process name: %q", process.GetName())
+	}
+}
+
 func TestDarwinArgumentsStopBeforeEnvironment(t *testing.T) {
 	t.Parallel()
 	const (

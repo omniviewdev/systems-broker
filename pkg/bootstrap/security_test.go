@@ -177,11 +177,13 @@ func TestPowerShellUnicodePathsRemainData(t *testing.T) {
 			";$Code=& $Quote $Value;$Actual=& ([ScriptBlock]::Create($Code));" +
 			"[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Actual)))"
 		arguments := strings.Fields(powershellCommand(script))
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		// A cold PowerShell runtime can take several seconds to initialize on CI.
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		output, err := exec.CommandContext(ctx, executable, arguments[1:]...).CombinedOutput()
+		contextErr := ctx.Err()
 		cancel()
 		if err != nil {
-			t.Fatalf("PowerShell evaluated path as code: %v; %s", err, output)
+			t.Fatalf("PowerShell path quoting command failed (context %v): %v; %s", contextErr, err, output)
 		}
 		decoded, decodeErr := base64.StdEncoding.DecodeString(string(output))
 		if decodeErr != nil || string(decoded) != value {
