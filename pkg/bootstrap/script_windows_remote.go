@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/base64"
 	"encoding/binary"
 	"strconv"
@@ -27,21 +29,164 @@ func powershellCommand(script string) string {
 	for i, unit := range units {
 		binary.LittleEndian.PutUint16(data[i*utf16UnitBytes:], unit)
 	}
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(
+	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + base64.StdEncoding.EncodeToString(
 		data,
 	)
 }
 
-// The short loader avoids cmd.exe's 8191-character command-line limit. Only
-// locally generated script bytes enter ScriptBlock.Create; remote output never
-// becomes executable input. Exact reads preserve subsequent binary stdin.
+// The short loader avoids cmd.exe's 8191-character command-line limit. Its
+// compressed code is generated locally; remote output never becomes executable
+// input. The native stream exists before the first exact script-prefix read and
+// remains the only, unbuffered reader through upload and broker input relay.
 func powershellStreamCommand(script string) (string, []byte) {
 	payload := []byte(script)
-	loader := `$ErrorActionPreference='Stop';$s=[Console]::OpenStandardInput();$b=New-Object byte[] ` + strconv.Itoa(
-		len(payload),
-	) + `;$n=0;while($n -lt $b.Length){$r=$s.Read($b,$n,$b.Length-$n);if($r -eq 0){throw 'Incomplete bootstrap script'};$n+=$r};& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b))) $s`
-	return powershellCommand(loader), payload
+	loader := "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" +
+		"Add-Type -TypeDefinition @'\n" + windowsNativeStream + "\n'@ -CompilerOptions '/unsafe'\n" +
+		"$s=[BrokerBootstrapStream]::new(-10,$true)\ntry {\n$b=New-Object byte[] " + strconv.Itoa(len(payload)) +
+		"\n$n=0;while($n -lt $b.Length){$r=$s.Read($b,$n,$b.Length-$n);if($r -eq 0){throw 'Incomplete bootstrap script'};$n+=$r}\n" +
+		"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b))) $s\n}finally{$s.Dispose()}"
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	_, _ = writer.Write([]byte(loader)) // bytes.Buffer writes cannot fail.
+	_ = writer.Close()
+	encoded := base64.StdEncoding.EncodeToString(compressed.Bytes())
+	// Keep the quoted launcher variable-free: an outer PowerShell default
+	// shell must not expand variables or backticks before the inner process.
+	// ReadBytes bounds decompression of this locally generated code only.
+	launcher := "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([IO.BinaryReader]::new(" +
+		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
+		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
+	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\"", payload
 }
+
+// Framework ConsoleStream waits incorrectly on OpenSSH's overlapped stdin and
+// writes stdout/stderr without an OVERLAPPED. Use native byte I/O in both
+// directions, including when a full output pipe makes WriteFile return pending.
+const windowsNativeStream = `using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public sealed unsafe class BrokerBootstrapStream : Stream {
+    const int Pending = 997, BrokenPipe = 109, NoData = 232, EndOfFile = 38, NotFound = 1168;
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern IntPtr GetStdHandle(int number);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool ReadFile(IntPtr handle, byte* buffer, int count, IntPtr done, NativeOverlapped* operation);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool WriteFile(IntPtr handle, byte* buffer, int count, IntPtr done, NativeOverlapped* operation);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetOverlappedResult(IntPtr handle, NativeOverlapped* operation, out int done, bool wait);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool CancelIoEx(IntPtr handle, NativeOverlapped* operation);
+
+    readonly IntPtr handle;
+    readonly bool reading;
+    readonly object ioGate = new object(), stateGate = new object();
+    readonly EventWaitHandle ready;
+    NativeOverlapped* active;
+    volatile bool disposed;
+
+    public BrokerBootstrapStream(int number, bool read) {
+        handle = GetStdHandle(number);
+        if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            throw new IOException("Invalid standard stream handle", new Win32Exception(Marshal.GetLastWin32Error()));
+        reading = read;
+        ready = new EventWaitHandle(false, EventResetMode.ManualReset);
+    }
+    public override bool CanRead { get { return !disposed && reading; } }
+    public override bool CanWrite { get { return !disposed && !reading; } }
+    public override bool CanSeek { get { return false; } }
+    public override long Length { get { throw new NotSupportedException(); } }
+    public override long Position {
+        get { throw new NotSupportedException(); }
+        set { throw new NotSupportedException(); }
+    }
+    public override long Seek(long offset, SeekOrigin origin) { throw new NotSupportedException(); }
+    public override void SetLength(long length) { throw new NotSupportedException(); }
+    public override void Flush() {
+        if (disposed) throw new ObjectDisposedException("BrokerBootstrapStream");
+    }
+    public override int Read(byte[] buffer, int offset, int count) {
+        if (!reading) throw new NotSupportedException();
+        return Transfer(buffer, offset, count);
+    }
+    public override void Write(byte[] buffer, int offset, int count) {
+        if (reading) throw new NotSupportedException();
+        do {
+            int done = Transfer(buffer, offset, count);
+            if (done == 0 && count != 0) throw new IOException("Standard stream write made no progress");
+            offset += done;
+            count -= done;
+        } while (count != 0);
+    }
+    int Transfer(byte[] buffer, int offset, int count) {
+        if (buffer == null) throw new ArgumentNullException("buffer");
+        if (offset < 0 || count < 0 || offset > buffer.Length - count)
+            throw new ArgumentOutOfRangeException();
+        lock (ioGate) {
+            // Both the stack OVERLAPPED and pinned bytes survive pending I/O.
+            NativeOverlapped operation = new NativeOverlapped();
+            fixed (byte* bytes = buffer) {
+                bool issued = false;
+                try {
+                    int error;
+                    lock (stateGate) {
+                        if (disposed) throw new ObjectDisposedException("BrokerBootstrapStream");
+                        if (count == 0) return 0;
+                        operation.EventHandle = ready.SafeWaitHandle.DangerousGetHandle();
+                        active = &operation;
+                        issued = true;
+                        bool success = reading
+                            ? ReadFile(handle, bytes + offset, count, IntPtr.Zero, &operation)
+                            : WriteFile(handle, bytes + offset, count, IntPtr.Zero, &operation);
+                        error = success ? 0 : Marshal.GetLastWin32Error();
+                    }
+                    int done = 0;
+                    if (error == 0 || error == Pending) {
+                        if (!GetOverlappedResult(handle, &operation, out done, true))
+                            error = Marshal.GetLastWin32Error();
+                        else error = 0;
+                    }
+                    issued = false;
+                    if (error != 0) {
+                        if (reading && (error == BrokenPipe || error == NoData || error == EndOfFile)) return 0;
+                        throw new IOException("Standard stream " + (reading ? "read" : "write") + " failed",
+                            new Win32Exception(error));
+                    }
+                    return done;
+                } finally {
+                    if (issued) {
+                        // Even an exception between submission and completion
+                        // must not release bytes or OVERLAPPED storage early.
+                        CancelIoEx(handle, &operation);
+                        int ignored;
+                        GetOverlappedResult(handle, &operation, out ignored, true);
+                    }
+                    lock (stateGate) { active = null; }
+                }
+            }
+        }
+    }
+    protected override void Dispose(bool disposing) {
+        if (disposing) {
+            lock (stateGate) {
+                if (disposed) return;
+                disposed = true;
+                if (active != null && !CancelIoEx(handle, active)) {
+                    int error = Marshal.GetLastWin32Error();
+                    if (error != NotFound)
+                        throw new IOException("Standard stream cancellation failed", new Win32Exception(error));
+                }
+            }
+            // Cancellation completes before the event or pinned operation ends.
+            lock (ioGate) { ready.Dispose(); }
+        }
+        // Standard handles belong to PowerShell, not this stream.
+        base.Dispose(disposing);
+    }
+}`
 
 func windowsConfig(o *normalizedOptions, token string) string {
 	var b strings.Builder
@@ -160,8 +305,8 @@ const windowsDataQuote = `$Quote={param([string]$Text) "([Text.Encoding]::UTF8.G
 
 const windowsLifecycleBody = `$Session=''
 $Child=$null
-$Out=[Console]::OpenStandardOutput()
-$Err=[Console]::OpenStandardError()
+$Out=$null
+$Err=$null
 function Status([string]$Value){
     $Bytes=[Text.Encoding]::ASCII.GetBytes("SB1 $Value $Token"+[char]10)
     $Out.Write($Bytes,0,$Bytes.Length);$Out.Flush()
@@ -192,6 +337,8 @@ function Start-Broker([string]$Path){
     return $P
 }
 try {
+    $Out=[BrokerBootstrapStream]::new(-11,$false)
+    $Err=[BrokerBootstrapStream]::new(-12,$false)
     foreach($Base in $Bases){
         if(-not $Base -or -not [IO.Path]::IsPathRooted($Base) -or -not [IO.Directory]::Exists($Base)){continue}
         Reconcile $Base
@@ -318,7 +465,7 @@ try {
     $Invoke='& '+(& $Quote $WatcherPath)+' '+(& $Quote $Session)+' '+(& $Quote $Owner)+' '+(& $Quote $Token)+" $PID $ParentTicks $($Child.Id) $($Child.StartTime.ToUniversalTime().Ticks)"
     $WatchInfo=New-Object Diagnostics.ProcessStartInfo
     $WatchInfo.FileName='powershell.exe'
-    $WatchInfo.Arguments='-NoLogo -NoProfile -NonInteractive -EncodedCommand '+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Invoke))
+    $WatchInfo.Arguments='-NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand '+[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Invoke))
     $WatchInfo.UseShellExecute=$false;$WatchInfo.CreateNoWindow=$true
     $WatchInfo.RedirectStandardInput=$true;$WatchInfo.RedirectStandardOutput=$true;$WatchInfo.RedirectStandardError=$true
     $Watcher=[Diagnostics.Process]::Start($WatchInfo)
@@ -336,15 +483,19 @@ try {
     $ExitCode=$Child.ExitCode
     exit $ExitCode
 }finally{
-    if($Child){
-        if(-not $Child.HasExited){$Child.Kill();[void]$Child.WaitForExit(5000)}
-        $Child.Dispose()
-    }
-    if($Session -and (Private-Directory $Session)){
-        $Mark=Read-Marker $Session
-        if($null -ne $Mark -and $Mark.Token -eq $Token -and $Mark.Owner -eq $Owner){
-            if($Mark.Child -eq 0 -or -not (Live-Process $Mark.Child)){Remove-Item -LiteralPath $Session -Recurse -Force}
+    try {
+        if($Child){
+            if(-not $Child.HasExited){$Child.Kill();[void]$Child.WaitForExit(5000)}
+            $Child.Dispose()
         }
+        if($Session -and (Private-Directory $Session)){
+            $Mark=Read-Marker $Session
+            if($null -ne $Mark -and $Mark.Token -eq $Token -and $Mark.Owner -eq $Owner){
+                if($Mark.Child -eq 0 -or -not (Live-Process $Mark.Child)){Remove-Item -LiteralPath $Session -Recurse -Force}
+            }
+        }
+    }finally{
+        try{if($Out){$Out.Dispose()}}finally{if($Err){$Err.Dispose()}}
     }
 }
 `

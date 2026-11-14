@@ -35,6 +35,7 @@ type configuration struct {
 	Broker        string `json:"broker"`
 	Brokerctl     string `json:"brokerctl"`
 	Workload      string `json:"workload"`
+	StdioEcho     string `json:"stdio_echo"`
 	ArtifactDir   string `json:"artifact_dir"`
 	Manifest      string `json:"manifest"`
 	Address       string `json:"address"`
@@ -101,7 +102,7 @@ func loadConfiguration(t *testing.T) configuration {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, executable := range []string{cfg.Broker, cfg.Brokerctl, cfg.Workload} {
+	for _, executable := range []string{cfg.Broker, cfg.Brokerctl, cfg.Workload, cfg.StdioEcho} {
 		if !filepath.IsAbs(executable) || !strings.HasSuffix(strings.ToLower(executable), ".exe") {
 			t.Fatalf("expected absolute native executable path, got %q", executable)
 		}

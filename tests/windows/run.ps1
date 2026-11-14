@@ -25,6 +25,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandArgumentPassing = 'Standard'
 $script:State = $null
+$script:SSHJob = $null
 $script:NativeArchitecture = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
     'X64' { 'amd64' }
     'Arm64' { 'arm64' }
@@ -124,9 +125,11 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
     $broker = Join-Path $ArtifactDir $name
     $brokerctl = Join-Path $ArtifactDir 'brokerctl.exe'
     $workload = Join-Path $ArtifactDir 'workload.exe'
+    $stdioEcho = Join-Path $ArtifactDir 'stdio-echo.exe'
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-buildvcs=true', '-ldflags=-s -w', '-o', $broker, './cmd/broker')
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-buildvcs=true', '-o', $brokerctl, './cmd/brokerctl')
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-o', $workload, './tests/windows/workload')
+    Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-o', $stdioEcho, './tests/windows/stdioecho')
     $manifest = [ordered]@{
         schema_version = 1
         artifacts = @([ordered]@{
@@ -152,6 +155,7 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
         broker = $broker
         brokerctl = $brokerctl
         workload = $workload
+        stdio_echo = $stdioEcho
         artifact_dir = $ArtifactDir
         manifest = $manifestPath
         address = ''
@@ -204,6 +208,24 @@ function Assert-NativeOpenSSHExecutable([string]$Path) {
     }
 }
 
+function Set-PortableOpenSSHAccess([string]$BinaryDir, [string]$UserSID) {
+    # OpenSSH's restricted sshd_<PID> token belongs to this virtual group.
+    # It must load the verified executable and DLL subtree, not private keys.
+    $preauth = [Security.Principal.SecurityIdentifier]::new('S-1-5-111-0')
+    Set-TestDirectoryAcl $BinaryDir $UserSID
+    $acl = Get-Acl -LiteralPath $BinaryDir
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($preauth, 'ReadAndExecute', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $BinaryDir -AclObject $acl
+    foreach ($parent in @($script:State.Root, (Join-Path $script:State.Root 'control'))) {
+        $acl = Get-Acl -LiteralPath $parent
+        foreach ($sid in @($preauth, [Security.Principal.SecurityIdentifier]::new($UserSID))) {
+            # Traverse only: no directory listing, file reads, or inheritance.
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'Traverse', 'None', 'None', 'Allow'))
+        }
+        Set-Acl -LiteralPath $parent -AclObject $acl
+    }
+}
+
 function Find-OpenSSH([object]$User) {
     $binaryDir = Join-Path $env:WINDIR 'System32\OpenSSH'
     if (-not (Test-Path -LiteralPath (Join-Path $binaryDir 'sshd.exe'))) {
@@ -235,11 +257,7 @@ function Find-OpenSSH([object]$User) {
         Expand-Archive -LiteralPath $archive -DestinationPath $control
         Remove-Item -LiteralPath $archive -Force
         $binaryDir = Join-Path $control $package.Directory
-        # Native SSH session helpers execute as the private test account.
-        # Permit traversal and read/execute of binaries, never key/config access
-        # or writes. Other control children retain their SYSTEM/admin-only ACLs.
-        Set-TestDirectoryAcl $control $User.SID.Value -ThisDirectoryOnly
-        Set-TestDirectoryAcl $binaryDir $User.SID.Value
+        Set-PortableOpenSSHAccess $binaryDir $User.SID.Value
     }
     $sshd = Join-Path $binaryDir 'sshd.exe'
     $keygen = Join-Path $binaryDir 'ssh-keygen.exe'
@@ -275,6 +293,186 @@ function New-TestAccount {
     Set-TestDirectoryAcl $script:State.Root $user.SID.Value -ThisDirectoryOnly
     Set-TestDirectoryAcl (Join-Path $script:State.Root 'deploy') $user.SID.Value -Writable
     return $user
+}
+
+function Initialize-TestProcessJob {
+    $script:ProcessJobSource = @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace BrokerWindowsLive {
+    public static class ProcessJob {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct BasicLimits {
+            public long ProcessTime, JobTime;
+            public uint Flags;
+            public UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass, SchedulingClass;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct IOCounters {
+            public ulong ReadOperations, WriteOperations, OtherOperations;
+            public ulong ReadBytes, WriteBytes, OtherBytes;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct ExtendedLimits {
+            public BasicLimits Basic;
+            public IOCounters IO;
+            public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Accounting {
+            public long UserTime, KernelTime, PeriodUserTime, PeriodKernelTime;
+            public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SecurityAttributes {
+            public int Length;
+            public IntPtr Descriptor;
+            [MarshalAs(UnmanagedType.Bool)] public bool InheritHandle;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern SafeFileHandle CreateJobObjectW(ref SecurityAttributes attributes, string name);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern SafeFileHandle OpenJobObjectW(uint access, bool inherit, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(SafeFileHandle job, int informationClass, ref ExtendedLimits limits, int length);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool QueryInformationJobObject(SafeFileHandle job, int informationClass, out Accounting accounting, int length, IntPtr returnLength);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle process);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool inJob);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, uint revision, out IntPtr descriptor, out uint size);
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr LocalFree(IntPtr memory);
+
+        public static SafeFileHandle Create(string name, string ownerSid) {
+            IntPtr descriptor;
+            string sddl = "O:" + ownerSid + "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;" + ownerSid + ")";
+            if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out descriptor, out _))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Create private fixture job security descriptor");
+            SafeFileHandle job;
+            int error;
+            try {
+                var attributes = new SecurityAttributes {
+                    Length = Marshal.SizeOf<SecurityAttributes>(),
+                    Descriptor = descriptor,
+                    InheritHandle = false
+                };
+                job = CreateJobObjectW(ref attributes, name);
+                error = Marshal.GetLastWin32Error();
+            } finally {
+                LocalFree(descriptor);
+            }
+            if (job.IsInvalid || error == 183) {
+                job.Dispose();
+                throw new Win32Exception(error, "Refusing an invalid or preexisting fixture job");
+            }
+            var limits = new ExtendedLimits();
+            limits.Basic.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, no breakaway.
+            if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf<ExtendedLimits>())) {
+                error = Marshal.GetLastWin32Error();
+                job.Dispose();
+                throw new Win32Exception(error, "Set fixture job kill-on-close");
+            }
+            return job;
+        }
+        public static SafeFileHandle Open(string name) {
+            SafeFileHandle job = OpenJobObjectW(0x0004 | 0x0008, false, name);
+            if (!job.IsInvalid) return job;
+            int error = Marshal.GetLastWin32Error();
+            job.Dispose();
+            if (error == 2) return null;
+            throw new Win32Exception(error, "Open owned fixture job");
+        }
+        public static int Run(string jobName, string executable, string arguments, string directory) {
+            using (SafeFileHandle job = OpenJobObjectW(0x0001, false, jobName)) {
+                if (job.IsInvalid)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Open fixture job for SYSTEM launcher assignment");
+                using (Process self = Process.GetCurrentProcess()) {
+                    if (!AssignProcessToJobObject(job, self.SafeHandle))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Assign SYSTEM launcher before daemon creation");
+                }
+            }
+            // The parent harness now holds the sole job handle. Process.Start
+            // does not request breakaway, so sshd inherits membership at birth.
+            using (Process child = Process.Start(new ProcessStartInfo {
+                FileName = executable,
+                Arguments = arguments,
+                WorkingDirectory = directory,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            })) {
+                if (child == null) throw new InvalidOperationException("Native sshd did not start");
+                child.WaitForExit();
+                return child.ExitCode;
+            }
+        }
+        public static bool Contains(SafeFileHandle job, uint pid) {
+            using (SafeProcessHandle process = OpenProcess(0x1000, false, pid)) {
+                if (process.IsInvalid)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Open native listener for job membership verification");
+                bool inJob;
+                if (!IsProcessInJob(process, job, out inJob))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Verify native listener job membership");
+                return inJob;
+            }
+        }
+        public static uint ActiveProcesses(SafeFileHandle job) {
+            Accounting accounting;
+            if (!QueryInformationJobObject(job, 1, out accounting, Marshal.SizeOf<Accounting>(), IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Query owned fixture job");
+            return accounting.ActiveProcesses;
+        }
+        public static void Terminate(SafeFileHandle job) {
+            if (!TerminateJobObject(job, 1))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Terminate owned fixture job");
+        }
+    }
+}
+'@
+    if ('BrokerWindowsLive.ProcessJob' -as [type]) { return }
+    Add-Type -TypeDefinition $script:ProcessJobSource
+}
+
+function Save-SSHDiagnostics {
+    $shell = [ordered]@{
+        DefaultShell = $null
+        DefaultShellCommandOption = $null
+        DefaultShellEscapeArguments = $null
+    }
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\OpenSSH', $false)
+    try {
+        if ($key) {
+            foreach ($name in @($shell.Keys)) {
+                $shell[$name] = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            }
+        }
+    } finally {
+        if ($key) { $key.Dispose() }
+    }
+    Write-JsonFile (Join-Path $EvidenceDir 'ssh-diagnostics.json') @{
+        schema_version = 1
+        architecture = $script:NativeArchitecture
+        server_path = $script:State.SSHD
+        server_version = [Diagnostics.FileVersionInfo]::GetVersionInfo($script:State.SSHD).FileVersion
+        listener_pid = $script:State.ListenerPID
+        listener_start_ticks = $script:State.ListenerTicks
+        loopback_port = $script:State.Port
+        process_job = ('Global\' + $script:State.ResourceName)
+        shell_registry = $shell
+    }
 }
 
 function Start-IsolatedOpenSSH([hashtable]$OpenSSH, [object]$User, [object]$Config) {
@@ -331,9 +529,36 @@ LogLevel VERBOSE
     [IO.File]::WriteAllText($configPath, $text, [Text.UTF8Encoding]::new($false))
     & $OpenSSH.SSHD -t -f $configPath
     if ($LASTEXITCODE -ne 0) { throw 'Isolated Windows sshd rejected its loopback-only configuration' }
-    $log = Join-Path $control 'sshd.log'
-    $arguments = '-D -f "' + $configPath + '" -E "' + $log + '"'
-    $action = New-ScheduledTaskAction -Execute $OpenSSH.SSHD -Argument $arguments -WorkingDirectory (Split-Path -Parent $OpenSSH.SSHD)
+    $log = Join-Path $EvidenceDir 'sshd.log'
+    $script:State.SSHDLog = $log
+    $script:State.LauncherExecutable = Join-Path $PSHOME 'pwsh.exe'
+    Initialize-TestProcessJob
+    [IO.File]::WriteAllText((Join-Path $control 'process-job.cs'), $script:ProcessJobSource, [Text.UTF8Encoding]::new($false))
+    $launcherPath = Join-Path $control 'start-sshd.ps1'
+    $launcher = @'
+param([Parameter(Mandatory = $true)][string]$StatePath)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
+try {
+    Add-Type -LiteralPath (Join-Path $state.Root 'control\process-job.cs')
+    $arguments = '-D -f "' + $state.SSHDConfig + '" -E "' + $state.SSHDLog + '"'
+    $exitCode = [BrokerWindowsLive.ProcessJob]::Run(
+        ('Global\' + $state.ResourceName), $state.SSHD, $arguments, (Split-Path -Parent $state.SSHD))
+    exit $exitCode
+} catch {
+    $cause = $_.Exception.GetBaseException()
+    [IO.File]::AppendAllText($state.SSHDLog, ('fixture launcher failure: ' + $cause.GetType().Name + ': ' + $cause.Message + [Environment]::NewLine))
+    exit 1
+}
+'@
+    [IO.File]::WriteAllText($launcherPath, $launcher, [Text.UTF8Encoding]::new($false))
+    $ownerSID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $script:SSHJob = [BrokerWindowsLive.ProcessJob]::Create(('Global\' + $script:State.ResourceName), $ownerSID)
+    $script:State.JobCreated = $true
+    Save-State
+    $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $launcherPath + '" -StatePath "' + $StatePath + '"'
+    $action = New-ScheduledTaskAction -Execute $script:State.LauncherExecutable -Argument $arguments -WorkingDirectory $control
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     Register-ScheduledTask -TaskName $script:State.TaskName -Description ('Disposable systems-broker live sshd ' + $script:State.Token) -Action $action -Settings $settings -User 'SYSTEM' -RunLevel Highest | Out-Null
     Start-ScheduledTask -TaskName $script:State.TaskName
@@ -355,7 +580,12 @@ LogLevel VERBOSE
     if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne 'S-1-5-18') { throw 'Isolated sshd did not run as SYSTEM' }
     $script:State.ListenerPID = [int]$listener.ProcessId
     $script:State.ListenerTicks = $listener.CreationDate.ToUniversalTime().Ticks
+    if (-not [BrokerWindowsLive.ProcessJob]::Contains($script:SSHJob, [uint32]$listener.ProcessId)) {
+        throw 'Native sshd listener did not inherit the owned fixture job'
+    }
+    $script:State.JobAssigned = $true
     Save-State
+    Save-SSHDiagnostics
     foreach ($socket in @(Get-NetTCPConnection -State Listen -OwningProcess $listener.ProcessId)) {
         if ($socket.LocalAddress -ne '127.0.0.1' -or $socket.LocalPort -ne $port) {
             throw 'Isolated sshd opened an unexpected or externally reachable listener'
@@ -369,32 +599,39 @@ LogLevel VERBOSE
 }
 
 function Remove-TestProcessTrees {
-    $processes = @(Get-CimInstance -ClassName Win32_Process)
-    foreach ($process in $processes) {
-        if ($process.ExecutablePath -eq $script:State.SSHD -and $process.CommandLine -and $script:State.SSHDConfig -and $process.CommandLine.Contains($script:State.SSHDConfig)) {
-            $current = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
-            if ($current -and $current.CreationDate -eq $process.CreationDate -and $current.CommandLine -eq $process.CommandLine) {
-                & taskkill.exe /PID $process.ProcessId /T /F 2>&1 | Out-Null
-                if ($LASTEXITCODE -ne 0 -and (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue)) {
-                    throw 'Could not stop the isolated sshd process tree'
-                }
-            }
-        }
+    $journal = [ordered]@{
+        schema_version = 1
+        job_name = ('Global\' + $script:State.ResourceName)
+        job_assigned = $script:State.JobAssigned
+        active_before = 0
+        active_after = 0
+        status = 'failed'
     }
-    if ($script:State.UserSID) {
-        foreach ($process in @(Get-CimInstance -ClassName Win32_Process)) {
-            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
-            if ($owner -and $owner.ReturnValue -eq 0 -and $owner.Sid -eq $script:State.UserSID) {
-                $current = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
-                if ($current -and $current.CreationDate -eq $process.CreationDate) {
-                    Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
-                    $remaining = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($process.ProcessId)" -ErrorAction SilentlyContinue
-                    if ($remaining -and $remaining.CreationDate -eq $process.CreationDate) {
-                        throw 'A temporary-user process survived cleanup'
-                    }
+    try {
+        if ($script:SSHJob -or $script:State.JobCreated) {
+            Initialize-TestProcessJob
+            $job = $script:SSHJob
+            if (-not $job) { $job = [BrokerWindowsLive.ProcessJob]::Open($journal.job_name) }
+            if ($job) {
+                try {
+                    $journal.active_before = [BrokerWindowsLive.ProcessJob]::ActiveProcesses($job)
+                    [BrokerWindowsLive.ProcessJob]::Terminate($job)
+                    $join = [Diagnostics.Stopwatch]::StartNew()
+                    do {
+                        $journal.active_after = [BrokerWindowsLive.ProcessJob]::ActiveProcesses($job)
+                        if ($journal.active_after -eq 0) { break }
+                        Start-Sleep -Milliseconds 50
+                    } while ($join.Elapsed.TotalSeconds -lt 10)
+                    if ($journal.active_after -ne 0) { throw 'Owned SSH descendants did not terminate before the cleanup deadline' }
+                } finally {
+                    $job.Dispose()
+                    $script:SSHJob = $null
                 }
             }
         }
+        $journal.status = 'passed'
+    } finally {
+        Write-JsonFile (Join-Path $EvidenceDir 'cleanup-processes.json') $journal
     }
 }
 
@@ -409,46 +646,52 @@ function Remove-LiveEnvironment {
         throw 'Refusing cleanup for an invalid or foreign state file'
     }
     $failures = [Collections.Generic.List[string]]::new()
-    try { Remove-TestProcessTrees } catch { $failures.Add($_.Exception.Message) }
+    $processesStopped = $false
+    try {
+        Remove-TestProcessTrees
+        $processesStopped = $true
+    } catch { $failures.Add('Owned process termination: ' + $_.Exception.Message) }
     try {
         $task = Get-ScheduledTask -TaskName $script:State.TaskName -ErrorAction SilentlyContinue
         if ($task) {
             $actions = @($task.Actions)
-            $arguments = '-D -f "' + $script:State.SSHDConfig + '" -E "' + (Join-Path $script:State.Root 'control\sshd.log') + '"'
+            $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $script:State.Root 'control\start-sshd.ps1') + '" -StatePath "' + $StatePath + '"'
             if ($task.Description -ne ('Disposable systems-broker live sshd ' + $script:State.Token) -or
-                $actions.Count -ne 1 -or $actions[0].Execute -ne $script:State.SSHD -or $actions[0].Arguments -ne $arguments -or
-                $actions[0].WorkingDirectory -ne (Split-Path -Parent $script:State.SSHD)) {
+                $actions.Count -ne 1 -or $actions[0].Execute -ne $script:State.LauncherExecutable -or $actions[0].Arguments -ne $arguments -or
+                $actions[0].WorkingDirectory -ne (Join-Path $script:State.Root 'control')) {
                 throw 'Scheduled task identity changed; refusing to remove another task'
             }
             Stop-ScheduledTask -InputObject $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -InputObject $task -Confirm:$false
         }
     } catch { $failures.Add($_.Exception.Message) }
-    try {
-        if ($script:State.UserSID) {
-            Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$($script:State.UserSID)'" | Remove-CimInstance
-        }
-    } catch { $failures.Add($_.Exception.Message) }
-    try {
-        $user = Get-LocalUser -Name $script:State.UserName -ErrorAction SilentlyContinue
-        if ($user) {
-            if ($user.Description -ne $script:State.AccountDescription -or ($script:State.UserSID -and $user.SID.Value -ne $script:State.UserSID)) {
-                throw 'Temporary user identity changed; refusing to remove another account'
+    if ($processesStopped) {
+        try {
+            if ($script:State.UserSID) {
+                Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$($script:State.UserSID)'" | Remove-CimInstance
             }
-            Remove-LocalUser -InputObject $user
-        }
-    } catch { $failures.Add($_.Exception.Message) }
-    try {
-        # User-private bootstrap ACLs deliberately omit administrators. Recover
-        # only this run's owned subtree after all temporary processes stop.
-        if (Test-Path -LiteralPath $script:State.Root) {
-            & takeown.exe /F $script:State.Root /A /R /D Y 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'Could not reclaim disposable session directory ownership' }
-            & icacls.exe $script:State.Root /grant '*S-1-5-32-544:(OI)(CI)F' /T /C /Q 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'Could not reclaim disposable session directory ACLs' }
-            Remove-Item -LiteralPath $script:State.Root -Recurse -Force
-        }
-    } catch { $failures.Add($_.Exception.Message) }
+        } catch { $failures.Add($_.Exception.Message) }
+        try {
+            $user = Get-LocalUser -Name $script:State.UserName -ErrorAction SilentlyContinue
+            if ($user) {
+                if ($user.Description -ne $script:State.AccountDescription -or ($script:State.UserSID -and $user.SID.Value -ne $script:State.UserSID)) {
+                    throw 'Temporary user identity changed; refusing to remove another account'
+                }
+                Remove-LocalUser -InputObject $user
+            }
+        } catch { $failures.Add($_.Exception.Message) }
+        try {
+            # User-private bootstrap ACLs deliberately omit administrators. Recover
+            # only this run's owned subtree after all temporary processes stop.
+            if (Test-Path -LiteralPath $script:State.Root) {
+                & takeown.exe /F $script:State.Root /A /R /D Y 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Could not reclaim disposable session directory ownership' }
+                & icacls.exe $script:State.Root /grant '*S-1-5-32-544:(OI)(CI)F' /T /C /Q 2>&1 | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Could not reclaim disposable session directory ACLs' }
+                Remove-Item -LiteralPath $script:State.Root -Recurse -Force
+            }
+        } catch { $failures.Add("Owned directory cleanup '$($_.TargetObject)': $($_.Exception.Message)") }
+    }
     $cleanup = if ($failures.Count -eq 0) { 'passed' } else { 'failed' }
     Write-JsonFile (Join-Path $EvidenceDir 'cleanup.json') @{ schema_version = 1; status = $cleanup; errors = @($failures.ToArray()) }
     $script:Result.cleanup = $cleanup
@@ -482,8 +725,12 @@ try {
         UserSID = ''
         SSHD = ''
         SSHDConfig = ''
+        SSHDLog = ''
+        LauncherExecutable = ''
         ListenerPID = 0
         ListenerTicks = 0
+        JobCreated = $false
+        JobAssigned = $false
         Port = 0
     }
     Save-State

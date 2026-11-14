@@ -86,5 +86,8 @@ jobs:
             ${{ runner.temp }}/systems-broker-windows-live-evidence/native-manifest.json
             ${{ runner.temp }}/systems-broker-windows-live-evidence/native-test.jsonl
             ${{ runner.temp }}/systems-broker-windows-live-evidence/ssh-test.jsonl
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/sshd.log
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/ssh-diagnostics.json
+            ${{ runner.temp }}/systems-broker-windows-live-evidence/cleanup-processes.json
           if-no-files-found: warn
           retention-days: 7

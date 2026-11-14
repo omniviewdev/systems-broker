@@ -114,21 +114,44 @@ must have the native PE architecture and a valid Microsoft Authenticode
 signature before execution; absent or untrusted binaries fail closed. Updating
 the pin requires updating both architecture digests and this documentation.
 
-A demand-start SYSTEM task runs a separate daemon with a private configuration,
-fresh host/client keys, and exactly one `127.0.0.1` listener on an independently
-reserved port. The harness verifies the actual listener, process identity, and
-SYSTEM owner. Only the temporary nonadministrator account can authenticate,
-using the fixture's restricted key and pinned host key. Binary directories are
-read/execute-only to that account; private control files stay SYSTEM/admin-only,
-and only its deployment directory is writable. The harness never changes
-Windows capabilities, services, firewall rules, or global shell configuration.
+A demand-start SYSTEM task assigns its launcher to a private, named Windows job
+before creating the daemon. Job membership is inherited from process creation,
+breakaway is disabled, and the parent harness holds the sole kill-on-close job
+handle. Its ACL permits only the creating runner, administrators, and SYSTEM.
+The separate daemon has a private configuration, fresh host/client keys, and
+exactly one `127.0.0.1` listener on an independently reserved port. The harness
+verifies the actual listener, process identity, and SYSTEM owner. Only the
+temporary nonadministrator account can authenticate using the fixture's
+restricted key and pinned host key.
 
-Cleanup checks the owned task/account identities and removes only this run's
-processes, profile, account, keys, downloaded binaries, and directories. The
-workflow always invokes `run.ps1 -CleanupOnly` with the same paths to recover an
-interrupted run. Setup unavailability, skipped tests, and cleanup failures are
-not passing evidence; adding this fixture does not itself establish either
-architecture's SSH runtime acceptance.
+Portable binary directories are read/execute-only to the test account and
+OpenSSH's virtual preauthentication group (`S-1-5-111-0`), including packaged
+DLLs. That group receives only noninheriting traverse rights on the private
+parent directories, never listing, file-read, or write access to control files.
+Keys/configuration remain SYSTEM/admin-only; only the deployment directory is
+writable by the test account. Windows capabilities, services, firewall rules,
+and global shell configuration stay unchanged.
+
+Cleanup terminates the owned job and joins all its processes before removing
+profiles, accounts, keys, downloaded binaries, and directories. Failed process
+termination retains owned files instead of deleting mapped images. Task/account
+identities are checked before removal; no global service or guessed PID tree is
+killed. The workflow always invokes `run.ps1 -CleanupOnly` with the same paths
+to recover an interrupted run.
+
+Retained diagnostics are limited to `sshd.log`, `ssh-diagnostics.json`, and
+`cleanup-processes.json`, alongside native test JSON and the broker manifest.
+They record actual server/shell configuration and cleanup state, not private
+keys, passwords, or generated script contents. Shell diagnostics read
+`DefaultShell`, `DefaultShellCommandOption`, and `DefaultShellEscapeArguments`
+without registry writes. A bounded native helper echoes all 256 byte values
+over SSH after conformance attempts and logs exact byte preservation as a
+diagnostic, not a passing conformance assertion. Empty deployment inventories
+emit an explicit JSON array; nonempty inventories retain their full checks.
+
+Setup unavailability, skipped tests, and cleanup failures are not passing
+evidence; adding this fixture does not itself establish either architecture's
+SSH runtime acceptance.
 
 ## Repeatable benchmarks
 

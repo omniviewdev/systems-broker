@@ -112,6 +112,7 @@ func TestWindowsRemoteBootstrap(t *testing.T) {
 		}
 		assertNormalRemoteCleanup(t, ctx, observer, cfg, uploaded.Ref)
 	})
+	recordNativeStdioDiagnostic(t, ctx, observer, cfg)
 }
 
 func remoteOptions(t *testing.T, cfg configuration) bootstrap.Options {
@@ -176,6 +177,38 @@ func dialSSH(t *testing.T, ctx context.Context, address string, config *ssh.Clie
 	return connectionClient
 }
 
+func recordNativeStdioDiagnostic(t *testing.T, ctx context.Context, connection *ssh.Client, cfg configuration) {
+	t.Helper()
+	commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	session, err := connection.NewSession()
+	if err != nil {
+		t.Logf("native binary stdio diagnostic (not a conformance result): session: %v", err)
+		return
+	}
+	defer session.Close()
+	stop := context.AfterFunc(commandCtx, func() { _ = session.Close() })
+	defer stop()
+	var input [256]byte
+	for index := range input {
+		input[index] = byte(index)
+	}
+	var stdout, stderr cappedOutput
+	session.Stdin = bytes.NewReader(input[:])
+	session.Stdout, session.Stderr = &stdout, &stderr
+	err = session.Run(`cmd.exe /d /s /c ""` + cfg.StdioEcho + `""`)
+	t.Logf(
+		"native binary stdio diagnostic (not a conformance result): equal=%t; err=%v; context=%v; sent=%d; received=%d; stdout=%x; stderr=%q",
+		err == nil && !stdout.truncated && bytes.Equal(stdout.Bytes(), input[:]),
+		err,
+		commandCtx.Err(),
+		len(input),
+		stdout.Len(),
+		stdout.Bytes(),
+		stderr.String(),
+	)
+}
+
 func powershellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
@@ -220,7 +253,13 @@ func runPowerShell(ctx context.Context, connection *ssh.Client, script string) (
 	var stdout, stderr cappedOutput
 	session.Stdout, session.Stderr = &stdout, &stderr
 	if err := session.Run(powershellCommand(script)); err != nil {
-		return nil, fmt.Errorf("native PowerShell fixture: %w; %s", err, stderr.String())
+		return nil, fmt.Errorf(
+			"native PowerShell fixture: %w; context=%v; stdout=%q; stderr=%q",
+			err,
+			commandCtx.Err(),
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 	if stdout.truncated || stderr.truncated {
 		return nil, errors.New("native PowerShell fixture exceeded its output bound")
@@ -252,7 +291,7 @@ $Sessions=@(Get-ChildItem -LiteralPath ` + powershellQuote(cfg.DeployDir) + ` -D
     if(Test-Path -LiteralPath $Path){$Hash=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant();$Length=(Get-Item -LiteralPath $Path).Length}
     @{directory=$_.FullName;child=$Mark.Child;sha256=$Hash;size=$Length;owner_sid=$ACL.GetOwner([Security.Principal.SecurityIdentifier]).Value;private=$Private;owner=$Mark.Owner;magic=$Mark.Magic;phase=$Mark.Phase}
 })
-[Console]::Out.WriteLine((ConvertTo-Json -InputObject $Sessions -Depth 4 -Compress))`
+if($Sessions.Count -eq 0){[Console]::Out.WriteLine('[]')}else{[Console]::Out.WriteLine((ConvertTo-Json -InputObject $Sessions -Depth 4 -Compress))}`
 	data, err := runPowerShell(ctx, observer, script)
 	if err != nil {
 		return nil, err
