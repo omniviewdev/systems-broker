@@ -1,0 +1,13 @@
+go version go1.27.4 linux/arm64
+Linux 3a31b5c7f337 7.0.14-linuxkit #1 SMP PREEMPT Fri Oct 30 13:45:20 UTC 2026 aarch64 GNU/Linux
+goos: linux
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/platform/tracing
+BenchmarkM7Activation/process.lifecycle-2         	       5	  40187975 ns/op	  39852608 activation-ns/source	    327650 cleanup-ns/source	         0 delivered-events	  16883791 first-start-ns/source	         0 gap-batches	         0 measured-loss	         0 unknown-count-gaps	 3323812 B/op	   37048 allocs/op
+BenchmarkM7Activation/network.lifecycle-2         	       5	 320949717 ns/op	  38168450 activation-ns/source	 282755317 cleanup-ns/source	         0 delivered-events	  52898041 first-start-ns/source	         0 gap-batches	         0 measured-loss	         0 unknown-count-gaps	10971878 B/op	   97261 allocs/op
+BenchmarkM7Process/baseline-2                     	       5	  17180075 ns/op	         0 collection-wait-ns/workload-op	    171801 ns/workload-op	       100.0 workload-ops/op	  124819 B/op	    2814 allocs/op
+BenchmarkM7Process/instrumented-2                 	       5	  18751500 ns/op	     27642 collection-wait-ns/workload-op	         0 connects/workload-op	       500.0 delivered-events	         0 established/workload-op	         1.000 forks/workload-op	         0 gap-batches	         0 measured-loss	    187515 ns/workload-op	         0 observed-failures	   4819417 source-start-ns	    207000 source-stop-ns	         0 terminals/workload-op	         0 unknown-count-gaps	       100.0 workload-ops/op	  161019 B/op	    3319 allocs/op
+BenchmarkM7TCP/baseline-2                         	       5	   2157500 ns/op	         0 collection-wait-ns/workload-op	     21575 ns/workload-op	       100.0 workload-ops/op	  176425 B/op	    3000 allocs/op
+BenchmarkM7TCP/instrumented-2                     	       5	  10159492 ns/op	     73357 collection-wait-ns/workload-op	         1.000 connects/workload-op	      3006 delivered-events	         1.004 established/workload-op	         0 forks/workload-op	         0 gap-batches	         0 measured-loss	    101595 ns/workload-op	         0 observed-failures	  29209916 source-start-ns	 245126792 source-stop-ns	         1.000 terminals/workload-op	         0 unknown-count-gaps	       100.0 workload-ops/op	  369888 B/op	    7220 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	3.142s

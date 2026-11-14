@@ -3,7 +3,7 @@ ENV container=docker
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
-       openssh-server systemd systemd-sysv dbus ca-certificates \
+       openssh-server systemd systemd-sysv dbus ca-certificates iproute2 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 --shell /bin/sh broker-test \
     && usermod --password '*' broker-test \
