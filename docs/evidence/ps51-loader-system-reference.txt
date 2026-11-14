@@ -1,0 +1,6 @@
+=== RUN   TestPowerShellLoaderBoundAndQuoting
+=== PAUSE TestPowerShellLoaderBoundAndQuoting
+=== CONT  TestPowerShellLoaderBoundAndQuoting
+--- PASS: TestPowerShellLoaderBoundAndQuoting (0.00s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	0.580s
