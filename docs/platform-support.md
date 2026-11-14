@@ -1,6 +1,6 @@
 # Platform support
 
-Native runtime evidence determines support. Cross-compilation is not acceptance. Linux amd64/arm64 are reference targets. The development environment provides Darwin arm64 and Docker Linux arm64. The implementation plan and final evidence report record actual verification separately from implemented code.
+Native runtime evidence determines support. Cross-compilation is not acceptance. Go 1.27.4 native tests, platform conformance, and `go vet` passed Linux, Darwin, and Windows on both amd64 and arm64 in [CI run 43583306520](https://github.com/omniviewdev/systems-broker/actions/runs/43583306520). These hosted-runner results do not establish every kernel, OS release, privilege configuration, or SSH deployment path.
 
 Build all platform artifacts with Go 1.27.4 or newer; CI and container builds pin Go 1.27.4. This security minimum does not establish native runtime support. See the [rooted-filesystem toolchain rationale](development.md#environment).
 
@@ -8,6 +8,6 @@ Linux uses procfs lifetime identity, pidfds for actions, route netlink, socket d
 
 Darwin uses native libproc/sysctl/Mach and native socket interfaces where accessible. Endpoint Security requires entitlements and is not advertised by a normal transient executable. Unavailable service-manager APIs and inaccessible process data report explicit limitations.
 
-Windows uses native creation times, SID/token identity, and host/network APIs. Windows OpenSSH discovery and running-executable cleanup differ from POSIX. No Windows runtime has yet been located; Windows runtime claims remain unverified. ETW is not silently enabled.
+Windows uses native creation times, SID/token identity, host/network APIs, and read-only SCM inspection. Native local broker/CLI scenarios passed amd64 and arm64; full native CI passed both architectures. The separate real OpenSSH upload/launch/cleanup gate remains under repair and is not accepted by those local results. ETW is not silently enabled.
 
 The release matrix contains Linux, Darwin, and Windows on amd64/arm64. Architecture-specific runtime proof is separate from build availability. Inspect capability responses for actual permissions, namespace coverage, service-manager support, and native facilities. One available probe does not imply complete system coverage.

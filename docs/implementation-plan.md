@@ -2,7 +2,7 @@
 
 ## Status rules
 
-This is the authoritative milestone ledger. Milestones 0 and 1 are accepted for their recorded baseline environments. Milestones 2–10 remain under integration and hardening. Parallel implementation adds real code and tests but does not by itself establish correctness. The integration owner records observed commands, environment, results, and defects before acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
+This is the authoritative milestone ledger. Milestones 0–8 have observed Linux/Darwin baseline evidence below; final release and tracing-overhead gates remain part of milestone 10. Windows native/OpenSSH validation runs separately on amd64 and arm64. Parallel implementation alone is not acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
 
 For each milestone, distinguish implementation from evidence. Update implemented files/features, tests added, benchmark results, known defects, remaining work, and decisions as work lands. A buildable stub, successful cross-compilation, CI configuration, or capability descriptor is not completed functionality. Unsupported capabilities must return precise structured status rather than fake data.
 
@@ -42,113 +42,113 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Milestone 2 — Local broker and core runtime
 
-**State:** pending acceptance.
+**State:** accepted Linux/Darwin runtime baseline on Go 1.27.4.
 
 **Implementation scope:** stdio broker, compiled-in registry, capability registry/watch, shared scheduler, subscription lifecycle, limits, diagnostics, local SDK, bounded pagination, filtering, immutable data ownership, and bounded fanout.
 
-**Tests to record:** shared-work counts; different-field/filter/policy isolation; last-subscriber cleanup; cancellation; deadline and resource exhaustion; partial scans; diagnostics; pagination/cursor bounds and consistency; native resource closure; concurrent registration/shutdown. No passing results or benchmark runs are recorded yet.
+**Evidence:** full module race suites passed on Darwin arm64 and Docker Linux arm64. Runtime regressions cover shared work, query isolation, last-reference cancellation, immutable ownership, pagination, bounded slow consumers, coverage transitions, source-generation replay, and candidate-only absence proofs. SDK regressions preserve unknown → measured zero → unknown metrics and atomic snapshots. See `docs/evidence/darwin-race-presence-final.txt` and `docs/evidence/linux-ssh-presence-final.txt`.
 
 **Acceptance:** local broker serves actual registered capabilities; compatible clients share work; budgets are enforced; cancellation/shutdown releases owned resources; unavailable probes do not claim availability; slow readers cannot grow memory without bound.
 
-**Remaining work / defects:** record runtime implementation/test inventory and fanout/delta/history/idle measurements after integration. Native API cancellation limitations need explicit coverage.
+**Limits:** synchronous native calls cannot always be interrupted; worker/source limits contain stalls. Incomplete membership retains unknown rows, while `MembershipProbe` can prove individual old identities absent without discarding positive observations. Live workload methodology and evidence are linked from [performance](performance.md).
 
 **Dependencies / risks / decisions:** depends on 1. Default page 256, maximum 4096; native cap 65536 with partial metadata. Avoid ticker/goroutine-per-subscriber design and shared mutable batches.
 
 ## Milestone 3 — Linux process monitoring
 
-**State:** pending acceptance.
+**State:** accepted native Linux arm64 baseline.
 
 **Implementation scope:** structured `/proc` parsing and enumeration; host/boot/namespace/PID/start-token identity; parent references; CPU, memory, threads and I/O; optional sensitive enrichment; polling watch/deltas; reconciliation; explicit permission/visibility reporting; independently authorized typed process control.
 
-**Tests to record:** real process tree and churn; parser fixtures/fuzzing; names containing parentheses; PID reuse; exit during reads; restricted/missing/malformed files; lazy field reads; namespace boundaries; slow subscribers; stale process action refusal. Benchmark realistic process tables and allocation costs. None are accepted yet.
+**Evidence:** real non-root SSH process create/exit/delete, reconnect, and snapshot/watch paths passed with the race detector. Native parser, identity, permission, PID-filter, lazy-enrichment, pidfd control, and immutable metric-storage fixtures passed. Real 100/1000-process runs observed every fixture child with stable native identity; see `docs/evidence/live-linux-1000-presence-final.ndjson`.
 
 **Acceptance:** reference CLI displays real visible processes and correct visible parent relationships; PID reuse produces a new identity; observed changes reach clients; permission gaps remain explicit; scan performance is measured rather than asserted.
 
-**Remaining work / defects:** record actual Linux runtime and benchmark results, process-control identity guarantees, and unsupported fields. Polling can miss short-lived processes and must not be labeled complete event capture.
+**Limits:** process control remains disabled by default and uses verified pidfds when authorized. Missing native identity prerequisites fail explicitly. Visibility gaps and field absence remain distinct; polling can miss short-lived processes and is not complete event capture.
 
 **Dependencies / risks / decisions:** depends on 2. Read only requested enrichment; no environment collection. Prefer pidfds for actions. Incomplete enumeration must not become false exits.
 
 ## Milestone 4 — SSH bootstrap and remote SDK
 
-**State:** pending acceptance.
+**State:** accepted real Linux SSH baseline; Windows proof belongs to milestone 9.
 
 **Implementation scope:** verified host keys, existing SSH authentication, controlled platform discovery, six-target artifact selection, bounded manifest parsing, SHA-256/size checks, optional detached signature verification, private temporary upload, no-PTY execution, protocol handshake, lifecycle/cancellation, cleanup, noexec fallback, opt-in bounded content cache, and stale-session reconciliation.
 
-**Tests to record:** actual Linux SSH server; process list/watch over SSH; wrong key/host key; unsupported platform; malformed/wrong-hash/wrong-size manifest; signature rejection; quoting/path traversal/symlink/concurrency; interrupted upload; transport loss; stderr flood; noexec; cache integrity/limits; stale-directory cleanup. Bootstrap/upload/startup measurements remain unrecorded.
+**Evidence:** `bash tests/integration/run.sh -race` passed against a real isolated OpenSSH server and non-root account. Unit/security regressions cover hash/size/signature rejection, unsafe ancestors, Unicode PowerShell quoting, noexec/cache/reconciliation, bounded blocked-write shutdown, EOF serialization, and concurrent Close/Wait. A discovered SSH half-close/write race was fixed rather than suppressed.
 
 **Acceptance:** authenticated client starts broker without installation and receives real structured snapshots/deltas; normal disconnect releases resources; failure and stale-artifact cleanup tests pass; ownership and artifact verification precede execution.
 
-**Remaining work / defects:** record real SSH environment and results. Windows shell/ACL/executable cleanup behavior needs separate runtime proof. Cleanup cannot be guaranteed after power loss or forced termination.
+**Limits:** Linux cleanup and disconnect paths have runtime evidence; Windows ACL/executable cleanup requires its own native run. Host power loss and forced termination can prevent immediate cleanup. Unsigned manifest integrity is not publisher authentication.
 
 **Dependencies / risks / decisions:** depends on 1–3 and release artifact contract. An unsigned manifest digest does not authenticate the manifest. No automatic elevation or persistent cache; fixed bootstrap commands only.
 
 ## Milestone 5 — Linux host and networking
 
-**State:** pending acceptance.
+**State:** accepted native Linux arm64 baseline.
 
 **Implementation scope:** host identity/kernel/boot, cumulative CPU, memory/swap/load, filesystems, basic disk I/O, interfaces/addresses/counters, routes/neighbors, native socket diagnostics, process ownership correlation, filters, socket watch/deltas, namespace and ownership completeness.
 
-**Tests to record:** real listening TCP/UDP sockets and active connections; IPv4/IPv6; shared/unowned sockets; namespace and fd permission restrictions; process/socket lifetime races; netlink/native decoder fixtures/fuzzing; interface/route changes; capped tables; unit semantics; socket/host scan benchmarks. None are accepted yet.
+**Evidence:** native process/socket/host/identity/service race suites passed. Real SSH socket lifecycle tests passed. The active-delivery fix passed race regressions for publications larger than resume history, pre-due polls, oldest-cursor isolation, and byte accounting. Frozen-source 100/1000-process workloads held 1024 connected TCP pairs and completed concurrent SDK watches with zero unexpected stream/collection errors; all children were reaped. The 1000-process native scan measured 36.38 ms. See [performance evidence](performance.md). Netlink/SOCK_DIAG fixtures cover malformed buffers, ownership races, namespace/boot identity, truncation, and membership proof.
 
 **Acceptance:** real endpoints and visible owners appear correctly; unknown ownership stays unknown; restrictions and partial views are explicit; changes stream through the common SDK; no shell-output parsing; measured resource use and native runtime tests support claims.
 
-**Remaining work / defects:** record native integrations and benchmarks; no claim of per-socket byte accounting, physical hardware inventory, complete namespace coverage, or events missed between polls.
+**Limits:** no per-socket byte-accounting claim, full physical inventory, complete foreign-namespace visibility, or capture of transitions between polls. Resource measurements describe the recorded LinuxKit container, not bare-metal Linux.
 
 **Dependencies / risks / decisions:** depends on 2 and 3. Prefer route netlink and `NETLINK_SOCK_DIAG`; socket ownership is many-to-many. Filter/page caps must not hide native unbounded allocation.
 
 ## Milestone 6 — Services, identity, and history
 
-**State:** pending acceptance.
+**State:** accepted Linux services/identity/history baseline.
 
 **Implementation scope:** read-only current/local identities and groups; effective identity and provenance; bounded native lookups/cache; structured systemd D-Bus units/relationships and state watch; byte/record/age-bounded history; sequence replay; resume failures and coverage; client history integration example.
 
-**Tests to record:** real D-Bus service data and state changes; absent systemd; denied bus/account access; malformed/bounded account data; membership semantics; lookup timeout/concurrency; history eviction boundaries, instance mismatch, sequence gaps, replay ordering, coverage, resync, and concurrent append/replay. No passing results or history benchmarks are recorded yet.
+**Evidence:** actual systemd 252.39 D-Bus List/GET/MainPID/Requires/Wants and active → inactive → active SDK watches passed in an isolated systemd container. Local identity parsing and bounded-cache tests passed; Darwin CGO-free OpenDirectory inspection also passed. Journal/replay/source-generation/coverage and immutable ownership regressions passed with race detection.
 
 **Acceptance:** actual user/service data is typed; service changes propagate; history remains bounded; explicit replay/gap semantics work; local account enumeration never claims enterprise-directory completeness.
 
-**Remaining work / defects:** record identity source limits, systemd runtime evidence, history integration example, and bounded-history performance. Logs and account administration are not silently included in read-only identity support.
+**Limits:** identity sources describe native local/search-domain visibility, not universal enterprise membership. History is transient and byte/count/age bounded. Logs, account administration, filesystem browsing, commands, and package transactions are not hidden inside this read-only surface.
 
 **Dependencies / risks / decisions:** depends on 1 and 2. Do not parse `getent`, `id`, or `systemctl`. No SQLite broker dependency or permanent history by default; NSS/LDAP calls may block and need honest limitations.
 
 ## Milestone 7 — Linux advanced tracing
 
-**State:** pending acceptance; optional, separately gated capability.
+**State:** real Linux kernel functionality accepted; overhead measurement remains a milestone-10 gate.
 
 **Implementation scope:** safe eBPF feature detection, real embedded precompiled objects, portability/BTF review, process lifecycle and selected TCP lifecycle/failure events, bounded rings/maps, source loss/decode accounting, reconciliation, owned resource cleanup, and narrowly scoped privileged helper only if justified and separately authorized.
 
-**Tests to record:** supported real kernel/object load/attach/event/decode/detach; restricted/no-BTF/lockdown/seccomp cases; permission denial; ring pressure/loss; activation failure; normal and interrupted cleanup; privileged-boundary review; measured overhead. None are accepted yet.
+**Evidence:** explicit privileged LinuxKit activation passed real process exec/exit, parent-filtered fork, TCP connect/failure, and owned-resource cleanup tests. Precompiled CO-RE object/map ABI, decoding, bounded loss accounting, unavailable/permission cases, and rollback fixtures passed. The bounded real-kernel activation/process/TCP overhead benchmark also passed; its measured results and caveats are published in [performance evidence](performance.md). See `docs/evidence/tracing-live-go1274.txt` and `docs/evidence/tracing-overhead-go1274.txt`.
 
 **Acceptance:** real events on tested kernels with documented privileges; standard inspection works without tracing; no escalation; loss surfaced; owned links detached on normal shutdown; measured overhead published.
 
-**Remaining work / defects:** no availability claim based solely on detection, interface definitions, or disabled descriptors. Real objects, runtime tracing evidence, loss tests, and cleanup evidence are required.
+**Limits:** disabled by default, requires suitable privileges/BTF/kernel hooks and initial PID namespace for reliable PID filtering. No target compiler or escalation. Functional evidence does not establish overhead on every kernel; the final benchmark records its exact filter/workload.
 
 **Dependencies / risks / decisions:** depends on 3, 5, and 6. Use maintained cilium/ebpf unless research justifies an alternative. No target-side compiler/header requirement and no synthetic tracing fallback.
 
 ## Milestone 8 — macOS backend
 
-**State:** pending acceptance.
+**State:** accepted native Darwin 27 arm64 baseline, including CGO-disabled binaries.
 
 **Implementation scope:** common contracts backed by native process/sysctl/Mach, host/filesystem, available network, identity, and service interfaces; explicit permission and unsupported-feature reporting; optional entitled tracing separated from transient unprivileged execution.
 
-**Tests to record:** native macOS process/host/network conformance; restricted process access; stable identities; cancellation/handle cleanup; static-build/native ABI behavior; SDK/CLI tests; amd64 and arm64 runtime environments for architecture-specific claims. No platform acceptance or benchmark result is recorded yet.
+**Evidence:** real process/interface/socket/route/neighbor conformance passed with CGO disabled on Apple M5 Max. Native Mach host fixtures/integration and actual OpenDirectory local identities passed. Go 1.27.4 native conformance and vet also passed both Darwin architectures in CI run 43583306520. Separate status/byte-count conventions fixed stale errno; first-NUL decoding fixed leaked native name padding, both with native regressions. Actual CLI inspection exercised processes, host metrics, interfaces, and current credentials.
 
 **Acceptance:** process and host monitoring work; advertised networking works; restrictions are accurate; native conformance passes; no claim that an ordinary SSH-uploaded executable has Endpoint Security entitlements.
 
-**Remaining work / defects:** list actual native coverage and unsupported features after integration. macOS CI does not automatically validate both architectures or SSH bootstrap.
+**Limits:** local native proof does not establish macOS SSH deployment or every macOS release. Launchd management and entitled tracing are unsupported rather than shell-parsed fallbacks. Inaccessible task metrics remain absent; zero is reserved for measured zero.
 
 **Dependencies / risks / decisions:** depends on proven Linux core contracts. Cross-compilation is not acceptance. Native API availability, CGO/static constraints, privileges, and signing requirements must remain explicit.
 
 ## Milestone 9 — Windows backend
 
-**State:** pending acceptance; Windows runtime validation remains required.
+**State:** native amd64/arm64 conformance accepted; real Windows OpenSSH deployment/cleanup remains a failing gate.
 
 **Implementation scope:** native process/thread/host, IP Helper networking, SCM services, SID/token identity, stable process creation identity, handle lifecycle, filesystem/executable cleanup, Windows OpenSSH discovery/launch, and optional ETW restrictions.
 
-**Tests to record:** actual Windows process/host/network and SID conformance; denied handles; creation-time identity reuse; native buffer bounds; handle cleanup; real OpenSSH bootstrap; executable cleanup; amd64 and arm64 architecture-specific runtime proof. No passing results or benchmark runs are recorded yet.
+**Recorded evidence:** native process/host/network/SID checks, local SDK/CLI scenarios, full native module tests, and vet passed on both Windows architectures in CI run 43583306520. Real OpenSSH authentication and discovery ran on both architectures, but upload stalled and fixture cleanup retained busy files in run 43583306538. Those SSH scenarios are failures, not acceptance.
 
 **Acceptance:** native monitoring and permitted network inspection work; identities use Windows semantics; SSH launch works; platform conformance passes; unsupported tracing/elevation remains explicit.
 
-**Remaining work / defects:** run actual Windows checks and document architecture coverage. A Windows binary in `dist` or CI configuration alone does not validate native collectors or Windows arm64.
+**Remaining work / defects:** fix the real Windows SSH raw-input/upload path and owned fixture descendant cleanup, then pass unchanged host-key/hash rejection, genuine launch, native monitoring, and executable cleanup scenarios on both architectures. Portable OpenSSH pre-authentication ACLs require separate binary-only access. Cross-builds do not substitute for these gates.
 
 **Dependencies / risks / decisions:** depends on proven Linux core contracts and 4 for SSH launch. Never parse PowerShell, WMI command output, `tasklist`, or `netstat`; do not substitute Unix ownership/cleanup assumptions.
 
@@ -156,13 +156,13 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **State:** pending acceptance; artifacts are not a production-readiness claim.
 
-**Implemented tooling baseline:** pinned container Protobuf generation; native Linux/macOS/Windows test workflow; Linux integration/race/fuzz workflow; six-target `CGO_ENABLED=0` release script; manifest schema/version/platform/architecture/size/SHA-256/protocol/build metadata; checksums; draft release workflow. Execution and produced artifacts remain unverified in this baseline.
+**Implemented and exercised tooling:** pinned Protobuf generation/format/lint; six-architecture native tests and vet; Linux integration/race/fuzz; three-OS golden lint; vulnerability checks; six-target CGO-disabled build, manifest/checksums, and retained license/source packaging. Controlled live workloads, real SSH delay/upload measurements, and real-kernel tracing overhead are recorded. Final source/release acceptance still depends on the defects below.
 
 **Tests to record:** final formatting/vet/unit/integration/race/fuzz results; independent security and compatibility review; failure injection; leak/budget checks; all advertised native platform/architecture checks; generation drift; release checksum/manifest/parser/signature tests; real performance report with environment and unchanged workloads.
 
 **Acceptance:** reviewed release scope matches implemented and runtime-tested capabilities; critical defects fixed; reproducible tooling and versioned artifacts verified; security/limits/unsupported configurations documented; CLI/SDK examples run; final report cites actual evidence. Optional unaccepted capabilities must remain unavailable and explicitly excluded.
 
-**Remaining work / defects:** all final integration, measured performance, API/security review, release notes, signing/trust setup, artifact execution, and publication approval. No binary artifacts belong in source control.
+**Remaining work / defects:** pass Windows SSH on both native architectures after fixing inherited overlapped streams and owned fixture cleanup; finish final cross-platform lint/race checks; verify clean-source six-target release reproducibility and checksums; publish final acceptance evidence and draft artifacts. Active publication race/lint checks, bounded-cursor isolation regression, and the unchanged 1,000-process/2,049-socket workload now pass. Manifest signing remains an explicit optional caller trust policy, not an invented default signing identity. No binary artifacts belong in source control.
 
 **Dependencies / risks / decisions:** depends on all advertised features' acceptance. Six builds are required where pure-Go implementations permit; any unsupported build fails visibly. Review final dependencies, sums, licenses, and vulnerabilities. Draft publication is intentional until acceptance and optional manifest-signature policy are settled.
 

@@ -1,0 +1,278 @@
+=== RUN   TestDarwinPublicNativeABILayouts
+=== PAUSE TestDarwinPublicNativeABILayouts
+=== RUN   TestDarwinCreationIdentityKeepsMicroseconds
+=== PAUSE TestDarwinCreationIdentityKeepsMicroseconds
+=== RUN   TestDarwinArgumentsStopBeforeEnvironment
+=== PAUSE TestDarwinArgumentsStopBeforeEnvironment
+=== RUN   TestDarwinTCPSocketAddressAndStateMapping
+=== PAUSE TestDarwinTCPSocketAddressAndStateMapping
+=== RUN   TestDarwinUDPSocketScopeMapping
+=== PAUSE TestDarwinUDPSocketScopeMapping
+=== RUN   TestDarwinRouteSockaddrBoundsAndCompressedMask
+=== PAUSE TestDarwinRouteSockaddrBoundsAndCompressedMask
+=== RUN   TestDarwinCPUFrequencyConversion
+=== PAUSE TestDarwinCPUFrequencyConversion
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps
+=== RUN   TestDarwinCallReturnConventions
+=== PAUSE TestDarwinCallReturnConventions
+=== RUN   TestDarwinStatusCallNativeSuccessAndFailure
+=== PAUSE TestDarwinStatusCallNativeSuccessAndFailure
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension
+=== RUN   TestResourceIdentitySeparatesComponents
+=== PAUSE TestResourceIdentitySeparatesComponents
+=== RUN   TestParentReferenceRejectsReusedParentPID
+=== PAUSE TestParentReferenceRejectsReusedParentPID
+=== RUN   TestSocketFiltersPreserveKnownOwners
+=== PAUSE TestSocketFiltersPreserveKnownOwners
+=== RUN   TestPortableLazyFieldSelection
+=== PAUSE TestPortableLazyFieldSelection
+=== RUN   TestPortableLimitationsAreBoundedAndReportOverflow
+=== PAUSE TestPortableLimitationsAreBoundedAndReportOverflow
+=== RUN   TestProcessEnrichmentBudgetCountsEmptyArgumentSlots
+=== PAUSE TestProcessEnrichmentBudgetCountsEmptyArgumentSlots
+=== RUN   TestNativeCapabilityPreservesPermissionAndBounds
+=== PAUSE TestNativeCapabilityPreservesPermissionAndBounds
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility
+=== RUN   TestNativeProcessConformance
+--- PASS: TestNativeProcessConformance (0.06s)
+=== RUN   TestNativeInterfaceConformance
+=== PAUSE TestNativeInterfaceConformance
+=== RUN   TestNativeSocketConformance
+=== PAUSE TestNativeSocketConformance
+=== RUN   TestNativeRouteAndNeighborConformance
+=== PAUSE TestNativeRouteAndNeighborConformance
+=== RUN   TestPortableDescriptors
+=== PAUSE TestPortableDescriptors
+=== RUN   TestPortableCancellation
+=== PAUSE TestPortableCancellation
+=== RUN   TestPortableEnvironmentPolicy
+=== PAUSE TestPortableEnvironmentPolicy
+=== RUN   TestPortableReadOnlyPolicy
+=== PAUSE TestPortableReadOnlyPolicy
+=== RUN   TestDedicatedPlatformsDoNotUsePortableFallback
+=== PAUSE TestDedicatedPlatformsDoNotUsePortableFallback
+=== CONT  TestDarwinPublicNativeABILayouts
+--- PASS: TestDarwinPublicNativeABILayouts (0.00s)
+=== CONT  TestSocketFiltersPreserveKnownOwners
+=== CONT  TestDedicatedPlatformsDoNotUsePortableFallback
+--- PASS: TestSocketFiltersPreserveKnownOwners (0.00s)
+=== CONT  TestPortableLazyFieldSelection
+=== CONT  TestParentReferenceRejectsReusedParentPID
+=== CONT  TestResourceIdentitySeparatesComponents
+--- PASS: TestResourceIdentitySeparatesComponents (0.00s)
+=== CONT  TestNativeSocketConformance
+=== CONT  TestPortableReadOnlyPolicy
+--- PASS: TestPortableReadOnlyPolicy (0.00s)
+=== CONT  TestNativeCapabilityPreservesPermissionAndBounds
+=== CONT  TestPortableCancellation
+=== CONT  TestDarwinStatusCallNativeSuccessAndFailure
+=== CONT  TestDarwinArgumentsStopBeforeEnvironment
+=== RUN   TestNativeCapabilityPreservesPermissionAndBounds/PERMISSION_DENIED
+=== CONT  TestDarwinCPUFrequencyConversion
+=== PAUSE TestNativeCapabilityPreservesPermissionAndBounds/PERMISSION_DENIED
+=== RUN   TestNativeCapabilityPreservesPermissionAndBounds/UNSUPPORTED
+=== PAUSE TestNativeCapabilityPreservesPermissionAndBounds/UNSUPPORTED
+=== RUN   TestNativeCapabilityPreservesPermissionAndBounds/RESOURCE_EXHAUSTED
+=== PAUSE TestNativeCapabilityPreservesPermissionAndBounds/RESOURCE_EXHAUSTED
+=== CONT  TestNativeCapabilityPreservesPermissionAndBounds/PERMISSION_DENIED
+=== CONT  TestDarwinCreationIdentityKeepsMicroseconds
+=== NAME  TestDedicatedPlatformsDoNotUsePortableFallback
+    portable_test.go:65: native portable platform
+=== CONT  TestNativeCapabilityPreservesPermissionAndBounds/UNSUPPORTED
+=== CONT  TestPortableEnvironmentPolicy
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility
+=== RUN   TestPortableEnvironmentPolicy/environment
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown
+=== PAUSE TestPortableEnvironmentPolicy/environment
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown
+=== CONT  TestPortableDescriptors
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown_with_field_caveat
+--- PASS: TestPortableLazyFieldSelection (0.00s)
+--- PASS: TestParentReferenceRejectsReusedParentPID (0.00s)
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown_with_field_caveat
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete
+=== RUN   TestPortableEnvironmentPolicy/env
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete
+=== PAUSE TestPortableEnvironmentPolicy/env
+=== CONT  TestDarwinCallReturnConventions
+=== RUN   TestPortableEnvironmentPolicy/process.env
+=== PAUSE TestPortableEnvironmentPolicy/process.env
+=== CONT  TestDarwinTCPSocketAddressAndStateMapping
+=== RUN   TestDarwinCallReturnConventions/zero-without-errno
+=== PAUSE TestDarwinCallReturnConventions/zero-without-errno
+=== RUN   TestDarwinCallReturnConventions/zero-with-errno
+=== PAUSE TestDarwinCallReturnConventions/zero-with-errno
+=== RUN   TestDarwinCallReturnConventions/zero-permission
+=== PAUSE TestDarwinCallReturnConventions/zero-permission
+=== RUN   TestDarwinCallReturnConventions/zero-access-denied
+=== PAUSE TestDarwinCallReturnConventions/zero-access-denied
+=== RUN   TestDarwinCallReturnConventions/zero-not-found
+=== PAUSE TestDarwinCallReturnConventions/zero-not-found
+=== RUN   TestDarwinCallReturnConventions/zero-process-gone
+=== PAUSE TestDarwinCallReturnConventions/zero-process-gone
+=== RUN   TestDarwinCallReturnConventions/negative-permission
+=== PAUSE TestDarwinCallReturnConventions/negative-permission
+=== CONT  TestDarwinRouteSockaddrBoundsAndCompressedMask
+=== CONT  TestPortableLimitationsAreBoundedAndReportOverflow
+=== CONT  TestNativeInterfaceConformance
+=== CONT  TestNativeRouteAndNeighborConformance
+=== RUN   TestNativeRouteAndNeighborConformance/network.routes
+=== PAUSE TestNativeRouteAndNeighborConformance/network.routes
+=== CONT  TestDarwinUDPSocketScopeMapping
+=== RUN   TestDarwinStatusCallNativeSuccessAndFailure/successful-sysctl-with-retained-errno
+=== PAUSE TestDarwinStatusCallNativeSuccessAndFailure/successful-sysctl-with-retained-errno
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/complete
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/complete
+=== CONT  TestNativeCapabilityPreservesPermissionAndBounds/RESOURCE_EXHAUSTED
+--- PASS: TestDarwinCPUFrequencyConversion (0.00s)
+--- PASS: TestDarwinArgumentsStopBeforeEnvironment (0.00s)
+--- PASS: TestPortableCancellation (0.00s)
+=== CONT  TestProcessEnrichmentBudgetCountsEmptyArgumentSlots
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete_with_field_caveat
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete_with_field_caveat
+=== RUN   TestNativeMetadataSeparatesEnumerationFromFieldVisibility/incomplete
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension
+=== PAUSE TestNativeMetadataSeparatesEnumerationFromFieldVisibility/incomplete
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility/incomplete
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown_with_field_caveat
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension/host
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension/host
+=== CONT  TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete_with_field_caveat
+=== RUN   TestDarwinCallReturnConventions/negative-not-found
+=== PAUSE TestDarwinCallReturnConventions/negative-not-found
+=== RUN   TestDarwinCallReturnConventions/negative-without-errno
+=== PAUSE TestDarwinCallReturnConventions/negative-without-errno
+=== RUN   TestDarwinCallReturnConventions/positive-with-errno
+=== PAUSE TestDarwinCallReturnConventions/positive-with-errno
+=== CONT  TestDarwinCallReturnConventions/zero-without-errno
+=== RUN   TestNativeRouteAndNeighborConformance/network.neighbors
+=== PAUSE TestNativeRouteAndNeighborConformance/network.neighbors
+=== CONT  TestNativeRouteAndNeighborConformance/network.routes
+=== CONT  TestDarwinCallReturnConventions/zero-not-found
+=== CONT  TestDarwinCallReturnConventions/zero-with-errno
+=== CONT  TestDarwinCallReturnConventions/zero-access-denied
+=== CONT  TestDarwinCallReturnConventions/zero-permission
+=== CONT  TestDarwinCallReturnConventions/positive-with-errno
+=== RUN   TestDarwinStatusCallNativeSuccessAndFailure/failed-sysctl-with-native-errno
+=== CONT  TestDarwinCallReturnConventions/negative-without-errno
+=== CONT  TestNativeRouteAndNeighborConformance/network.neighbors
+=== PAUSE TestDarwinStatusCallNativeSuccessAndFailure/failed-sysctl-with-native-errno
+--- PASS: TestDarwinCreationIdentityKeepsMicroseconds (0.00s)
+=== RUN   TestPortableEnvironmentPolicy/process.environ
+=== CONT  TestDarwinCallReturnConventions/zero-process-gone
+--- SKIP: TestDedicatedPlatformsDoNotUsePortableFallback (0.00s)
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/metrics_omitted
+--- PASS: TestPortableDescriptors (0.00s)
+--- PASS: TestDarwinTCPSocketAddressAndStateMapping (0.00s)
+=== CONT  TestDarwinCallReturnConventions/negative-permission
+=== CONT  TestDarwinCallReturnConventions/negative-not-found
+=== CONT  TestDarwinStatusCallNativeSuccessAndFailure/successful-sysctl-with-retained-errno
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/metrics_omitted
+=== CONT  TestDarwinStatusCallNativeSuccessAndFailure/failed-sysctl-with-native-errno
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/executable_omitted
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/executable_omitted
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/arguments_omitted
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/arguments_omitted
+=== PAUSE TestPortableEnvironmentPolicy/process.environ
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension/boot
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension/boot
+--- PASS: TestDarwinRouteSockaddrBoundsAndCompressedMask (0.00s)
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension/namespace
+--- PASS: TestPortableLimitationsAreBoundedAndReportOverflow (0.00s)
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/all_fields_omitted
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension/namespace
+=== RUN   TestPortableEnvironmentPolicy/process.environment
+=== PAUSE TestPortableEnvironmentPolicy/process.environment
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension/pid
+=== CONT  TestPortableEnvironmentPolicy/process.env
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension/pid
+=== CONT  TestPortableEnvironmentPolicy/environment
+=== RUN   TestProcessIdentityIncludesEveryLifetimeDimension/creation
+=== CONT  TestPortableEnvironmentPolicy/env
+--- PASS: TestDarwinUDPSocketScopeMapping (0.00s)
+=== CONT  TestPortableEnvironmentPolicy/process.environment
+=== CONT  TestPortableEnvironmentPolicy/process.environ
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/all_fields_omitted
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/creation_identity_omitted
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/creation_identity_omitted
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/revalidation_inaccessible
+--- PASS: TestNativeCapabilityPreservesPermissionAndBounds (0.00s)
+    --- PASS: TestNativeCapabilityPreservesPermissionAndBounds/PERMISSION_DENIED (0.00s)
+    --- PASS: TestNativeCapabilityPreservesPermissionAndBounds/UNSUPPORTED (0.00s)
+    --- PASS: TestNativeCapabilityPreservesPermissionAndBounds/RESOURCE_EXHAUSTED (0.00s)
+--- PASS: TestProcessEnrichmentBudgetCountsEmptyArgumentSlots (0.00s)
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/revalidation_inaccessible
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/process_exited_or_PID_reused
+=== PAUSE TestProcessIdentityIncludesEveryLifetimeDimension/creation
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/process_exited_or_PID_reused
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension/host
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension/creation
+--- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility (0.00s)
+    --- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown (0.00s)
+    --- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility/incomplete (0.00s)
+    --- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete (0.00s)
+    --- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility/unknown_with_field_caveat (0.00s)
+    --- PASS: TestNativeMetadataSeparatesEnumerationFromFieldVisibility/complete_with_field_caveat (0.00s)
+=== RUN   TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/identity_and_metrics_omitted
+--- PASS: TestDarwinCallReturnConventions (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-without-errno (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-not-found (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-access-denied (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-with-errno (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-permission (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/positive-with-errno (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/negative-without-errno (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/zero-process-gone (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/negative-permission (0.00s)
+    --- PASS: TestDarwinCallReturnConventions/negative-not-found (0.00s)
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension/pid
+--- PASS: TestDarwinStatusCallNativeSuccessAndFailure (0.00s)
+    --- PASS: TestDarwinStatusCallNativeSuccessAndFailure/successful-sysctl-with-retained-errno (0.00s)
+    --- PASS: TestDarwinStatusCallNativeSuccessAndFailure/failed-sysctl-with-native-errno (0.00s)
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension/namespace
+=== CONT  TestProcessIdentityIncludesEveryLifetimeDimension/boot
+=== PAUSE TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/identity_and_metrics_omitted
+--- PASS: TestPortableEnvironmentPolicy (0.00s)
+    --- PASS: TestPortableEnvironmentPolicy/process.env (0.00s)
+    --- PASS: TestPortableEnvironmentPolicy/environment (0.00s)
+    --- PASS: TestPortableEnvironmentPolicy/env (0.00s)
+    --- PASS: TestPortableEnvironmentPolicy/process.environment (0.00s)
+    --- PASS: TestPortableEnvironmentPolicy/process.environ (0.00s)
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/revalidation_inaccessible
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/complete
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/creation_identity_omitted
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/all_fields_omitted
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/identity_and_metrics_omitted
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/arguments_omitted
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/executable_omitted
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/process_exited_or_PID_reused
+=== CONT  TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/metrics_omitted
+--- PASS: TestProcessIdentityIncludesEveryLifetimeDimension (0.00s)
+    --- PASS: TestProcessIdentityIncludesEveryLifetimeDimension/host (0.00s)
+    --- PASS: TestProcessIdentityIncludesEveryLifetimeDimension/creation (0.00s)
+    --- PASS: TestProcessIdentityIncludesEveryLifetimeDimension/pid (0.00s)
+    --- PASS: TestProcessIdentityIncludesEveryLifetimeDimension/namespace (0.00s)
+    --- PASS: TestProcessIdentityIncludesEveryLifetimeDimension/boot (0.00s)
+--- PASS: TestNativeRouteAndNeighborConformance (0.00s)
+    --- PASS: TestNativeRouteAndNeighborConformance/network.routes (0.00s)
+    --- PASS: TestNativeRouteAndNeighborConformance/network.neighbors (0.00s)
+--- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/revalidation_inaccessible (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/complete (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/creation_identity_omitted (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/all_fields_omitted (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/identity_and_metrics_omitted (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/arguments_omitted (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/executable_omitted (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/process_exited_or_PID_reused (0.00s)
+    --- PASS: TestDarwinProcessEnumerationCompletenessTracksIdentityGaps/metrics_omitted (0.00s)
+--- PASS: TestNativeInterfaceConformance (0.00s)
+--- PASS: TestNativeSocketConformance (0.04s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	0.267s

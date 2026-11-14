@@ -1,0 +1,2 @@
+Source: 0f60c835307004cecef854c57531901280909ef0
+Input: git archive; immutable during verification

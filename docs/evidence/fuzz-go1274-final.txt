@@ -1,0 +1,18 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/17 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 17/17 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 209045 (69677/sec), new interesting: 5 (total: 22)
+fuzz: elapsed: 5s, execs: 353724 (70803/sec), new interesting: 7 (total: 24)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	5.750s
+fuzz: elapsed: 0s, gathering baseline coverage: 0/3 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 3/3 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 163827 (54574/sec), new interesting: 51 (total: 54)
+fuzz: elapsed: 6s, execs: 239413 (25701/sec), new interesting: 77 (total: 80)
+PASS
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	6.099s
+fuzz: elapsed: 0s, gathering baseline coverage: 0/3 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 3/3 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 301327 (100374/sec), new interesting: 23 (total: 26)
+fuzz: elapsed: 5s, execs: 499245 (96847/sec), new interesting: 49 (total: 52)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	5.194s

@@ -1,0 +1,41 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/protocol
+cpu: Apple M5 Max
+BenchmarkFrame/decode/128-18         	 2876967	        41.04 ns/op	3362.40 MB/s	     192 B/op	       3 allocs/op
+BenchmarkFrame/encode-copy/128-18    	 8124896	        14.93 ns/op	9246.22 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/4096-18        	  230228	       444.6 ns/op	9235.94 MB/s	    4160 B/op	       3 allocs/op
+BenchmarkFrame/encode-copy/4096-18   	 1548477	        70.73 ns/op	58050.39 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/65536-18       	   27490	      4472 ns/op	14655.70 MB/s	   65601 B/op	       3 allocs/op
+BenchmarkFrame/encode-copy/65536-18  	  191790	       659.2 ns/op	99432.85 MB/s	      16 B/op	       1 allocs/op
+BenchmarkFrame/decode/1048570-18     	    1920	     54900 ns/op	19099.96 MB/s	 1048649 B/op	       3 allocs/op
+BenchmarkFrame/encode-copy/1048570-18         	    8670	     13479 ns/op	77796.25 MB/s	      16 B/op	       1 allocs/op
+BenchmarkProtobuf/marshal-reuse-18            	    2682	     46257 ns/op	 282.38 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProtobuf/unmarshal-18                	    1665	     67676 ns/op	 193.01 MB/s	  131657 B/op	    2817 allocs/op
+BenchmarkRoundTrip-18                         	     818	    147170 ns/op	  88.75 MB/s	  162085 B/op	    2857 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	1.477s
+goos: darwin
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/history
+cpu: Apple M5 Max
+BenchmarkAppend/records=1-18         	  112602	      1123 ns/op	    1664 B/op	      18 allocs/op
+BenchmarkAppend/records=32-18        	    7131	     19426 ns/op	   31922 B/op	     400 allocs/op
+BenchmarkAppend/records=256-18       	     871	    132780 ns/op	  251312 B/op	    3094 allocs/op
+BenchmarkReplay/page=1-18            	   83102	      1278 ns/op	    2304 B/op	      30 allocs/op
+BenchmarkReplay/page=32-18           	    2644	     39965 ns/op	   73728 B/op	     929 allocs/op
+BenchmarkReplay/page=256-18          	     356	    326490 ns/op	  590080 B/op	    7425 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/history	1.571s
+goos: darwin
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/internal/runtime
+cpu: Apple M5 Max
+BenchmarkRuntimeDiffRepresentation/records=1/full_records-18         	   89011	      1330 ns/op	       499.0 wire-B/op	     912 B/op	      12 allocs/op
+BenchmarkRuntimeDiffRepresentation/records=1/changed_fields-18       	   86946	      1361 ns/op	       130.0 wire-B/op	    1200 B/op	      21 allocs/op
+BenchmarkRuntimeDiffRepresentation/records=128/full_records-18       	     910	    131921 ns/op	     55998 wire-B/op	   84288 B/op	    1035 allocs/op
+BenchmarkRuntimeDiffRepresentation/records=128/changed_fields-18     	     904	    138175 ns/op	      8766 wire-B/op	   96896 B/op	    1933 allocs/op
+BenchmarkRuntimeDiffRepresentation/records=1024/full_records-18      	      99	   1168473 ns/op	    447984 wire-B/op	  686993 B/op	    8224 allocs/op
+BenchmarkRuntimeDiffRepresentation/records=1024/changed_fields-18    	     100	   1221805 ns/op	     70128 wire-B/op	  787704 B/op	   15408 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/runtime	0.970s
