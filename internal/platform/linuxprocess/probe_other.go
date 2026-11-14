@@ -15,10 +15,10 @@ type unsupportedProbe struct{}
 func New() extension.Probe { return unsupportedProbe{} }
 
 // NewAt reports unsupported on non-Linux systems, including fixture roots.
-func NewAt(root string) extension.Probe { return unsupportedProbe{} }
+func NewAt(_ string) extension.Probe { return unsupportedProbe{} }
 
 func (unsupportedProbe) Descriptor() *v1.Descriptor { return descriptor() }
-func (unsupportedProbe) Capability(ctx context.Context) *v1.Capability {
+func (unsupportedProbe) Capability(_ context.Context) *v1.Capability {
 	return &v1.Capability{
 		Descriptor_: descriptor(),
 		Status:      v1.CapabilityStatus_UNSUPPORTED_OS,
@@ -27,12 +27,12 @@ func (unsupportedProbe) Capability(ctx context.Context) *v1.Capability {
 		Remediation: "Run the Linux collector on a Linux host",
 	}
 }
-func (unsupportedProbe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
+func (unsupportedProbe) Collect(_ context.Context, _ *v1.Request) (*v1.Batch, error) {
 	return nil, extension.Status(
 		v1.Code_UNSUPPORTED,
 		"Linux process collection is unavailable on this operating system",
 	)
 }
-func (unsupportedProbe) Execute(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
+func (unsupportedProbe) Execute(_ context.Context, _ *v1.Request) (*v1.Batch, error) {
 	return nil, extension.Status(v1.Code_UNSUPPORTED, "Linux pidfd actions are unavailable on this operating system")
 }

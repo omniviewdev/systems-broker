@@ -695,12 +695,7 @@ func TestRuntimeSourceJournalAndResumeKeepSequenceContinuity(t *testing.T) {
 	updated := runtimeTestAwait(t, watch.batches, "source update")
 	runtimeTestReply(runtimeTestAwait(t, probe.calls, "delete collection"), runtimeTestRecord("c", 1))
 	deleted := runtimeTestAwait(t, watch.batches, "source delete")
-	for i, batch := range []*v1.Batch{created, updated, deleted} {
-		if batch.GetSequence() != initial.GetSequence()+uint64(i)+1 || batch.GetInstanceId() != r.InstanceID() ||
-			batch.GetSourceType() != "polling" || batch.GetSourceGeneration() != initial.GetSourceGeneration() {
-			t.Fatalf("invalid source sequence/envelope: %v", batch)
-		}
-	}
+	runtimeTestSourceSequences(t, initial, r.InstanceID(), created, updated, deleted)
 	if created.GetKind() != v1.EventKind_CREATE || created.GetRecords()[0].GetId() != "c" ||
 		updated.GetKind() != v1.EventKind_UPDATE ||
 		updated.GetRecords()[0].GetId() != "a" ||
@@ -1725,4 +1720,14 @@ func benchmarkRuntimeProcessChanges(before, after *v1.Process) (*v1.Process, *fi
 		mask.Paths = append(mask.GetPaths(), "process.cpu_user_ns")
 	}
 	return value, mask
+}
+
+func runtimeTestSourceSequences(t *testing.T, initial *v1.Batch, instance string, batches ...*v1.Batch) {
+	t.Helper()
+	for i, batch := range batches {
+		if batch.GetSequence() != initial.GetSequence()+uint64(i)+1 || batch.GetInstanceId() != instance ||
+			batch.GetSourceType() != "polling" || batch.GetSourceGeneration() != initial.GetSourceGeneration() {
+			t.Fatalf("invalid source sequence/envelope: %v", batch)
+		}
+	}
 }

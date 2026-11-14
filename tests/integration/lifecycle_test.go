@@ -32,7 +32,8 @@ func requireHost(t testing.TB, batch *v1.Batch, operatingSystem string) {
 	}
 	for _, record := range batch.Records {
 		if host := record.GetHost(); host != nil {
-			if host.Os != operatingSystem || host.LogicalCpus == 0 || host.MemoryTotalBytes == 0 || len(host.Cpus) == 0 {
+			if host.Os != operatingSystem || host.LogicalCpus == 0 || host.MemoryTotalBytes == 0 ||
+				len(host.Cpus) == 0 {
 				t.Fatalf("invalid native host snapshot: %v", host)
 			}
 			return
@@ -61,7 +62,10 @@ func TestLocalSDKLifecycle(t *testing.T) {
 	}
 	requireHost(t, batch, runtime.GOOS)
 	watchContext, cancel := context.WithCancel(ctx)
-	subscription, err := broker.Watch(watchContext, &v1.Request{Probe: "host.metrics", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS})
+	subscription, err := broker.Watch(
+		watchContext,
+		&v1.Request{Probe: "host.metrics", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+	)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -101,7 +105,8 @@ func readSnapshot(t testing.TB, ctx context.Context, subscription *client.Subscr
 		if batch.SourceGeneration == "" {
 			t.Fatal("fresh watch batch omitted source generation")
 		}
-		if batch.Lost != 0 || batch.Kind == v1.EventKind_GAP || batch.SyncState == v1.SyncState_GAP_DETECTED || batch.SyncState == v1.SyncState_SYNC_RESYNC_REQUIRED {
+		if batch.Lost != 0 || batch.Kind == v1.EventKind_GAP || batch.SyncState == v1.SyncState_GAP_DETECTED ||
+			batch.SyncState == v1.SyncState_SYNC_RESYNC_REQUIRED {
 			t.Fatalf("initial snapshot reports loss: %v", batch)
 		}
 		if err := view.Apply(batch); err != nil {
@@ -148,14 +153,23 @@ func readSnapshot(t testing.TB, ctx context.Context, subscription *client.Subscr
 	return nil
 }
 
-func waitProcessEvent(t testing.TB, ctx context.Context, subscription *client.Subscription, view *client.View, kind v1.EventKind, pid uint32, id string) *v1.Record {
+func waitProcessEvent(
+	t testing.TB,
+	ctx context.Context,
+	subscription *client.Subscription,
+	view *client.View,
+	kind v1.EventKind,
+	pid uint32,
+	id string,
+) *v1.Record {
 	t.Helper()
 	for {
 		batch, err := subscription.Recv(ctx)
 		if err != nil {
 			t.Fatalf("waiting for %v pid=%d id=%q: %v", kind, pid, id, err)
 		}
-		if batch.Lost != 0 || batch.Kind == v1.EventKind_GAP || batch.Kind == v1.EventKind_RESET || batch.SyncState == v1.SyncState_SYNC_RESYNC_REQUIRED {
+		if batch.Lost != 0 || batch.Kind == v1.EventKind_GAP || batch.Kind == v1.EventKind_RESET ||
+			batch.SyncState == v1.SyncState_SYNC_RESYNC_REQUIRED {
 			t.Fatalf("unexpected process-watch loss during bounded lifecycle: %v", batch)
 		}
 		if err := view.Apply(batch); err != nil {
@@ -179,7 +193,10 @@ func TestSSHProcessSpawnReap(t *testing.T) {
 	env := remoteEnvironment(t)
 	ctx := testContext(t)
 	broker, _ := remoteClient(t, ctx, env)
-	subscription, err := broker.Watch(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS})
+	subscription, err := broker.Watch(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +208,15 @@ func TestSSHProcessSpawnReap(t *testing.T) {
 	if identity.HostId == "" || identity.BootId == "" || identity.Namespace == "" || identity.StartToken == 0 {
 		t.Fatalf("process identity is not reuse-safe: %v", identity)
 	}
-	_, actionErr := broker.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_EXECUTE, Id: created.Id, Action: &v1.Action{Process: identity, Signal: 15}})
+	_, actionErr := broker.Call(
+		ctx,
+		&v1.Request{
+			Probe:     "processes",
+			Operation: v1.Operation_EXECUTE,
+			Id:        created.Id,
+			Action:    &v1.Action{Process: identity, Signal: 15},
+		},
+	)
 	var status *client.Error
 	if !errors.As(actionErr, &status) || status.Code != v1.Code_POLICY_DENIED {
 		t.Fatalf("default read-only policy did not deny process signal: %v", actionErr)
@@ -203,14 +228,19 @@ func TestSSHProcessSpawnReap(t *testing.T) {
 	if len(batch.Records) != 1 || batch.Records[0].GetProcess() == nil {
 		t.Fatalf("GET returned wrong record: %v", batch)
 	}
-	if got := batch.Records[0].GetProcess().Ref; got == nil || got.Pid != identity.Pid || got.StartToken != identity.StartToken || got.BootId != identity.BootId {
+	if got := batch.Records[0].GetProcess().Ref; got == nil || got.Pid != identity.Pid ||
+		got.StartToken != identity.StartToken ||
+		got.BootId != identity.BootId {
 		t.Fatalf("process identity changed while process lived: got %v, want %v", got, identity)
 	}
 	if err := work.stop(); err != nil {
 		t.Fatalf("reaping workload: %v; stderr: %s", err, work.log.String())
 	}
 	waitProcessEvent(t, ctx, subscription, view, v1.EventKind_DELETE, identity.Pid, created.Id)
-	if _, err := broker.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: created.Id}); err == nil {
+	if _, err := broker.Call(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: created.Id},
+	); err == nil {
 		t.Fatal("GET silently returned a dead process identity")
 	}
 }
@@ -225,7 +255,10 @@ func TestSSHDisconnectRecovery(t *testing.T) {
 	}
 	requireHost(t, before, "linux")
 	pid := remoteBrokerPID(t, ctx, broker, env.broker)
-	subscription, err := broker.Watch(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS})
+	subscription, err := broker.Watch(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +267,10 @@ func TestSSHDisconnectRecovery(t *testing.T) {
 	receiveContext, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	requireStreamEnd(t, receiveContext, subscription)
-	if _, err := broker.Call(receiveContext, &v1.Request{Probe: "capabilities", Operation: v1.Operation_LIST}); err == nil {
+	if _, err := broker.Call(
+		receiveContext,
+		&v1.Request{Probe: "capabilities", Operation: v1.Operation_LIST},
+	); err == nil {
 		t.Fatal("disconnected SSH client accepted a request")
 	}
 	assertRemoteGone(t, ctx, env, pid)

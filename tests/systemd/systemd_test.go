@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
@@ -139,7 +140,10 @@ func createUnits(t *testing.T, ctx context.Context, bus *dbus.Conn) testUnits {
 		properties := []property{
 			{Name: "Description", Value: dbus.MakeVariant("systems-broker native test " + unit)},
 			{Name: "Type", Value: dbus.MakeVariant("simple")},
-			{Name: "ExecStart", Value: dbus.MakeVariant([]execCommand{{Path: "/bin/sleep", Arguments: []string{"/bin/sleep", "300"}}})},
+			{
+				Name:  "ExecStart",
+				Value: dbus.MakeVariant([]execCommand{{Path: "/bin/sleep", Arguments: []string{"/bin/sleep", "300"}}}),
+			},
 		}
 		if unit == units.main {
 			properties = append(properties,
@@ -148,12 +152,16 @@ func createUnits(t *testing.T, ctx context.Context, bus *dbus.Conn) testUnits {
 			)
 		}
 		var job dbus.ObjectPath
-		if err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+".StartTransientUnit", 0, unit, "fail", properties, []auxiliaryUnit{}).Store(&job); err != nil {
+		if err := bus.Object(managerDestination, managerPath).
+			CallWithContext(ctx, managerInterface+".StartTransientUnit", 0, unit, "fail", properties, []auxiliaryUnit{}).
+			Store(&job); err != nil {
 			t.Fatalf("start native transient unit %s: %v", unit, err)
 		}
 		// RefUnit prevents garbage collection after StopUnit, so the watch
 		// must prove an inactive UPDATE instead of accepting a deletion.
-		if err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+".RefUnit", 0, unit).Err; err != nil {
+		if err := bus.Object(managerDestination, managerPath).
+			CallWithContext(ctx, managerInterface+".RefUnit", 0, unit).
+			Err; err != nil {
 			t.Fatalf("hold transient unit %s: %v", unit, err)
 		}
 		refs[unit] = true
@@ -162,10 +170,17 @@ func createUnits(t *testing.T, ctx context.Context, bus *dbus.Conn) testUnits {
 	return units
 }
 
-func assertWatchChanges(t *testing.T, ctx context.Context, bus *dbus.Conn, broker *client.Client, units testUnits, native nativeUnit) {
+func assertWatchChanges(
+	t *testing.T,
+	ctx context.Context,
+	bus *dbus.Conn,
+	broker *client.Client,
+	units testUnits,
+	native nativeUnit,
+) {
 	t.Helper()
 	name, required, wanted := units.main, units.required, units.wanted
-	watch, err := broker.Watch(ctx, &v1.Request{Probe: "services", Operation: v1.Operation_WATCH, IntervalMs: 200})
+	watch, err := broker.Watch(ctx, &v1.Request{Probe: "services", Operation: v1.Operation_WATCH, IntervalMs: 250})
 	if err != nil {
 		t.Fatalf("SDK service watch: %v", err)
 	}
@@ -195,14 +210,18 @@ func assertWatchChanges(t *testing.T, ctx context.Context, bus *dbus.Conn, broke
 
 func readProperty(ctx context.Context, bus *dbus.Conn, path dbus.ObjectPath, iface, name string) (any, error) {
 	var value dbus.Variant
-	err := bus.Object(managerDestination, path).CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", dbus.FlagNoAutoStart, iface, name).Store(&value)
+	err := bus.Object(managerDestination, path).
+		CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", dbus.FlagNoAutoStart, iface, name).
+		Store(&value)
 	return value.Value(), err
 }
 
 func inspectUnit(ctx context.Context, bus *dbus.Conn, name string) (nativeUnit, error) {
 	var result nativeUnit
 	var path dbus.ObjectPath
-	if err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+".GetUnit", dbus.FlagNoAutoStart, name).Store(&path); err != nil {
+	if err := bus.Object(managerDestination, managerPath).
+		CallWithContext(ctx, managerInterface+".GetUnit", dbus.FlagNoAutoStart, name).
+		Store(&path); err != nil {
 		return result, err
 	}
 	for _, field := range []struct {
@@ -249,12 +268,20 @@ func waitNative(ctx context.Context, bus *dbus.Conn, name, state string) (native
 	var err error
 	for {
 		last, err = inspectUnit(wait, bus, name)
-		if err == nil && last.ActiveState == state && ((state == "active" && last.MainPID != 0) || (state == "inactive" && last.MainPID == 0)) {
+		if err == nil && last.ActiveState == state &&
+			((state == "active" && last.MainPID != 0) || (state == "inactive" && last.MainPID == 0)) {
 			return last, nil
 		}
 		select {
 		case <-wait.Done():
-			return last, fmt.Errorf("native unit %s failed to reach %s: last=%+v error=%v: %w", name, state, last, err, wait.Err())
+			return last, fmt.Errorf(
+				"native unit %s failed to reach %s: last=%+v error=%v: %w",
+				name,
+				state,
+				last,
+				err,
+				wait.Err(),
+			)
 		case <-ticker.C:
 		}
 	}
@@ -263,7 +290,9 @@ func waitNative(ctx context.Context, bus *dbus.Conn, name, state string) (native
 func controlUnit(t *testing.T, ctx context.Context, bus *dbus.Conn, method, name string) {
 	t.Helper()
 	var job dbus.ObjectPath
-	if err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+"."+method, 0, name, "replace").Store(&job); err != nil {
+	if err := bus.Object(managerDestination, managerPath).
+		CallWithContext(ctx, managerInterface+"."+method, 0, name, "replace").
+		Store(&job); err != nil {
 		t.Fatalf("native %s %s: %v", method, name, err)
 	}
 }
@@ -275,7 +304,9 @@ func cleanupUnits(t *testing.T, bus *dbus.Conn, names []string, refs map[string]
 	for i := len(names) - 1; i >= 0; i-- {
 		name := names[i]
 		var job dbus.ObjectPath
-		err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+".StopUnit", 0, name, "replace").Store(&job)
+		err := bus.Object(managerDestination, managerPath).
+			CallWithContext(ctx, managerInterface+".StopUnit", 0, name, "replace").
+			Store(&job)
 		if err != nil && !noSuchUnit(err) {
 			t.Errorf("cleanup StopUnit %s: %v", name, err)
 		}
@@ -285,7 +316,9 @@ func cleanupUnits(t *testing.T, bus *dbus.Conn, names []string, refs map[string]
 			if _, err := waitNative(ctx, bus, name, "inactive"); err != nil {
 				t.Errorf("cleanup stop completion: %v", err)
 			}
-			if err := bus.Object(managerDestination, managerPath).CallWithContext(ctx, managerInterface+".UnrefUnit", 0, name).Err; err != nil {
+			if err := bus.Object(managerDestination, managerPath).
+				CallWithContext(ctx, managerInterface+".UnrefUnit", 0, name).
+				Err; err != nil {
 				t.Errorf("cleanup UnrefUnit %s: %v", name, err)
 			}
 		}
@@ -340,7 +373,12 @@ func listService(t *testing.T, ctx context.Context, broker *client.Client, name 
 
 func assertService(t *testing.T, service *v1.Service, name string, native nativeUnit, required, wanted string) {
 	t.Helper()
-	if service == nil || service.Name != name || service.Manager != "systemd" || service.Description != "systems-broker native test "+name || service.LoadState != native.LoadState || service.ActiveState != native.ActiveState || service.SubState != native.SubState || service.MainPid != native.MainPID {
+	if service == nil || service.Name != name || service.Manager != "systemd" ||
+		service.Description != "systems-broker native test "+name ||
+		service.LoadState != native.LoadState ||
+		service.ActiveState != native.ActiveState ||
+		service.SubState != native.SubState ||
+		service.MainPid != native.MainPID {
 		t.Fatalf("SDK service differs from native D-Bus: got=%v native=%+v", service, native)
 	}
 	if !slices.Contains(service.Requires, required) || !slices.Contains(service.Wants, wanted) {
@@ -356,7 +394,8 @@ func receive(t *testing.T, ctx context.Context, watch *client.Subscription, view
 	if err != nil || batch == nil {
 		t.Fatalf("SDK watch receive: batch=%v error=%v", batch, err)
 	}
-	if batch.Kind == v1.EventKind_GAP || batch.Kind == v1.EventKind_RESET || batch.Lost != 0 || batch.SyncState != v1.SyncState_SYNCHRONIZED {
+	if batch.Kind == v1.EventKind_GAP || batch.Kind == v1.EventKind_RESET || batch.Lost != 0 ||
+		batch.SyncState != v1.SyncState_SYNCHRONIZED {
 		t.Fatalf("isolated native service watch lost synchronization: %v", batch)
 	}
 	if err := view.Apply(batch); err != nil {
@@ -377,7 +416,15 @@ func serviceFromView(t *testing.T, view *client.View, name string) *v1.Service {
 	return nil
 }
 
-func awaitUpdate(t *testing.T, ctx context.Context, watch *client.Subscription, view *client.View, name string, native nativeUnit, required, wanted string) {
+func awaitUpdate(
+	t *testing.T,
+	ctx context.Context,
+	watch *client.Subscription,
+	view *client.View,
+	name string,
+	native nativeUnit,
+	required, wanted string,
+) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

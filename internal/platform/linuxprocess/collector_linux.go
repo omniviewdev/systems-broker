@@ -36,6 +36,11 @@ const (
 	maxCollectionArguments = 65536
 )
 
+var (
+	errLimit   = errors.New("process collection resource limit")
+	errChanged = errors.New("process lifetime or parent changed during collection")
+)
+
 type readFileFunc func(context.Context, *os.Root, string, int, []byte) ([]byte, error)
 type cpuSample struct {
 	user, system uint64
@@ -54,6 +59,7 @@ type probe struct {
 
 var _ extension.Probe = (*probe)(nil)
 var _ extension.ActionProbe = (*probe)(nil)
+var _ extension.MembershipProbe = (*probe)(nil)
 
 // New inspects this host's procfs. Runtime policy must separately authorize actions.
 func New() extension.Probe { return newProbe("/", true) }
@@ -96,6 +102,13 @@ func clockTicks() (uint64, error) {
 		}
 	}
 	return 0, errors.New("ELF AT_CLKTCK unavailable")
+}
+
+func contextError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "process collection deadline exceeded")
+	}
+	return extension.Status(v1.Code_CANCELLED, "process operation cancelled")
 }
 
 func (p *probe) Descriptor() *v1.Descriptor { return descriptor() }
@@ -341,6 +354,15 @@ func (s *scan) limitations() []string {
 	return out
 }
 
+func requestedPID(request *v1.Request) (uint32, error) {
+	filter := request.GetFilter()
+	if filter.GetPort() != 0 || filter.GetProtocol() != "" || filter.GetAddress() != "" ||
+		filter.GetState() != "" || filter.GetNamespace() != "" {
+		return 0, extension.Status(v1.Code_INVALID_ARGUMENT, "process collection supports only the PID filter")
+	}
+	return filter.GetPid(), nil
+}
+
 func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
 	fields, err := requestedFields(request)
 	if err != nil {
@@ -377,8 +399,8 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	if err != nil {
 		return nil, nativeError(ctx, err, "obtain stable host, boot and PID namespace identity")
 	}
-	s.metadata(proc, &identity)
-	table, err := s.table(proc, identity, fields, pid)
+	visible := s.metadata(proc, &identity)
+	table, err := s.table(proc, identity, fields, pid, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -398,10 +420,8 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		CollectionStartUnixNano: started.UnixNano(),
 	}
 	metadata := batch.GetMetadata()
-	if pid != 0 {
-		complete := table.complete
-		metadata.EnumerationComplete = &complete
-	}
+	complete := table.complete
+	metadata.EnumerationComplete = &complete
 	metadata.Limitations = s.limitations()
 	metadata.Partial = len(metadata.GetLimitations()) != 0
 	if metadata.GetPartial() {
@@ -556,4 +576,14 @@ func nativeError(ctx context.Context, err error, operation string) error {
 		code = v1.Code_STALE_IDENTITY
 	}
 	return extension.Status(code, "Cannot %s: %s", operation, code.String())
+}
+
+func stableID(host, boot, namespace string, pid uint32, start uint64) string {
+	return host + "/" + boot + "/" + namespace + "/" + strconv.FormatUint(
+		uint64(pid),
+		10,
+	) + "/" + strconv.FormatUint(
+		start,
+		10,
+	)
 }

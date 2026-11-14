@@ -1,0 +1,46 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 856B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/debian:bookworm-slim
+#2 DONE 1.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+#4 resolve docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 66B done
+#5 DONE 0.0s
+
+#6 [2/5] RUN apt-get update     && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y        openssh-server systemd systemd-sysv dbus ca-certificates     && rm -rf /var/lib/apt/lists/*     && useradd --create-home --uid 10001 --shell /bin/sh broker-test     && usermod --password '*' broker-test     && mkdir -p /run/sshd /etc/ssh/sshd_config.d     && rm -f /etc/ssh/ssh_host_*     && rm -f /etc/machine-id /var/lib/dbus/machine-id     && ln -s /etc/machine-id /var/lib/dbus/machine-id     && systemctl enable ssh.service
+#6 CACHED
+
+#7 [3/5] COPY sshd_config /etc/ssh/sshd_config
+#7 CACHED
+
+#8 [4/5] COPY entrypoint.sh /usr/local/bin/broker-test-entrypoint
+#8 CACHED
+
+#9 [5/5] RUN chmod 0755 /usr/local/bin/broker-test-entrypoint
+#9 CACHED
+
+#10 exporting to image
+#10 exporting layers done
+#10 exporting manifest sha256:571ad94f250bf81975dd8f75b064635e48cff90c9956666cf2b04f8f0ec23166 done
+#10 exporting config sha256:d08e2b074842b6e84dffeb35e4801efd7320d7d512d57982d0cb7f660aa9a5f6 done
+#10 exporting attestation manifest sha256:03ce2b756f804bbfb9d55133261fe86efc33bb01d6992b67942710370d038af9 done
+#10 exporting manifest list sha256:d0c64cb310ad3ef15e51b3e06d58ed7d4477d392f29213c7a1e5295716082808 done
+#10 naming to moby-dangling@sha256:d0c64cb310ad3ef15e51b3e06d58ed7d4477d392f29213c7a1e5295716082808 done
+#10 unpacking to moby-dangling@sha256:d0c64cb310ad3ef15e51b3e06d58ed7d4477d392f29213c7a1e5295716082808
+#10 unpacking to moby-dangling@sha256:d0c64cb310ad3ef15e51b3e06d58ed7d4477d392f29213c7a1e5295716082808 1.1s done
+#10 DONE 1.2s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/rzetyd371wwzqmtwiglm4lemg
+ok  	github.com/omniviewdev/systems-broker/tests/integration	7.387s

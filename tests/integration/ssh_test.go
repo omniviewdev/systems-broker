@@ -17,19 +17,20 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/omniviewdev/systems-broker/api/v1"
-	"github.com/omniviewdev/systems-broker/pkg/client"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
 type sshEnvironment struct {
-	address string
-	user string
-	key string
+	address    string
+	user       string
+	key        string
 	knownHosts string
-	broker string
-	workload string
+	broker     string
+	workload   string
 }
 
 func remoteEnvironment(t testing.TB) sshEnvironment {
@@ -38,14 +39,16 @@ func remoteEnvironment(t testing.TB) sshEnvironment {
 		t.Skip("set BROKER_INTEGRATION=1 or use tests/integration/run.sh")
 	}
 	env := sshEnvironment{
-		address: os.Getenv("BROKER_TEST_SSH_ADDR"),
-		user: os.Getenv("BROKER_TEST_SSH_USER"),
-		key: os.Getenv("BROKER_TEST_SSH_KEY"),
+		address:    os.Getenv("BROKER_TEST_SSH_ADDR"),
+		user:       os.Getenv("BROKER_TEST_SSH_USER"),
+		key:        os.Getenv("BROKER_TEST_SSH_KEY"),
 		knownHosts: os.Getenv("BROKER_TEST_KNOWN_HOSTS"),
-		broker: os.Getenv("BROKER_TEST_REMOTE_BINARY"),
-		workload: os.Getenv("BROKER_TEST_REMOTE_WORKLOAD"),
+		broker:     os.Getenv("BROKER_TEST_REMOTE_BINARY"),
+		workload:   os.Getenv("BROKER_TEST_REMOTE_WORKLOAD"),
 	}
-	if env.address == "" || env.user == "" || env.user == "root" || env.key == "" || env.knownHosts == "" || env.broker == "" || env.workload == "" {
+	if env.address == "" || env.user == "" || env.user == "root" || env.key == "" || env.knownHosts == "" ||
+		env.broker == "" ||
+		env.workload == "" {
 		t.Fatal("integration requires non-root SSH user, address, key, pinned known_hosts, broker and workload paths")
 	}
 	return env
@@ -65,17 +68,22 @@ func (env sshEnvironment) config(t testing.TB) *ssh.ClientConfig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &ssh.ClientConfig{User: env.user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: hostKey, Timeout: 10*time.Second}
+	return &ssh.ClientConfig{
+		User:            env.user,
+		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: hostKey,
+		Timeout:         10 * time.Second,
+	}
 }
 
 func (env sshEnvironment) connect(t testing.TB, ctx context.Context) *ssh.Client {
 	t.Helper()
 	config := env.config(t)
-	conn, err := (&net.Dialer{Timeout: 10*time.Second}).DialContext(ctx, "tcp", env.address)
+	conn, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", env.address)
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10*time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	if until, ok := ctx.Deadline(); ok && until.Before(deadline) {
 		deadline = until
 	}
@@ -97,8 +105,8 @@ func (env sshEnvironment) connect(t testing.TB, ctx context.Context) *ssh.Client
 
 // boundedLog keeps diagnostics bounded even if a broken remote executable floods stderr.
 type boundedLog struct {
-	mu sync.Mutex
-	data bytes.Buffer
+	mu        sync.Mutex
+	data      bytes.Buffer
 	truncated bool
 }
 
@@ -124,12 +132,11 @@ func (log *boundedLog) String() string {
 }
 
 type sshTransport struct {
-	reader io.Reader
-	writer io.WriteCloser
-	session *ssh.Session
+	reader     io.Reader
+	writer     io.Writer
 	connection *ssh.Client
-	once sync.Once
-	done chan struct{}
+	once       sync.Once
+	done       chan struct{}
 }
 
 func (transport *sshTransport) Read(data []byte) (int, error) {
@@ -141,8 +148,8 @@ func (transport *sshTransport) Write(data []byte) (int, error) {
 }
 func (transport *sshTransport) Close() error {
 	transport.once.Do(func() {
-		_ = transport.writer.Close()
-		_ = transport.session.Close()
+		// This transport owns the whole SSH connection, not a half-close.
+		// Closing it directly releases writes without queuing an SSH EOF.
 		_ = transport.connection.Close()
 		close(transport.done)
 	})
@@ -171,7 +178,7 @@ func remoteClient(t testing.TB, ctx context.Context, env sshEnvironment) (*clien
 	}
 	log := new(boundedLog)
 	session.Stderr = log
-	transport := &sshTransport{reader: stdout, writer: stdin, session: session, connection: connection, done: make(chan struct{})}
+	transport := &sshTransport{reader: stdout, writer: stdin, connection: connection, done: make(chan struct{})}
 	t.Cleanup(func() {
 		_ = transport.Close()
 		if output := log.String(); output != "" {
@@ -199,25 +206,31 @@ func remoteClient(t testing.TB, ctx context.Context, env sshEnvironment) (*clien
 }
 
 type workloadInfo struct {
-	PID int `json:"pid"`
-	UID int `json:"uid"`
-	Port int `json:"port"`
+	PID      int   `json:"pid"`
+	UID      int   `json:"uid"`
+	Port     int   `json:"port"`
 	Children []int `json:"children"`
-	Sockets int `json:"sockets"`
+	Sockets  int   `json:"sockets"`
 }
 
 type remoteWorkload struct {
-	info workloadInfo
-	stdin io.WriteCloser
-	session *ssh.Session
+	info       workloadInfo
+	stdin      io.WriteCloser
+	session    *ssh.Session
 	connection *ssh.Client
-	log *boundedLog
-	done chan struct{}
-	once sync.Once
-	err error
+	log        *boundedLog
+	done       chan struct{}
+	once       sync.Once
+	err        error
 }
 
-func startWorkload(t testing.TB, ctx context.Context, env sshEnvironment, sockets, children int, churn bool) *remoteWorkload {
+func startWorkload(
+	t testing.TB,
+	ctx context.Context,
+	env sshEnvironment,
+	sockets, children int,
+	churn bool,
+) *remoteWorkload {
 	t.Helper()
 	connection := env.connect(t, ctx)
 	session, err := connection.NewSession()
@@ -237,7 +250,13 @@ func startWorkload(t testing.TB, ctx context.Context, env sshEnvironment, socket
 		_ = connection.Close()
 		t.Fatal(err)
 	}
-	work := &remoteWorkload{stdin: stdin, session: session, connection: connection, log: new(boundedLog), done: make(chan struct{})}
+	work := &remoteWorkload{
+		stdin:      stdin,
+		session:    session,
+		connection: connection,
+		log:        new(boundedLog),
+		done:       make(chan struct{}),
+	}
 	session.Stderr = work.log
 	args := fmt.Sprintf(" -sockets %d -children %d -churn=%t -duration 45s", sockets, children, churn)
 	if err := session.Start(shellQuote(env.workload) + args); err != nil {
@@ -261,7 +280,8 @@ func startWorkload(t testing.TB, ctx context.Context, env sshEnvironment, socket
 	if err := json.NewDecoder(io.LimitReader(stdout, 4096)).Decode(&work.info); err != nil {
 		t.Fatalf("workload ready: %v; stderr: %s", err, work.log.String())
 	}
-	if work.info.PID <= 0 || work.info.UID == 0 || work.info.Port <= 0 || len(work.info.Children) != children || work.info.Sockets != sockets*2+1 {
+	if work.info.PID <= 0 || work.info.UID == 0 || work.info.Port <= 0 || len(work.info.Children) != children ||
+		work.info.Sockets != sockets*2+1 {
 		t.Fatalf("invalid native workload readiness: %+v", work.info)
 	}
 	return work
@@ -274,7 +294,7 @@ func (work *remoteWorkload) stop() error {
 		go func() { finished <- work.session.Wait() }()
 		select {
 		case work.err = <-finished:
-		case <-time.After(5*time.Second):
+		case <-time.After(5 * time.Second):
 			_ = work.session.Close()
 			_ = work.connection.Close()
 			work.err = fmt.Errorf("workload failed to exit after stdin EOF")

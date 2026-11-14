@@ -5,9 +5,15 @@ import (
 	"errors"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
-	"google.golang.org/protobuf/proto"
+)
+
+const (
+	diagnosticMidpointDivisor = 2
+	maxSlowDrainBatches       = 64
 )
 
 type measurement struct {
@@ -44,12 +50,12 @@ type diagnosticSample struct {
 	midpoint              time.Time
 }
 
-func (m *measurement) diagnostics(ctx context.Context) (diagnosticSample, error) {
+func (m *measurement) diagnostics(ctx context.Context) (*diagnosticSample, error) {
 	// LIST can reuse a snapshot for the runtime's 250ms minimum interval.
 	// Space endpoint requests outside measured intervals to avoid cache reuse.
 	if remaining := time.Until(m.lastDiagnostic.Add(freshDiagnosticGap)); remaining > 0 {
 		if err := waitDuration(ctx, remaining); err != nil {
-			return diagnosticSample{}, err
+			return nil, err
 		}
 	}
 	callCtx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -59,7 +65,7 @@ func (m *measurement) diagnostics(ctx context.Context) (diagnosticSample, error)
 	end := time.Now()
 	m.lastDiagnostic = end
 	if err != nil {
-		return diagnosticSample{}, err
+		return nil, err
 	}
 	var value *v1.Diagnostics
 	for _, record := range batch.GetRecords() {
@@ -69,18 +75,33 @@ func (m *measurement) diagnostics(ctx context.Context) (diagnosticSample, error)
 		}
 	}
 	if value == nil {
-		return diagnosticSample{}, errors.New("broker diagnostics returned no diagnostic record")
+		return nil, errors.New("broker diagnostics returned no diagnostic record")
 	}
-	return diagnosticSample{
-		RequestStartNS: start.Sub(m.e.start).Nanoseconds(), RequestElapsedNS: end.Sub(start).Nanoseconds(),
-		CollectionStartUnixNS: batch.GetCollectionStartUnixNano(), CollectionEndUnixNS: batch.GetCollectionEndUnixNano(),
-		ObservedUnixNS: batch.GetMetadata().GetObservedUnixNano(),
-		Goroutines: value.GetGoroutines(), HeapBytes: value.GetHeapBytes(), AllocatedBytes: value.GetAllocatedBytes(), GCCycles: value.GetGcCycles(),
-		RSSBytes: value.RssBytes, RSSStatus: optionalStatus(value.RssBytes), CPUNS: value.CpuNs, CPUStatus: optionalStatus(value.CpuNs),
-		ActiveStreams: value.GetActiveStreams(), ActiveProbes: value.GetActiveProbes(), Collections: value.GetCollections(),
-		CollectionErrors: value.GetCollectionErrors(), CollectionNS: value.GetCollectionNs(), Backpressure: value.GetBackpressure(),
-		HistoryBytes: value.GetHistoryBytes(), DroppedEvents: value.GetDroppedEvents(), EncodedBytes: value.GetEncodedBytes(), QueueDepth: value.GetQueueDepth(),
-		midpoint: start.Add(end.Sub(start) / 2),
+	return &diagnosticSample{
+		RequestStartNS:        start.Sub(m.e.start).Nanoseconds(),
+		RequestElapsedNS:      end.Sub(start).Nanoseconds(),
+		CollectionStartUnixNS: batch.GetCollectionStartUnixNano(),
+		CollectionEndUnixNS:   batch.GetCollectionEndUnixNano(),
+		ObservedUnixNS:        batch.GetMetadata().GetObservedUnixNano(),
+		Goroutines:            value.GetGoroutines(),
+		HeapBytes:             value.GetHeapBytes(),
+		AllocatedBytes:        value.GetAllocatedBytes(),
+		GCCycles:              value.GetGcCycles(),
+		RSSBytes:              value.RssBytes,
+		RSSStatus:             optionalStatus(value.RssBytes),
+		CPUNS:                 value.CpuNs,
+		CPUStatus:             optionalStatus(value.CpuNs),
+		ActiveStreams:         value.GetActiveStreams(),
+		ActiveProbes:          value.GetActiveProbes(),
+		Collections:           value.GetCollections(),
+		CollectionErrors:      value.GetCollectionErrors(),
+		CollectionNS:          value.GetCollectionNs(),
+		Backpressure:          value.GetBackpressure(),
+		HistoryBytes:          value.GetHistoryBytes(),
+		DroppedEvents:         value.GetDroppedEvents(),
+		EncodedBytes:          value.GetEncodedBytes(),
+		QueueDepth:            value.GetQueueDepth(),
+		midpoint:              start.Add(end.Sub(start) / diagnosticMidpointDivisor),
 	}, nil
 }
 
@@ -99,7 +120,7 @@ func deltaCounter(before, after uint64) *uint64 {
 	return &value
 }
 
-func cpuUsage(before, after diagnosticSample) (*uint64, *float64, string) {
+func cpuUsage(before, after *diagnosticSample) (*uint64, *float64, string) {
 	if before.CPUNS == nil || after.CPUNS == nil {
 		return nil, nil, "unknown_native_counter_unavailable"
 	}
@@ -115,14 +136,20 @@ func cpuUsage(before, after diagnosticSample) (*uint64, *float64, string) {
 	return delta, &cores, "available_one_core_normalized"
 }
 
-func (m *measurement) phase(ctx context.Context, name string, duration time.Duration, queries []*v1.Request, slow bool) error {
+func (m *measurement) phase(
+	ctx context.Context,
+	name string,
+	duration time.Duration,
+	queries []*v1.Request,
+	slow bool,
+) error {
 	before, err := m.diagnostics(ctx)
 	if err != nil {
 		return err
 	}
 	watchCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	results := make(chan streamSummary, len(queries))
+	results := make(chan *streamSummary, len(queries))
 	started := time.Now()
 	var delayed *client.Subscription
 	var delayedStart time.Time
@@ -159,7 +186,7 @@ func (m *measurement) phase(ctx context.Context, name string, duration time.Dura
 	if err != nil {
 		return err
 	}
-	streams := make([]streamSummary, healthy)
+	streams := make([]*streamSummary, healthy)
 	streamErrors := 0
 	for range healthy {
 		result := <-results
@@ -174,23 +201,31 @@ func (m *measurement) phase(ctx context.Context, name string, duration time.Dura
 	}
 	cpuNS, cores, cpuStatus := cpuUsage(before, after)
 	return m.e.emit("phase", m.sample, map[string]any{
-		"name": name, "interval_start_utc": started.UTC().Format(time.RFC3339Nano),
+		"name":                        name,
+		"interval_start_utc":          started.UTC().Format(time.RFC3339Nano),
 		"interval_start_since_run_ns": started.Sub(m.e.start).Nanoseconds(),
-		"interval_elapsed_ns": intervalEnd.Sub(started).Nanoseconds(), "requested_interval_ns": duration.Nanoseconds(),
-		"counter_elapsed_ns": after.midpoint.Sub(before.midpoint).Nanoseconds(),
-		"counter_clock": "midpoints of client monotonic diagnostic request/response brackets; not server wall timestamps",
-		"diagnostic_before": before, "diagnostic_after": after,
-		"cpu_delta_ns": cpuNS, "cpu_one_core_fraction": cores, "cpu_status": cpuStatus,
-		"allocated_bytes_delta": deltaCounter(before.AllocatedBytes, after.AllocatedBytes),
-		"gc_cycles_delta": deltaCounter(before.GCCycles, after.GCCycles),
-		"collections_delta": deltaCounter(before.Collections, after.Collections),
-		"collection_errors_delta": deltaCounter(before.CollectionErrors, after.CollectionErrors),
-		"collection_ns_delta": deltaCounter(before.CollectionNS, after.CollectionNS),
-		"backpressure_delta": deltaCounter(before.Backpressure, after.Backpressure),
-		"dropped_events_delta": deltaCounter(before.DroppedEvents, after.DroppedEvents),
+		"interval_elapsed_ns": intervalEnd.Sub(started).
+			Nanoseconds(),
+		"requested_interval_ns":       duration.Nanoseconds(),
+		"counter_elapsed_ns":          after.midpoint.Sub(before.midpoint).Nanoseconds(),
+		"counter_clock":               "midpoints of client monotonic diagnostic request/response brackets; not server wall timestamps",
+		"diagnostic_before":           before,
+		"diagnostic_after":            after,
+		"cpu_delta_ns":                cpuNS,
+		"cpu_one_core_fraction":       cores,
+		"cpu_status":                  cpuStatus,
+		"allocated_bytes_delta":       deltaCounter(before.AllocatedBytes, after.AllocatedBytes),
+		"gc_cycles_delta":             deltaCounter(before.GCCycles, after.GCCycles),
+		"collections_delta":           deltaCounter(before.Collections, after.Collections),
+		"collection_errors_delta":     deltaCounter(before.CollectionErrors, after.CollectionErrors),
+		"collection_ns_delta":         deltaCounter(before.CollectionNS, after.CollectionNS),
+		"backpressure_delta":          deltaCounter(before.Backpressure, after.Backpressure),
+		"dropped_events_delta":        deltaCounter(before.DroppedEvents, after.DroppedEvents),
 		"encoded_payload_bytes_delta": deltaCounter(before.EncodedBytes, after.EncodedBytes),
-		"streams": streams, "stream_errors_observed": streamErrors, "slow_consumer": delayedResult,
-		"instrumentation": "no diagnostics inside interval; endpoints include ReadMemStats/native self-query cost; watch setup is inside interval; receivers continue through end diagnostic, then stop; slow drain and peer unary occur afterward",
+		"streams":                     streams,
+		"stream_errors_observed":      streamErrors,
+		"slow_consumer":               delayedResult,
+		"instrumentation":             "no diagnostics inside interval; endpoints include ReadMemStats/native self-query cost; watch setup is inside interval; receivers continue through end diagnostic, then stop; slow drain and peer unary occur afterward",
 	})
 }
 
@@ -209,99 +244,141 @@ func waitDuration(ctx context.Context, duration time.Duration) error {
 }
 
 type streamSummary struct {
-	Index                  int               `json:"index"`
-	Probe                  string            `json:"probe"`
-	IntervalMS             uint32            `json:"interval_ms"`
-	Status                 string            `json:"status"`
-	Error                  string            `json:"error,omitempty"`
-	ReceiveElapsedNS       int64             `json:"receive_elapsed_ns"`
-	Batches                uint64            `json:"batches"`
-	RecordsDelivered       uint64            `json:"record_payloads_delivered"`
-	ProtobufPayloadBytes   uint64            `json:"protobuf_payload_bytes"`
-	FirstSnapshotNS        *int64            `json:"first_committed_snapshot_ns"`
-	FinalCommittedRecords  *int              `json:"final_committed_records"`
-	FinalSyncState         string            `json:"final_sync_state"`
-	ApplyNS                int64             `json:"sdk_view_apply_ns"`
-	MaxApplyNS             int64             `json:"sdk_view_max_apply_ns"`
-	MaxReceiveGapNS        int64             `json:"max_batch_receive_gap_ns"`
-	LastReceiveNS          *int64            `json:"last_receive_since_open_ns"`
-	LastSequence           uint64            `json:"last_sequence"`
-	SourceGeneration       string            `json:"source_generation"`
-	SourceGenerationChanges uint64           `json:"source_generation_changes"`
-	PartialBatches         uint64            `json:"partial_batches"`
-	ReportedLostSum        uint64            `json:"reported_lost_sum"`
-	Kinds                  map[string]uint64 `json:"batch_kinds"`
+	Index                   int               `json:"index"`
+	Probe                   string            `json:"probe"`
+	IntervalMS              uint32            `json:"interval_ms"`
+	Status                  string            `json:"status"`
+	Error                   string            `json:"error,omitempty"`
+	ReceiveElapsedNS        int64             `json:"receive_elapsed_ns"`
+	Batches                 uint64            `json:"batches"`
+	RecordsDelivered        uint64            `json:"record_payloads_delivered"`
+	ProtobufPayloadBytes    uint64            `json:"protobuf_payload_bytes"`
+	FirstSnapshotNS         *int64            `json:"first_committed_snapshot_ns"`
+	FinalCommittedRecords   *int              `json:"final_committed_records"`
+	FinalSyncState          string            `json:"final_sync_state"`
+	ApplyNS                 int64             `json:"sdk_view_apply_ns"`
+	MaxApplyNS              int64             `json:"sdk_view_max_apply_ns"`
+	MaxReceiveGapNS         int64             `json:"max_batch_receive_gap_ns"`
+	LastReceiveNS           *int64            `json:"last_receive_since_open_ns"`
+	LastSequence            uint64            `json:"last_sequence"`
+	SourceGeneration        string            `json:"source_generation"`
+	SourceGenerationChanges uint64            `json:"source_generation_changes"`
+	PartialBatches          uint64            `json:"partial_batches"`
+	ReportedLostSum         uint64            `json:"reported_lost_sum"`
+	Kinds                   map[string]uint64 `json:"batch_kinds"`
 }
 
-func consume(ctx context.Context, index int, query *v1.Request, sub *client.Subscription, started time.Time) (summary streamSummary) {
+func consume(
+	ctx context.Context,
+	index int,
+	query *v1.Request,
+	sub *client.Subscription,
+	started time.Time,
+) *streamSummary {
 	defer sub.Close()
-	summary = streamSummary{Index: index, Probe: query.GetProbe(), IntervalMS: query.GetIntervalMs(), Kinds: make(map[string]uint64)}
+	summary := &streamSummary{
+		Index:      index,
+		Probe:      query.GetProbe(),
+		IntervalMS: query.GetIntervalMs(),
+		Kinds:      make(map[string]uint64),
+	}
 	var view client.View
 	var last time.Time
-	defer func() {
-		summary.ReceiveElapsedNS = time.Since(started).Nanoseconds()
-		records, _, _, state := view.Snapshot()
-		summary.FinalSyncState = state.String()
-		if summary.FirstSnapshotNS != nil {
-			count := len(records)
-			summary.FinalCommittedRecords = &count
-		}
-	}()
+	defer summary.finish(&view, started)
 	for {
 		batch, err := sub.Recv(ctx)
 		if err != nil {
-			if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
-				summary.Status = "observation_stopped"
-			} else {
-				summary.Status, summary.Error = statusOf(err), errorText(err)
-			}
+			summary.receiveError(ctx, err)
 			return summary
 		}
 		now := time.Now()
-		summary.Batches++
-		summary.RecordsDelivered += uint64(len(batch.GetRecords()))
-		summary.ProtobufPayloadBytes += uint64(proto.Size(batch))
-		summary.Kinds[batch.GetKind().String()]++
-		summary.ReportedLostSum += batch.GetLost()
-		if batch.GetMetadata().GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
-			summary.PartialBatches++
-		}
-		if !last.IsZero() {
-			summary.MaxReceiveGapNS = max(summary.MaxReceiveGapNS, now.Sub(last).Nanoseconds())
+		if err = summary.recordBatch(batch, started, last, now); err != nil {
+			summary.Status, summary.Error = statusOf(err), errorText(err)
+			return summary
 		}
 		last = now
-		since := now.Sub(started).Nanoseconds()
-		if summary.LastReceiveNS == nil {
-			summary.LastReceiveNS = new(int64)
-		}
-		*summary.LastReceiveNS = since
-		if summary.SourceGeneration != "" && summary.SourceGeneration != batch.GetSourceGeneration() {
-			summary.SourceGenerationChanges++
-		}
-		summary.SourceGeneration = batch.GetSourceGeneration()
-		summary.LastSequence = batch.GetSequence()
-		applyStart := time.Now()
-		err = view.Apply(batch)
-		applyNS := time.Since(applyStart).Nanoseconds()
-		summary.ApplyNS += applyNS
-		summary.MaxApplyNS = max(summary.MaxApplyNS, applyNS)
-		if err != nil {
+		if err = summary.applyBatch(&view, batch, started); err != nil {
 			summary.Status, summary.Error = "sdk_view_resync_required", errorText(err)
 			return summary
 		}
-		if batch.GetKind() == v1.EventKind_SNAPSHOT_END && summary.FirstSnapshotNS == nil {
-			elapsed := time.Since(started).Nanoseconds()
-			summary.FirstSnapshotNS = &elapsed
-		}
 	}
+}
+
+func (s *streamSummary) finish(view *client.View, started time.Time) {
+	s.ReceiveElapsedNS = time.Since(started).Nanoseconds()
+	records, _, _, state := view.Snapshot()
+	s.FinalSyncState = state.String()
+	if s.FirstSnapshotNS != nil {
+		count := len(records)
+		s.FinalCommittedRecords = &count
+	}
+}
+
+func (s *streamSummary) receiveError(ctx context.Context, err error) {
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		s.Status = "observation_stopped"
+		return
+	}
+	s.Status, s.Error = statusOf(err), errorText(err)
+}
+
+func protobufPayloadSize(batch *v1.Batch) (uint64, error) {
+	size := proto.Size(batch)
+	if size < 0 {
+		return 0, errors.New("protobuf payload size exceeds native integer bounds")
+	}
+	return uint64(size), nil
+}
+
+func (s *streamSummary) recordBatch(batch *v1.Batch, started, last, now time.Time) error {
+	payloadBytes, err := protobufPayloadSize(batch)
+	if err != nil {
+		return err
+	}
+	s.Batches++
+	s.RecordsDelivered += uint64(len(batch.GetRecords()))
+	s.ProtobufPayloadBytes += payloadBytes
+	s.Kinds[batch.GetKind().String()]++
+	s.ReportedLostSum += batch.GetLost()
+	if batch.GetMetadata().GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
+		s.PartialBatches++
+	}
+	if !last.IsZero() {
+		s.MaxReceiveGapNS = max(s.MaxReceiveGapNS, now.Sub(last).Nanoseconds())
+	}
+	if s.LastReceiveNS == nil {
+		s.LastReceiveNS = new(int64)
+	}
+	*s.LastReceiveNS = now.Sub(started).Nanoseconds()
+	if s.SourceGeneration != "" && s.SourceGeneration != batch.GetSourceGeneration() {
+		s.SourceGenerationChanges++
+	}
+	s.SourceGeneration = batch.GetSourceGeneration()
+	s.LastSequence = batch.GetSequence()
+	return nil
+}
+
+func (s *streamSummary) applyBatch(view *client.View, batch *v1.Batch, started time.Time) error {
+	applyStart := time.Now()
+	err := view.Apply(batch)
+	applyNS := time.Since(applyStart).Nanoseconds()
+	s.ApplyNS += applyNS
+	s.MaxApplyNS = max(s.MaxApplyNS, applyNS)
+	if err != nil {
+		return err
+	}
+	if batch.GetKind() == v1.EventKind_SNAPSHOT_END && s.FirstSnapshotNS == nil {
+		elapsed := time.Since(started).Nanoseconds()
+		s.FirstSnapshotNS = &elapsed
+	}
+	return nil
 }
 
 func statusOf(err error) string {
 	if err == nil {
 		return "ok"
 	}
-	var remote *client.Error
-	if errors.As(err, &remote) {
+	if remote, ok := errors.AsType[*client.Error](err); ok {
 		return remote.Code.String()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -310,15 +387,20 @@ func statusOf(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "cancelled"
 	}
-	return "error"
+	return statusError
 }
 
-func drainSlow(ctx context.Context, broker *client.Client, sub *client.Subscription, held time.Duration) map[string]any {
+func drainSlow(
+	ctx context.Context,
+	broker *client.Client,
+	sub *client.Subscription,
+	held time.Duration,
+) map[string]any {
 	drainCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	status := "unknown_drain_cap_reached"
 	var batches, bytes uint64
-	for range 64 {
+	for range maxSlowDrainBatches {
 		batch, err := sub.Recv(drainCtx)
 		if err != nil {
 			status = statusOf(err)
@@ -328,15 +410,25 @@ func drainSlow(ctx context.Context, broker *client.Client, sub *client.Subscript
 			break
 		}
 		batches++
-		bytes += uint64(proto.Size(batch))
+		payloadBytes, sizeErr := protobufPayloadSize(batch)
+		if sizeErr != nil {
+			status = statusOf(sizeErr)
+			break
+		}
+		bytes += payloadBytes
 	}
 	_ = sub.Close()
 	callCtx, callCancel := context.WithTimeout(ctx, requestTimeout)
 	defer callCancel()
 	started := time.Now()
 	_, err := broker.Call(callCtx, &v1.Request{Probe: "host.metrics", Limit: 1})
-	return map[string]any{"no_recv_elapsed_ns": held.Nanoseconds(), "drained_batches": batches,
-		"drained_protobuf_payload_bytes": bytes, "terminal_status": status,
-		"peer_unary_status_after_hold": statusOf(err), "peer_unary_elapsed_ns": time.Since(started).Nanoseconds(),
-		"scope": "SDK receiver deliberately unread; SDK receive-queue cancellation and broker backpressure are distinct; no overflow is assumed"}
+	return map[string]any{
+		"no_recv_elapsed_ns":             held.Nanoseconds(),
+		"drained_batches":                batches,
+		"drained_protobuf_payload_bytes": bytes,
+		"terminal_status":                status,
+		"peer_unary_status_after_hold":   statusOf(err),
+		"peer_unary_elapsed_ns":          time.Since(started).Nanoseconds(),
+		scopeKey:                         "SDK receiver deliberately unread; SDK receive-queue cancellation and broker backpressure are distinct; no overflow is assumed",
+	}
 }

@@ -146,6 +146,7 @@ type Connection struct {
 	stderr              *boundedBuffer
 	done                chan struct{}
 	mu                  sync.Mutex
+	writeMu             sync.Mutex
 	exitErr             error
 	closeErr            error
 	closeOnce           sync.Once
@@ -382,8 +383,14 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 	}()
 }
 
-func (c *Connection) Read(p []byte) (int, error)  { return c.reader.Read(p) }
-func (c *Connection) Write(p []byte) (int, error) { return c.stdin.Write(p) }
+func (c *Connection) Read(p []byte) (int, error) { return c.reader.Read(p) }
+
+// Write serializes broker input with shutdown EOF.
+func (c *Connection) Write(p []byte) (int, error) {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.stdin.Write(p)
+}
 
 // Stderr returns the retained prefix and whether additional diagnostics dropped.
 // SSH stderr is always drained, including after the retained prefix fills.
@@ -396,14 +403,14 @@ func (c *Connection) Wait() error {
 	return c.exitErr
 }
 
-// Close arms a raw-transport deadline before EOF or other SSH channel writes.
+// Close arms a raw-transport deadline before waiting for active writes and EOF.
 // A bounded grace period precedes TERM on POSIX or a Windows cleanup channel.
 func (c *Connection) Close() error {
 	c.closeOnce.Do(func() {
 		deadline := time.Now().Add(c.cleanupTimeout)
 		timedOut := false
-		// Raw transport closure cannot queue behind SSH EOF, signal, or channel
-		// writes. Arm it before any of those operations can block.
+		// Raw transport closure cannot queue behind the input lock or SSH EOF,
+		// signal, or channel writes. Arm it before any of those can block.
 		force := time.AfterFunc(c.cleanupTimeout, func() { _ = c.transport.Close() })
 		defer func() {
 			if !force.Stop() || timedOut {
@@ -415,7 +422,9 @@ func (c *Connection) Close() error {
 		}()
 		grace := time.NewTimer(c.cleanupTimeout / cleanupGraceDivisor)
 		defer grace.Stop()
+		c.writeMu.Lock()
 		_ = c.stdin.Close()
+		c.writeMu.Unlock()
 		select {
 		case <-c.done:
 			return

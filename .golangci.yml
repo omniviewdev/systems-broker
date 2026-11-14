@@ -486,6 +486,11 @@ linters:
       - common-false-positives
     # Excluding configuration per-path, per-linter, per-text and per-source.
     rules:
+      # Non-Linux analysis sees only fixed decoder fixtures; Linux callers supply real identities.
+      # Match only these proven fixture constants, not other unparam findings.
+      - path: 'internal/platform/linuxnetwork/(decode|ownership)\.go'
+        text: '^(decodeLink - namespace always receives "net:\[42\]"|scanOwners - boot always receives "boot")$'
+        linters: [ unparam ]
       - source: 'TODO'
         linters: [ godot ]
       - text: 'should have a package comment'

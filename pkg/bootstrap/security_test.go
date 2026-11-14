@@ -118,7 +118,7 @@ func TestPOSIXAcceptsStickyDeploymentBase(t *testing.T) {
 	if err := os.Chmod(base, 0777|os.ModeSticky); err != nil {
 		t.Fatal(err)
 	}
-	deployment := startLocal(t, localOptions(t, base), echoFixture, strings.Repeat("a", 64))
+	deployment := startLocal(t, localOptions(t, base), strings.Repeat("a", 64))
 	deployment.finish(t, []byte("sticky-directory binary transport\x00\xff"))
 }
 

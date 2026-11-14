@@ -251,15 +251,3 @@ func (f *networkFilter) matchesSocketFields(s *v1.Socket) bool {
 	}
 	return f.namespace == "" || f.namespace == s.GetNamespace()
 }
-
-func (f *networkFilter) matchesNeighbor(item *v1.Neighbor) bool {
-	if f.state == "" {
-		return f.matchesAddress(item.GetAddress())
-	}
-	for state := range strings.SplitSeq(item.GetState(), "|") {
-		if state == f.state {
-			return f.matchesAddress(item.GetAddress())
-		}
-	}
-	return false
-}

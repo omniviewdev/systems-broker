@@ -1,0 +1,15 @@
+go: downloading github.com/cilium/ebpf v0.22.0
+=== RUN   TestPrivilegedLiveProcessExecExit
+=== PAUSE TestPrivilegedLiveProcessExecExit
+=== RUN   TestPrivilegedLiveProcessForkParentFilter
+=== PAUSE TestPrivilegedLiveProcessForkParentFilter
+=== RUN   TestPrivilegedLiveTCPConnectFailureAndCleanup
+=== PAUSE TestPrivilegedLiveTCPConnectFailureAndCleanup
+=== CONT  TestPrivilegedLiveProcessExecExit
+=== CONT  TestPrivilegedLiveTCPConnectFailureAndCleanup
+=== CONT  TestPrivilegedLiveProcessForkParentFilter
+--- PASS: TestPrivilegedLiveProcessExecExit (0.26s)
+--- PASS: TestPrivilegedLiveProcessForkParentFilter (0.26s)
+--- PASS: TestPrivilegedLiveTCPConnectFailureAndCleanup (0.68s)
+PASS
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	1.693s

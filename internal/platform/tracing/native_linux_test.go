@@ -37,29 +37,34 @@ func TestEmbeddedObjectContainsRealCOREPrograms(t *testing.T) {
 	for _, id := range []string{processID, networkID} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			spec, specErr := objectSpec(id)
-			if specErr != nil {
-				t.Fatal(specErr)
-			}
-			for name, program := range spec.Programs {
-				if program.License != "Dual MIT/GPL" {
-					t.Fatalf("embedded program %s has unexpected license %q", name, program.License)
-				}
-			}
-			assertNativeMapABI(t, spec)
-			if id == processID {
-				if len(spec.Programs) != 3 || spec.Maps["owners"] != nil || spec.Maps["connection_ids"] != nil {
-					t.Fatal("process tracing unnecessarily loads network resources")
-				}
-				fork, ok := spec.Programs["process_fork"]
-				if !ok || fork.Type != ebpf.RawTracepoint {
-					t.Fatal("process creation requires a real raw-tracepoint program")
-				}
-				return
-			}
-			assertNetworkObject(t, spec)
+			assertObjectSpec(t, id)
 		})
 	}
+}
+
+func assertObjectSpec(t *testing.T, id string) {
+	t.Helper()
+	spec, err := objectSpec(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, program := range spec.Programs {
+		if program.License != "Dual MIT/GPL" {
+			t.Fatalf("embedded program %s has unexpected license %q", name, program.License)
+		}
+	}
+	assertNativeMapABI(t, spec)
+	if id == processID {
+		if len(spec.Programs) != 3 || spec.Maps["owners"] != nil || spec.Maps["connection_ids"] != nil {
+			t.Fatal("process tracing unnecessarily loads network resources")
+		}
+		fork, ok := spec.Programs["process_fork"]
+		if !ok || fork.Type != ebpf.RawTracepoint {
+			t.Fatal("process creation requires a real raw-tracepoint program")
+		}
+		return
+	}
+	assertNetworkObject(t, spec)
 }
 
 func assertCORESections(t *testing.T, object *elf.File) {

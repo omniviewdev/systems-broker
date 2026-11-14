@@ -3,8 +3,8 @@
 package linuxprocess
 
 import (
-	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -23,7 +23,7 @@ type processTable struct {
 	complete bool
 }
 
-func (s *scan) metadata(proc *os.Root, identity *facts) {
+func (s *scan) metadata(proc *os.Root, identity *facts) bool {
 	data, err := s.read(proc, "stat", maxGlobalBytes)
 	if err == nil {
 		identity.bootNS, err = parseBootTime(data)
@@ -32,29 +32,17 @@ func (s *scan) metadata(proc *os.Root, identity *facts) {
 		s.issue(err)
 	}
 	data, err = s.read(proc, "self/mountinfo", maxGlobalBytes)
+	if err == nil {
+		err = parseProcVisibility(data)
+	}
 	if err != nil {
 		s.issue(err)
-		return
 	}
-	// Entirely hidden processes cannot be counted. Report detectable restrictions.
-	for len(data) > 0 {
-		line, rest, _ := bytes.Cut(data, []byte{'\n'})
-		data = rest
-		left, right, ok := bytes.Cut(line, []byte(" - proc "))
-		if !ok || (!bytes.Contains(left, []byte(" /proc ")) && !bytes.Contains(left, []byte(" / "))) {
-			continue
-		}
-		if bytes.Contains(right, []byte("hidepid=")) && !bytes.Contains(right, []byte("hidepid=0")) {
-			s.denied++
-		}
-		if bytes.Contains(right, []byte("subset=pid")) {
-			s.denied++
-		}
-	}
+	return err == nil
 }
 
-func (s *scan) table(proc *os.Root, identity facts, fields fieldSet, pid uint32) (processTable, error) {
-	var table processTable
+func (s *scan) table(proc *os.Root, identity facts, fields fieldSet, pid uint32, visible bool) (processTable, error) {
+	table := processTable{complete: visible}
 	if fields.cpu {
 		table.samples = make(map[string]cpuSample)
 	}
@@ -67,6 +55,7 @@ func (s *scan) table(proc *os.Root, identity facts, fields fieldSet, pid uint32)
 		return table, contextError(s.ctx)
 	}
 	if s.remaining <= 0 && s.limited == 0 {
+		table.complete = false
 		s.limited++
 	}
 	slices.SortFunc(table.records, func(a, b *v1.Record) int {
@@ -78,11 +67,8 @@ func (s *scan) table(proc *os.Root, identity facts, fields fieldSet, pid uint32)
 func (s *scan) selectedProcess(proc *os.Root, identity facts, fields fieldSet, pid uint32, table *processTable) {
 	root, err := proc.OpenRoot(strconv.FormatUint(uint64(pid), 10))
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			// A restricted or unverified proc mount may hide a live PID.
-			table.complete = s.denied == 0 && s.gone == 0 && s.malformed == 0 &&
-				s.failed == 0 && s.limited == 0
-		} else {
+		if !errors.Is(err, fs.ErrNotExist) {
+			table.complete = false
 			s.issue(err)
 		}
 		return
@@ -90,6 +76,7 @@ func (s *scan) selectedProcess(proc *os.Root, identity facts, fields fieldSet, p
 	defer root.Close()
 	record, sample, err := s.processAt(root, proc, identity, pid, fields)
 	if err != nil {
+		table.complete = false
 		s.issue(err)
 		return
 	}
@@ -112,10 +99,15 @@ func (s *scan) scanDirectory(proc *os.Root, identity facts, fields fieldSet, tab
 			return contextError(s.ctx)
 		}
 		names, readErr := directory.Readdirnames(directoryBatchSize)
-		if s.scanNames(proc, identity, fields, names, table) || errors.Is(readErr, io.EOF) {
+		if s.scanNames(proc, identity, fields, names, table) {
+			table.complete = false
+			return nil
+		}
+		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
 		if readErr != nil {
+			table.complete = false
 			s.issue(readErr)
 			return nil
 		}
@@ -143,6 +135,7 @@ func (s *scan) scanNames(proc *os.Root, identity facts, fields fieldSet, names [
 		}
 		record, sample, err := s.process(proc, identity, pid, fields)
 		if err != nil {
+			table.complete = false
 			s.issue(err)
 			continue
 		}
@@ -169,4 +162,83 @@ func (s *scan) cpu(record *v1.Record, sample cpuSample) {
 	delta := float64(sample.user-previous.user) + float64(sample.system-previous.system)
 	cores := delta / float64(sample.when.Sub(previous.when).Nanoseconds())
 	record.GetProcess().CpuCores = &cores
+}
+
+// ConfirmAbsent checks only previously observed rows missing from an incomplete
+// snapshot. Candidate uncertainty leaves that row retained and reports one bounded
+// error alongside any independently authoritative absence proofs.
+func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidates []*v1.Record) ([]string, error) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	pid, err := requestedPID(request)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	root, proc, err := p.openRoots()
+	if err != nil {
+		return nil, nativeError(ctx, err, "open procfs for membership confirmation")
+	}
+	defer root.Close()
+	defer proc.Close()
+	s := newScan(ctx, p)
+	identity, err := s.facts(root, proc)
+	if err != nil {
+		return nil, nativeError(ctx, err, "verify membership host, boot and PID namespace identity")
+	}
+	data, visibilityErr := s.read(proc, "self/mountinfo", maxGlobalBytes)
+	if visibilityErr == nil {
+		visibilityErr = parseProcVisibility(data)
+	}
+	var absent []string
+	unresolved := false
+	for i, candidate := range candidates {
+		if ctx.Err() != nil {
+			return nil, contextError(ctx)
+		}
+		if i >= maxProcesses || s.remaining <= 0 {
+			unresolved = true
+			break
+		}
+		if s.candidateAbsent(proc, identity, pid, candidate, visibilityErr == nil) {
+			absent = append(absent, candidate.GetId())
+		} else {
+			unresolved = true
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	if unresolved {
+		return absent, errors.New("some process memberships remain unverified")
+	}
+	return absent, nil
+}
+
+func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candidate *v1.Record, visible bool) bool {
+	reference := candidate.GetProcess().GetRef()
+	if reference == nil || reference.GetPid() == 0 ||
+		candidate.GetId() != stableID(reference.GetHostId(), reference.GetBootId(), reference.GetNamespace(),
+			reference.GetPid(), reference.GetStartToken()) {
+		return false
+	}
+	if pid != 0 && reference.GetPid() != pid {
+		return true
+	}
+	if reference.GetHostId() != identity.host || reference.GetBootId() != identity.boot {
+		return true
+	}
+	root, err := proc.OpenRoot(strconv.FormatUint(uint64(reference.GetPid()), 10))
+	if err != nil {
+		// hidepid can make a live PID indistinguishable from an absent one.
+		return visible && errors.Is(err, fs.ErrNotExist)
+	}
+	defer root.Close()
+	current, err := s.stat(root)
+	// A different verified start token proves the old lifetime ended. A
+	// matching token, unreadable namespace, or failed stat never proves exit.
+	return err == nil && current.pid == reference.GetPid() && current.start != reference.GetStartToken()
 }

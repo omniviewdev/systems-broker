@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/client"
-	"google.golang.org/protobuf/proto"
 )
 
 func BenchmarkSSHBootstrap(b *testing.B) {
@@ -28,7 +29,12 @@ func BenchmarkSSHBootstrap(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	options := bootstrap.Options{Address: env.address, SSHConfig: env.config(b), Manifest: manifest, ArtifactDir: artifactDir}
+	options := bootstrap.Options{
+		Address:     env.address,
+		SSHConfig:   env.config(b),
+		Manifest:    manifest,
+		ArtifactDir: artifactDir,
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	b.Cleanup(cancel)
 	b.ReportAllocs()
@@ -91,7 +97,11 @@ func BenchmarkSSHNativeSocketEnumeration(b *testing.B) {
 	ctx := testContext(b)
 	broker, _ := remoteClient(b, ctx, env)
 	work := startWorkload(b, ctx, env, 256, 0, false)
-	query := &v1.Request{Probe: "network.sockets", Operation: v1.Operation_LIST, Filter: &v1.Filter{Port: uint32(work.info.Port), Protocol: "tcp"}}
+	query := &v1.Request{
+		Probe:     "network.sockets",
+		Operation: v1.Operation_LIST,
+		Filter:    &v1.Filter{Port: uint32(work.info.Port), Protocol: "tcp"},
+	}
 	initial, _, err := listAll(ctx, broker, query)
 	if err != nil {
 		b.Fatal(err)

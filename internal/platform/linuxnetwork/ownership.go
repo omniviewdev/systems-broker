@@ -37,12 +37,6 @@ func (s *issueSet) add(value string) {
 	}
 }
 
-func (s *issueSet) merge(other issueSet) {
-	for _, value := range other.values {
-		s.add(value)
-	}
-}
-
 type ownershipLimits struct {
 	processes  int
 	tasks      int

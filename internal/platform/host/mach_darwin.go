@@ -31,8 +31,11 @@ type machCPULoad struct {
 }
 
 type machVMStatistics struct {
-	free, active, inactive, wired uint32
-	remaining                     [machHostVMInfoCount - 4]uint32
+	free     uint32
+	_        uint32 // Active pages occupy this native ABI slot but are not part of this metric.
+	inactive uint32
+	_        uint32                          // Wired pages occupy this native ABI slot.
+	_        [machHostVMInfoCount - 4]uint32 // Preserve unconsumed native counters.
 }
 
 type machAPI struct {
@@ -80,7 +83,7 @@ func (m *machAPI) close() error {
 	var portErr error
 	if m.host != 0 && m.task != 0 {
 		if status := m.deallocatePort(m.task, m.host); status != 0 {
-			portErr = fmt.Errorf("Mach host port release status %d", status)
+			portErr = fmt.Errorf("mach host port release status %d", status)
 		}
 	}
 	return errors.Join(portErr, purego.Dlclose(m.handle))
@@ -107,7 +110,7 @@ func nativeCPUTimes(ctx context.Context, perCPU bool, metadata *v1.Metadata) ([]
 	var load machCPULoad
 	count := uint32(machCPUStateCount)
 	if status := m.statistics(m.host, machHostCPULoadInfo, &load.ticks[0], &count); status != 0 {
-		return nil, fmt.Errorf("Mach aggregate CPU status %d", status)
+		return nil, fmt.Errorf("mach aggregate CPU status %d", status)
 	}
 	if count < machCPUStateCount {
 		return nil, errors.New("truncated Mach aggregate CPU counters")
@@ -119,10 +122,10 @@ func (m *machAPI) cpuTimes(ctx context.Context, metadata *v1.Metadata) ([]cpu.Ti
 	var processors, count uint32
 	var loads *machCPULoad
 	if status := m.processors(m.host, machProcessorCPULoadInfo, &processors, &loads, &count); status != 0 {
-		return nil, fmt.Errorf("Mach per-CPU status %d", status)
+		return nil, fmt.Errorf("mach per-CPU status %d", status)
 	}
 	if loads == nil {
-		return nil, errors.New("Mach CPU counters unavailable")
+		return nil, errors.New("mach CPU counters unavailable")
 	}
 	defer m.freeCPULoads(loads, count, metadata)
 	if processors == 0 || uint64(count) < uint64(processors)*machCPUStateCount {
@@ -176,14 +179,14 @@ func nativePhysicalMemory(ctx context.Context, metadata *v1.Metadata) (uint64, u
 	var statistics machVMStatistics
 	count := uint32(machHostVMInfoCount)
 	if status := m.statistics(m.host, machHostVMInfo, &statistics.free, &count); status != 0 {
-		return 0, 0, fmt.Errorf("Mach memory status %d", status)
+		return 0, 0, fmt.Errorf("mach memory status %d", status)
 	}
 	if count < machHostVMInfoCount {
 		return 0, 0, errors.New("truncated Mach memory counters")
 	}
 	var pageSize uint64
 	if status := m.pageSize(m.host, &pageSize); status != 0 || pageSize == 0 {
-		return 0, 0, fmt.Errorf("Mach page size status %d", status)
+		return 0, 0, fmt.Errorf("mach page size status %d", status)
 	}
 	total, totalErr := unix.SysctlUint64("hw.memsize")
 	if totalErr != nil {

@@ -124,6 +124,19 @@ func TestOwnershipFindsAllStableVisibleOwners(t *testing.T) {
 		owner.GetStartToken() != 1000 {
 		t.Fatalf("incomplete stable process reference: %v", owner)
 	}
+	result, err = scanOwners(
+		t.Context(),
+		root,
+		"net:[43]",
+		"host",
+		"boot",
+		map[uint64]struct{}{99: {}, 100: {}},
+		testOwnershipLimits(),
+	)
+	if err != nil || !result.complete || len(result.issues.values) != 0 ||
+		len(result.owners[99]) != 1 || result.owners[99][0].GetPid() != 300 || len(result.owners[100]) != 0 {
+		t.Fatalf("reverse namespace scan leaked or lost socket owners: %+v %v", result, err)
+	}
 }
 
 func TestOwnershipScansPrivateThreadTablesAndNamespaces(t *testing.T) {

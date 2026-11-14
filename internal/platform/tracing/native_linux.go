@@ -11,6 +11,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cilium/ebpf"
@@ -29,6 +30,17 @@ const (
 	maxPossibleCPUs     = 4096
 	maxNativeResources  = 7
 )
+
+type closeOnce struct {
+	fn   func() error
+	once sync.Once
+	err  error
+}
+
+func (c *closeOnce) Close() error {
+	c.once.Do(func() { c.err = c.fn() })
+	return c.err
+}
 
 // The single CO-RE object has no native pt_regs offsets or architecture-specific
 // instructions. bpfel is valid on both little-endian amd64 and arm64.

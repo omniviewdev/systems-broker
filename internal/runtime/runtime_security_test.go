@@ -3,6 +3,8 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/tracing"
 	brokerruntime "github.com/omniviewdev/systems-broker/internal/runtime"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -25,9 +28,11 @@ const (
 	securitySlowLatency      = 500
 	securitySecondBatchLimit = 2
 	securityPartialCaveats   = 2
+	securityVisiblePID       = 44
 )
 
 type securityCollection struct {
+	ctx     context.Context
 	request *v1.Request
 	reply   chan *v1.Batch
 }
@@ -53,7 +58,7 @@ func (p *securityProbe) Capability(context.Context) *v1.Capability {
 }
 
 func (p *securityProbe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	call := securityCollection{request: proto.CloneOf(request), reply: make(chan *v1.Batch, 1)}
+	call := securityCollection{ctx: ctx, request: proto.CloneOf(request), reply: make(chan *v1.Batch, 1)}
 	select {
 	case p.calls <- call:
 	case <-ctx.Done():
@@ -512,4 +517,319 @@ func TestRuntimeSecurityNativeBatchingValidationCannotBeCanonicalizedAway(t *tes
 			}
 		})
 	}
+}
+
+type securityMembershipResult struct {
+	ids []string
+	err error
+}
+
+type securityMembershipCall struct {
+	ctx        context.Context
+	request    *v1.Request
+	candidates []*v1.Record
+	reply      chan securityMembershipResult
+}
+
+type securityMembershipProbe struct {
+	*securityProbe
+
+	proofs chan securityMembershipCall
+}
+
+func newSecurityMembershipProbe() *securityMembershipProbe {
+	return &securityMembershipProbe{
+		securityProbe: newSecurityProbe("processes"),
+		proofs:        make(chan securityMembershipCall, securityQueueDepth),
+	}
+}
+
+func (p *securityMembershipProbe) ConfirmAbsent(
+	ctx context.Context,
+	request *v1.Request,
+	candidates []*v1.Record,
+) ([]string, error) {
+	call := securityMembershipCall{
+		ctx: ctx, request: proto.CloneOf(request), candidates: candidates,
+		reply: make(chan securityMembershipResult, 1),
+	}
+	select {
+	case p.proofs <- call:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case result := <-call.reply:
+		return result.ids, result.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func securityMembershipRecord(id string, pid uint32) *v1.Record {
+	record := securityRecord(id)
+	record.GetProcess().Ref = &v1.ProcessRef{HostId: "host", BootId: "boot", Pid: pid, StartToken: 1}
+
+	return record
+}
+
+func securityMembershipBaseline() *v1.Batch {
+	return securityBatch(
+		securityMembershipRecord("visible", securityVisiblePID),
+		securityMembershipRecord("exited", securityFirstPID),
+		securityMembershipRecord("unknown", securitySecondPID),
+	)
+}
+
+func securityMembershipPartial() *v1.Batch {
+	visible := securityMembershipRecord("visible", securityVisiblePID)
+	visible.GetProcess().Name = "updated"
+	batch := securityBatch(visible)
+	batch.GetMetadata().Partial = true
+	batch.GetMetadata().Limitations = []string{"another namespace could not be read"}
+	complete := false
+	batch.GetMetadata().EnumerationComplete = &complete
+
+	return batch
+}
+
+func applySecurityConsumerBatch(t *testing.T, view *client.View, batch *v1.Batch) {
+	t.Helper()
+	if err := view.Apply(batch); err != nil {
+		t.Fatalf("consumer rejected runtime batch %v: %v", batch, err)
+	}
+}
+
+func consumeSecuritySnapshot(t *testing.T, handler *securityHandler, view *client.View) *v1.Batch {
+	t.Helper()
+	for {
+		batch := awaitSecurity(t, handler.batches, "consumer snapshot")
+		applySecurityConsumerBatch(t, view, batch)
+		if batch.GetKind() == v1.EventKind_SNAPSHOT_END {
+			return batch
+		}
+	}
+}
+
+type securityMembershipSession struct {
+	runtime *brokerruntime.Runtime
+	handler *securityHandler
+	view    *client.View
+	initial *v1.Batch
+}
+
+func startSecurityMembershipSession(t *testing.T, probe *securityMembershipProbe) securityMembershipSession {
+	t.Helper()
+	runtime := newSecurityRuntime(t, brokerruntime.Options{}, probe)
+	handler := startSecurityHandler(t, runtime, &v1.Request{
+		Probe: probe.id, Operation: v1.Operation_WATCH, IntervalMs: securitySamplingMillis,
+	})
+	first := awaitSecurity(t, probe.calls, "membership baseline")
+	first.reply <- securityMembershipBaseline()
+	view := &client.View{}
+	initial := consumeSecuritySnapshot(t, handler, view)
+	select {
+	case proof := <-probe.proofs:
+		t.Fatalf("initial collection requested absence proof without prior candidates: %v", proof.request)
+	default:
+	}
+
+	return securityMembershipSession{runtime: runtime, handler: handler, view: view, initial: initial}
+}
+
+func assertSecurityMembershipCandidates(t *testing.T, collection securityCollection, proof securityMembershipCall) {
+	t.Helper()
+	if _, bounded := proof.ctx.Deadline(); !bounded || proof.ctx.Done() != collection.ctx.Done() {
+		t.Fatal("membership proof did not share the native collection context and deadline")
+	}
+	if !proto.Equal(proof.request, collection.request) {
+		t.Fatalf(
+			"membership proof changed its collection query: collection=%v proof=%v",
+			collection.request,
+			proof.request,
+		)
+	}
+	expected := []*v1.Record{
+		securityMembershipRecord("exited", securityFirstPID),
+		securityMembershipRecord("unknown", securitySecondPID),
+	}
+	equal := slices.EqualFunc(proof.candidates, expected, func(left, right *v1.Record) bool {
+		return proto.Equal(left, right)
+	})
+	if !equal {
+		t.Fatalf("proof candidates were not exactly immutable missing prior lifetimes: %v", proof.candidates)
+	}
+}
+
+func assertSecurityMembershipView(t *testing.T, view *client.View, expectedIDs []string) {
+	t.Helper()
+	records, _, _, state := view.Snapshot()
+	if state != v1.SyncState_PARTIAL || len(records) != len(expectedIDs) {
+		t.Fatalf("consumer lost partial membership: state=%v records=%v", state, records)
+	}
+	byID := make(map[string]*v1.Record, len(records))
+	for _, record := range records {
+		byID[record.GetId()] = record
+	}
+	for _, id := range expectedIDs {
+		if byID[id] == nil {
+			t.Fatalf("consumer lost uncertain or observed record %q: %v", id, records)
+		}
+	}
+	if byID["visible"].GetProcess().GetName() != "updated" {
+		t.Fatalf("membership reconciliation discarded a positive update: %v", byID["visible"])
+	}
+}
+
+func TestRuntimeMembershipProofDeletesKnownLifetimeAndRetainsUnrelatedUnknown(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "proven subset"},
+		{name: "proven subset with unrelated failure", err: errors.New("secret native path")},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			testSecurityMembershipConfirmedAbsence(t, test.err)
+		})
+	}
+}
+
+func testSecurityMembershipConfirmedAbsence(t *testing.T, proofErr error) {
+	t.Helper()
+	probe := newSecurityMembershipProbe()
+	session := startSecurityMembershipSession(t, probe)
+	collection := awaitSecurity(t, probe.calls, "incomplete membership scan")
+	collection.reply <- securityMembershipPartial()
+	proof := awaitSecurity(t, probe.proofs, "individual membership proof")
+	assertSecurityMembershipCandidates(t, collection, proof)
+	proof.reply <- securityMembershipResult{ids: []string{"exited"}, err: proofErr}
+
+	updated := awaitSecurity(t, session.handler.batches, "positive update with partial membership")
+	applySecurityConsumerBatch(t, session.view, updated)
+	deleted := awaitSecurity(t, session.handler.batches, "proven lifetime removal")
+	applySecurityConsumerBatch(t, session.view, deleted)
+	if updated.GetKind() != v1.EventKind_UPDATE || deleted.GetKind() != v1.EventKind_DELETE ||
+		len(deleted.GetRecords()) != 1 || !proto.Equal(deleted.GetRecords()[0], &v1.Record{Id: "exited"}) {
+		t.Fatalf("authoritative one-row absence was not published: update=%v deletion=%v", updated, deleted)
+	}
+	if !deleted.GetMetadata().GetPartial() || deleted.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("one proven removal claimed global coverage completeness: %v", deleted)
+	}
+	if proofErr != nil {
+		limitations := strings.Join(deleted.GetMetadata().GetLimitations(), "\n")
+		if !strings.Contains(limitations, "confirmation") || strings.Contains(limitations, "secret native path") {
+			t.Fatalf("partial membership failure was hidden or leaked native detail: %v", deleted.GetMetadata())
+		}
+	}
+	assertSecurityMembershipView(t, session.view, []string{"unknown", "visible"})
+	replayed := securityHistory(t, session.runtime, probe.id, session.initial, securitySecondBatchLimit)
+	if len(replayed) != securitySecondBatchLimit ||
+		!proto.Equal(replayed[0], updated) || !proto.Equal(replayed[1], deleted) {
+		t.Fatalf("membership reconciliation changed journal ordering or source generation: %v", replayed)
+	}
+	stopSecurityHandler(t, session.handler)
+}
+
+func TestRuntimeMembershipProofFailureRetainsUnknownsWithoutLosingPositiveUpdates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		result securityMembershipResult
+	}{
+		{name: "unrelated identity", result: securityMembershipResult{ids: []string{"exited", "unrelated"}}},
+		{name: "observed identity", result: securityMembershipResult{ids: []string{"exited", "visible"}}},
+		{name: "oversized proof", result: securityMembershipResult{ids: []string{"exited", "unknown", "unrelated"}}},
+		{name: "whole pass failure", result: securityMembershipResult{
+			err: errors.New("secret native path"),
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			probe := newSecurityMembershipProbe()
+			session := startSecurityMembershipSession(t, probe)
+			collection := awaitSecurity(t, probe.calls, "incomplete membership scan")
+			collection.reply <- securityMembershipPartial()
+			proof := awaitSecurity(t, probe.proofs, "membership proof")
+			assertSecurityMembershipCandidates(t, collection, proof)
+			proof.reply <- test.result
+			updated := awaitSecurity(t, session.handler.batches, "positive update despite unavailable proof")
+			applySecurityConsumerBatch(t, session.view, updated)
+			assertSecurityMembershipView(t, session.view, []string{"exited", "unknown", "visible"})
+			limitations := strings.Join(updated.GetMetadata().GetLimitations(), "\n")
+			if !strings.Contains(limitations, "confirmation") || strings.Contains(limitations, "secret native path") {
+				t.Fatalf("membership failure was hidden or leaked native detail: %v", updated.GetMetadata())
+			}
+			replayed := securityHistory(t, session.runtime, probe.id, session.initial, securitySecondBatchLimit)
+			if len(replayed) != 1 || !proto.Equal(replayed[0], updated) {
+				t.Fatalf("untrusted membership proof published a false deletion: %v", replayed)
+			}
+			stopSecurityHandler(t, session.handler)
+		})
+	}
+}
+
+func TestRuntimeMembershipProofSkipsCompleteOrUnchangedMembership(t *testing.T) {
+	t.Parallel()
+	t.Run("complete enumeration", func(t *testing.T) {
+		t.Parallel()
+		probe := newSecurityMembershipProbe()
+		session := startSecurityMembershipSession(t, probe)
+		collection := awaitSecurity(t, probe.calls, "field-partial complete enumeration")
+		batch := securityMembershipPartial()
+		complete := true
+		batch.GetMetadata().EnumerationComplete = &complete
+		collection.reply <- batch
+		for _, kind := range []v1.EventKind{v1.EventKind_UPDATE, v1.EventKind_DELETE} {
+			change := awaitSecurity(t, session.handler.batches, "complete enumeration update")
+			if change.GetKind() != kind {
+				t.Fatalf("unexpected complete-enumeration change: %v", change)
+			}
+			applySecurityConsumerBatch(t, session.view, change)
+		}
+		assertSecurityMembershipView(t, session.view, []string{"visible"})
+		select {
+		case proof := <-probe.proofs:
+			t.Fatalf("complete enumeration unnecessarily requested proof: %v", proof.request)
+		default:
+		}
+		stopSecurityHandler(t, session.handler)
+	})
+	t.Run("no missing records", func(t *testing.T) {
+		t.Parallel()
+		probe := newSecurityMembershipProbe()
+		session := startSecurityMembershipSession(t, probe)
+		collection := awaitSecurity(t, probe.calls, "partial scan with unchanged membership")
+		batch := securityMembershipPartial()
+		batch.Records = append(batch.GetRecords(),
+			securityMembershipRecord("exited", securityFirstPID),
+			securityMembershipRecord("unknown", securitySecondPID),
+		)
+		collection.reply <- batch
+		updated := awaitSecurity(t, session.handler.batches, "positive update without missing candidates")
+		applySecurityConsumerBatch(t, session.view, updated)
+		assertSecurityMembershipView(t, session.view, []string{"exited", "unknown", "visible"})
+		select {
+		case proof := <-probe.proofs:
+			t.Fatalf("unchanged membership unnecessarily requested proof: %v", proof.request)
+		default:
+		}
+		stopSecurityHandler(t, session.handler)
+	})
+}
+
+func TestRuntimeMembershipProofUsesLastReferenceCancellation(t *testing.T) {
+	t.Parallel()
+	probe := newSecurityMembershipProbe()
+	session := startSecurityMembershipSession(t, probe)
+	collection := awaitSecurity(t, probe.calls, "incomplete membership scan")
+	collection.reply <- securityMembershipPartial()
+	proof := awaitSecurity(t, probe.proofs, "pending membership confirmation")
+	assertSecurityMembershipCandidates(t, collection, proof)
+	stopSecurityHandler(t, session.handler)
+	awaitSecurity(t, proof.ctx.Done(), "last reference cancelling membership confirmation")
 }

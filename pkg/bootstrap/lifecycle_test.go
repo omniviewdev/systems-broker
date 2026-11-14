@@ -57,11 +57,11 @@ func localOptions(t *testing.T, base string) *normalizedOptions {
 	return n
 }
 
-func startLocal(t *testing.T, o *normalizedOptions, data, token string) *localDeployment {
+func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployment {
 	t.Helper()
 	requirePOSIX(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	manifest := testManifest([]byte(data))
+	manifest := testManifest([]byte(echoFixture))
 	script, err := posixLifecycle(o, &manifest.Artifacts[0], token)
 	if err != nil {
 		cancel()
@@ -103,7 +103,7 @@ func startLocal(t *testing.T, o *normalizedOptions, data, token string) *localDe
 		if line != "SB1 UPLOAD "+token {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
-		if _, err = io.WriteString(stdin, data); err != nil {
+		if _, err = io.WriteString(stdin, echoFixture); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -146,7 +146,7 @@ func TestPOSIXEphemeralLifecycleAndDirectoryFallback(t *testing.T) {
 	o := localOptions(t, base)
 	o.RemoteDirs = []string{filepath.Join(base, "missing"), base}
 	token := strings.Repeat("1", 64)
-	d := startLocal(t, o, echoFixture, token)
+	d := startLocal(t, o, token)
 	dir := filepath.Join(base, ".systems-broker-"+o.OwnerID+"-"+token)
 	for _, path := range []string{dir, filepath.Join(dir, "broker")} {
 		info, err := os.Stat(path)
@@ -209,7 +209,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	if err := os.Symlink(unrelated, link); err != nil {
 		t.Fatal(err)
 	}
-	d := startLocal(t, o, echoFixture, strings.Repeat("f", 64))
+	d := startLocal(t, o, strings.Repeat("f", 64))
 	d.finish(t, nil)
 	for i, tc := range cases {
 		_, err := os.Stat(paths[i])
@@ -231,12 +231,12 @@ func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
 	base := t.TempDir()
 	o := localOptions(t, base)
 	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
-	first := startLocal(t, o, echoFixture, strings.Repeat("1", 64))
+	first := startLocal(t, o, strings.Repeat("1", 64))
 	first.finish(t, []byte("first"))
 	if first.cached {
 		t.Fatal("empty cache reported hit")
 	}
-	second := startLocal(t, o, echoFixture, strings.Repeat("2", 64))
+	second := startLocal(t, o, strings.Repeat("2", 64))
 	second.finish(t, []byte("second"))
 	if !second.cached {
 		t.Fatal("verified identical artifact was retransferred")
@@ -246,7 +246,7 @@ func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
 	if err := os.WriteFile(slot, corrupt, 0600); err != nil {
 		t.Fatal(err)
 	}
-	third := startLocal(t, o, echoFixture, strings.Repeat("3", 64))
+	third := startLocal(t, o, strings.Repeat("3", 64))
 	third.finish(t, []byte("verified"))
 	if third.cached {
 		t.Fatal("corrupt cache content was executed")
@@ -254,34 +254,7 @@ func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
 	if err := os.WriteFile(slot, corrupt, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("concurrent-writers", func(t *testing.T) {
-		for i := range 8 {
-			t.Run(strconv.Itoa(i), func(t *testing.T) {
-				t.Parallel()
-				d := startLocal(t, o, echoFixture, fmt.Sprintf("%064x", i+100))
-				d.finish(t, []byte("concurrent binary transport\x00\xff"))
-			})
-		}
-	})
-	entries, err := os.ReadDir(o.Cache.Directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload int64
-	slots := 0
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "slot-") {
-			info, infoErr := entry.Info()
-			if infoErr != nil {
-				t.Fatal(infoErr)
-			}
-			payload += info.Size()
-			slots++
-		}
-	}
-	if payload > o.Cache.MaxBytes || slots > o.Cache.MaxEntries {
-		t.Fatalf("cache exceeded budget: %d bytes, %d slots", payload, slots)
-	}
+	runConcurrentCacheWriters(t, o)
 }
 
 func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
@@ -290,7 +263,7 @@ func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
 	base := t.TempDir()
 	o := localOptions(t, base)
 	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
-	d := startLocal(t, o, echoFixture, strings.Repeat("4", 64))
+	d := startLocal(t, o, strings.Repeat("4", 64))
 	d.finish(t, nil)
 	victim := filepath.Join(base, "unrelated")
 	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
@@ -329,5 +302,44 @@ func TestPOSIXQuotingRoundTrip(t *testing.T) {
 		if err != nil || string(output) != input {
 			t.Fatalf("quote round trip: %q => %q %v", input, output, err)
 		}
+	}
+}
+
+func runConcurrentCacheWriters(t *testing.T, options *normalizedOptions) {
+	t.Helper()
+	// Cleanup checks the shared cache only after every parallel writer finishes.
+	t.Run("concurrent-writers", func(t *testing.T) {
+		t.Parallel()
+		t.Cleanup(func() { assertCacheBudget(t, options) })
+		for i := range 8 {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				deployment := startLocal(t, options, fmt.Sprintf("%064x", i+100))
+				deployment.finish(t, []byte("concurrent binary transport\x00\xff"))
+			})
+		}
+	})
+}
+
+func assertCacheBudget(t *testing.T, o *normalizedOptions) {
+	t.Helper()
+	entries, err := os.ReadDir(o.Cache.Directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload int64
+	slots := 0
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "slot-") {
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				t.Fatal(infoErr)
+			}
+			payload += info.Size()
+			slots++
+		}
+	}
+	if payload > o.Cache.MaxBytes || slots > o.Cache.MaxEntries {
+		t.Fatalf("cache exceeded budget: %d bytes, %d slots", payload, slots)
 	}
 }

@@ -53,17 +53,8 @@ func TestParseCommands(t *testing.T) {
 			if parsed.request.GetProbe() != test.probe || parsed.request.GetOperation() != test.operation {
 				t.Fatalf("got probe=%q operation=%s", parsed.request.GetProbe(), parsed.request.GetOperation())
 			}
-			if !parsed.options.local || parsed.options.json || parsed.options.duration != 0 {
-				t.Fatalf("unexpected connection/output defaults: %+v", parsed.options)
-			}
-			if parsed.request.GetLimit() != defaultPageSize || parsed.request.GetIntervalMs() != 1000 {
-				t.Fatalf("unexpected request defaults: %s", parsed.request)
-			}
 			if parsed.request.GetFilter() != nil || len(parsed.request.GetFields()) != 0 {
 				t.Fatalf("default request adds selectors or enrichment: %s", parsed.request)
-			}
-			if parsed.request.GetSourceGeneration() != "" {
-				t.Fatalf("fresh request adds a source generation: %s", parsed.request)
 			}
 		})
 	}

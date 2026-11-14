@@ -61,6 +61,11 @@ if [[ "$mode" == docker ]]; then
     image_tag="systems-broker-live:$(basename "$work" | tr '[:upper:]' '[:lower:]')"
     docker build --tag "$image_tag" --iidfile "$work/image.id" --file tests/benchmarks/live/Dockerfile . >&2
     image=$(cat "$work/image.id")
+    # Assign a real, private OS machine identity to this ephemeral container.
+    # Minimal Debian images intentionally omit machine-id; the broker must not invent one.
+    docker run --rm --network none --read-only --cap-drop ALL --entrypoint /bin/sh "$image" \
+        -c 'tr -d "[:space:]-" < /proc/sys/kernel/random/uuid' > "$work/machine-id"
+    chmod 0444 "$work/machine-id"
     # One private PID/network namespace. No SSH daemon, published ports,
     # privileges, host PID namespace, or repository mount enters the workload.
     container=$(docker create --init --network none --read-only \
@@ -68,6 +73,7 @@ if [[ "$mode" == docker ]]; then
         --pids-limit 1152 --memory 1g --memory-swap 1g --cpus 2 \
         --ulimit nofile=8192:8192 --stop-timeout 5 \
         --tmpfs /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777 \
+        --mount "type=bind,src=$work/machine-id,dst=/etc/machine-id,readonly" \
         --env BROKER_LIVE_FIXTURE=1 "$image" \
         --broker /usr/local/bin/broker --transport local --execution-environment docker \
         --container-image-id "$image" --processes 100 --socket-pairs 512 "${args[@]}")

@@ -1,0 +1,57 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 893B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-bookworm
+#2 DONE 0.1s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/7] FROM docker.io/library/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+#4 resolve docker.io/library/golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 1.29MB 0.1s done
+#5 DONE 0.1s
+
+#6 [2/7] RUN apt-get update     && apt-get install -y --no-install-recommends systemd systemd-sysv dbus ca-certificates     && apt-get clean     && rm -rf /var/lib/apt/lists/*     && systemd-machine-id-setup     && mkdir -p /etc/systemd/system     && ln -sf /dev/null /etc/systemd/system/getty.target     && ln -sf /dev/null /etc/systemd/system/console-getty.service     && ln -sf /dev/null /etc/systemd/system/systemd-logind.service
+#6 CACHED
+
+#7 [3/7] WORKDIR /src
+#7 CACHED
+
+#8 [4/7] COPY go.mod go.sum ./
+#8 CACHED
+
+#9 [5/7] RUN go mod download
+#9 CACHED
+
+#10 [6/7] COPY . .
+#10 DONE 0.3s
+
+#11 [7/7] RUN CGO_ENABLED=0 go build -mod=readonly -o /opt/broker ./cmd/broker     && CGO_ENABLED=0 go test -mod=readonly -tags=integration -c -o /opt/systemd-live.test ./tests/systemd
+#11 DONE 4.7s
+
+#12 exporting to image
+#12 exporting layers
+#12 exporting layers 5.3s done
+#12 exporting manifest sha256:c19805d99cce19d623c0f610f88d197c16397b1d91ed936d79e6d33d8ea62d5f done
+#12 exporting config sha256:1b2d9e36ea8888577e97bdb9dc3575777f09dbfafd1b595718d424481602e75a done
+#12 exporting attestation manifest sha256:c00d6837d384c4b86aedcf18c11df4bfa275d4fa41b138a171df1a4f24a91e07 done
+#12 exporting manifest list sha256:0a0ce5268f9dd81e61a443f88e2e1d9afe13913314a2cabcd62db17986b7f896 done
+#12 naming to moby-dangling@sha256:0a0ce5268f9dd81e61a443f88e2e1d9afe13913314a2cabcd62db17986b7f896 done
+#12 unpacking to moby-dangling@sha256:0a0ce5268f9dd81e61a443f88e2e1d9afe13913314a2cabcd62db17986b7f896
+#12 unpacking to moby-dangling@sha256:0a0ce5268f9dd81e61a443f88e2e1d9afe13913314a2cabcd62db17986b7f896 1.5s done
+#12 DONE 6.7s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/5c2xci01qztudjjeahgf7a910
+=== RUN   TestSystemdNativeServices
+    systemd_test.go:86: actual systemd manager version: 252.39-1~deb12u2
+    systemd_test.go:118: SDK proved List/GET/MainPID/Requires/Wants and watch active -> inactive -> active for broker-live-fe373530423380be10aca9de.service
+--- PASS: TestSystemdNativeServices (0.60s)
+PASS

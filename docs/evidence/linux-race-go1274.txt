@@ -1,0 +1,43 @@
+go: downloading golang.org/x/crypto v0.59.0
+?   	github.com/omniviewdev/systems-broker/api/v1	[no test files]
+?   	github.com/omniviewdev/systems-broker/cmd/broker	[no test files]
+ok  	github.com/omniviewdev/systems-broker/cmd/brokerctl	1.017s
+ok  	github.com/omniviewdev/systems-broker/internal/history	1.028s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/host	1.010s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/identity	1.199s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork	1.059s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/linuxprocess	1.076s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/portable	1.008s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/services	1.008s
+ok  	github.com/omniviewdev/systems-broker/internal/platform/tracing	1.024s
+ok  	github.com/omniviewdev/systems-broker/internal/protocol	1.514s
+ok  	github.com/omniviewdev/systems-broker/internal/runtime	1.360s
+ok  	github.com/omniviewdev/systems-broker/pkg/bootstrap	1.135s
+ok  	github.com/omniviewdev/systems-broker/pkg/client	2.018s
+?   	github.com/omniviewdev/systems-broker/pkg/extension	[no test files]
+ok  	github.com/omniviewdev/systems-broker/tests/benchmarks	1.005s [no tests to run]
+?   	github.com/omniviewdev/systems-broker/tests/benchmarks/live	[no test files]
+?   	github.com/omniviewdev/systems-broker/tests/integration/workload	[no test files]
+level=warning msg="[runner/exclusion_rules] Skipped 0 issues by rules: [Source: \"TODO\", Linters: \"godot\"]"
+level=warning msg="[runner/exclusion_rules] Skipped 0 issues by rules: [Text: \"should have a package comment\", Linters: \"revive\"]"
+level=warning msg="[runner/exclusion_rules] Skipped 0 issues by rules: [Text: \"package comment should be of the form \\\".+\\\"\", Source: \"// ?(nolint|TODO)\", Linters: \"revive\"]"
+level=warning msg="[runner/exclusion_rules] Skipped 0 issues by rules: [Text: \"comment on exported \\\\S+ \\\\S+ should be of the form \\\".+\\\"\", Source: \"// ?(nolint|TODO)\", Linters: \"revive, staticcheck\"]"
+112 issues:
+* errcheck: 2
+* gochecknoglobals: 5
+* gocognit: 9
+* goconst: 10
+* gocritic: 7
+* gocyclo: 1
+* gosec: 6
+* govet: 10
+* mnd: 26
+* modernize: 2
+* nilerr: 3
+* noctx: 2
+* nolintlint: 1
+* nonamedreturns: 2
+* protogetter: 18
+* testpackage: 2
+* tparallel: 1
+* unused: 5

@@ -14,10 +14,21 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
-	"github.com/omniviewdev/systems-broker/pkg/client"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
+	"github.com/omniviewdev/systems-broker/pkg/client"
+)
+
+const (
+	handshakeTimeout    = 10 * time.Second
+	maxArtifactBytes    = 128 << 20
+	maxSSHKeyBytes      = 64 << 10
+	maxSSHManifestBytes = 1 << 20
+	sshConnectTimeout   = 10 * time.Second
+	sshBootstrapTimeout = 30 * time.Second
+	sshCleanupTimeout   = 5 * time.Second
 )
 
 type session struct {
@@ -71,13 +82,13 @@ func localStream(ctx context.Context, path string) (*processStream, error) {
 	return stream, nil
 }
 
-func startSession(ctx context.Context, c config, options *bootstrap.Options) (*session, error) {
+func startSession(ctx context.Context, c *config, options *bootstrap.Options) (*session, error) {
 	s := &session{startup: make(map[string]any)}
 	var stream io.ReadWriteCloser
 	artifactPath := c.Broker
 	started := time.Now()
 	s.startup["requested_start_utc"] = started.UTC().Format(time.RFC3339Nano)
-	if c.Transport == "ssh" {
+	if c.Transport == transportSSH {
 		connection, err := bootstrap.Connect(ctx, options)
 		if err != nil {
 			return nil, err
@@ -106,7 +117,7 @@ func startSession(ctx context.Context, c config, options *bootstrap.Options) (*s
 	// Dial owns the full session context. A temporary handshake deadline only
 	// closes its transport; cancelling that temporary context must not cancel
 	// an already negotiated SDK connection.
-	handshakeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	handshakeCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	stop := context.AfterFunc(handshakeCtx, func() { _ = stream.Close() })
 	broker, err := client.Dial(ctx, stream, client.Options{})
 	stop()
@@ -143,11 +154,11 @@ func artifactEvidence(path string) (map[string]any, error) {
 	}
 	defer file.Close()
 	hash := sha256.New()
-	size, err := io.Copy(hash, io.LimitReader(file, (128<<20)+1))
+	size, err := io.Copy(hash, io.LimitReader(file, maxArtifactBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if size > 128<<20 {
+	if size > maxArtifactBytes {
 		return nil, errors.New("broker artifact exceeds 128 MiB cap")
 	}
 	settings := make(map[string]string)
@@ -157,11 +168,21 @@ func artifactEvidence(path string) (map[string]any, error) {
 			settings[setting.Key] = setting.Value
 		}
 	}
-	return map[string]any{"go_version": info.GoVersion, "sha256": hex.EncodeToString(hash.Sum(nil)), "size_bytes": size, "build_settings": settings}, nil
+	return map[string]any{
+		"go_version":     info.GoVersion,
+		"sha256":         hex.EncodeToString(hash.Sum(nil)),
+		"size_bytes":     size,
+		"build_settings": settings,
+	}, nil
 }
 
 func readBounded(path string, maximum int64) ([]byte, error) {
-	file, err := os.Open(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	file, err := root.Open(filepath.Base(path))
 	if err != nil {
 		return nil, err
 	}
@@ -176,17 +197,20 @@ func readBounded(path string, maximum int64) ([]byte, error) {
 	return data, nil
 }
 
-func existingSSHOptions(c config) (*bootstrap.Options, error) {
+func existingSSHOptions(c *config) (*bootstrap.Options, error) {
 	address := os.Getenv("BROKER_TEST_SSH_ADDR")
 	user := os.Getenv("BROKER_TEST_SSH_USER")
 	keyPath := os.Getenv("BROKER_TEST_SSH_KEY")
 	hosts := os.Getenv("BROKER_TEST_KNOWN_HOSTS")
 	manifestPath := os.Getenv("BROKER_TEST_MANIFEST")
 	artifacts := os.Getenv("BROKER_TEST_ARTIFACTS")
-	if address == "" || user == "" || user == "root" || keyPath == "" || hosts == "" || manifestPath == "" || artifacts == "" {
-		return nil, errors.New("SSH needs existing non-root BROKER_TEST_SSH_ADDR/USER/KEY, BROKER_TEST_KNOWN_HOSTS, BROKER_TEST_MANIFEST, BROKER_TEST_ARTIFACTS")
+	if address == "" || user == "" || user == "root" || keyPath == "" || hosts == "" || manifestPath == "" ||
+		artifacts == "" {
+		return nil, errors.New(
+			"SSH needs existing non-root BROKER_TEST_SSH_ADDR/USER/KEY, BROKER_TEST_KNOWN_HOSTS, BROKER_TEST_MANIFEST, BROKER_TEST_ARTIFACTS",
+		)
 	}
-	key, err := readBounded(keyPath, 64<<10)
+	key, err := readBounded(keyPath, maxSSHKeyBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +222,7 @@ func existingSSHOptions(c config) (*bootstrap.Options, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := readBounded(manifestPath, 1<<20)
+	data, err := readBounded(manifestPath, maxSSHManifestBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -207,9 +231,18 @@ func existingSSHOptions(c config) (*bootstrap.Options, error) {
 		return nil, err
 	}
 	return &bootstrap.Options{
-		Address: address, SSHConfig: &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: hostKey, Timeout: 10 * time.Second},
-		Manifest: manifest, ArtifactDir: artifacts, DisableReconcile: true,
-		BootstrapTimeout: 30 * time.Second, CleanupTimeout: 5 * time.Second,
+		Address: address,
+		SSHConfig: &ssh.ClientConfig{
+			User:            user,
+			Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
+			HostKeyCallback: hostKey,
+			Timeout:         sshConnectTimeout,
+		},
+		Manifest:           manifest,
+		ArtifactDir:        artifacts,
+		DisableReconcile:   true,
+		BootstrapTimeout:   sshBootstrapTimeout,
+		CleanupTimeout:     sshCleanupTimeout,
 		MaxSessionDuration: c.Timeout,
 	}, nil
 }

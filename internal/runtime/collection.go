@@ -166,12 +166,13 @@ func (r *Runtime) startCollectionLocked(g *group) {
 		g.cancel = cancel
 		g.running = true
 		r.wg.Add(1)
-		go r.collect(ctx, cancel, g)
+		previous := g.lastGood
+		go r.collect(ctx, cancel, g, previous)
 	default:
 	}
 }
 
-func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *group) {
+func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *group, previous *snapshot) {
 	defer r.wg.Done()
 	defer func() { <-r.workers }()
 	defer cancel()
@@ -179,15 +180,19 @@ func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *gro
 	start := time.Now()
 	batch, err := g.probe.Collect(ctx, g.request)
 	r.collections.Add(1)
-	if elapsed := time.Since(start); elapsed > 0 {
-		r.duration.Add(uint64(elapsed))
-	}
 	if err == nil {
 		err = ctx.Err()
 	}
 	current := &snapshot{err: err}
 	if err == nil {
 		current = r.prepareSnapshot(g, batch, start)
+	}
+	if current.err == nil {
+		proof := confirmMembership(ctx, g, current, previous)
+		current.err = retainPartial(current, previous, proof)
+	}
+	if elapsed := time.Since(start); elapsed > 0 {
+		r.duration.Add(uint64(elapsed))
 	}
 
 	r.mu.Lock()
@@ -266,29 +271,15 @@ func checkSnapshotBudget(current *snapshot, envelopeBytes int) error {
 	return nil
 }
 
-func retainPartial(current, previous *snapshot) error {
-	if previous == nil || !current.batch.GetMetadata().GetPartial() ||
-		current.batch.GetMetadata().GetEnumerationComplete() {
+func retainPartial(current, previous *snapshot, proof membershipProof) error {
+	if previous == nil || !incompleteMembership(current.batch) {
 		return nil
 	}
 	originalEnvelopeBytes := proto.Size(copyEnvelope(current.batch))
-	retained := false
-	for id, record := range previous.state {
-		if _, present := current.state[id]; present {
-			continue
-		}
-		if !retained {
-			// The probe owns its slice, including any unused capacity.
-			current.batch.Records = slices.Clone(current.batch.GetRecords())
-			retained = true
-		}
-		wireBytes := recordWireSize(record)
-		current.bytes += wireBytes
-		current.maxRecordWireBytes = max(current.maxRecordWireBytes, wireBytes)
-		current.state[id] = record
-		current.batch.Records = append(current.batch.GetRecords(), record)
+	if proof.limitation != "" {
+		current.batch.GetMetadata().Limitations = append(current.batch.GetMetadata().GetLimitations(), proof.limitation)
 	}
-	if retained {
+	if retainMissingRecords(current, previous, proof.absent) {
 		current.batch.GetMetadata().Limitations = append(
 			current.batch.GetMetadata().GetLimitations(),
 			"Unseen previous records retained while native coverage is partial",
@@ -305,9 +296,6 @@ func (r *Runtime) publishCollectionLocked(g *group, current *snapshot) {
 	previousBytes := 0
 	if g.lastGood != nil {
 		previousBytes = g.lastGood.bytes
-	}
-	if current.err == nil {
-		current.err = retainPartial(current, g.lastGood)
 	}
 	if current.err == nil && current.bytes > r.opts.MaxSnapshotBytes-(r.snapshotBytes-previousBytes) {
 		current.err = extension.Status(v1.Code_RESOURCE_EXHAUSTED, "connection snapshot budget")

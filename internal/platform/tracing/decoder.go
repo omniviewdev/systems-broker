@@ -14,9 +14,10 @@ import (
 var errEvent = errors.New("invalid native lifecycle event ABI")
 
 const (
-	decimalBase      = 10
-	maxUint64Digits  = 20
-	maxRecordIDBytes = len("connection/") + maxUint64Digits + len("/") + maxUint64Digits
+	decimalBase        = 10
+	maxUint64Digits    = 20
+	maxRecordIDBytes   = len("connection/") + maxUint64Digits + len("/") + maxUint64Digits
+	int32HighByteShift = 24
 )
 
 // decodeEvent reads only the fixed-size, versioned ABI. It never retains raw mmap bytes.
@@ -31,7 +32,7 @@ func decodeEvent(raw []byte, id string, serial uint64) (*v1.Record, error) {
 		return nil, errEvent
 	}
 	// Assemble signed two's-complement bits without narrowing an unsigned word.
-	result := int32(raw[24]) | int32(raw[25])<<8 | int32(raw[26])<<16 | int32(raw[27])<<24
+	result := int32(raw[24]) | int32(raw[25])<<8 | int32(raw[26])<<16 | int32(raw[27])<<int32HighByteShift
 	var prefix string
 	var identity uint64
 	var kind string

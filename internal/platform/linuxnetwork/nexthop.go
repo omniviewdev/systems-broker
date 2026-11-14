@@ -8,9 +8,6 @@ import (
 )
 
 const (
-	rtmNewNexthop = 104
-	rtmGetNexthop = 106
-
 	nhMsgSize        = 8
 	nexthopGroupSize = 8
 	maxNexthopDepth  = 16

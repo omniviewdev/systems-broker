@@ -9,9 +9,10 @@ import (
 	"sync"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/client"
-	"google.golang.org/protobuf/proto"
 )
 
 func listAll(ctx context.Context, broker *client.Client, request *v1.Request) ([]*v1.Record, []*v1.Metadata, error) {
@@ -48,7 +49,15 @@ func TestSSHHighSocketAndProcessChurn(t *testing.T) {
 	broker, _ := remoteClient(t, ctx, env)
 	work := startWorkload(t, ctx, env, 256, 64, true)
 	for round := range 5 {
-		records, metadata, err := listAll(ctx, broker, &v1.Request{Probe: "network.sockets", Operation: v1.Operation_LIST, Filter: &v1.Filter{Port: uint32(work.info.Port), Protocol: "tcp"}})
+		records, metadata, err := listAll(
+			ctx,
+			broker,
+			&v1.Request{
+				Probe:     "network.sockets",
+				Operation: v1.Operation_LIST,
+				Filter:    &v1.Filter{Port: uint32(work.info.Port), Protocol: "tcp"},
+			},
+		)
 		if err != nil {
 			t.Fatalf("socket round %d: %v", round, err)
 		}
@@ -117,7 +126,10 @@ func TestSSHConcurrentSubscribers(t *testing.T) {
 	const subscribers = 8
 	streams := make([]*client.Subscription, subscribers)
 	for i := range streams {
-		stream, err := broker.Watch(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS})
+		stream, err := broker.Watch(
+			ctx,
+			&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +158,8 @@ func TestSSHConcurrentSubscribers(t *testing.T) {
 					continue
 				}
 				for _, record := range batch.Records {
-					if process := record.GetProcess(); process != nil && process.Ref != nil && process.Ref.Pid == uint32(work.info.PID) {
+					if process := record.GetProcess(); process != nil && process.Ref != nil &&
+						process.Ref.Pid == uint32(work.info.PID) {
 						failures <- nil
 						return
 					}
@@ -198,7 +211,8 @@ func TestSSHServiceCapability(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, record := range records {
-			if service := record.GetService(); service != nil && (service.Name == "ssh.service" || service.Name == "sshd.service") {
+			if service := record.GetService(); service != nil &&
+				(service.Name == "ssh.service" || service.Name == "sshd.service") {
 				if service.ActiveState != "active" || service.Manager != "systemd" {
 					t.Fatalf("unexpected native SSH service state: %v", service)
 				}
@@ -232,7 +246,10 @@ func TestSSHRepeatedLifecycle(t *testing.T) {
 		}
 		requireHost(t, batch, "linux")
 		pid := remoteBrokerPID(t, ctx, broker, env.broker)
-		subscription, err := broker.Watch(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS})
+		subscription, err := broker.Watch(
+			ctx,
+			&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

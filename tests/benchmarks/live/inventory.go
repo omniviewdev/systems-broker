@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"time"
 
-	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 type pageEvidence struct {
@@ -30,15 +32,27 @@ type enumeration struct {
 	StoppedAtHarnessLimit bool           `json:"stopped_at_harness_limit"`
 }
 
-func enumerate(ctx context.Context, s *session, probe string, observe func(*v1.Record)) (result enumeration, err error) {
-	result.Probe = probe
+type enumerationProgress struct {
+	result       *enumeration
+	identities   map[string]struct{}
+	complete     bool
+	missingProof bool
+}
+
+func enumerate(
+	ctx context.Context,
+	s *session,
+	probe string,
+	observe func(*v1.Record),
+) (*enumeration, error) {
+	result := &enumeration{Probe: probe}
 	started := time.Now()
 	defer func() { result.ElapsedNS = time.Since(started).Nanoseconds() }()
-	identities := make(map[string]struct{})
+	progress := enumerationProgress{
+		result: result, identities: make(map[string]struct{}), complete: true,
+	}
 	cursors := make(map[string]struct{})
 	cursor := ""
-	complete := true
-	missingProof := false
 	for range maxRecords/pageRecords + 1 {
 		callCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 		pageStart := time.Now()
@@ -47,34 +61,21 @@ func enumerate(ctx context.Context, s *session, probe string, observe func(*v1.R
 		if callErr != nil {
 			return result, callErr
 		}
-		result.Pages = append(result.Pages, pageEvidence{ElapsedNS: time.Since(pageStart).Nanoseconds(),
-			Records: len(batch.GetRecords()), ProtobufPayloadBytes: proto.Size(batch),
-			CollectionStartUnixNS: batch.GetCollectionStartUnixNano(), CollectionEndUnixNS: batch.GetCollectionEndUnixNano(), Metadata: batch.GetMetadata()})
-		metadata := batch.GetMetadata()
-		if metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
-			result.PartialPages++
+		result.Pages = append(result.Pages, pageEvidence{
+			ElapsedNS:             time.Since(pageStart).Nanoseconds(),
+			Records:               len(batch.GetRecords()),
+			ProtobufPayloadBytes:  proto.Size(batch),
+			CollectionStartUnixNS: batch.GetCollectionStartUnixNano(),
+			CollectionEndUnixNS:   batch.GetCollectionEndUnixNano(),
+			Metadata:              batch.GetMetadata(),
+		})
+		if err := progress.observePage(batch, observe); err != nil {
+			return result, err
 		}
-		if metadata == nil || metadata.EnumerationComplete == nil {
-			missingProof = true
-		} else if !*metadata.EnumerationComplete {
-			complete = false
-		}
-		for _, record := range batch.GetRecords() {
-			result.RecordObservations++
-			if result.RecordObservations > maxRecords {
-				result.StoppedAtHarnessLimit = true
-				return result, errors.New("enumeration reached 65536 record-observation cap")
-			}
-			if _, exists := identities[record.GetId()]; !exists {
-				identities[record.GetId()] = struct{}{}
-				observe(record)
-			}
-		}
-		result.UniqueRecords = len(identities)
 		cursor = batch.GetNextCursor()
 		if cursor == "" {
-			if !complete || !missingProof {
-				result.EnumerationComplete = &complete
+			if !progress.complete || !progress.missingProof {
+				result.EnumerationComplete = &progress.complete
 			}
 			return result, nil
 		}
@@ -85,6 +86,31 @@ func enumerate(ctx context.Context, s *session, probe string, observe func(*v1.R
 	}
 	result.StoppedAtHarnessLimit = true
 	return result, errors.New("enumeration reached page cap")
+}
+
+func (p *enumerationProgress) observePage(batch *v1.Batch, observe func(*v1.Record)) error {
+	metadata := batch.GetMetadata()
+	if metadata.GetPartial() || batch.GetSyncState() == v1.SyncState_PARTIAL {
+		p.result.PartialPages++
+	}
+	if metadata == nil || metadata.EnumerationComplete == nil {
+		p.missingProof = true
+	} else if !metadata.GetEnumerationComplete() {
+		p.complete = false
+	}
+	for _, record := range batch.GetRecords() {
+		p.result.RecordObservations++
+		if p.result.RecordObservations > maxRecords {
+			p.result.StoppedAtHarnessLimit = true
+			return errors.New("enumeration reached 65536 record-observation cap")
+		}
+		if _, exists := p.identities[record.GetId()]; !exists {
+			p.identities[record.GetId()] = struct{}{}
+			observe(record)
+		}
+	}
+	p.result.UniqueRecords = len(p.identities)
+	return nil
 }
 
 type processStart struct {
@@ -103,44 +129,85 @@ func processIdentity(p *v1.Process) processStart {
 	return start
 }
 
-func inventory(ctx context.Context, c config, e *evidence, sample int, s *session, f *fixture) error {
-	expected := make(map[uint32]struct{}, len(f.children))
-	for _, pid := range f.pids() {
-		expected[uint32(pid)] = struct{}{}
+func inventory(ctx context.Context, c *config, e *evidence, sample int, s *session, f *fixture) error {
+	if err := inventoryProcesses(ctx, c, e, sample, s, f); err != nil {
+		return err
 	}
-	children := make([]processStart, 0, len(expected))
-	var brokerStart, controllerStart *processStart
-	processes, err := enumerate(ctx, s, "processes", func(record *v1.Record) {
-		p := record.GetProcess()
-		if p == nil || p.GetRef() == nil {
-			return
+	if err := inventoryHost(ctx, c, e, sample, s); err != nil {
+		return err
+	}
+	if err := inventorySockets(ctx, e, sample, s, f); err != nil {
+		return err
+	}
+	return inventoryCapabilities(ctx, e, sample, s)
+}
+
+type processInventory struct {
+	expected   map[uint32]struct{}
+	children   []processStart
+	broker     *processStart
+	controller *processStart
+	config     *config
+	session    *session
+}
+
+func (p *processInventory) observe(record *v1.Record) {
+	process := record.GetProcess()
+	if process == nil || process.GetRef() == nil {
+		return
+	}
+	identity := processIdentity(process)
+	if p.config.Transport == transportLocal {
+		if int64(identity.Ref.GetPid()) == int64(p.session.pid) {
+			p.broker = &identity
 		}
-		identity := processIdentity(p)
-		if c.Transport == "local" {
-			if int(identity.Ref.GetPid()) == s.pid {
-				brokerStart = &identity
-			}
-			if int(identity.Ref.GetPid()) == os.Getpid() {
-				controllerStart = &identity
-			}
+		if int64(identity.Ref.GetPid()) == int64(os.Getpid()) {
+			p.controller = &identity
 		}
-		if _, exists := expected[identity.Ref.GetPid()]; exists && int(identity.ParentPID) == os.Getpid() {
-			children = append(children, identity)
+	}
+	if _, exists := p.expected[identity.Ref.GetPid()]; exists && int64(identity.ParentPID) == int64(os.Getpid()) {
+		p.children = append(p.children, identity)
+	}
+}
+
+func inventoryProcesses(ctx context.Context, c *config, e *evidence, sample int, s *session, f *fixture) error {
+	observed := processInventory{
+		expected: make(map[uint32]struct{}, len(f.children)),
+		children: make([]processStart, 0, len(f.children)),
+		config:   c, session: s,
+	}
+	for _, pid := range f.pids() {
+		nativePID := int64(pid)
+		if nativePID < 0 || nativePID > math.MaxUint32 {
+			return errors.New("fixture PID exceeds protocol PID bounds")
 		}
-	})
-	if emitErr := e.emit("process_inventory", sample, map[string]any{"enumeration": processes,
-		"broker_native_identity": brokerStart, "controller_native_identity": controllerStart,
-		"fixture_processes_requested": c.Processes, "fixture_children_native_observed": len(children), "fixture_child_native_starts": children,
-		"count_scope": "all unique SDK-visible process identities, including fixture, broker, controller and container/native background processes",
-		"remote_broker_identity_note": "remote PID/start remain unknown unless exposed by a future public bootstrap API; never guess by process name"}); emitErr != nil {
+		observed.expected[uint32(nativePID)] = struct{}{}
+	}
+	processes, err := enumerate(ctx, s, "processes", observed.observe)
+	if emitErr := e.emit("process_inventory", sample, map[string]any{
+		enumerationKey:                     processes,
+		"broker_native_identity":           observed.broker,
+		"controller_native_identity":       observed.controller,
+		"fixture_processes_requested":      c.Processes,
+		"fixture_children_native_observed": len(observed.children),
+		"fixture_child_native_starts":      observed.children,
+		"count_scope":                      "all unique SDK-visible process identities, including fixture, broker, controller and container/native background processes",
+		"remote_broker_identity_note":      "remote PID/start remain unknown unless exposed by a future public bootstrap API; never guess by process name",
+	}); emitErr != nil {
 		return emitErr
 	}
 	if err != nil {
 		return err
 	}
-	if len(children) != len(expected) {
-		return errors.New("SDK did not observe every controlled child with its expected parent; nominal fixture count is not evidence")
+	if len(observed.children) != len(observed.expected) {
+		return errors.New(
+			"SDK did not observe every controlled child with its expected parent; nominal fixture count is not evidence",
+		)
 	}
+	return nil
+}
+
+func inventoryHost(ctx context.Context, c *config, e *evidence, sample int, s *session) error {
 	var host any
 	hosts, err := enumerate(ctx, s, "host.metrics", func(record *v1.Record) {
 		if h := record.GetHost(); h != nil {
@@ -149,26 +216,41 @@ func inventory(ctx context.Context, c config, e *evidence, sample int, s *sessio
 				"memory_total_bytes_visible": h.GetMemoryTotalBytes(), "native_monotonic_ns": h.GetMonotonicNs()}
 		}
 	})
-	if emitErr := e.emit("host_inventory", sample, map[string]any{"native_host": host, "enumeration": hosts,
-		"hardware_label_declared": c.Hardware, "virtualization_label_declared": c.Virtualization,
-		"scope": "native kernel/architecture/visible capacity are observations; hardware and VM labels are operator declarations; container capacity may describe its VM rather than cgroup quota"}); emitErr != nil {
+	if emitErr := e.emit("host_inventory", sample, map[string]any{
+		"native_host":                   host,
+		enumerationKey:                  hosts,
+		"hardware_label_declared":       c.Hardware,
+		"virtualization_label_declared": c.Virtualization,
+		scopeKey:                        "native kernel/architecture/visible capacity are observations; hardware and VM labels are operator declarations; container capacity may describe its VM rather than cgroup quota",
+	}); emitErr != nil {
 		return emitErr
 	}
-	if err != nil {
-		return err
-	}
+	return err
+}
+
+func inventorySockets(ctx context.Context, e *evidence, sample int, s *session, f *fixture) error {
 	sockets, err := enumerate(ctx, s, "network.sockets", func(*v1.Record) {})
-	if emitErr := e.emit("socket_inventory", sample, map[string]any{"enumeration": sockets, "fixture_socket_pairs_opened": len(f.sockets) / 2,
-		"fixture_native_socket_descriptors_created": f.socketCount(), "scope": "native socket records, not file-descriptor count; namespace and ownership limitations remain in metadata"}); emitErr != nil {
+	if emitErr := e.emit(
+		"socket_inventory",
+		sample,
+		map[string]any{
+			enumerationKey:                              sockets,
+			"fixture_socket_pairs_opened":               len(f.sockets) / socketEndpoints,
+			"fixture_native_socket_descriptors_created": f.socketCount(),
+			scopeKey: "native socket records, not file-descriptor count; namespace and ownership limitations remain in metadata",
+		},
+	); emitErr != nil {
 		return emitErr
 	}
-	if err != nil {
-		return err
-	}
+	return err
+}
+
+func inventoryCapabilities(ctx context.Context, e *evidence, sample int, s *session) error {
 	capabilities := make([]*v1.Capability, 0)
+	probeIDs := benchmarkProbeIDs()
 	listed, err := enumerate(ctx, s, "capabilities", func(record *v1.Record) {
 		if capability := record.GetCapability(); capability != nil {
-			for _, id := range probeIDs {
+			for _, id := range &probeIDs {
 				if capability.GetDescriptor_().GetId() == id {
 					capabilities = append(capabilities, capability)
 					break
@@ -176,7 +258,11 @@ func inventory(ctx context.Context, c config, e *evidence, sample int, s *sessio
 			}
 		}
 	})
-	if emitErr := e.emit("capabilities", sample, map[string]any{"enumeration": listed, "probes": capabilities}); emitErr != nil {
+	if emitErr := e.emit(
+		"capabilities",
+		sample,
+		map[string]any{enumerationKey: listed, "probes": capabilities},
+	); emitErr != nil {
 		return emitErr
 	}
 	return err

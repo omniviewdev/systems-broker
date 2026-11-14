@@ -29,7 +29,15 @@ func TestSSHSDKBootstrap(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		broker, err := client.Remote(ctx, &bootstrap.Options{Address: env.address, SSHConfig: env.config(t), Manifest: manifest, ArtifactDir: artifactDir})
+		broker, err := client.Remote(
+			ctx,
+			&bootstrap.Options{
+				Address:     env.address,
+				SSHConfig:   env.config(t),
+				Manifest:    manifest,
+				ArtifactDir: artifactDir,
+			},
+		)
 		if err != nil {
 			t.Fatalf("authenticated SSH deploy and SDK handshake: %v", err)
 		}

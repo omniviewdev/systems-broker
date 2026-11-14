@@ -34,6 +34,14 @@ type collection struct {
 	issues     issueSet
 	successful int
 	firstError error
+	// Field-quality caveats alone do not make unseen resource membership unknown.
+	membershipIncomplete bool
+}
+
+func (s *issueSet) merge(other issueSet) {
+	for _, value := range other.values {
+		s.add(value)
+	}
 }
 
 func (c *collection) result(label string, err error) error {
@@ -41,6 +49,7 @@ func (c *collection) result(label string, err error) error {
 		c.successful++
 		return nil
 	}
+	c.membershipIncomplete = true
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nativeError(err, label)
 	}
@@ -146,6 +155,7 @@ func (p *probe) collectRecords(ctx context.Context, c *collection, filter *netwo
 func (c *collection) uniqueRecords(records []*v1.Record) []*v1.Record {
 	if len(records) > maxRecords {
 		records = records[:maxRecords]
+		c.membershipIncomplete = true
 		c.issues.add("network output reached the 65536-record limit")
 	}
 	slices.SortFunc(records, func(a, b *v1.Record) int { return cmp.Compare(a.GetId(), b.GetId()) })
@@ -154,6 +164,7 @@ func (c *collection) uniqueRecords(records []*v1.Record) []*v1.Record {
 	unique := records[:0]
 	for _, record := range records {
 		if len(unique) != 0 && unique[len(unique)-1].GetId() == record.GetId() {
+			c.membershipIncomplete = true
 			c.issues.add("duplicate native network identities were observed; snapshot requires resynchronization")
 			continue
 		}
@@ -163,6 +174,8 @@ func (c *collection) uniqueRecords(records []*v1.Record) []*v1.Record {
 }
 
 func (p *probe) snapshot(c *collection, records []*v1.Record, start int64) *v1.Batch {
+	complete := c.successful > 0 && !c.membershipIncomplete
+	c.metadata.EnumerationComplete = &complete
 	c.metadata.Partial = len(c.issues.values) != 0
 	c.metadata.Limitations = c.issues.values
 	state := v1.SyncState_SYNCHRONIZED
@@ -229,7 +242,7 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 	if resultErr := c.result("interface dump", dumpErr); resultErr != nil {
 		return nil, resultErr
 	}
-	if addressErr := dumpInterfaceAddresses(s, c, interfaces); addressErr != nil {
+	if addressErr := dumpInterfaceAddresses(s, c, interfaces, filter); addressErr != nil {
 		return nil, addressErr
 	}
 	out := make([]*v1.Record, 0, len(interfaces))
@@ -247,7 +260,12 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 	return out, nil
 }
 
-func dumpInterfaceAddresses(s *netlinkSession, c *collection, interfaces map[uint32]*v1.Interface) error {
+func dumpInterfaceAddresses(
+	s *netlinkSession,
+	c *collection,
+	interfaces map[uint32]*v1.Interface,
+	filter *networkFilter,
+) error {
 	for _, family := range []byte{familyIPv4, familyIPv6} {
 		var request [ifAddrRequestSize]byte
 		request[0] = family
@@ -261,6 +279,9 @@ func dumpInterfaceAddresses(s *netlinkSession, c *collection, interfaces map[uin
 			}
 			item := interfaces[index]
 			if item == nil {
+				if filter.address.IsValid() || filter.prefix.IsValid() {
+					c.membershipIncomplete = true
+				}
 				c.issues.add(
 					"an interface changed between link and address dumps; some addresses could not be attached",
 				)
@@ -365,6 +386,18 @@ func collectNeighbors(ctx context.Context, c *collection, filter *networkFilter)
 	return out, nil
 }
 
+func (f *networkFilter) matchesNeighbor(item *v1.Neighbor) bool {
+	if f.state == "" {
+		return f.matchesAddress(item.GetAddress())
+	}
+	for state := range strings.SplitSeq(item.GetState(), "|") {
+		if state == f.state {
+			return f.matchesAddress(item.GetAddress())
+		}
+	}
+	return false
+}
+
 func dumpSocketMessages(
 	s *netlinkSession,
 	c *collection,
@@ -450,6 +483,15 @@ func collectSockets(ctx context.Context, c *collection, filter *networkFilter) (
 	if verifyErr != nil {
 		return nil, verifyErr
 	}
+	return c.socketRecords(filter, sockets, owners, confirmed), nil
+}
+
+func (c *collection) socketRecords(
+	filter *networkFilter,
+	sockets []*v1.Socket,
+	owners ownershipResult,
+	confirmed map[uint64]uint64,
+) []*v1.Record {
 	out := make([]*v1.Record, 0, len(sockets))
 	for _, item := range sockets {
 		if !attachOwners(item, owners, confirmed) {
@@ -458,6 +500,9 @@ func collectSockets(ctx context.Context, c *collection, filter *networkFilter) (
 			)
 		}
 		if !filter.matchesSocket(item) {
+			if filter.pid != 0 && !item.GetOwnershipComplete() {
+				c.membershipIncomplete = true
+			}
 			continue
 		}
 		out = append(out, &v1.Record{
@@ -465,7 +510,7 @@ func collectSockets(ctx context.Context, c *collection, filter *networkFilter) (
 			Value: &v1.Record_Socket{Socket: item},
 		})
 	}
-	return out, nil
+	return out
 }
 
 func readSockets(s *netlinkSession, c *collection, filter *networkFilter) ([]*v1.Socket, error) {
@@ -476,6 +521,7 @@ func readSockets(s *netlinkSession, c *collection, filter *networkFilter) ([]*v1
 			return decodeErr
 		}
 		if item.GetCookie() == ^uint64(0) {
+			c.membershipIncomplete = true
 			c.issues.add(
 				"some sockets lacked a kernel lifetime cookie and were omitted; endpoint-only identities are not used",
 			)
@@ -517,6 +563,7 @@ func confirmSocketLifetimes(
 		return nil
 	})
 	c.issues.merge(verification.issues)
+	c.membershipIncomplete = c.membershipIncomplete || verification.membershipIncomplete
 	return confirmed, verifyErr
 }
 

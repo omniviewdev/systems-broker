@@ -104,8 +104,8 @@ func TestCollectBasicStableReference(t *testing.T) {
 	p, root := fixtureProbe(t, 42, 10)
 	fixtureWrite(t, root, "proc/42/stat", statFixture(42, 10, "worker (poll))(", 420, 151, 29, 5))
 	batch := mustCollect(t, p)
-	if batch.GetMetadata().GetPartial() {
-		t.Fatalf("unexpected partial: %v", batch.GetMetadata().GetLimitations())
+	if batch.GetMetadata().GetPartial() || !batch.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("complete native scan lost membership proof: %v", batch.GetMetadata())
 	}
 	if len(batch.GetRecords()) != 2 || batch.GetRecords()[0].GetProcess().GetRef().GetPid() != 10 {
 		t.Fatalf("unstable ordering: %v", batch.GetRecords())
@@ -370,6 +370,9 @@ func TestCollectFailuresArePartial(t *testing.T) {
 				len(batch.GetMetadata().GetLimitations()) == 0 || len(batch.GetRecords()) != test.records {
 				t.Fatalf("failure not reported: %v", batch)
 			}
+			if batch.GetMetadata().GetEnumerationComplete() != (test.records == 1) {
+				t.Fatalf("field caveat confused with omitted identity: %v", batch)
+			}
 			if test.path == "status" && test.records == 1 &&
 				(batch.GetRecords()[0].GetProcess().GetUserId() != "" ||
 					batch.GetRecords()[0].GetProcess().GetGroupId() != "") {
@@ -407,6 +410,9 @@ func TestCollectPermissionDeniedDeterministic(t *testing.T) {
 				!strings.Contains(strings.Join(batch.GetMetadata().GetLimitations(), ";"), "permission denied") {
 				t.Fatalf("missing permission report: %v", batch)
 			}
+			if batch.GetMetadata().GetEnumerationComplete() != (deniedFile != "stat") {
+				t.Fatalf("permission failure lost membership distinction: %v", batch)
+			}
 			if deniedFile == "stat" && len(batch.GetRecords()) != 0 {
 				t.Fatal("inaccessible stat produced a record")
 			}
@@ -423,8 +429,9 @@ func TestCollectExitAndPIDReuse(t *testing.T) {
 			oldID := processRecord(t, mustCollect(t, p), 42).GetId()
 			changeFixtureOnSecondStat(t, p, root, reuse)
 			batch := mustCollect(t, p)
-			if len(batch.GetRecords()) != 0 || !batch.GetMetadata().GetPartial() {
-				t.Fatalf("raced lifetime accepted: %v", batch)
+			if len(batch.GetRecords()) != 0 || !batch.GetMetadata().GetPartial() ||
+				batch.GetMetadata().GetEnumerationComplete() {
+				t.Fatalf("raced lifetime accepted or treated as absence: %v", batch)
 			}
 			if reuse {
 				p.readFile = readNative
@@ -434,6 +441,144 @@ func TestCollectExitAndPIDReuse(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestCollectExitWithUnrelatedFieldFailure(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 42)
+	if err := os.Remove(filepath.Join(root, "proc/10/status")); err != nil {
+		t.Fatal(err)
+	}
+	before := mustCollect(t, p)
+	exitedID := processRecord(t, before, 42).GetId()
+	if len(before.GetRecords()) != 2 || !before.GetMetadata().GetPartial() {
+		t.Fatalf("field failure hid a present process: %v", before)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "proc/42")); err != nil {
+		t.Fatal(err)
+	}
+	after := mustCollect(t, p)
+	if len(after.GetRecords()) != 1 || !after.GetMetadata().GetPartial() ||
+		!after.GetMetadata().GetEnumerationComplete() || after.GetRecords()[0].GetId() == exitedID ||
+		after.GetRecords()[0].GetProcess().GetRef().GetPid() != 10 {
+		t.Fatalf("unrelated unavailable field prevented confirmed exit: %v", after)
+	}
+	absent, err := p.ConfirmAbsent(t.Context(), nil, []*v1.Record{processRecord(t, before, 42)})
+	if err != nil || len(absent) != 1 || absent[0] != exitedID {
+		t.Fatalf("missing visible PID lacked authoritative proof: absent=%v err=%v", absent, err)
+	}
+	if len(before.GetRecords()) != 2 || processRecord(t, before, 42).GetId() != exitedID {
+		t.Fatal("later exit mutated the previous snapshot")
+	}
+}
+
+func TestConfirmAbsentMixedLifetimes(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 42, 43, 44, 45)
+	before := mustCollect(t, p, "cpu_cores")
+	frozen := proto.Clone(before).(*v1.Batch)
+	for _, path := range []string{"proc/42", "proc/43/ns/pid", "proc/44/stat", "proc/45/ns/pid"} {
+		if err := os.RemoveAll(filepath.Join(root, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixtureWrite(t, root, "proc/43/stat", statFixture(43, 0, "replacement", 999, 0, 0, 1))
+	p.readFile = func(ctx context.Context, dir *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
+		if strings.HasSuffix(dir.Name(), "/10") && name == "stat" {
+			return nil, &os.PathError{Op: "open", Path: name, Err: fs.ErrPermission}
+		}
+		return readNative(ctx, dir, name, limit, buffer)
+	}
+	current := mustCollect(t, p)
+	if len(current.GetRecords()) != 0 || !current.GetMetadata().GetPartial() ||
+		current.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("uncertain native identities incorrectly proved membership: %v", current)
+	}
+	absent, err := p.ConfirmAbsent(t.Context(), nil, before.GetRecords())
+	if err == nil || len(absent) != 2 || absent[0] != processRecord(t, before, 42).GetId() ||
+		absent[1] != processRecord(t, before, 43).GetId() {
+		t.Fatalf("confirmed exits and unresolved identities lost separation: absent=%v err=%v", absent, err)
+	}
+	if len(p.previous) != 5 || !proto.Equal(before, frozen) {
+		t.Fatal("membership proof mutated CPU samples or an immutable candidate")
+	}
+}
+
+func TestConfirmAbsentRequiresKnownVisibilityForMissingPID(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ name, mountinfo string }{
+		{name: "restricted", mountinfo: "31 22 0:28 / /proc rw - proc proc rw,hidepid=2\n"},
+		{name: "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			p, root := fixtureProbe(t, 42)
+			before := mustCollect(t, p)
+			if err := os.RemoveAll(filepath.Join(root, "proc/42")); err != nil {
+				t.Fatal(err)
+			}
+			if test.mountinfo == "" {
+				if err := os.Remove(filepath.Join(root, "proc/self/mountinfo")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				fixtureWrite(t, root, "proc/self/mountinfo", test.mountinfo)
+			}
+			requireUnknownAbsence(t, p, before.GetRecords())
+			fixtureProcess(t, root, 42, 0, 999)
+			if err := os.Remove(filepath.Join(root, "proc/42/ns/pid")); err != nil {
+				t.Fatal(err)
+			}
+			requireSingleAbsenceProof(t, p, before.GetRecords()[0])
+		})
+	}
+}
+
+func requireUnknownAbsence(t testing.TB, p *probe, candidates []*v1.Record) {
+	t.Helper()
+	absent, err := p.ConfirmAbsent(t.Context(), nil, candidates)
+	if err == nil || len(absent) != 0 {
+		t.Fatalf("hidden PID confused with confirmed exit: absent=%v err=%v", absent, err)
+	}
+}
+
+func requireSingleAbsenceProof(t testing.TB, p *probe, candidate *v1.Record) {
+	t.Helper()
+	absent, err := p.ConfirmAbsent(t.Context(), nil, []*v1.Record{candidate})
+	if err != nil || len(absent) != 1 || absent[0] != candidate.GetId() {
+		t.Fatalf("different start token failed to prove old lifetime ended: absent=%v err=%v", absent, err)
+	}
+}
+
+func TestConfirmAbsentPIDSelectionAndWholePassFailures(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 30, 42)
+	before := mustCollect(t, p)
+	absent, err := p.ConfirmAbsent(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: 42}}, before.GetRecords())
+	if err == nil || len(absent) != 1 || absent[0] != processRecord(t, before, 30).GetId() {
+		t.Fatalf("PID selector and retained live row lost separation: absent=%v err=%v", absent, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	absent, err = p.ConfirmAbsent(ctx, nil, before.GetRecords())
+	requireCode(t, err, v1.Code_CANCELLED)
+	if len(absent) != 0 {
+		t.Fatal("cancelled proof returned removals")
+	}
+	fixtureWrite(t, root, "proc/sys/kernel/random/boot_id", "invalid-boot-id\n")
+	absent, err = p.ConfirmAbsent(t.Context(), nil, before.GetRecords())
+	if err == nil || len(absent) != 0 {
+		t.Fatalf("unverified host lifetime confirmed removals: absent=%v err=%v", absent, err)
+	}
+	fixtureWrite(t, root, "proc/sys/kernel/random/boot_id", "89abcdef-0123-4567-89ab-cdef01234567\n")
+	absent, err = p.ConfirmAbsent(t.Context(), nil, before.GetRecords())
+	if err != nil || len(absent) != 2 {
+		t.Fatalf("verified new boot retained old query membership: absent=%v err=%v", absent, err)
+	}
+	p.root = filepath.Join(root, "missing-root")
+	if absent, err = p.ConfirmAbsent(t.Context(), nil, nil); err != nil || len(absent) != 0 {
+		t.Fatalf("empty proof inspected native state: absent=%v err=%v", absent, err)
 	}
 }
 
@@ -547,8 +692,8 @@ func TestCollectIdentityAndVisibilityFailures(t *testing.T) {
 	p, root := fixtureProbe(t, 42)
 	fixtureWrite(t, root, "proc/self/mountinfo", "31 22 0:28 / /proc rw - proc proc rw,hidepid=2\n")
 	batch := mustCollect(t, p)
-	if !batch.GetMetadata().GetPartial() {
-		t.Fatal("hidepid restrictions must report partial visibility")
+	if !batch.GetMetadata().GetPartial() || batch.GetMetadata().GetEnumerationComplete() {
+		t.Fatal("hidepid restrictions must not prove complete membership")
 	}
 	fixtureWrite(t, root, "etc/machine-id", "not-a-stable-host-id\n")
 	if _, err := p.Collect(t.Context(), nil); err == nil {
@@ -622,6 +767,10 @@ func TestCollectionCancellationAndByteBound(t *testing.T) {
 	}
 	if _, readErr := s.read(proc, "42/stat", maxFileBytes); !errors.Is(readErr, errLimit) {
 		t.Fatal("read continued after collection budget exhausted")
+	}
+	table, err := s.table(proc, facts{}, fieldSet{}, 0, true)
+	if err != nil || len(table.records) != 0 || table.complete {
+		t.Fatalf("exhausted byte budget proved absence: table=%v err=%v", table, err)
 	}
 }
 

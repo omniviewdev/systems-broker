@@ -4,17 +4,13 @@ package linuxprocess
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 )
 
-var (
-	errMalformed = errors.New("malformed proc data")
-	errLimit     = errors.New("process collection resource limit")
-	errChanged   = errors.New("process lifetime or parent changed during collection")
-)
+var errMalformed = errors.New("malformed proc data")
 
 type processStat struct {
 	pid, parent, threads                   uint32
@@ -228,12 +224,80 @@ func validNamespace(value string) bool {
 	return err == nil && inode != 0
 }
 
-func stableID(host, boot, namespace string, pid uint32, start uint64) string {
-	return host + "/" + boot + "/" + namespace + "/" + strconv.FormatUint(
-		uint64(pid),
-		10,
-	) + "/" + strconv.FormatUint(
-		start,
-		10,
-	)
+// parseProcVisibility requires an unrestricted proc root at the observed mount.
+func parseProcVisibility(data []byte) error {
+	found := false
+	for len(data) > 0 {
+		line, rest, _ := bytes.Cut(data, []byte{'\n'})
+		data = rest
+		matched, err := parseProcMountVisibility(line)
+		if err != nil {
+			return err
+		}
+		found = found || matched
+	}
+	if !found {
+		return errMalformed
+	}
+	return nil
+}
+
+func parseProcMountVisibility(line []byte) (bool, error) {
+	left, right, ok := bytes.Cut(line, []byte(" - "))
+	if !ok {
+		return false, errMalformed
+	}
+	filesystem, right, ok := bytes.Cut(right, []byte{' '})
+	if !ok {
+		return false, errMalformed
+	}
+	if !bytes.Equal(filesystem, []byte("proc")) {
+		return false, nil
+	}
+	for range 3 {
+		_, left, ok = bytes.Cut(left, []byte{' '})
+		if !ok {
+			return false, errMalformed
+		}
+	}
+	mountRoot, left, ok := bytes.Cut(left, []byte{' '})
+	if !ok {
+		return false, errMalformed
+	}
+	mountpoint, left, ok := bytes.Cut(left, []byte{' '})
+	if !ok {
+		return false, errMalformed
+	}
+	if !bytes.Equal(mountpoint, []byte("/proc")) && !bytes.Equal(mountpoint, []byte("/")) {
+		return false, nil
+	}
+	options, _, _ := bytes.Cut(left, []byte{' '})
+	_, superOptions, ok := bytes.Cut(right, []byte{' '})
+	if !ok || len(options) == 0 || len(superOptions) == 0 {
+		return false, errMalformed
+	}
+	if !bytes.Equal(mountRoot, []byte("/")) || restrictedProcOptions(options) ||
+		restrictedProcOptions(superOptions) {
+		return false, fs.ErrPermission
+	}
+	return true, nil
+}
+
+func restrictedProcOptions(options []byte) bool {
+	for len(options) > 0 {
+		option, rest, _ := bytes.Cut(options, []byte{','})
+		options = rest
+		key, value, _ := bytes.Cut(option, []byte{'='})
+		switch string(key) {
+		case "hidepid":
+			if !bytes.Equal(value, []byte("0")) {
+				return true
+			}
+		case "subset":
+			if !bytes.Equal(value, []byte("all")) {
+				return true
+			}
+		}
+	}
+	return false
 }

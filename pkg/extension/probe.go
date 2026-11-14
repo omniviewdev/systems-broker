@@ -16,6 +16,18 @@ type Probe interface {
 	Collect(context.Context, *v1.Request) (*v1.Batch, error)
 }
 
+// MembershipProbe can prove individual removals despite incomplete enumeration.
+// ConfirmAbsent receives immutable prior records missing from the current snapshot
+// and the same immutable collection request. It returns only candidate IDs whose
+// old lifetime is proven gone or whose membership in that query is definitely false.
+// Permission, identity, limit, and read uncertainty must omit an ID, never prove absence.
+// Work must remain bounded and honor the supplied collection context; no input may be mutated.
+// Returned IDs remain authoritative even when an error reports unresolved candidates.
+// A scope-wide failure must return no IDs. Runtime retains all unproved candidates.
+type MembershipProbe interface {
+	ConfirmAbsent(context.Context, *v1.Request, []*v1.Record) ([]string, error)
+}
+
 // ActionProbe is an independently authorized typed mutation surface.
 type ActionProbe interface {
 	Execute(context.Context, *v1.Request) (*v1.Batch, error)

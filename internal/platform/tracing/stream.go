@@ -38,17 +38,6 @@ func (r *resources) Close() error {
 	return r.err
 }
 
-type closeOnce struct {
-	fn   func() error
-	once sync.Once
-	err  error
-}
-
-func (c *closeOnce) Close() error {
-	c.once.Do(func() { c.err = c.fn() })
-	return c.err
-}
-
 func (p *probe) streamMetadata(now time.Time, detail string) *v1.Metadata {
 	limitations := make([]string, 0, maxMetadataLimitations)
 	limitations = append(

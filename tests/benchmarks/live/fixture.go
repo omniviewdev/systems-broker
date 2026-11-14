@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const fixtureDecimalBase = 10
+
 type fixture struct {
 	children []*exec.Cmd
 	sockets  []net.Conn
@@ -17,19 +19,20 @@ type fixture struct {
 	port     int
 }
 
-func (f *fixture) start(ctx context.Context, c config) error {
+func (f *fixture) start(ctx context.Context, c *config) error {
 	f.children = make([]*exec.Cmd, 0, c.Processes)
-	f.sockets = make([]net.Conn, 0, 2*c.SocketPairs)
+	f.sockets = make([]net.Conn, 0, socketEndpoints*c.SocketPairs)
 	// Sleep also expires after a hard kill of the controller. Docker removal is
 	// the outer containment boundary; ordinary shutdown kills and reaps below.
-	seconds := strconv.Itoa(int(c.Timeout/time.Second) + 5)
+	seconds := strconv.FormatInt(int64((c.Timeout+fixtureExpiryGrace)/time.Second), fixtureDecimalBase)
 	for range c.Processes {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		child := exec.Command("/bin/sleep", seconds)
-		// No pipes or CommandContext watcher: 1000 children must not create
-		// 1000 Go runtimes, waiter goroutines, or pipe-copy goroutines.
+		child := exec.CommandContext(ctx, "/bin/sleep", seconds)
+		// The controller owns cancellation and reaping for the whole fixture.
+		// A nil Cancel avoids one CommandContext watcher per native child.
+		child.Cancel = nil
 		if err := child.Start(); err != nil {
 			return err
 		}
@@ -38,25 +41,29 @@ func (f *fixture) start(ctx context.Context, c config) error {
 	if c.SocketPairs == 0 {
 		return nil
 	}
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.ParseIP("127.0.0.1")})
 	if err != nil {
 		return err
 	}
 	f.listener = listener
-	f.port = listener.Addr().(*net.TCPAddr).Port
+	address, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		return errors.New("fixture listener did not return a TCP address")
+	}
+	f.port = address.Port
 	dialer := &net.Dialer{Timeout: time.Second}
 	for range c.SocketPairs {
-		connection, err := dialer.DialContext(ctx, "tcp4", listener.Addr().String())
-		if err != nil {
-			return err
+		connection, dialErr := dialer.DialContext(ctx, "tcp4", listener.Addr().String())
+		if dialErr != nil {
+			return dialErr
 		}
 		f.sockets = append(f.sockets, connection)
 		if err = listener.SetDeadline(time.Now().Add(time.Second)); err != nil {
 			return err
 		}
-		peer, err := listener.AcceptTCP()
-		if err != nil {
-			return err
+		peer, acceptErr := listener.AcceptTCP()
+		if acceptErr != nil {
+			return acceptErr
 		}
 		f.sockets = append(f.sockets, peer)
 	}
@@ -113,5 +120,9 @@ func (f *fixture) close() (map[string]any, error) {
 			cleanupErr = errors.Join(cleanupErr, waitErr, errors.New("fixture child has no reaped process state"))
 		}
 	}
-	return map[string]any{"children_reaped": reaped, "socket_descriptors_closed": closed, "error": errorText(cleanupErr)}, cleanupErr
+	return map[string]any{
+		"children_reaped":           reaped,
+		"socket_descriptors_closed": closed,
+		statusError:                 errorText(cleanupErr),
+	}, cleanupErr
 }

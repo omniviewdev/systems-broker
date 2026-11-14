@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/netip"
 	"testing"
-
-	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 func testU32(value uint32) []byte {
@@ -166,6 +164,11 @@ func TestDecodeRoutesDefaultMultipathAndVia(t *testing.T) {
 		route.GetFamily() != "ipv4" {
 		t.Fatalf("route fields: %v", route)
 	}
+	otherNamespace, namespaceErr := decodeRoute(testRoutePayload(), "net:[43]")
+	if namespaceErr != nil || len(otherNamespace.records) != 1 ||
+		decoded.records[0].GetId() == otherNamespace.records[0].GetId() {
+		t.Fatalf("identical routes crossed namespace identities: %v %v", otherNamespace, namespaceErr)
+	}
 	base := make([]byte, 12)
 	base[0], base[4], base[7] = familyIPv6, 254, 1
 	decoded, err = decodeRoute(base, "net:[42]")
@@ -250,11 +253,20 @@ func TestDecodeSocketPortsFamiliesAndCookie(t *testing.T) {
 
 func TestSocketIdentityUsesLifetimeAndNamespace(t *testing.T) {
 	t.Parallel()
-	first := &v1.Socket{Namespace: "net:[42]", Cookie: 1, LocalAddress: "192.0.2.1", LocalPort: 443}
-	reused := &v1.Socket{
-		Namespace: "net:[42]", Cookie: 2, LocalAddress: first.GetLocalAddress(), LocalPort: first.GetLocalPort(),
+	data := testSocketPayload(familyIPv4)
+	first, err := decodeSocket(data, "tcp", "net:[42]")
+	if err != nil {
+		t.Fatal(err)
 	}
-	otherNamespace := &v1.Socket{Namespace: "net:[43]", Cookie: 1}
+	otherNamespace, err := decodeSocket(data, "tcp", "net:[43]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.NativeEndian.PutUint32(data[44:], 2)
+	reused, err := decodeSocket(data, "tcp", "net:[42]")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if socketID(first) == socketID(reused) || socketID(first) == socketID(otherNamespace) {
 		t.Fatal("socket identity collapsed a namespace or cookie lifetime")
 	}

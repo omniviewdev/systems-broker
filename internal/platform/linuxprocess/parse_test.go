@@ -1,7 +1,9 @@
 package linuxprocess //nolint:testpackage // Parser fuzz round trips and unit-conversion fixtures require private values.
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"strconv"
 	"strings"
@@ -134,6 +136,37 @@ func TestBootTimeAndNamespace(t *testing.T) {
 		if validNamespace(input) {
 			t.Fatalf("accepted namespace %q", input)
 		}
+	}
+}
+
+func TestProcMountVisibility(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, mountinfo string
+		want            error
+	}{
+		{name: "unrestricted", mountinfo: "31 22 0:28 / /proc rw,nosuid - proc proc rw\n"},
+		{name: "explicit defaults", mountinfo: "31 22 0:28 / /proc rw,hidepid=0 - proc proc rw,subset=all\n"},
+		{name: "root mount", mountinfo: "31 22 0:28 / / rw - proc proc rw\n"},
+		{name: "other mounts", mountinfo: "22 1 8:1 / / rw - ext4 /dev/root rw\n31 22 0:28 / /proc rw - proc proc rw\n"},
+		{name: "hidden processes", mountinfo: "31 22 0:28 / /proc rw - proc proc rw,hidepid=2\n", want: fs.ErrPermission},
+		{name: "mount option restriction", mountinfo: "31 22 0:28 / /proc rw,hidepid=1 - proc proc rw\n", want: fs.ErrPermission},
+		{name: "conflicting options", mountinfo: "31 22 0:28 / /proc rw - proc proc rw,hidepid=0,hidepid=2\n", want: fs.ErrPermission},
+		{name: "subset", mountinfo: "31 22 0:28 / /proc rw - proc proc rw,subset=pid\n", want: fs.ErrPermission},
+		{name: "unknown hide mode", mountinfo: "31 22 0:28 / /proc rw - proc proc rw,hidepid=unknown\n", want: fs.ErrPermission},
+		{name: "bound subtree", mountinfo: "31 22 0:28 /42 /proc rw - proc proc rw\n", want: fs.ErrPermission},
+		{name: "unrelated proc mount", mountinfo: "31 22 0:28 / /other rw - proc proc rw\n", want: errMalformed},
+		{name: "missing proc mount", mountinfo: "22 1 8:1 / / rw - ext4 /dev/root rw\n", want: errMalformed},
+		{name: "missing options", mountinfo: "31 22 0:28 / /proc rw - proc proc\n", want: errMalformed},
+		{name: "malformed", mountinfo: "31 22 0:28 / /proc rw\n", want: errMalformed},
+		{name: "missing", want: errMalformed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			if err := parseProcVisibility([]byte(test.mountinfo)); !errors.Is(err, test.want) {
+				t.Fatalf("proc mount visibility error=%v; want %v", err, test.want)
+			}
+		})
 	}
 }
 

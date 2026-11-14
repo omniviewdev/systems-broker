@@ -1,0 +1,274 @@
+Systems broker deterministic protobuf and SDK-state benchmarks
+UTC: 2026-11-14T08:38:53Z
+Kernel: Darwin workstation.local 27.0.0 Darwin Kernel Version 27.0.0: Tue Aug 11 21:06:40 PDT 2026; root:xnu-13432.1.9~1/RELEASE_ARM64_T6050 arm64
+go version go1.27.4 darwin/arm64
+{
+	"GOARCH": "arm64",
+	"GOHOSTARCH": "arm64",
+	"GOHOSTOS": "darwin",
+	"GOOS": "darwin"
+}
+Workload: process tables 100/1000/10000; delta updates 1/10/100 percent; typed CPUs 8/64/256
+Default: 5 samples, benchmem; go test metadata includes CPU model and benchmark worker count
+
+goos: darwin
+goarch: arm64
+pkg: github.com/omniviewdev/systems-broker/tests/benchmarks
+cpu: Apple M5 Max
+BenchmarkProcessProtobuf/records=100/minimal/Marshal-18 	   48585	     24038 ns/op	 564.16 MB/s	   13568 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Marshal-18 	   49498	     26079 ns/op	 520.00 MB/s	   13568 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Marshal-18 	   39871	     30380 ns/op	 446.38 MB/s	   13568 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Marshal-18 	   51445	     23563 ns/op	 575.53 MB/s	   13568 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Marshal-18 	   50730	     23727 ns/op	 571.55 MB/s	   13568 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/MarshalReuse-18         	   53270	     22593 ns/op	 600.23 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/MarshalReuse-18         	   53324	     22739 ns/op	 596.38 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/MarshalReuse-18         	   52654	     22983 ns/op	 590.05 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/MarshalReuse-18         	   50799	     22785 ns/op	 595.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/MarshalReuse-18         	   51974	     23088 ns/op	 587.36 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Unmarshal-18            	   39428	     32343 ns/op	 419.29 MB/s	   56232 B/op	    1116 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Unmarshal-18            	   35424	     39140 ns/op	 346.47 MB/s	   56233 B/op	    1116 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Unmarshal-18            	   28387	     38509 ns/op	 352.15 MB/s	   56233 B/op	    1116 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Unmarshal-18            	   34254	     33578 ns/op	 403.87 MB/s	   56232 B/op	    1116 allocs/op
+BenchmarkProcessProtobuf/records=100/minimal/Unmarshal-18            	   34429	     32849 ns/op	 412.83 MB/s	   56232 B/op	    1116 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Marshal-18             	   44533	     26834 ns/op	 661.51 MB/s	   18432 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Marshal-18             	   44826	     27046 ns/op	 656.32 MB/s	   18432 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Marshal-18             	   44773	     27002 ns/op	 657.39 MB/s	   18432 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Marshal-18             	   44520	     27293 ns/op	 650.40 MB/s	   18432 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Marshal-18             	   44426	     26958 ns/op	 658.46 MB/s	   18432 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/MarshalReuse-18        	   46473	     25860 ns/op	 686.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/MarshalReuse-18        	   47320	     25787 ns/op	 688.38 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/MarshalReuse-18        	   46027	     26034 ns/op	 681.83 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/MarshalReuse-18        	   45993	     26013 ns/op	 682.39 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/MarshalReuse-18        	   46347	     25916 ns/op	 684.94 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Unmarshal-18           	   30057	     40067 ns/op	 443.04 MB/s	   70648 B/op	    1806 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Unmarshal-18           	   29731	     40164 ns/op	 441.97 MB/s	   70648 B/op	    1806 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Unmarshal-18           	   29466	     40498 ns/op	 438.32 MB/s	   70648 B/op	    1806 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Unmarshal-18           	   29576	     41032 ns/op	 432.61 MB/s	   70648 B/op	    1806 allocs/op
+BenchmarkProcessProtobuf/records=100/enriched/Unmarshal-18           	   29878	     40971 ns/op	 433.26 MB/s	   70648 B/op	    1806 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Marshal-18             	    5248	    233393 ns/op	 582.07 MB/s	  139264 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Marshal-18             	    5008	    234185 ns/op	 580.10 MB/s	  139264 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Marshal-18             	    5122	    236175 ns/op	 575.21 MB/s	  139264 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Marshal-18             	    4393	    235744 ns/op	 576.27 MB/s	  139264 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Marshal-18             	    5080	    234159 ns/op	 580.16 MB/s	  139264 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/MarshalReuse-18        	    5270	    226810 ns/op	 598.96 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/MarshalReuse-18        	    5535	    221073 ns/op	 614.51 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/MarshalReuse-18        	    5336	    223758 ns/op	 607.13 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/MarshalReuse-18        	    5398	    224885 ns/op	 604.09 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/MarshalReuse-18        	    5348	    225144 ns/op	 603.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Unmarshal-18           	    3830	    316729 ns/op	 428.92 MB/s	  553993 B/op	   11019 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Unmarshal-18           	    3849	    319934 ns/op	 424.62 MB/s	  553993 B/op	   11019 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Unmarshal-18           	    3873	    326437 ns/op	 416.16 MB/s	  553993 B/op	   11019 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Unmarshal-18           	    3675	    316724 ns/op	 428.93 MB/s	  553993 B/op	   11019 allocs/op
+BenchmarkProcessProtobuf/records=1000/minimal/Unmarshal-18           	    3855	    312187 ns/op	 435.16 MB/s	  553994 B/op	   11019 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Marshal-18            	    4441	    271565 ns/op	 658.19 MB/s	  180224 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Marshal-18            	    4461	    268846 ns/op	 664.85 MB/s	  180225 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Marshal-18            	    4521	    269225 ns/op	 663.91 MB/s	  180224 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Marshal-18            	    4479	    264563 ns/op	 675.61 MB/s	  180224 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Marshal-18            	    4479	    272267 ns/op	 656.49 MB/s	  180224 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/MarshalReuse-18       	    4723	    257004 ns/op	 695.48 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/MarshalReuse-18       	    4615	    257489 ns/op	 694.17 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/MarshalReuse-18       	    4650	    259890 ns/op	 687.76 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/MarshalReuse-18       	    4532	    257283 ns/op	 694.73 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/MarshalReuse-18       	    4774	    269270 ns/op	 663.80 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Unmarshal-18          	    2805	    440891 ns/op	 405.41 MB/s	  698819 B/op	   18009 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Unmarshal-18          	    2995	    401335 ns/op	 445.37 MB/s	  698817 B/op	   18009 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Unmarshal-18          	    3021	    406922 ns/op	 439.25 MB/s	  698816 B/op	   18009 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Unmarshal-18          	    2847	    402494 ns/op	 444.08 MB/s	  698816 B/op	   18009 allocs/op
+BenchmarkProcessProtobuf/records=1000/enriched/Unmarshal-18          	    2876	    403697 ns/op	 442.76 MB/s	  698816 B/op	   18009 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Marshal-18            	     518	   2323506 ns/op	 591.82 MB/s	 1376276 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Marshal-18            	     511	   2354478 ns/op	 584.03 MB/s	 1376256 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Marshal-18            	     505	   2341616 ns/op	 587.24 MB/s	 1376266 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Marshal-18            	     511	   2313557 ns/op	 594.36 MB/s	 1376266 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Marshal-18            	     508	   2341884 ns/op	 587.17 MB/s	 1376257 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/MarshalReuse-18       	     525	   2272662 ns/op	 605.06 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/MarshalReuse-18       	     531	   2270729 ns/op	 605.57 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/MarshalReuse-18       	     537	   2256321 ns/op	 609.44 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/MarshalReuse-18       	     526	   2279233 ns/op	 603.31 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/MarshalReuse-18       	     523	   2263367 ns/op	 607.54 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Unmarshal-18          	     370	   3272530 ns/op	 420.19 MB/s	 5670875 B/op	  110026 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Unmarshal-18          	     373	   3230062 ns/op	 425.72 MB/s	 5670873 B/op	  110026 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Unmarshal-18          	     375	   3232430 ns/op	 425.41 MB/s	 5670874 B/op	  110026 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Unmarshal-18          	     364	   3264936 ns/op	 421.17 MB/s	 5670877 B/op	  110026 allocs/op
+BenchmarkProcessProtobuf/records=10000/minimal/Unmarshal-18          	     366	   3294092 ns/op	 417.44 MB/s	 5670874 B/op	  110026 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Marshal-18           	     465	   2585488 ns/op	 701.60 MB/s	 1818624 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Marshal-18           	     462	   2630518 ns/op	 689.59 MB/s	 1818624 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Marshal-18           	     453	   2628725 ns/op	 690.06 MB/s	 1818624 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Marshal-18           	     453	   2632430 ns/op	 689.09 MB/s	 1818624 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Marshal-18           	     459	   2637097 ns/op	 687.87 MB/s	 1818624 B/op	       1 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/MarshalReuse-18      	     468	   2553886 ns/op	 710.28 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/MarshalReuse-18      	     460	   2549510 ns/op	 711.50 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/MarshalReuse-18      	     476	   2537247 ns/op	 714.94 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/MarshalReuse-18      	     459	   2532539 ns/op	 716.27 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/MarshalReuse-18      	     471	   2549667 ns/op	 711.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Unmarshal-18         	     284	   4220110 ns/op	 429.84 MB/s	 7255664 B/op	  180016 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Unmarshal-18         	     283	   4231330 ns/op	 428.70 MB/s	 7255665 B/op	  180016 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Unmarshal-18         	     279	   4224897 ns/op	 429.36 MB/s	 7255665 B/op	  180016 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Unmarshal-18         	     284	   4168526 ns/op	 435.16 MB/s	 7255667 B/op	  180016 allocs/op
+BenchmarkProcessProtobuf/records=10000/enriched/Unmarshal-18         	     286	   4197919 ns/op	 432.11 MB/s	 7255662 B/op	  180016 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=8-18                                  	 1876639	       641.2 ns/op	 324.37 MB/s	     208 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=8-18                                  	 1854829	       641.4 ns/op	 324.31 MB/s	     208 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=8-18                                  	 1855748	       646.6 ns/op	 321.70 MB/s	     208 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=8-18                                  	 1856774	       645.6 ns/op	 322.17 MB/s	     208 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=8-18                                  	 1853828	       643.0 ns/op	 323.50 MB/s	     208 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=64-18                                 	  336327	      3571 ns/op	 410.48 MB/s	    1536 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=64-18                                 	  340881	      3518 ns/op	 416.74 MB/s	    1536 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=64-18                                 	  342136	      3526 ns/op	 415.79 MB/s	    1536 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=64-18                                 	  343731	      3529 ns/op	 415.42 MB/s	    1536 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=64-18                                 	  337623	      3573 ns/op	 410.32 MB/s	    1536 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=256-18                                	   89005	     13277 ns/op	 452.74 MB/s	    6144 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=256-18                                	   92780	     13826 ns/op	 434.75 MB/s	    6144 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=256-18                                	   83545	     17047 ns/op	 352.61 MB/s	    6144 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=256-18                                	   64048	     16145 ns/op	 372.30 MB/s	    6144 B/op	       1 allocs/op
+BenchmarkTypedCPUProtobuf/cpus=256-18                                	   82958	     17331 ns/op	 346.84 MB/s	    6144 B/op	       1 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/minimal-18        	   23494	     57515 ns/op	   56195 B/op	     415 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/minimal-18        	   21427	     52603 ns/op	   56195 B/op	     415 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/minimal-18        	   21456	     54900 ns/op	   56195 B/op	     415 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/minimal-18        	   29668	     37016 ns/op	   56193 B/op	     415 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/minimal-18        	   37726	     29622 ns/op	   56192 B/op	     415 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/enriched-18       	   38370	     31057 ns/op	   61792 B/op	     615 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/enriched-18       	   39292	     30857 ns/op	   61792 B/op	     615 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/enriched-18       	   36231	     31748 ns/op	   61792 B/op	     615 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/enriched-18       	   38221	     30843 ns/op	   61792 B/op	     615 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=100/enriched-18       	   39081	     31017 ns/op	   61792 B/op	     615 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/minimal-18       	    3568	    332507 ns/op	  614633 B/op	    4047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/minimal-18       	    3620	    337245 ns/op	  614634 B/op	    4047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/minimal-18       	    3747	    345853 ns/op	  614634 B/op	    4047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/minimal-18       	    3703	    333237 ns/op	  614634 B/op	    4047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/minimal-18       	    3649	    333587 ns/op	  614633 B/op	    4047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/enriched-18      	    3220	    378269 ns/op	  670637 B/op	    6047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/enriched-18      	    3042	    368704 ns/op	  670637 B/op	    6047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/enriched-18      	    3320	    367896 ns/op	  670638 B/op	    6047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/enriched-18      	    3264	    366752 ns/op	  670638 B/op	    6047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=1000/enriched-18      	    3291	    373734 ns/op	  670638 B/op	    6047 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/minimal-18      	     378	   3163500 ns/op	 5946930 B/op	   40319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/minimal-18      	     379	   3169800 ns/op	 5946913 B/op	   40319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/minimal-18      	     363	   3221220 ns/op	 5946914 B/op	   40319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/minimal-18      	     372	   3274371 ns/op	 5946915 B/op	   40319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/minimal-18      	     363	   3333378 ns/op	 5946913 B/op	   40319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/enriched-18     	     342	   3567568 ns/op	 6506932 B/op	   60319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/enriched-18     	     328	   3618630 ns/op	 6506930 B/op	   60319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/enriched-18     	     321	   3798489 ns/op	 6506948 B/op	   60319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/enriched-18     	     336	   3472911 ns/op	 6506930 B/op	   60319 allocs/op
+BenchmarkProcessSnapshotReconstruction/records=10000/enriched-18     	     351	   3431530 ns/op	 6506931 B/op	   60319 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=1%-18         	 4631095	       258.7 ns/op	         1.000 records/op	     456 B/op	       4 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=1%-18         	 4629693	       261.9 ns/op	         1.000 records/op	     456 B/op	       4 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=1%-18         	 4286590	       266.4 ns/op	         1.000 records/op	     456 B/op	       4 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=1%-18         	 4497307	       260.2 ns/op	         1.000 records/op	     456 B/op	       4 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=1%-18         	 4672210	       260.2 ns/op	         1.000 records/op	     456 B/op	       4 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=10%-18        	  469928	      2589 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=10%-18        	  463794	      2603 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=10%-18        	  469633	      2667 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=10%-18        	  451010	      2596 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=10%-18        	  468595	      2586 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=100%-18       	   46489	     26364 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=100%-18       	   45709	     25893 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=100%-18       	   46268	     25999 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=100%-18       	   46363	     25727 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=100/minimal/changed=100%-18       	   46761	     26245 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=1%-18        	 4199158	       287.9 ns/op	         1.000 records/op	     512 B/op	       6 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=1%-18        	 4192855	       288.2 ns/op	         1.000 records/op	     512 B/op	       6 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=1%-18        	 4093387	       289.3 ns/op	         1.000 records/op	     512 B/op	       6 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=1%-18        	 4179250	       292.7 ns/op	         1.000 records/op	     512 B/op	       6 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=1%-18        	 4246923	       293.7 ns/op	         1.000 records/op	     512 B/op	       6 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=10%-18       	  429063	      2902 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=10%-18       	  411567	      2897 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=10%-18       	  423445	      2939 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=10%-18       	  417895	      2860 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=10%-18       	  424473	      2865 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=100%-18      	   41823	     28696 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=100%-18      	   41509	     29239 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=100%-18      	   41426	     28948 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=100%-18      	   42357	     28311 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=100/enriched/changed=100%-18      	   42412	     28549 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=1%-18        	  410967	      2981 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=1%-18        	  394560	      3196 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=1%-18        	  350089	      3857 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=1%-18        	  364299	      3482 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=1%-18        	  220820	      5041 ns/op	        10.00 records/op	    5016 B/op	      43 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=10%-18       	   23976	     42071 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=10%-18       	   26238	     43409 ns/op	       100.0 records/op	   49097 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=10%-18       	   36134	     30637 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=10%-18       	   41546	     28932 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=10%-18       	   41641	     29967 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=100%-18      	    4124	    292965 ns/op	      1000 records/op	  510609 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=100%-18      	    4044	    297043 ns/op	      1000 records/op	  510608 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=100%-18      	    4017	    299032 ns/op	      1000 records/op	  510609 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=100%-18      	    3758	    304966 ns/op	      1000 records/op	  510609 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/minimal/changed=100%-18      	    4036	    303322 ns/op	      1000 records/op	  510609 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=1%-18       	  368178	      3315 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=1%-18       	  362937	      3291 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=1%-18       	  363638	      3415 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=1%-18       	  354542	      3287 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=1%-18       	  361911	      3328 ns/op	        10.00 records/op	    5576 B/op	      63 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=10%-18      	   35902	     32792 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=10%-18      	   36210	     33322 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=10%-18      	   35354	     33179 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=10%-18      	   37159	     32446 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=10%-18      	   36754	     32957 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=100%-18     	    3750	    326287 ns/op	      1000 records/op	  566612 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=100%-18     	    3171	    330411 ns/op	      1000 records/op	  566612 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=100%-18     	    3700	    340191 ns/op	      1000 records/op	  566612 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=100%-18     	    3657	    325823 ns/op	      1000 records/op	  566612 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=1000/enriched/changed=100%-18     	    3474	    327726 ns/op	      1000 records/op	  566612 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=1%-18       	   45266	     27374 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=1%-18       	   44538	     26626 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=1%-18       	   44521	     26689 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=1%-18       	   44869	     26762 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=1%-18       	   44673	     27733 ns/op	       100.0 records/op	   49096 B/op	     403 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=10%-18      	    4204	    275334 ns/op	      1000 records/op	  510608 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=10%-18      	    4363	    277104 ns/op	      1000 records/op	  510608 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=10%-18      	    4269	    277331 ns/op	      1000 records/op	  510608 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=10%-18      	    4330	    285881 ns/op	      1000 records/op	  510609 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=10%-18      	    4312	    282478 ns/op	      1000 records/op	  510608 B/op	    4005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=100%-18     	     446	   2722366 ns/op	     10000 records/op	 4996866 B/op	   40033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=100%-18     	     448	   2666908 ns/op	     10000 records/op	 4996867 B/op	   40033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=100%-18     	     444	   2773499 ns/op	     10000 records/op	 4996866 B/op	   40033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=100%-18     	     444	   2684966 ns/op	     10000 records/op	 4996865 B/op	   40033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/minimal/changed=100%-18     	     429	   2740905 ns/op	     10000 records/op	 4996865 B/op	   40033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=1%-18      	   40930	     29596 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=1%-18      	   40617	     29910 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=1%-18      	   39728	     29941 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=1%-18      	   40273	     29433 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=1%-18      	   40971	     29316 ns/op	       100.0 records/op	   54696 B/op	     603 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=10%-18     	    3957	    301977 ns/op	      1000 records/op	  566609 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=10%-18     	    3724	    306625 ns/op	      1000 records/op	  566609 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=10%-18     	    3483	    312625 ns/op	      1000 records/op	  566609 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=10%-18     	    3964	    300800 ns/op	      1000 records/op	  566609 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=10%-18     	    3956	    298699 ns/op	      1000 records/op	  566609 B/op	    6005 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=100%-18    	     403	   3056958 ns/op	     10000 records/op	 5556871 B/op	   60033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=100%-18    	     403	   2954762 ns/op	     10000 records/op	 5556872 B/op	   60033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=100%-18    	     405	   2932573 ns/op	     10000 records/op	 5556874 B/op	   60033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=100%-18    	     403	   2945891 ns/op	     10000 records/op	 5556871 B/op	   60033 allocs/op
+BenchmarkProcessDeltaApply/records=10000/enriched/changed=100%-18    	     406	   3019265 ns/op	     10000 records/op	 5556871 B/op	   60033 allocs/op
+BenchmarkProcessViewSnapshot/records=100/minimal-18                  	   44026	     27553 ns/op	   46552 B/op	     403 allocs/op
+BenchmarkProcessViewSnapshot/records=100/minimal-18                  	   43728	     27514 ns/op	   46552 B/op	     403 allocs/op
+BenchmarkProcessViewSnapshot/records=100/minimal-18                  	   43676	     27418 ns/op	   46552 B/op	     403 allocs/op
+BenchmarkProcessViewSnapshot/records=100/minimal-18                  	   43423	     27751 ns/op	   46552 B/op	     403 allocs/op
+BenchmarkProcessViewSnapshot/records=100/minimal-18                  	   44137	     28073 ns/op	   46552 B/op	     403 allocs/op
+BenchmarkProcessViewSnapshot/records=100/enriched-18                 	   40075	     30602 ns/op	   52152 B/op	     603 allocs/op
+BenchmarkProcessViewSnapshot/records=100/enriched-18                 	   39873	     30131 ns/op	   52152 B/op	     603 allocs/op
+BenchmarkProcessViewSnapshot/records=100/enriched-18                 	   38890	     31371 ns/op	   52152 B/op	     603 allocs/op
+BenchmarkProcessViewSnapshot/records=100/enriched-18                 	   39039	     30276 ns/op	   52152 B/op	     603 allocs/op
+BenchmarkProcessViewSnapshot/records=100/enriched-18                 	   39790	     30255 ns/op	   52152 B/op	     603 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/minimal-18                 	    3688	    332609 ns/op	  464249 B/op	    4003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/minimal-18                 	    3621	    333398 ns/op	  464249 B/op	    4003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/minimal-18                 	    3613	    330357 ns/op	  464249 B/op	    4003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/minimal-18                 	    3622	    327379 ns/op	  464249 B/op	    4003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/minimal-18                 	    3477	    329643 ns/op	  464249 B/op	    4003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/enriched-18                	    3265	    371335 ns/op	  520252 B/op	    6003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/enriched-18                	    2670	    376008 ns/op	  520252 B/op	    6003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/enriched-18                	    3254	    384584 ns/op	  520252 B/op	    6003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/enriched-18                	    3220	    371281 ns/op	  520252 B/op	    6003 allocs/op
+BenchmarkProcessViewSnapshot/records=1000/enriched-18                	    3255	    373005 ns/op	  520252 B/op	    6003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/minimal-18                	     309	   3794610 ns/op	 4641982 B/op	   40003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/minimal-18                	     320	   3681467 ns/op	 4641979 B/op	   40003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/minimal-18                	     331	   3680497 ns/op	 4641981 B/op	   40003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/minimal-18                	     327	   3627847 ns/op	 4641980 B/op	   40003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/minimal-18                	     326	   3805678 ns/op	 4641978 B/op	   40003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/enriched-18               	     300	   3982367 ns/op	 5201989 B/op	   60003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/enriched-18               	     307	   3975947 ns/op	 5201989 B/op	   60003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/enriched-18               	     294	   4064854 ns/op	 5201989 B/op	   60003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/enriched-18               	     298	   4109270 ns/op	 5201990 B/op	   60003 allocs/op
+BenchmarkProcessViewSnapshot/records=10000/enriched-18               	     294	   4192743 ns/op	 5201988 B/op	   60003 allocs/op
+PASS
+ok  	github.com/omniviewdev/systems-broker/tests/benchmarks	307.298s

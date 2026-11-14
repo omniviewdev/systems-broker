@@ -138,3 +138,78 @@ func BenchmarkNetlinkEnvelope(b *testing.B) {
 		}
 	}
 }
+
+func TestNetworkEnumerationSeparatesDumpFailuresFromFieldCaveats(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		err  error
+	}{
+		{name: "complete"},
+		{name: "interrupted", err: errDumpInterrupted},
+		{name: "truncated", err: errTruncated},
+		{name: "message limit", err: errRecordLimit},
+		{name: "byte limit", err: errByteLimit},
+		{name: "family unavailable", err: unix.EPROTONOSUPPORT},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			c := &collection{metadata: &v1.Metadata{}}
+			c.issues.add("optional native field unavailable")
+			if err := c.result("first requested dump", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.result("second requested dump", test.err); err != nil {
+				t.Fatal(err)
+			}
+			batch := (&probe{kind: kindSockets}).snapshot(c, nil, 0)
+			if !batch.GetMetadata().GetPartial() ||
+				batch.GetMetadata().GetEnumerationComplete() != (test.err == nil) {
+				t.Fatalf("field caveat confused native membership: %v", batch.GetMetadata())
+			}
+		})
+	}
+}
+
+func TestSocketOwnershipUncertaintyOnlyBlocksUndecidablePIDMembership(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name      string
+		pid       uint32
+		owner     uint32
+		complete  bool
+		confirmed bool
+		wantProof bool
+		wantRows  int
+	}{
+		{name: "unfiltered partial owners", confirmed: true, wantProof: true, wantRows: 1},
+		{name: "unfiltered unvalidated owners", wantProof: true, wantRows: 1},
+		{name: "selected unknown owners", pid: 100, confirmed: true},
+		{name: "selected unvalidated owners", pid: 100, owner: 100, complete: true},
+		{name: "selected known partial owner", pid: 100, owner: 100, confirmed: true, wantProof: true, wantRows: 1},
+		{name: "selected complete nonowner", pid: 100, owner: 200, complete: true, confirmed: true, wantProof: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			c := &collection{metadata: &v1.Metadata{}, successful: 4}
+			owners := ownershipResult{complete: test.complete, owners: make(map[uint64][]*v1.ProcessRef)}
+			if !owners.complete {
+				owners.issues.add("some procfs owners were inaccessible")
+			}
+			if test.owner != 0 {
+				owners.owners[99] = []*v1.ProcessRef{{Pid: test.owner}}
+			}
+			c.issues.merge(owners.issues)
+			confirmed := make(map[uint64]uint64)
+			if test.confirmed {
+				confirmed[10] = 99
+			}
+			socket := &v1.Socket{Namespace: "net:[42]", Cookie: 10, Inode: 99}
+			records := c.socketRecords(&networkFilter{pid: test.pid}, []*v1.Socket{socket}, owners, confirmed)
+			batch := (&probe{kind: kindSockets}).snapshot(c, records, 0)
+			if len(records) != test.wantRows || batch.GetMetadata().GetEnumerationComplete() != test.wantProof {
+				t.Fatalf("owner uncertainty changed socket membership incorrectly: %v", batch)
+			}
+		})
+	}
+}

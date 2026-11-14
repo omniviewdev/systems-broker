@@ -9,6 +9,11 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+const (
+	rtmNewNexthop = 104
+	rtmGetNexthop = 106
+)
+
 func resolveRouteRecords(
 	s *netlinkSession,
 	c *collection,
@@ -35,6 +40,7 @@ func resolveRouteRecords(
 				return nil, resolveErr
 			}
 			if !resolution.complete {
+				c.membershipIncomplete = true
 				c.issues.add(
 					"some route nexthop objects disappeared, formed invalid groups, or exceeded resolution bounds; gateway/interface coverage is partial",
 				)
@@ -44,6 +50,7 @@ func resolveRouteRecords(
 		var appended bool
 		out, appended = appendResolvedRoute(out, record, leaves)
 		if !appended {
+			c.membershipIncomplete = true
 			c.issues.add(dumpIssue("route nexthop expansion", errRecordLimit))
 			break
 		}
@@ -86,6 +93,7 @@ func resolveRouteNexthop(
 			return resolution, nativeError(err, "route nexthop resolution")
 		}
 		c.issues.add(dumpIssue("route nexthop resolution", err))
+		c.membershipIncomplete = true
 	}
 	resolved[id] = resolution
 	return resolution, nil

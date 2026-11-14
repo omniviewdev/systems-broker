@@ -110,10 +110,6 @@ func (p *probe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
 	return collectServices(bounded, ctx)
 }
 
-func serviceRecord(service *v1.Service) *v1.Record {
-	return &v1.Record{Id: service.GetName(), Value: &v1.Record_Service{Service: service}}
-}
-
 func relationships(value any) ([]string, bool, error) {
 	values, ok := value.([]string)
 	if !ok {

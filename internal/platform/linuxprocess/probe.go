@@ -1,9 +1,6 @@
 package linuxprocess
 
 import (
-	"context"
-	"errors"
-
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -27,13 +24,6 @@ func descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "No PID-only action fallback; unsupported native facilities return explicit failures",
 	}
-}
-
-func contextError(ctx context.Context) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "process collection deadline exceeded")
-	}
-	return extension.Status(v1.Code_CANCELLED, "process operation cancelled")
 }
 
 type fieldSet struct{ executable, arguments, read, write, cgroup, cpu bool }
@@ -75,13 +65,4 @@ func requestedFields(request *v1.Request) (fieldSet, error) {
 		}
 	}
 	return fields, nil
-}
-
-func requestedPID(request *v1.Request) (uint32, error) {
-	filter := request.GetFilter()
-	if filter.GetPort() != 0 || filter.GetProtocol() != "" || filter.GetAddress() != "" ||
-		filter.GetState() != "" || filter.GetNamespace() != "" {
-		return 0, extension.Status(v1.Code_INVALID_ARGUMENT, "process collection supports only the PID filter")
-	}
-	return filter.GetPid(), nil
 }
