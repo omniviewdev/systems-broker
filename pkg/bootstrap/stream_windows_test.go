@@ -499,7 +499,7 @@ Trace-Loader ('ZapDisable='+$env:COMPlus_ZapDisable+' ProfilingEnabled='+$env:CO
 ` + loader
 	loader = strings.Replace(
 		loader,
-		"Add-Type -TypeDefinition @'",
+		"Microsoft.PowerShell.Utility\\Add-Type -TypeDefinition @'",
 		"$Compiler.TempFiles=[CodeDom.Compiler.TempFileCollection]::new("+powershellQuote(filepath.Dir(path))+
 			",$true)\nTrace-Loader ('codedom-base='+$Compiler.TempFiles.BasePath)\n$NativeSource=@'",
 		1,
@@ -511,7 +511,7 @@ Trace-Loader ('ZapDisable='+$env:COMPlus_ZapDisable+' ProfilingEnabled='+$env:CO
 $Pipeline=$null
 try {
 Trace-Loader 'before-pipeline-create'
-$Pipeline={Add-Type -TypeDefinition $NativeSource -CompilerParameters $Compiler}.GetSteppablePipeline()
+$Pipeline={Microsoft.PowerShell.Utility\Add-Type -TypeDefinition $NativeSource -CompilerParameters $Compiler}.GetSteppablePipeline()
 Trace-Loader 'pipeline-created'
 $Pipeline.Begin($false)
 Trace-Loader 'parameters-bound'

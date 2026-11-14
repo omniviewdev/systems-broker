@@ -42,10 +42,11 @@ func powershellStreamCommand(script string) (string, []byte) {
 	payload := []byte(script)
 	// Windows PowerShell 5.1 exposes CompilerParameters, not PowerShell 7's CompilerOptions switch.
 	// Custom compiler parameters do not inherit Add-Type's default assembly references.
+	// Resolve the stock cmdlet directly, not through optional inherited module catalogs.
 	loader := "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" +
 		"$Compiler=[System.CodeDom.Compiler.CompilerParameters]::new()\n$Compiler.GenerateInMemory=$true\n" +
 		"[void]$Compiler.ReferencedAssemblies.Add('System.dll')\n" +
-		"$Compiler.CompilerOptions='/unsafe'\nAdd-Type -TypeDefinition @'\n" + windowsNativeStream +
+		"$Compiler.CompilerOptions='/unsafe'\nMicrosoft.PowerShell.Utility\\Add-Type -TypeDefinition @'\n" + windowsNativeStream +
 		"\n'@ -CompilerParameters $Compiler\n" +
 		"[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)\n" +
 		"$s=[BrokerBootstrapStream]::new(-10,$true)\ntry {\n$b=New-Object byte[] " + strconv.Itoa(len(payload)) +
