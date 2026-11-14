@@ -1,0 +1,40 @@
+Source: f3ead9b6708795abecdb12e0982d7850db7dbeb4
+Run: https://github.com/omniviewdev/systems-broker/actions/runs/43600882453
+Command: go test -v -count=1 -timeout=4m -run TestWindowsPowerShell ./pkg/bootstrap
+Native Windows ARM64, Go1.27.4, Windows PowerShell5.1; existing parallelism and 30-second per-process deadline.
+Temporary file-backed phase diagnostics enabled; no managed-stack probe, warm-up, timeout increase, environment reset, or security-policy change.
+This diagnostic pass is distinct from subsequent uninstrumented full native acceptance.
+
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.3305932Z         2026-11-14T13:41:18.0644308Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.3306388Z         2026-11-14T13:41:18.7644975Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.3306830Z         2026-11-14T13:41:18.7876447Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.3308084Z         2026-11-14T13:41:19.7456265Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.4439745Z         2026-11-14T13:41:18.0604025Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.4807006Z         2026-11-14T13:41:18.7595544Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.4843810Z         2026-11-14T13:41:18.7856311Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.4850369Z         2026-11-14T13:41:19.7456265Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:20.7461532Z --- PASS: TestWindowsPowerShellOverlappedBinaryRelay (7.87s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.0387857Z         2026-11-14T13:41:21.4753759Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.0424189Z         2026-11-14T13:41:21.5880574Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.0435232Z         2026-11-14T13:41:21.5920863Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.0563849Z         2026-11-14T13:41:21.9130710Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.3911507Z         2026-11-14T13:41:21.4436780Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.4774008Z         2026-11-14T13:41:21.5684339Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.5741098Z         2026-11-14T13:41:21.5722036Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:22.5889898Z         2026-11-14T13:41:21.8456568Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5064867Z         2026-11-14T13:41:22.9526433Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5065362Z         2026-11-14T13:41:23.0986557Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5067254Z         2026-11-14T13:41:23.1006693Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5068269Z         2026-11-14T13:41:23.3044090Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5096799Z --- PASS: TestWindowsPowerShellOverlappedInputFailures (0.01s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5097696Z     --- PASS: TestWindowsPowerShellOverlappedInputFailures/truncated_prefix (7.85s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5098518Z     --- PASS: TestWindowsPowerShellOverlappedInputFailures/corrupt_upload (1.72s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.5099255Z     --- PASS: TestWindowsPowerShellOverlappedInputFailures/truncated_upload (1.48s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9306912Z         2026-11-14T13:41:23.6005398Z before-pipeline-create
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9307340Z         2026-11-14T13:41:23.6912427Z pipeline-created
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9307944Z         2026-11-14T13:41:23.6937832Z parameters-bound
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9308833Z         2026-11-14T13:41:23.8323421Z compiled
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9338007Z --- PASS: TestWindowsPowerShellLoaderShellQuoting (0.00s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9338687Z     --- PASS: TestWindowsPowerShellLoaderShellQuoting/cmd.exe (1.70s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9339330Z     --- PASS: TestWindowsPowerShellLoaderShellQuoting/powershell.exe (1.87s)
+cold-arm	Observe cold compiler phases and owned descendants	2026-11-14T13:41:23.9339787Z PASS

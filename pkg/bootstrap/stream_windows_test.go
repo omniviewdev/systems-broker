@@ -4,26 +4,20 @@ package bootstrap
 import (
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -284,7 +278,6 @@ type windowsStreamProcess struct {
 func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamProcess {
 	t.Helper()
 	command, prefix := powershellStreamCommand(script)
-	command = traceWindowsLoader(t, command)
 	if len(command) >= 8191 {
 		t.Fatal("PowerShell loader exceeds cmd.exe command-line limit")
 	}
@@ -349,7 +342,6 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 	if err := process.command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	traceWindowsCompiler(t, process.command)
 	for _, child := range []*os.File{childInput, childOutput, childError} {
 		if err := child.Close(); err != nil {
 			t.Fatal(err)
@@ -459,260 +451,4 @@ try {
     $Out.Dispose();$Err.Dispose()
 }
 `
-}
-
-// This temporary diagnostic records cold ARM phases outside inherited stdio.
-func traceWindowsLoader(t *testing.T, command string) string {
-	t.Helper()
-	if runtime.GOARCH != "arm64" {
-		return command
-	}
-	path := filepath.Join(t.TempDir(), "loader-phases.log")
-	t.Cleanup(func() {
-		data, err := os.ReadFile(path)
-		t.Logf("cold ARM loader phases: %v\n%s", err, data)
-		entries, listErr := os.ReadDir(filepath.Dir(path))
-		t.Logf("cold ARM compiler files: %v", listErr)
-		for _, entry := range entries {
-			t.Logf("compiler file %s", entry.Name())
-			switch filepath.Ext(entry.Name()) {
-			case ".out", ".err", ".cmdline":
-				text, readErr := os.ReadFile(filepath.Join(filepath.Dir(path), entry.Name()))
-				const maxDiagnosticText = 64 << 10
-				if len(text) > maxDiagnosticText {
-					text = text[:maxDiagnosticText]
-				}
-				t.Logf("compiler file %s: %v\n%s", entry.Name(), readErr, text)
-			}
-		}
-	})
-	loader := decodeWindowsTraceLoader(t, command)
-	pathValue := powershellQuote(path)
-	trace := "function Trace-Loader([string]$Phase){[IO.File]::AppendAllText(" + pathValue +
-		",[DateTime]::UtcNow.ToString('o')+' '+$Phase+[Environment]::NewLine)}\n"
-	loader = trace + `Trace-Loader ('entered pid='+$PID+' bits='+([IntPtr]::Size*8))
-Trace-Loader ('PSHOME='+$PSHOME)
-Trace-Loader ('PSModulePath='+$env:PSModulePath)
-Trace-Loader ('CLR='+[Environment]::Version+' runtime='+[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory())
-Trace-Loader ('LanguageMode='+$ExecutionContext.SessionState.LanguageMode)
-Trace-Loader ('ZapDisable='+$env:COMPlus_ZapDisable+' ProfilingEnabled='+$env:COR_ENABLE_PROFILING)
-` + loader
-	loader = strings.Replace(
-		loader,
-		"Microsoft.PowerShell.Utility\\Add-Type -TypeDefinition @'",
-		"$Compiler.TempFiles=[CodeDom.Compiler.TempFileCollection]::new("+powershellQuote(filepath.Dir(path))+
-			",$true)\nTrace-Loader ('codedom-base='+$Compiler.TempFiles.BasePath)\n$NativeSource=@'",
-		1,
-	)
-	loader = strings.Replace(
-		loader,
-		"'@ -CompilerParameters $Compiler\n",
-		`'@
-$Pipeline=$null
-try {
-Trace-Loader 'before-pipeline-create'
-$Pipeline={Microsoft.PowerShell.Utility\Add-Type -TypeDefinition $NativeSource -CompilerParameters $Compiler}.GetSteppablePipeline()
-Trace-Loader 'pipeline-created'
-$Pipeline.Begin($false)
-Trace-Loader 'parameters-bound'
-[void]$Pipeline.Process()
-Trace-Loader 'process-complete'
-[void]$Pipeline.End()
-Trace-Loader 'compiled'
-}catch{Trace-Loader ('compile-error='+$_.Exception.ToString());throw}
-finally{if($null -ne $Pipeline){$Pipeline.Dispose()}}
-`,
-		1,
-	)
-	loader = strings.Replace(
-		loader,
-		"[Console]::InputEncoding=",
-		"Trace-Loader 'before-encoding'\n[Console]::InputEncoding=",
-		1,
-	)
-	loader = strings.Replace(
-		loader,
-		"$s=[BrokerBootstrapStream]::new",
-		"Trace-Loader 'encoding-set'\n$s=[BrokerBootstrapStream]::new",
-		1,
-	)
-	loader = strings.Replace(loader, "\ntry {\n$b=", "\nTrace-Loader 'stdin-created'\ntry {\n$b=", 1)
-	loader = strings.Replace(
-		loader,
-		"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))",
-		"Trace-Loader 'prefix-complete'\n& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))",
-		1,
-	)
-	return encodeWindowsTraceLoader(t, loader)
-}
-
-func decodeWindowsTraceLoader(t *testing.T, command string) string {
-	t.Helper()
-	_, encoded, ok := strings.Cut(command, "FromBase64String('")
-	if !ok {
-		t.Fatal("diagnostic loader has no compressed source")
-	}
-	encoded, _, ok = strings.Cut(encoded, "')")
-	if !ok {
-		t.Fatal("diagnostic loader has no compressed source terminator")
-	}
-	compressed, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(compressed))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	const maxTraceSource = 256 << 10
-	data, err := io.ReadAll(io.LimitReader(reader, maxTraceSource+1))
-	if err != nil || len(data) > maxTraceSource {
-		t.Fatalf("diagnostic loader source: bytes=%d error=%v", len(data), err)
-	}
-	return string(data)
-}
-
-func encodeWindowsTraceLoader(t *testing.T, loader string) string {
-	t.Helper()
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write([]byte(loader)); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	encoded := base64.StdEncoding.EncodeToString(compressed.Bytes())
-	launcher := "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([IO.BinaryReader]::new(" +
-		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
-		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\""
-}
-
-func traceWindowsCompiler(t *testing.T, command *exec.Cmd) {
-	t.Helper()
-	if runtime.GOARCH != "arm64" {
-		return
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	var diagnostic string
-	captureStack := t.Name() == "TestWindowsPowerShellOverlappedBinaryRelay"
-	go func() {
-		defer close(done)
-		timer := time.NewTimer(10 * time.Second)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-		case <-timer.C:
-			diagnostic = windowsCompilerProcesses(uint32(command.Process.Pid))
-			if captureStack {
-				diagnostic += windowsManagedStack(ctx, command.Process)
-			}
-		}
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-done
-		t.Logf("cold ARM compiler process snapshot:\n%s", diagnostic)
-	})
-}
-
-func windowsManagedStack(parent context.Context, target *os.Process) string {
-	path := os.Getenv("SYSTEMS_BROKER_CLR_STACK_TOOL")
-	if path == "" {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	output := newBoundedBuffer(64 << 10)
-	probe := exec.CommandContext(ctx, path, strconv.Itoa(target.Pid))
-	probe.Stdout = output
-	probe.Stderr = output
-	err := probe.Run()
-	text, truncated := output.snapshot()
-	if err != nil {
-		// A killed or crashing diagnostic cannot run Dispose to resume its target.
-		// Kill only the original, owned child through its retained process handle.
-		killErr := target.Kill()
-		return fmt.Sprintf("\nmanaged stack diagnostic failed: probe=%v context=%v target_kill=%v truncated=%t\n%s",
-			err, ctx.Err(), killErr, truncated, text)
-	}
-	return fmt.Sprintf("\nmanaged stack diagnostic: truncated=%t\n%s", truncated, text)
-}
-
-type windowsCompilerEntry struct {
-	pid, parent uint32
-	name        string
-}
-
-func windowsCompilerProcesses(pid uint32) string {
-	entries, err := windowsCompilerEntries()
-	if err != nil {
-		return err.Error()
-	}
-	var result strings.Builder
-	queue := []uint32{pid}
-	seen := map[uint32]bool{pid: true}
-	for len(queue) != 0 {
-		current := queue[0]
-		queue = queue[1:]
-		fmt.Fprintln(&result, windowsCompilerProcess(current))
-		for _, entry := range entries {
-			if entry.parent == current && !seen[entry.pid] {
-				seen[entry.pid] = true
-				queue = append(queue, entry.pid)
-				fmt.Fprintf(&result, "parent=%d child=%d executable=%s\n", current, entry.pid, entry.name)
-			}
-		}
-	}
-	return result.String()
-}
-
-func windowsCompilerEntries() ([]windowsCompilerEntry, error) {
-	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return nil, fmt.Errorf("compiler process snapshot: %w", err)
-	}
-	defer windows.CloseHandle(snapshot)
-	var entry windows.ProcessEntry32
-	entry.Size = uint32(unsafe.Sizeof(entry))
-	var entries []windowsCompilerEntry
-	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-		if len(entries) >= 4096 {
-			return nil, errors.New("compiler process snapshot exceeded bound")
-		}
-		entries = append(entries, windowsCompilerEntry{
-			pid: entry.ProcessID, parent: entry.ParentProcessID, name: windows.UTF16ToString(entry.ExeFile[:]),
-		})
-	}
-	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return nil, fmt.Errorf("compiler process enumeration: %w", err)
-	}
-	return entries, nil
-}
-
-func windowsCompilerProcess(pid uint32) string {
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return fmt.Sprintf("pid=%d open=%v", pid, err)
-	}
-	defer windows.CloseHandle(process)
-	var machine, native uint16
-	architectureErr := windows.IsWow64Process2(process, &machine, &native)
-	var created, exited, kernel, user windows.Filetime
-	timesErr := windows.GetProcessTimes(process, &created, &exited, &kernel, &user)
-	kernelTicks := uint64(kernel.HighDateTime)<<32 | uint64(kernel.LowDateTime)
-	userTicks := uint64(user.HighDateTime)<<32 | uint64(user.LowDateTime)
-	return fmt.Sprintf(
-		"pid=%d machine=%#x native=%#x architecture_error=%v kernel_100ns=%d user_100ns=%d times_error=%v",
-		pid,
-		machine,
-		native,
-		architectureErr,
-		kernelTicks,
-		userTicks,
-		timesErr,
-	)
 }
