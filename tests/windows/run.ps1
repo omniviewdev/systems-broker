@@ -227,38 +227,37 @@ function Set-PortableOpenSSHAccess([string]$BinaryDir, [string]$UserSID) {
 }
 
 function Find-OpenSSH([object]$User) {
-    $binaryDir = Join-Path $env:WINDIR 'System32\OpenSSH'
-    if (-not (Test-Path -LiteralPath (Join-Path $binaryDir 'sshd.exe'))) {
-        # Digests come from the official release asset metadata, not the download:
-        # https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/414280594/assets
-        $release = '10.4.0.0p1-Preview'
-        $packages = @{
-            amd64 = @{
-                Directory = 'OpenSSH-Win64'
-                SHA256 = 'b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957'
-            }
-            arm64 = @{
-                Directory = 'OpenSSH-ARM64'
-                SHA256 = 'd2b1928225479fec9e0c938f527fdb5ed676446cca1bbcc5af84aca1f272842e'
-            }
+    # Use the same isolated server on both architectures. Older built-in servers
+    # lose profile unload ownership: https://github.com/PowerShell/openssh-portable/pull/872
+    # Digests come from the official release asset metadata, not the download:
+    # https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/414280594/assets
+    $release = '10.4.0.0p1-Preview'
+    $packages = @{
+        amd64 = @{
+            Directory = 'OpenSSH-Win64'
+            SHA256 = 'b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957'
         }
-        $package = $packages[$script:NativeArchitecture]
-        $control = Join-Path $script:State.Root 'control'
-        $archive = Join-Path $control ($package.Directory + '.zip')
-        $url = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$release/$($package.Directory).zip"
-        try {
-            Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 120
-        } catch {
-            throw "UNAVAILABLE: pinned OpenSSH archive download failed: $($_.Exception.Message)"
+        arm64 = @{
+            Directory = 'OpenSSH-ARM64'
+            SHA256 = 'd2b1928225479fec9e0c938f527fdb5ed676446cca1bbcc5af84aca1f272842e'
         }
-        if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $package.SHA256) {
-            throw 'Downloaded OpenSSH archive SHA-256 disagrees with the pinned official release'
-        }
-        Expand-Archive -LiteralPath $archive -DestinationPath $control
-        Remove-Item -LiteralPath $archive -Force
-        $binaryDir = Join-Path $control $package.Directory
-        Set-PortableOpenSSHAccess $binaryDir $User.SID.Value
     }
+    $package = $packages[$script:NativeArchitecture]
+    $control = Join-Path $script:State.Root 'control'
+    $archive = Join-Path $control ($package.Directory + '.zip')
+    $url = "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$release/$($package.Directory).zip"
+    try {
+        Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 120
+    } catch {
+        throw "UNAVAILABLE: pinned OpenSSH archive download failed: $($_.Exception.Message)"
+    }
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $package.SHA256) {
+        throw 'Downloaded OpenSSH archive SHA-256 disagrees with the pinned official release'
+    }
+    Expand-Archive -LiteralPath $archive -DestinationPath $control
+    Remove-Item -LiteralPath $archive -Force
+    $binaryDir = Join-Path $control $package.Directory
+    Set-PortableOpenSSHAccess $binaryDir $User.SID.Value
     $sshd = Join-Path $binaryDir 'sshd.exe'
     $keygen = Join-Path $binaryDir 'ssh-keygen.exe'
     foreach ($executable in @($sshd, $keygen)) {
@@ -838,6 +837,25 @@ function Remove-LiveEnvironment {
     }
     $failures = [Collections.Generic.List[string]]::new()
     $stages = [Collections.Generic.List[object]]::new()
+    # Let authenticated OpenSSH monitors reap their children and unload profiles
+    # before terminating the remaining listener/launcher job. A failed drain still
+    # reaches containment below; it never becomes a successful cleanup result.
+    $drainStage = [ordered]@{ stage = 'profile-drain'; status = 'started'; sid = $script:State.UserSID; profiles = @() }
+    $stages.Add($drainStage)
+    try {
+        if ($script:State.UserSID) {
+            foreach ($profile in @(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$($script:State.UserSID)'")) {
+                $details = [ordered]@{ path = $profile.LocalPath; sid = $profile.SID; loaded = $profile.Loaded }
+                $drainStage.profiles += $details
+                [void](Wait-OwnedProfileUnload $profile $details)
+            }
+        }
+        $drainStage.status = 'passed'
+    } catch {
+        $drainStage.status = 'failed'
+        $drainStage.error = $_.Exception.Message
+        $failures.Add("Owned profile drain for SID '$($script:State.UserSID)': $($_.Exception.Message)")
+    }
     $processStage = [ordered]@{ stage = 'job'; status = 'started'; path = ('Global\' + $script:State.ResourceName) }
     $stages.Add($processStage)
     $processesStopped = $false
@@ -886,8 +904,10 @@ function Remove-LiveEnvironment {
                     }
                     $profileStage.profiles += $details
                     try {
-                        $profile = Wait-OwnedProfileUnload $profile $details
-                        if (-not $profile) { continue }
+                        if (-not [string]::Equals($profile.LocalPath, $script:State.ProfilePath, [StringComparison]::OrdinalIgnoreCase)) {
+                            throw 'Owned profile path changed after process shutdown'
+                        }
+                        if ($profile.Loaded) { throw 'Owned profile remains loaded; refusing deletion' }
                         Remove-CimInstance -InputObject $profile
                     } catch {
                         $details.error = $_.Exception.Message

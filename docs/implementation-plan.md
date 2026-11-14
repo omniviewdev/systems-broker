@@ -2,7 +2,7 @@
 
 ## Status rules
 
-This is the authoritative milestone ledger. Milestones 0–8 have observed Linux/Darwin baseline evidence below; final release and tracing-overhead gates remain part of milestone 10. Windows native/OpenSSH validation runs separately on amd64 and arm64. Parallel implementation alone is not acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
+This is the authoritative milestone ledger. Milestones 0–8 have observed Linux/Darwin baseline evidence below; final release gates remain part of milestone 10. Windows native/OpenSSH validation runs separately on amd64 and arm64. Parallel implementation alone is not acceptance. An unrun check is not a pass; a skipped privileged or platform test is not coverage.
 
 For each milestone, distinguish implementation from evidence. Update implemented files/features, tests added, benchmark results, known defects, remaining work, and decisions as work lands. A buildable stub, successful cross-compilation, CI configuration, or capability descriptor is not completed functionality. Unsupported capabilities must return precise structured status rather than fake data.
 
@@ -112,7 +112,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Milestone 7 — Linux advanced tracing
 
-**State:** real Linux kernel functionality accepted; overhead measurement remains a milestone-10 gate.
+**State:** real Linux kernel functionality and bounded overhead measurement accepted on the recorded kernel and workload.
 
 **Implementation scope:** safe eBPF feature detection, real embedded precompiled objects, portability/BTF review, process lifecycle and selected TCP lifecycle/failure events, bounded rings/maps, source loss/decode accounting, reconciliation, owned resource cleanup, and narrowly scoped privileged helper only if justified and separately authorized.
 

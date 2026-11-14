@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -310,10 +312,7 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 		prefix:      prefix,
 		diagnostics: newBoundedBuffer(4096),
 	}
-	process.command.SysProcAttr = &syscall.SysProcAttr{
-		CmdLine:       command,
-		CreationFlags: windows.CREATE_NO_WINDOW,
-	}
+	process.command.SysProcAttr = &syscall.SysProcAttr{CmdLine: command}
 	process.command.Stdin = childInput
 	process.command.Stdout = childOutput
 	process.command.Stderr = childError
@@ -350,6 +349,7 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 	if err := process.command.Start(); err != nil {
 		t.Fatal(err)
 	}
+	traceWindowsCompiler(t, process.command)
 	for _, child := range []*os.File{childInput, childOutput, childError} {
 		if err := child.Close(); err != nil {
 			t.Fatal(err)
@@ -471,6 +471,20 @@ func traceWindowsLoader(t *testing.T, command string) string {
 	t.Cleanup(func() {
 		data, err := os.ReadFile(path)
 		t.Logf("cold ARM loader phases: %v\n%s", err, data)
+		entries, listErr := os.ReadDir(filepath.Dir(path))
+		t.Logf("cold ARM compiler files: %v", listErr)
+		for _, entry := range entries {
+			t.Logf("compiler file %s", entry.Name())
+			switch filepath.Ext(entry.Name()) {
+			case ".out", ".err", ".cmdline":
+				text, readErr := os.ReadFile(filepath.Join(filepath.Dir(path), entry.Name()))
+				const maxDiagnosticText = 64 << 10
+				if len(text) > maxDiagnosticText {
+					text = text[:maxDiagnosticText]
+				}
+				t.Logf("compiler file %s: %v\n%s", entry.Name(), readErr, text)
+			}
+		}
 	})
 	loader := decodeWindowsTraceLoader(t, command)
 	pathValue := powershellQuote(path)
@@ -480,13 +494,14 @@ func traceWindowsLoader(t *testing.T, command string) string {
 	loader = strings.Replace(
 		loader,
 		"Add-Type -TypeDefinition",
-		"Trace-Loader 'before-compile'\nAdd-Type -TypeDefinition",
+		"$Compiler.TempFiles=[CodeDom.Compiler.TempFileCollection]::new("+powershellQuote(filepath.Dir(path))+
+			",$true)\nTrace-Loader ('codedom-base='+$Compiler.TempFiles.BasePath)\nTrace-Loader 'before-compile'\ntry { Add-Type -TypeDefinition",
 		1,
 	)
 	loader = strings.Replace(
 		loader,
 		"'@ -CompilerParameters $Compiler\n",
-		"'@ -CompilerParameters $Compiler\nTrace-Loader 'compiled'\n",
+		"'@ -CompilerParameters $Compiler\n} catch {Trace-Loader ('compile-error='+$_.Exception.ToString());throw}\nTrace-Loader 'compiled'\n",
 		1,
 	)
 	loader = strings.Replace(
@@ -508,7 +523,6 @@ func traceWindowsLoader(t *testing.T, command string) string {
 		"Trace-Loader 'prefix-complete'\n& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))",
 		1,
 	)
-	loader = traceWindowsNativeTransfer(loader, path)
 	return encodeWindowsTraceLoader(t, loader)
 }
 
@@ -539,38 +553,6 @@ func decodeWindowsTraceLoader(t *testing.T, command string) string {
 	return string(data)
 }
 
-func traceWindowsNativeTransfer(loader, path string) string {
-	encoded := base64.StdEncoding.EncodeToString([]byte(path))
-	declarations := "\n    static readonly object traceGate = new object();\n" +
-		"    int traceCount;\n    static void TraceNative(string phase) { lock(traceGate) { File.AppendAllText(" +
-		"System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(\"" + encoded + "\"))," +
-		"DateTime.UtcNow.ToString(\"o\")+\" \"+phase+Environment.NewLine); } }\n"
-	loader = strings.Replace(
-		loader,
-		"public sealed unsafe class BrokerBootstrapStream : Stream {",
-		"public sealed unsafe class BrokerBootstrapStream : Stream {"+declarations,
-		1,
-	)
-	loader = strings.Replace(
-		loader,
-		"int error;",
-		"bool tracing = Interlocked.Increment(ref traceCount) == 1;\n                    int error;",
-		1,
-	)
-	loader = strings.Replace(
-		loader,
-		"error = success ? 0 : Marshal.GetLastWin32Error();",
-		"error = success ? 0 : Marshal.GetLastWin32Error();\n                        if(tracing) TraceNative(\"submitted read=\"+reading+\" error=\"+error);",
-		1,
-	)
-	return strings.Replace(
-		loader,
-		"issued = false;\n                    if (error != 0)",
-		"issued = false;\n                    if(tracing) TraceNative(\"completed read=\"+reading+\" error=\"+error+\" bytes=\"+done);\n                    if (error != 0)",
-		1,
-	)
-}
-
 func encodeWindowsTraceLoader(t *testing.T, loader string) string {
 	t.Helper()
 	var compressed bytes.Buffer
@@ -586,4 +568,104 @@ func encodeWindowsTraceLoader(t *testing.T, loader string) string {
 		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
 		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
 	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\""
+}
+
+func traceWindowsCompiler(t *testing.T, command *exec.Cmd) {
+	t.Helper()
+	if runtime.GOARCH != "arm64" {
+		return
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var diagnostic string
+	go func() {
+		defer close(done)
+		timer := time.NewTimer(10 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
+			diagnostic = windowsCompilerProcesses(uint32(command.Process.Pid))
+		}
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		t.Logf("cold ARM compiler process snapshot:\n%s", diagnostic)
+	})
+}
+
+type windowsCompilerEntry struct {
+	pid, parent uint32
+	name        string
+}
+
+func windowsCompilerProcesses(pid uint32) string {
+	entries, err := windowsCompilerEntries()
+	if err != nil {
+		return err.Error()
+	}
+	var result strings.Builder
+	queue := []uint32{pid}
+	seen := map[uint32]bool{pid: true}
+	for len(queue) != 0 {
+		current := queue[0]
+		queue = queue[1:]
+		fmt.Fprintln(&result, windowsCompilerProcess(current))
+		for _, entry := range entries {
+			if entry.parent == current && !seen[entry.pid] {
+				seen[entry.pid] = true
+				queue = append(queue, entry.pid)
+				fmt.Fprintf(&result, "parent=%d child=%d executable=%s\n", current, entry.pid, entry.name)
+			}
+		}
+	}
+	return result.String()
+}
+
+func windowsCompilerEntries() ([]windowsCompilerEntry, error) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, fmt.Errorf("compiler process snapshot: %w", err)
+	}
+	defer windows.CloseHandle(snapshot)
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	var entries []windowsCompilerEntry
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if len(entries) >= 4096 {
+			return nil, errors.New("compiler process snapshot exceeded bound")
+		}
+		entries = append(entries, windowsCompilerEntry{
+			pid: entry.ProcessID, parent: entry.ParentProcessID, name: windows.UTF16ToString(entry.ExeFile[:]),
+		})
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, fmt.Errorf("compiler process enumeration: %w", err)
+	}
+	return entries, nil
+}
+
+func windowsCompilerProcess(pid uint32) string {
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return fmt.Sprintf("pid=%d open=%v", pid, err)
+	}
+	defer windows.CloseHandle(process)
+	var machine, native uint16
+	architectureErr := windows.IsWow64Process2(process, &machine, &native)
+	var created, exited, kernel, user windows.Filetime
+	timesErr := windows.GetProcessTimes(process, &created, &exited, &kernel, &user)
+	kernelTicks := uint64(kernel.HighDateTime)<<32 | uint64(kernel.LowDateTime)
+	userTicks := uint64(user.HighDateTime)<<32 | uint64(user.LowDateTime)
+	return fmt.Sprintf(
+		"pid=%d machine=%#x native=%#x architecture_error=%v kernel_100ns=%d user_100ns=%d times_error=%v",
+		pid,
+		machine,
+		native,
+		architectureErr,
+		kernelTicks,
+		userTicks,
+		timesErr,
+	)
 }

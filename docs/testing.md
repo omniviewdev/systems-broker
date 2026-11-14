@@ -1,6 +1,6 @@
 # Testing
 
-Set `GOWORK=off` for all Go commands. Use Go 1.26 or newer. Test execution is a separate integration step; adding a harness or cross-compiling an executable does not prove runtime support. This document contains no claimed measurements or execution results.
+Set `GOWORK=off` for all Go commands. Use the pinned Go 1.27.4 toolchain. Test execution is a separate integration step; adding a harness or cross-compiling an executable does not prove runtime support. This document contains no claimed measurements or execution results.
 
 ## Unit, protocol, and race tests
 
@@ -97,11 +97,14 @@ not match the OS. Local conformance runs before real SSH bootstrap conformance.
   -EvidenceDir "$env:RUNNER_TEMP\systems-broker-windows-live-evidence"
 ```
 
-The fixture reuses installed native `System32\OpenSSH` binaries read-only. If the
-server executable is absent, it extracts Microsoft's official
+The fixture extracts Microsoft's official
 [Win32-OpenSSH 10.4.0.0p1-Preview release](https://github.com/PowerShell/Win32-OpenSSH/releases/tag/10.4.0.0p1-Preview)
-inside its private control directory without running an installer. The pinned
-archive SHA-256 values are from the
+inside its private control directory on both architectures, without running an
+installer or replacing the host's server. This preview includes the upstream
+[profile-unload lifecycle fix](https://github.com/PowerShell/openssh-portable/pull/872);
+the built-in 9.5.6.4 server left the disposable amd64 profile loaded in recorded
+testing. Fixture use is not a recommendation to deploy a preview server in production.
+The pinned archive SHA-256 values are from the
 [official release asset metadata](https://api.github.com/repos/PowerShell/Win32-OpenSSH/releases/414280594/assets):
 
 | Native architecture | Archive | SHA-256 |
@@ -132,12 +135,18 @@ Keys/configuration remain SYSTEM/admin-only; only the deployment directory is
 writable by the test account. Windows capabilities, services, firewall rules,
 and global shell configuration stay unchanged.
 
-Cleanup terminates the owned job and joins all its processes before removing
-profiles, accounts, keys, downloaded binaries, and directories. Failed process
-termination retains owned files instead of deleting mapped images. Task/account
-identities are checked before removal; no global service or guessed PID tree is
-killed. The workflow always invokes `run.ps1 -CleanupOnly` with the same paths
-to recover an interrupted run.
+Normal cleanup first lets OpenSSH's authenticated monitors reap their children
+and unload the disposable profile. A bounded CIM subscription observes `Loaded=false`;
+it does not retry deletion, force-unload registry keys, or change system policy.
+Cleanup then terminates the owned job and joins all remaining processes before
+deleting the profile, account, keys, downloaded binaries, and directories. A failed
+profile drain still triggers owned-process containment and remains a failure.
+Failed process termination retains owned files instead of deleting mapped images;
+failed profile deletion retains its account. Task/account identities are checked
+before removal; no global service or guessed PID tree is killed. The workflow
+always invokes `run.ps1 -CleanupOnly` with the same paths for bounded recovery.
+Forced termination of an OpenSSH monitor can bypass its unload callback; recovery
+cannot guarantee profile removal in that case and records the retained resource.
 
 Retained diagnostics are limited to `sshd.log`, `ssh-diagnostics.json`, and
 `cleanup-processes.json`, alongside native test JSON and the broker manifest.
