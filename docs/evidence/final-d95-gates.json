@@ -1,0 +1,842 @@
+{
+  "schema_version": 1,
+  "source_commit": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+  "workflows": [
+    {
+      "conclusion": "success",
+      "databaseId": 43601383017,
+      "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+      "status": "completed",
+      "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383017",
+      "workflowName": "Protobuf"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 43601383070,
+      "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+      "status": "completed",
+      "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383070",
+      "workflowName": "Native systemd integration"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 43601383000,
+      "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+      "status": "completed",
+      "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383000",
+      "workflowName": "Lint"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 43601382987,
+      "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+      "status": "completed",
+      "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601382987",
+      "workflowName": "Windows native and OpenSSH live proof"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 43601383019,
+      "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+      "status": "completed",
+      "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019",
+      "workflowName": "CI"
+    }
+  ],
+  "native_ci": {
+    "conclusion": "success",
+    "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+    "jobs": [
+      {
+        "completedAt": "2026-11-14T13:46:46Z",
+        "conclusion": "success",
+        "databaseId": 132466735271,
+        "name": "Reproducible Protobuf generation",
+        "startedAt": "2026-11-14T13:46:07Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:10Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:12Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:10Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:43Z",
+            "conclusion": "success",
+            "name": "Generate with pinned tools",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:12Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:43Z",
+            "conclusion": "success",
+            "name": "Reject generated drift",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:43Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:43Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 8,
+            "startedAt": "2026-11-14T13:46:43Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:43Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 9,
+            "startedAt": "2026-11-14T13:46:43Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735271"
+      },
+      {
+        "completedAt": "2026-11-14T13:46:36Z",
+        "conclusion": "success",
+        "databaseId": 132466735408,
+        "name": "Native tests (ubuntu-24.04-arm)",
+        "startedAt": "2026-11-14T13:46:10Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:11Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:10Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:12Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:11Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:26Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:12Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:33Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:26Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:34Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:46:33Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:34Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:46:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:34Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:46:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:34Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:46:34Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735408"
+      },
+      {
+        "completedAt": "2026-11-14T13:54:03Z",
+        "conclusion": "success",
+        "databaseId": 132466735446,
+        "name": "Linux integration, race, and fuzz",
+        "startedAt": "2026-11-14T13:46:07Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:08Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:07Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:09Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:22Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:09Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:34Z",
+            "conclusion": "success",
+            "name": "Formatting",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:22Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:44Z",
+            "conclusion": "success",
+            "name": "Linux integration tests",
+            "number": 5,
+            "startedAt": "2026-11-14T13:47:34Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:32Z",
+            "conclusion": "success",
+            "name": "Race detector",
+            "number": 6,
+            "startedAt": "2026-11-14T13:47:44Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:53:59Z",
+            "conclusion": "success",
+            "name": "Fuzz all discovered targets",
+            "number": 7,
+            "startedAt": "2026-11-14T13:48:32Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:53:59Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 13,
+            "startedAt": "2026-11-14T13:53:59Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:54:00Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 14,
+            "startedAt": "2026-11-14T13:53:59Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:54:00Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 15,
+            "startedAt": "2026-11-14T13:54:00Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735446"
+      },
+      {
+        "completedAt": "2026-11-14T13:47:24Z",
+        "conclusion": "success",
+        "databaseId": 132466735450,
+        "name": "Native tests (windows-2025)",
+        "startedAt": "2026-11-14T13:46:07Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:09Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:14Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:09Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:51Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:14Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:14Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:51Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:18Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:47:14Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:19Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:47:18Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:21Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:47:19Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:21Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:47:21Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735450"
+      },
+      {
+        "completedAt": "2026-11-14T13:47:33Z",
+        "conclusion": "success",
+        "databaseId": 132466735453,
+        "name": "Native tests (windows-11-arm)",
+        "startedAt": "2026-11-14T13:46:06Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:08Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:07Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:15Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:01Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:15Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:22Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:47:01Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:24Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:47:22Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:25Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:47:24Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:29Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:47:25Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:29Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:47:29Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735453"
+      },
+      {
+        "completedAt": "2026-11-14T13:46:49Z",
+        "conclusion": "success",
+        "databaseId": 132466735474,
+        "name": "Native tests (ubuntu-24.04)",
+        "startedAt": "2026-11-14T13:46:07Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:09Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:11Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:09Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:23Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:11Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:43Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:23Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:45Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:46:43Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:46Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:46:45Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:46Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:46:46Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:46Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:46:46Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735474"
+      },
+      {
+        "completedAt": "2026-11-14T13:46:29Z",
+        "conclusion": "success",
+        "databaseId": 132466735487,
+        "name": "Native tests (macos-15)",
+        "startedAt": "2026-11-14T13:46:06Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:07Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:06Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:09Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:07Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:20Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:09Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:24Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:20Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:25Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:46:24Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:25Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:46:25Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:25Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:46:25Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:26Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:46:25Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735487"
+      },
+      {
+        "completedAt": "2026-11-14T13:47:07Z",
+        "conclusion": "success",
+        "databaseId": 132466735555,
+        "name": "Native tests (macos-15-intel)",
+        "startedAt": "2026-11-14T13:46:07Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:46:09Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:46:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:11Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:46:09Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:47Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:11Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:00Z",
+            "conclusion": "success",
+            "name": "Native unit and platform tests",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:47Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:01Z",
+            "conclusion": "success",
+            "name": "Static analysis",
+            "number": 5,
+            "startedAt": "2026-11-14T13:47:00Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:02Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 9,
+            "startedAt": "2026-11-14T13:47:01Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:03Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 10,
+            "startedAt": "2026-11-14T13:47:02Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:04Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 11,
+            "startedAt": "2026-11-14T13:47:03Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019/job/132466735555"
+      }
+    ],
+    "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601383019"
+  },
+  "windows_ssh": {
+    "conclusion": "success",
+    "headSha": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+    "jobs": [
+      {
+        "completedAt": "2026-11-14T13:49:02Z",
+        "conclusion": "success",
+        "databaseId": 132466664567,
+        "name": "Native Windows arm64 and real loopback SSH",
+        "startedAt": "2026-11-14T13:45:50Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:45:53Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:45:51Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:00Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:45:53Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:08Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:46:00Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:48Z",
+            "conclusion": "success",
+            "name": "Build native executables and prove local plus SSH conformance",
+            "number": 4,
+            "startedAt": "2026-11-14T13:47:08Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:49Z",
+            "conclusion": "success",
+            "name": "Always remove temporary SSH, task, account, keys, and sessions",
+            "number": 5,
+            "startedAt": "2026-11-14T13:48:48Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:49Z",
+            "conclusion": "success",
+            "name": "Summarize observed native evidence",
+            "number": 6,
+            "startedAt": "2026-11-14T13:48:49Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:52Z",
+            "conclusion": "success",
+            "name": "Retain proof logs and real artifact manifest, never keys",
+            "number": 7,
+            "startedAt": "2026-11-14T13:48:49Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:52Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 13,
+            "startedAt": "2026-11-14T13:48:52Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:56Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 14,
+            "startedAt": "2026-11-14T13:48:52Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:48:56Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 15,
+            "startedAt": "2026-11-14T13:48:56Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601382987/job/132466664567"
+      },
+      {
+        "completedAt": "2026-11-14T13:47:46Z",
+        "conclusion": "success",
+        "databaseId": 132466664663,
+        "name": "Native Windows amd64 and real loopback SSH",
+        "startedAt": "2026-11-14T13:45:49Z",
+        "status": "completed",
+        "steps": [
+          {
+            "completedAt": "2026-11-14T13:45:52Z",
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "startedAt": "2026-11-14T13:45:50Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:45:57Z",
+            "conclusion": "success",
+            "name": "Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 2,
+            "startedAt": "2026-11-14T13:45:52Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:46:24Z",
+            "conclusion": "success",
+            "name": "Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 3,
+            "startedAt": "2026-11-14T13:45:57Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:38Z",
+            "conclusion": "success",
+            "name": "Build native executables and prove local plus SSH conformance",
+            "number": 4,
+            "startedAt": "2026-11-14T13:46:24Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:39Z",
+            "conclusion": "success",
+            "name": "Always remove temporary SSH, task, account, keys, and sessions",
+            "number": 5,
+            "startedAt": "2026-11-14T13:47:38Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:39Z",
+            "conclusion": "success",
+            "name": "Summarize observed native evidence",
+            "number": 6,
+            "startedAt": "2026-11-14T13:47:39Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:41Z",
+            "conclusion": "success",
+            "name": "Retain proof logs and real artifact manifest, never keys",
+            "number": 7,
+            "startedAt": "2026-11-14T13:47:39Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:41Z",
+            "conclusion": "success",
+            "name": "Post Run actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5",
+            "number": 13,
+            "startedAt": "2026-11-14T13:47:41Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:43Z",
+            "conclusion": "success",
+            "name": "Post Run actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+            "number": 14,
+            "startedAt": "2026-11-14T13:47:41Z",
+            "status": "completed"
+          },
+          {
+            "completedAt": "2026-11-14T13:47:43Z",
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 15,
+            "startedAt": "2026-11-14T13:47:43Z",
+            "status": "completed"
+          }
+        ],
+        "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601382987/job/132466664663"
+      }
+    ],
+    "url": "https://github.com/omniviewdev/systems-broker/actions/runs/43601382987"
+  }
+}

@@ -12,7 +12,7 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square" alt="Go 1.27.4 minimum build toolchain" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7C6DAA?style=flat-square" alt="MIT license" /></a>
   <a href="docs/protocol.md"><img src="https://img.shields.io/badge/protocol-v1-397DA8?style=flat-square" alt="Wire protocol version 1" /></a>
-  <a href="docs/implementation-plan.md"><img src="https://img.shields.io/badge/status-in%20development-D99535?style=flat-square" alt="In development" /></a>
+  <a href="docs/implementation-plan.md"><img src="https://img.shields.io/badge/status-private%20draft-D99535?style=flat-square" alt="Private draft" /></a>
 </p>
 
 <p align="center">
@@ -133,9 +133,11 @@ These are design boundaries, not a security certification. Read the [security mo
 
 ## Where it stands
 
-**Private repository, active development.** Native inspection runs on Linux, macOS, and Windows across amd64/arm64. Real Linux and Windows SSH lifecycle scenarios passed, including verified deployment, typed snapshots, live updates, and executable cleanup. Native systemd updates and privileged process/TCP tracing also have recorded runtime evidence.
+**Private [`v0.1.0` draft](https://github.com/omniviewdev/systems-broker/releases).** Native tests pass Linux, macOS, and Windows across amd64/arm64. Real Linux and Windows SSH scenarios cover verified deployment, typed snapshots, live updates, and executable cleanup. Native systemd updates and privileged process/TCP tracing have recorded runtime evidence.
 
-Final hardening and release gates remain tracked in the [acceptance ledger](docs/implementation-plan.md). See [platform support](docs/platform-support.md) and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support.
+The draft includes six CGO-disabled broker binaries, an integrity manifest, and complete license/source packaging. Repeated clean builds matched all ten asset hashes; uploaded sizes and hashes were verified. GitHub billing blocked the hosted packaging runner, so the draft uses those locally verified builds—not a claimed hosted release pass.
+
+See the [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
 
 ## Go deeper
 

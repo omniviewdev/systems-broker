@@ -28,7 +28,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Milestone 1 — Protocol core
 
-**State:** accepted transport core; final patched-toolchain release revalidation remains part of milestone 10.
+**State:** accepted transport core, revalidated with the final Go 1.27.4 integration/race/fuzz gates recorded under milestone 10.
 
 **Implementation scope:** generated Protobuf, framing, version negotiation, stream IDs/state machines, multiplexing, unary and streaming exchange, byte credit, bounded queues, cancellation/deadlines, structured errors, heartbeats, graceful shutdown, and arbitrary byte-stream/stdio transport.
 
@@ -60,7 +60,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **Implementation scope:** structured `/proc` parsing and enumeration; host/boot/namespace/PID/start-token identity; parent references; CPU, memory, threads and I/O; optional sensitive enrichment; polling watch/deltas; reconciliation; explicit permission/visibility reporting; independently authorized typed process control.
 
-**Evidence:** real non-root SSH process create/exit/delete, reconnect, and snapshot/watch paths passed with the race detector. Native parser, identity, permission, PID-filter, lazy-enrichment, pidfd control, and immutable metric-storage fixtures passed. Real 100/1000-process runs observed every fixture child with stable native identity; see `docs/evidence/live-linux-1000-presence-final.ndjson`.
+**Evidence:** real non-root SSH process create/exit/delete, reconnect, and snapshot/watch paths passed with the race detector. Native parser, identity, permission, PID-filter, lazy-enrichment, pidfd control, and immutable metric-storage fixtures passed. Real 100/1000-process runs observed every fixture child with stable native identity; see `docs/evidence/live-linux-1000-publication-fixed.ndjson`.
 
 **Acceptance:** reference CLI displays real visible processes and correct visible parent relationships; PID reuse produces a new identity; observed changes reach clients; permission gaps remain explicit; scan performance is measured rather than asserted.
 
@@ -130,7 +130,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **Implementation scope:** common contracts backed by native process/sysctl/Mach, host/filesystem, available network, identity, and service interfaces; explicit permission and unsupported-feature reporting; optional entitled tracing separated from transient unprivileged execution.
 
-**Evidence:** real process/interface/socket/route/neighbor conformance passed with CGO disabled on Apple M5 Max. Native Mach host fixtures/integration and actual OpenDirectory local identities passed. Go 1.27.4 native conformance and vet also passed both Darwin architectures in CI run 43583306520. Separate status/byte-count conventions fixed stale errno; first-NUL decoding fixed leaked native name padding, both with native regressions. Actual CLI inspection exercised processes, host metrics, interfaces, and current credentials.
+**Evidence:** real process/interface/socket/route/neighbor conformance passed with CGO disabled on Apple M5 Max. Native Mach host fixtures/integration and actual OpenDirectory local identities passed. Final Go 1.27.4 native conformance and vet passed both Darwin architectures in CI run 43601383019. Separate status/byte-count conventions fixed stale errno; first-NUL decoding fixed leaked native name padding, both with native regressions. The stripped Darwin arm64 release binary also served a real SDK host-metrics request; see `docs/evidence/release-d95-native-sdk.json`.
 
 **Acceptance:** process and host monitoring work; advertised networking works; restrictions are accurate; native conformance passes; no claim that an ordinary SSH-uploaded executable has Endpoint Security entitlements.
 
@@ -148,27 +148,27 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **Acceptance:** native monitoring and permitted network inspection work; identities use Windows semantics; SSH launch works; platform conformance passes; unsupported tracing/elevation remains explicit.
 
-**Limits / resolved defects:** native event-backed byte streams fix inherited overlapped stdin/stdout/stderr, child stdin flush preserves interactive protocol frames, and UTF-8 without a preamble preserves binary boundaries. The disposable fixture uses verified isolated OpenSSH 10.4 on both architectures because the built-in 9.5.6.4 server leaked loaded profiles; authenticated monitors must reap children before job termination. Module-qualified stock cmdlet resolution fixes the separately observed cold ARM launch delay; its diagnostic run passed unchanged deadlines and parallelism, with final uninstrumented acceptance tracked below. No ETW, elevation, or arbitrary command capability is implied.
+**Limits / resolved defects:** native event-backed byte streams fix inherited overlapped stdin/stdout/stderr, child stdin flush preserves interactive protocol frames, and UTF-8 without a preamble preserves binary boundaries. The disposable fixture uses verified isolated OpenSSH 10.4 on both architectures because the built-in 9.5.6.4 server leaked loaded profiles; authenticated monitors must reap children before job termination. Module-qualified stock cmdlet resolution fixes the separately observed cold ARM launch delay; final uninstrumented native tests and real SSH conformance passed in runs 43601383019 and 43601382987. No ETW, elevation, or arbitrary command capability is implied.
 
 **Dependencies / risks / decisions:** depends on proven Linux core contracts and 4 for SSH launch. Never parse PowerShell, WMI command output, `tasklist`, or `netstat`; do not substitute Unix ownership/cleanup assumptions.
 
 ## Milestone 10 — Hardening and release
 
-**State:** pending acceptance; artifacts are not a production-readiness claim.
+**State:** accepted `v0.1.0` private draft from source `3237750fd6ab31f6b4b3cc84329a8d4f4e438721`. This is scoped acceptance, not a production-readiness certification.
 
-**Implemented and exercised tooling:** pinned Protobuf generation/format/lint; six-architecture native tests and vet; Linux integration/race/fuzz; three-OS golden lint; vulnerability checks; six-target CGO-disabled build, manifest/checksums, and retained license/source packaging. Controlled live workloads, real SSH delay/upload measurements, and real-kernel tracing overhead are recorded. Final source/release acceptance still depends on the defects below.
+**Final source evidence:** all five workflows passed on the accepted source: [six native targets, Linux integration/race/fuzz, and reproducible generation](https://github.com/omniviewdev/systems-broker/actions/runs/43601383019), [real Windows SSH on both architectures](https://github.com/omniviewdev/systems-broker/actions/runs/43601382987), [three-OS golden lint](https://github.com/omniviewdev/systems-broker/actions/runs/43601383000), [Protobuf format/lint](https://github.com/omniviewdev/systems-broker/actions/runs/43601383017), and [native systemd](https://github.com/omniviewdev/systems-broker/actions/runs/43601383070). See `docs/evidence/final-d95-gates.json`. Independent security/compatibility reviews, failure-injection regressions, bounded ownership/publication checks, three-OS vulnerability checks, controlled live workloads, real SSH delay/upload measurements, and real-kernel tracing overhead are recorded in the linked evidence.
 
-**Tests to record:** final formatting/vet/unit/integration/race/fuzz results; independent security and compatibility review; failure injection; leak/budget checks; all advertised native platform/architecture checks; generation drift; release checksum/manifest/parser/signature tests; real performance report with environment and unchanged workloads.
+**Release evidence:** two clean-source Go 1.27.4 builds produced matching SHA-256 values for all ten assets. Six binaries report correct OS/architecture, source revision, `CGO_ENABLED=0`, and `vcs.modified=false`; both checksum sets and the complete 13-module/3,185-file license/source inventory passed verification. The exact release binaries served real SDK host-metrics requests on Darwin arm64 and isolated non-root Linux arm64. Windows runtime proof uses native binaries from the same accepted source, not a claim that their bytes match the cross-built release artifacts. See [release proof](evidence/release-d95-reproducibility.txt), [native SDK smoke](evidence/release-d95-native-sdk.json), and [remote asset verification](evidence/release-d95-published.json).
 
 **Acceptance:** reviewed release scope matches implemented and runtime-tested capabilities; critical defects fixed; reproducible tooling and versioned artifacts verified; security/limits/unsupported configurations documented; CLI/SDK examples run; final report cites actual evidence. Optional unaccepted capabilities must remain unavailable and explicitly excluded.
 
-**Remaining work / defects:** complete uninstrumented cross-platform checks after removing cold ARM diagnostics, verify clean-source six-target release reproducibility and checksums, and publish final acceptance evidence and draft artifacts. Real Windows SSH on both architectures, active publication race/lint checks, bounded-cursor isolation, and the unchanged 1,000-process/2,049-socket workload now pass. The cold ARM command-resolution diagnostic also passed without a warm-up, environment reset, or deadline increase; see `docs/evidence/windows-arm-cold-resolution-ca7.txt`. Manifest signing remains an explicit optional caller trust policy, not an invented default signing identity. No binary artifacts belong in source control.
+**Operational limit:** GitHub rejected the draft-packaging job before its first step because of account billing/spending limits; no billing settings were changed. The accepted local artifacts were uploaded to the private draft instead, and every uploaded asset's size and GitHub-computed SHA-256 matched its local counterpart. This is not a successful hosted packaging run; see [exact rejection and workaround](evidence/release-workflow-billing-block.json). No required implementation defect remains in the accepted core scope. Manifest signing is an explicit optional caller trust policy, not an invented default signing identity; binary artifacts stay outside source control.
 
-**Dependencies / risks / decisions:** depends on all advertised features' acceptance. Six builds are required where pure-Go implementations permit; any unsupported build fails visibly. Review final dependencies, sums, licenses, and vulnerabilities. Draft publication is intentional until acceptance and optional manifest-signature policy are settled.
+**Release policy:** tag `v0.1.0` retains the accepted source; this ledger records later evidence without changing those artifact inputs. The release remains a private draft pending owner promotion and deployment-specific trust review. Cross-compilation does not establish runtime support, the recorded kernels/OS versions do not cover every host, and researched filesystem/command/package workflows remain explicitly separate scope below.
 
 ## Researched investigation and remediation follow-ups
 
-The user requested filesystem browsing and streamed updates, optional file edits, agent commands, and package management. Sol research is complete; implementation is deliberately deferred until current core hardening is accepted. The [investigation roadmap](investigation-roadmap.md) records the cohesive model, security boundaries, ordering, and acceptance gates. This is an explicit scope decision, not an implemented capability.
+The user requested filesystem browsing and streamed updates, optional file edits, agent commands, and package management. Sol research is complete; implementation is deliberately outside the accepted `v0.1.0` core release. The [investigation roadmap](investigation-roadmap.md) records the cohesive model, security boundaries, ordering, and acceptance gates. This is an explicit scope decision, not an implemented capability.
 
 | Follow-up | First accepted slice | Required gate before expansion |
 | --- | --- | --- |

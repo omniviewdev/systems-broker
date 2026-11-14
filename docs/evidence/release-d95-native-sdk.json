@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "source_commit": "3237750fd6ab31f6b4b3cc84329a8d4f4e438721",
+  "method": "brokerctl host metrics --local --broker <release-binary> --json; actual Go SDK and native release binary, not an in-process fake",
+  "platforms": {
+    "darwin_arm64": {
+      "os": "darwin",
+      "arch": "arm64",
+      "kernel": "27.0.0",
+      "logical_cpus": 18,
+      "memory_total_bytes": "137438953472",
+      "cpu_records": 19,
+      "source": "darwin:sysctl,Mach,gethostuuid,getfsstat(MNT_NOWAIT),IOKit,clock_gettime",
+      "partial": true,
+      "limitations": [
+        "macOS CPU iowait/irq/softirq/steal fields unavailable; native Mach tick counters may wrap",
+        "CPU topology is logical index only; physical package/core topology is not represented"
+      ]
+    },
+    "linux_arm64": {
+      "os": "linux",
+      "arch": "arm64",
+      "kernel": "7.0.14-linuxkit",
+      "logical_cpus": 18,
+      "memory_total_bytes": "33596157952",
+      "cpu_records": 19,
+      "source": "linux:procfs,sysfs,uname,clock_gettime,statfs",
+      "partial": true,
+      "limitations": [
+        "stable native machine ID unavailable",
+        "CPU topology is logical index only; physical package/core topology is not represented"
+      ],
+      "sandbox": {
+        "uid": 65534,
+        "network": "none",
+        "root_filesystem": "read-only",
+        "capabilities": "all dropped",
+        "no_new_privileges": true,
+        "memory_limit_bytes": 134217728,
+        "pids_limit": 64
+      }
+    }
+  }
+}

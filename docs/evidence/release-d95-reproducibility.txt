@@ -1,0 +1,16 @@
+Source: 3237750fd6ab31f6b4b3cc84329a8d4f4e438721
+Build time: 2026-11-14T13:48:00Z
+go version go1.27.4 darwin/arm64
+Packaged retained licenses and BPF sources in .test/release-final-a/.release.YG1UxNMI/systems-broker_v0.1.0_licenses.tar.gz
+Built six broker artifacts in .test/release-final-a. Runtime support still requires native acceptance tests.
+Packaged retained licenses and BPF sources in .test/release-final-b/.release.yrUDr5B4/systems-broker_v0.1.0_licenses.tar.gz
+Built six broker artifacts in .test/release-final-b. Runtime support still requires native acceptance tests.
+{"artifact": "systems-broker_v0.1.0_linux_amd64", "size": 7254176, "sha256": "99ab12d3c03a47e2f691561229c22a142571585b02358a2f06b717b322c79636", "vcs_modified": false}
+{"artifact": "systems-broker_v0.1.0_linux_arm64", "size": 6815904, "sha256": "69c55bae8194793f4d99d5a48bbbb1897601391a26c20eab9779a80efc74b7cc", "vcs_modified": false}
+{"artifact": "systems-broker_v0.1.0_darwin_amd64", "size": 5062720, "sha256": "f4763a679756dde44cfa006548f641473f7c163c34bf9268a076fb1d38f37734", "vcs_modified": false}
+{"artifact": "systems-broker_v0.1.0_darwin_arm64", "size": 4850642, "sha256": "4216692f98673dac7141ae0e39f1dc3fde8d5e2f52167dfddb45ca35277e1072", "vcs_modified": false}
+{"artifact": "systems-broker_v0.1.0_windows_amd64.exe", "size": 5059072, "sha256": "796e395472cca2320551a85ff84786d13ec0adc06e99fecdf3a88ef6e40036b4", "vcs_modified": false}
+{"artifact": "systems-broker_v0.1.0_windows_arm64.exe", "size": 4708352, "sha256": "5409b473da1696bcd8fb8d8db6517ee27a4fa57948c0138950fc78013d2b3a15", "vcs_modified": false}
+{"license_members": 3185, "pinned_modules": 13, "archive_sha256": "59d7888b74b77a4a99bbf5cf74dcb9ed6f56ad5d6b23d6892620d23f08127d27"}
+PASS: 10/10 assets bit-identical; six manifests, binary provenance, both checksum sets, and complete pinned license/source inventory verified.
+Native Darwin release binary completed brokerctl host metrics through the actual SDK.

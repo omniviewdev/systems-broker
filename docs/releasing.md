@@ -34,7 +34,22 @@ The archive contains:
 - `inventory.json`, with release version, actual Go version, and selected module paths, versions, and Go module checksums. These are Go's module checksums, not archive file SHA-256 digests.
 - Original `ebpf/lifecycle.bpf.c`, `ebpf/minimal.h`, `ebpf/NOTICE`, `scripts/generate-bpf.sh`, these instructions, and packaging scripts.
 
-The archive uses sorted paths, fixed file modes, zero ownership, epoch tar timestamps, and a gzip header without host/time metadata. Identical version, source/cache bytes, installed Go legal files, and Go toolchain produce deterministic packaging inputs. This is a packaging design, not an observed bit-for-bit comparison result or a promise that broker binaries and generated BPF objects are reproducible across toolchains or hosts.
+The archive uses sorted paths, fixed file modes, zero ownership, epoch tar timestamps, and a gzip header without host/time metadata.
+
+Two clean-source builds of `3237750fd6ab31f6b4b3cc84329a8d4f4e438721`, with Go 1.27.4 on Darwin arm64 and fixed `BUILD_TIME=2026-11-14T13:48:00Z`, produced matching SHA-256 values for all ten release assets: six binaries, manifest, checksum set, license/source archive, and its checksum. Every binary reported `CGO_ENABLED=0`, the expected OS/architecture and source revision, and `vcs.modified=false`. Both checksum sets and the archive's 13 pinned modules/3,185 files were verified. See [raw reproducibility proof](evidence/release-d95-reproducibility.txt).
+
+Native release binaries also completed real SDK host-metrics requests on Darwin arm64 and isolated, non-root Linux arm64; [smoke evidence](evidence/release-d95-native-sdk.json) records conditions without host identities. These results do not promise reproducibility across other toolchains, hosts, mutable BPF build images, or inputs.
+
+To compare a reviewed source revision locally, keep metadata fixed across both invocations:
+
+```sh
+export BUILD_COMMIT="$(git rev-parse HEAD)"
+export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+OUT_DIR=dist-a bash scripts/release.sh v0.1.0
+OUT_DIR=dist-b bash scripts/release.sh v0.1.0
+cmp dist-a/SHA256SUMS dist-b/SHA256SUMS
+cmp dist-a/systems-broker_v0.1.0_licenses.tar.gz dist-b/systems-broker_v0.1.0_licenses.tar.gz
+```
 
 For license-only packaging, with the same populated cache:
 
@@ -68,3 +83,5 @@ Docker and access to the generation image/package repositories are needed by the
 ## Draft publication
 
 The release workflow pins Go 1.27.4, builds and verifies both checksum sets, uploads the complete named assets, and creates a draft GitHub release only after packaging succeeds. Before promotion, review native platform acceptance, benchmark evidence, limitations, dependency/license/vulnerability review, authenticity policy, and owner approval. Never publish credentials, host inventories, or private signing material.
+
+For `v0.1.0`, GitHub rejected the hosted packaging job before any step ran because of the account's billing/spending limit. The six binaries and four metadata/compliance assets from the locally reproduced, accepted source were uploaded to a [private draft](https://github.com/omniviewdev/systems-broker/releases/tag/untagged-f7684d488b84a06627a2) instead. All ten uploaded byte sizes and GitHub-computed SHA-256 values match the local assets. See [remote verification](evidence/release-d95-published.json) and [exact hosted-runner rejection](evidence/release-workflow-billing-block.json). No billing settings were changed, no public promotion occurred, and this workaround does not establish successful hosted execution of the packaging workflow.
