@@ -218,6 +218,8 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign("Owner", o.OwnerID)
 	assign("Token", token)
 	assign("FilesystemPolicy", o.FilesystemPolicy)
+	assign("ServicePolicy", o.ServicePolicy)
+	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
 	assign("CacheRequested", o.Cache.Directory)
 	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	b.WriteString("$StaleLimit=" + strconv.Itoa(o.StaleLimit) + "\n")
@@ -351,12 +353,22 @@ function Valid-Artifact([string]$Path){
         return $Actual -eq $Digest
     }catch{return $false}
 }
-function Start-Broker([string]$Path){
+function New-BrokerStartInfo([string]$Path){
     $Info=New-Object Diagnostics.ProcessStartInfo
     $Info.FileName=$Path;$Info.Arguments='--stdio';$Info.WorkingDirectory=$Session
     if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
+    if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
+    if($ProcessControl){$Info.Arguments+=' --allow-process-control'}
+    # ProcessStartInfo quotes FileName; also count the separator and terminating NUL.
+    if(($Path.Length+$Info.Arguments.Length+4) -gt 32767){
+        Status 'ARGUMENT_LIMIT'
+        throw [ArgumentException]::new('Broker command line exceeds Windows 32767 UTF-16 code-unit limit','BrokerCommandLine')
+    }
     $Info.UseShellExecute=$false;$Info.CreateNoWindow=$true
     $Info.RedirectStandardInput=$true;$Info.RedirectStandardOutput=$true;$Info.RedirectStandardError=$true
+    return $Info
+}
+function Start-Broker([Diagnostics.ProcessStartInfo]$Info){
     $P=New-Object Diagnostics.Process
     $P.StartInfo=$Info
     if(-not $P.Start()){$P.Dispose();throw 'Broker process did not start'}
@@ -374,6 +386,7 @@ try {
     if(-not $Session){throw 'No private writable deployment directory'}
     Write-Marker 'staging' 0
     $ArtifactPath=Join-Path $Session 'broker.exe'
+    $BrokerStartInfo=New-BrokerStartInfo $ArtifactPath
     $CacheHit=$false
     if($CacheEnabled){
         $CacheDir=$CacheRequested
@@ -431,7 +444,7 @@ try {
         }catch{[Console]::Error.WriteLine('systems-broker bootstrap: concurrent cache store skipped')}
     }
     Write-Marker 'launching' 0
-    try{$Child=Start-Broker $ArtifactPath}catch{
+    try{$Child=Start-Broker $BrokerStartInfo}catch{
         $Started=$false
         foreach($Base in $Bases){
             $Candidate=Join-Path $Base ".systems-broker-$Owner-$Token"
@@ -443,13 +456,15 @@ try {
                 [IO.File]::Copy($ArtifactPath,$Next,$false)
                 $Session=$Candidate;Write-Marker 'launching' 0
                 if(-not (Valid-Artifact $Next)){throw 'Fallback artifact integrity mismatch'}
-                $Child=Start-Broker $Next;$ArtifactPath=$Next
+                $NextStartInfo=New-BrokerStartInfo $Next
+                $Child=Start-Broker $NextStartInfo;$ArtifactPath=$Next
                 $Started=$true
                 try{Remove-Item -LiteralPath $Previous -Recurse -Force}catch{[Console]::Error.WriteLine('systems-broker bootstrap: failed deployment directory remains for reconciliation')}
                 break
             }catch{
                 $Session=$Previous
                 if(Private-Directory $Candidate){Remove-Item -LiteralPath $Candidate -Recurse -Force}
+                if($_.Exception -is [ArgumentException] -and $_.Exception.ParamName -eq 'BrokerCommandLine'){throw}
             }
         }
         if(-not $Started){throw 'Broker launch failed in every deployment directory'}

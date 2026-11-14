@@ -20,6 +20,7 @@ const (
 	processesProbeID    = "processes"
 	processControlID    = "process.control"
 	filesystemProbeID   = "filesystem"
+	serviceControlID    = "service.control"
 	pollingSource       = "polling"
 	eventSourceMode     = "event"
 )
@@ -129,18 +130,11 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_FILESYSTEM {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_SERVICE_CONTROL {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
-		if q.GetProbe() != filesystemProbeID || q.GetFilesystem() == nil ||
-			q.GetId() != "" || q.GetLimit() != 0 || q.GetCursor() != "" ||
-			q.GetIntervalMs() != 0 || len(q.GetFields()) != 0 ||
-			q.GetFilter() != nil || q.GetAction() != nil || resumeRequest(q) {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem request contains incompatible selectors")
-		}
-	} else if q.GetFilesystem() != nil {
-		return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem payload requires filesystem operation")
+	if err := validateRequestDomain(q); err != nil {
+		return err
 	}
 	for _, field := range q.GetFields() {
 		if !validText(field, maxEnrichmentBytes) {
@@ -159,6 +153,36 @@ func validate(q *v1.Request) error {
 	}
 
 	return nil
+}
+
+func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
+		if q.GetProbe() != filesystemProbeID || q.GetFilesystem() == nil ||
+			q.GetServiceControl() != nil || hasTelemetrySelectors(q) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem request contains incompatible selectors")
+		}
+		return nil
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
+		if q.GetProbe() != serviceControlID || q.GetServiceControl() == nil ||
+			q.GetFilesystem() != nil || hasTelemetrySelectors(q) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "service control request contains incompatible selectors")
+		}
+		return nil
+	}
+	if q.GetFilesystem() != nil || q.GetProbe() == filesystemProbeID {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "filesystem payload requires filesystem operation")
+	}
+	if q.GetServiceControl() != nil || q.GetProbe() == serviceControlID {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "service control payload requires service control operation")
+	}
+	return nil
+}
+
+func hasTelemetrySelectors(q *v1.Request) bool {
+	return q.GetId() != "" || q.GetLimit() != 0 || q.GetCursor() != "" ||
+		q.GetIntervalMs() != 0 || len(q.GetFields()) != 0 ||
+		q.GetFilter() != nil || q.GetAction() != nil || resumeRequest(q)
 }
 
 func validRequestText(q *v1.Request) bool {

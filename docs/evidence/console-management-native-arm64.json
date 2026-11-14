@@ -1,0 +1,57 @@
+{
+  "scope": "Typed native service control and offline dpkg inventory added after the read-only filesystem slice",
+  "source": "Reviewed local working tree before the management milestone commit; not the protected v0.1.0 artifacts",
+  "toolchain": "go1.27.4",
+  "native_target": {
+    "platform": "linux/arm64",
+    "runtime": "Isolated Ubuntu arm64 VM using QEMU HVF, 2 vCPUs and 2048 MiB RAM",
+    "transport": "Non-root SSH with a pre-pinned host key; no password, sudo, PTY, or elevation",
+    "host_exposure": "One SSH forward bound to loopback; no host filesystem shares"
+  },
+  "observed_sdk_result": {
+    "packages": 663,
+    "package_pages": 3,
+    "dpkg_version": "1.22.6ubuntu6.6",
+    "package_complete": true,
+    "systemd_restart": "SERVICE_CONTROL_OUTCOME_SUCCEEDED",
+    "submission": "SERVICE_CONTROL_SUBMISSION_SUBMITTED",
+    "native_result": "done",
+    "native_permission_denial": "SERVICE_CONTROL_OUTCOME_FAILED",
+    "denied_submission": "SERVICE_CONTROL_SUBMISSION_NOT_SUBMITTED",
+    "broker_policy_denial": "POLICY_DENIED",
+    "filesystem_roots": 1,
+    "cleanup": "success",
+    "elapsed_ms": 353
+  },
+  "scenario": [
+    "Build the real CGO-disabled Linux arm64 broker from reviewed source",
+    "Compute its actual SHA-256 and size; validate a development manifest through bootstrap.ParseManifest",
+    "Deploy through client.Remote with strict SSH trust and independent filesystem/service grants",
+    "Read all three packages LIST pages and verify actual installed dpkg version and arm64 architecture",
+    "Inspect and restart only an operator-owned harmless demo unit; require correlated submitted/done success",
+    "Grant another harmless unit in broker policy but deny it through native polkit; require not-submitted failure",
+    "Attempt an ungranted SSH unit action; require broker POLICY_DENIED before native mutation",
+    "Discover exactly the explicitly granted filesystem root and close the owned remote session successfully"
+  ],
+  "automated_checks": {
+    "darwin_arm64": "Focused affected backend race suites passed; whole-module golden lint reported zero issues",
+    "linux_arm64": "Affected service, package, transport, runtime, SDK and broker race suites passed natively in Docker; whole-module golden lint reported zero issues",
+    "windows_arm64_analysis": "Cross-platform whole-module golden lint reported zero issues; no new native runtime claim",
+    "protobuf": "Pinned generator, Buf formatting and lint passed for the additive package and service-control contracts"
+  },
+  "regressions": [
+    "Reserve unary mutation response capacity atomically before admitting a side-effect handler",
+    "Release or transfer reservations across emission, cancellation, abort and shutdown",
+    "Reject contradictory service success without submitted, canonical job and native done evidence",
+    "Classify native socket permission errors without exposing native error bodies",
+    "Bound aggregate Windows launch arguments in UTF-16 including executable, quoting and both policies",
+    "Preserve dpkg native states, multiarch identities, revision races and bounded optional descriptions"
+  ],
+  "limits": [
+    "The 353 ms observation is one isolated fixture run, not a throughput or distribution-wide benchmark",
+    "The development manifest is unsigned; its checksum proves transfer integrity, not publisher authenticity",
+    "Native control is Linux systemd system-scope only; default package inventory is Linux dpkg only",
+    "Native bus/manager replacement and cancellation uncertainty have deterministic regressions, not a newly claimed live fault-injection campaign",
+    "No new Windows native acceptance, filesystem write, arbitrary command, package transaction or elevation is implied"
+  ]
+}

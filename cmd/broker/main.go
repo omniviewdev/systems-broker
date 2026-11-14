@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/platform/identity"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxprocess"
+	"github.com/omniviewdev/systems-broker/internal/platform/packages"
 	"github.com/omniviewdev/systems-broker/internal/platform/portable"
 	"github.com/omniviewdev/systems-broker/internal/platform/services"
 	"github.com/omniviewdev/systems-broker/internal/platform/tracing"
@@ -24,6 +25,7 @@ import (
 	brokerruntime "github.com/omniviewdev/systems-broker/internal/runtime"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 const (
@@ -36,6 +38,7 @@ type brokerOptions struct {
 	tracingEnabled      bool
 	lifetime            time.Duration
 	filesystemRoots     []filesystem.RootGrant
+	serviceGrants       []servicecontrol.Grant
 }
 
 type stdio struct{}
@@ -92,6 +95,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		"",
 		"Explicit bounded encoded read-only filesystem root policy (disabled by default)",
 	)
+	servicePolicy := flags.String(
+		"service-control-policy",
+		"",
+		"Explicit bounded encoded native service control policy (disabled by default)",
+	)
 	if err := flags.Parse(args); err != nil {
 		return brokerOptions{}, fmt.Errorf("parse broker flags: %w", err)
 	}
@@ -109,6 +117,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		return brokerOptions{}, fmt.Errorf("parse filesystem root policy: %w", err)
 	}
 	options.filesystemRoots = roots
+	grants, err := servicecontrol.DecodePolicy(*servicePolicy)
+	if err != nil {
+		return brokerOptions{}, fmt.Errorf("parse service control policy: %w", err)
+	}
+	options.serviceGrants = grants
 	return options, nil
 }
 
@@ -116,6 +129,7 @@ func serve(ctx context.Context, options brokerOptions) error {
 	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl: options.allowProcessControl,
 		FilesystemRoots:     options.filesystemRoots,
+		ServiceGrants:       options.serviceGrants,
 	}, nativeProbes(options.tracingEnabled)...)
 	if err != nil {
 		return fmt.Errorf("initialize native runtime: %w", err)
@@ -146,6 +160,6 @@ func nativeProbes(tracingEnabled bool) []extension.Probe {
 	}
 	probes = append(probes, host.New()...)
 	probes = append(probes, identity.New()...)
-	probes = append(probes, services.New())
+	probes = append(probes, services.New(), packages.New(packages.Options{}))
 	return append(probes, tracing.New(tracingEnabled)...)
 }

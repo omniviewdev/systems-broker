@@ -19,3 +19,9 @@ The filesystem domain is newer than `v0.1.0`. Source `30ede01` has native Linux 
 Windows filesystem code and native/live test executables cross-build for arm64; tagged golden lint passes. Native Windows execution remains unavailable, and the operator explicitly accepted **experimental, unverified Windows filesystem support** for this slice. Capability reasons disclose that status. No new filesystem acceptance is inferred for Windows or untested architectures from the older telemetry matrix.
 
 Filesystem watches and edits remain unimplemented. Darwin regular-file checks preserve ordinary APFS compatibility but do not promise atomic regular-only opens under hostile device substitution. Native filesystem providers may block despite request cancellation; worker/descriptor ownership stays charged until actual completion.
+
+## Native management follow-up
+
+New package inventory and service control have a separate [Linux arm64 non-root SSH acceptance record](evidence/console-management-native-arm64.json). Default inventory uses the actual offline dpkg status database; other default package providers remain unsupported. Native service actions use Linux systemd's system D-Bus manager and require independent exact launch grants plus native permission.
+
+The exercised fixture read 663 native package records over three pages, correlated an approved demo-unit restart to native `done`, distinguished native permission rejection from broker policy denial, and cleaned the remote session. Darwin and Windows do not gain native systemd control. Whole-module Windows arm64 static analysis passed; that is not new native runtime acceptance. Existing filesystem experimental limits remain unchanged.

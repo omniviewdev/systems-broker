@@ -16,7 +16,7 @@ The byte-stream peer, requests, filters, native responses, resource names, filen
 
 - Do not open a network listener, install a daemon, elevate privileges, or allocate a PTY by default.
 - Do not expose arbitrary commands, arbitrary filesystem reads, dynamic library loading, or a generic privileged execution API.
-- Keep typed process-control actions independently policy-gated and disabled by default. A client flag cannot raise OS privileges or override broker policy.
+- Keep typed process-control and exact systemd unit/action grants independent, explicit, and disabled by default. A client flag cannot raise OS privileges or override broker policy. Native job submission is not completion; cancellation and transport loss never authorize automatic retries.
 - Do not collect environment variables, credentials, authentication material, or sensitive logs by default.
 - Treat arguments, executable paths, account home directories, endpoints, process associations, and service details as sensitive host information. Request expensive or sensitive enrichment explicitly and avoid copying it into diagnostics.
 - Keep event history transient and bounded. Persistence by a client is a separate consent and retention decision. Do not log raw frame bodies, private keys, signed manifest secrets, or potentially secret process arguments during failures.

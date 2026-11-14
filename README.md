@@ -32,8 +32,9 @@ Building a systems explorer, troubleshooting tool, or remote inventory view shou
 
 Systems Broker separates those jobs:
 
-- **Inspect the host.** Query processes, sockets, host metrics, local identity, and services where the host exposes them.
+- **Inspect the host.** Query processes, sockets, host metrics, local identity, services, and offline package facts where native providers exist.
 - **Browse explicitly granted roots.** Request native directory pages, link metadata, and separately authorized file ranges.
+- **Control an exact systemd unit.** Separately grant named actions; native OS permission and fresh manager identity still apply.
 - **Follow changes.** Start with a snapshot, then keep your application state current with observed deltas.
 - **Embed the API.** Use the Go SDK in your application; `brokerctl` uses that same SDK.
 
@@ -141,7 +142,7 @@ Use artifacts and a manifest from a source you trust. A checksum proves integrit
 The defaults keep a useful visit from becoming a permanent foothold:
 
 - **No default listener, daemon installation, PTY, or automatic elevation.**
-- **Read-only by default.** Typed process-control actions require explicit broker policy and OS permission.
+- **Read-only by default.** Typed process and systemd actions require independent explicit broker policy and OS permission.
 - **No arbitrary command API or environment collection.** Sensitive process enrichment, including arguments, is opt-in.
 - **Bounded work and memory.** Queues, subscriptions, and history have limits. Restricted visibility and data loss must be explicit.
 
@@ -156,6 +157,8 @@ The draft includes six CGO-disabled broker binaries, an integrity manifest, and 
 See the [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
 
 The new read-only filesystem slice has its own acceptance gates. The `v0.1.0` native results above do **not** establish filesystem support; see [filesystem delivery status](docs/filesystem.md#scope-and-acceptance).
+
+Offline Linux dpkg inventory and opt-in systemd control are newer than that protected draft. Their native non-root SSH evidence and limits live in [package inventory](docs/packages.md) and [service control](docs/service-control.md). The separate [Systems Console](https://github.com/omniviewdev/systems-console) project consumes this SDK for interactive terminal navigation.
 
 ## Go deeper
 

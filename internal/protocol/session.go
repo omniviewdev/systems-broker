@@ -46,6 +46,9 @@ type streamState struct {
 	inCount      int
 	requestBytes int
 
+	// A mutation holds one future output slot and its complete response budget.
+	responseReservation int
+
 	sendCredit     uint64
 	recvCredit     uint64
 	pendingWindow  uint64
@@ -155,6 +158,7 @@ func (c *session) removeLocked(s *streamState) {
 }
 
 func (c *session) discardOutboundLocked(s *streamState) {
+	c.releaseResponseReservationLocked(s)
 	for s.outCount > 0 {
 		o := &s.out[s.outHead]
 		if !c.closed {
@@ -198,6 +202,7 @@ func (c *session) shutdown(err error) {
 	}
 	c.cancel()
 	for _, s := range c.streams {
+		c.releaseResponseReservationLocked(s)
 		if s.err == nil && !s.peerEnded {
 			s.err = err
 		}

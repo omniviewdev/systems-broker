@@ -33,10 +33,22 @@ func (c *session) handleRequest(f frame) error {
 	if decodeErr != nil {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "malformed request protobuf"))
 	}
-	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM {
+	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_SERVICE_CONTROL {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "unknown operation"))
 	}
-	if len(c.streams) >= c.options.MaxStreams || c.pending+len(f.payload) > maxDataPending {
+	budget := c.responseBudget(len(f.payload))
+	reservation := 0
+	if request.GetOperation() == v1.Operation_EXECUTE ||
+		request.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
+		if budget <= 0 {
+			return c.rejectRequestLocked(
+				f.stream,
+				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for mutation response"),
+			)
+		}
+		reservation = budget
+	}
+	if len(c.streams) >= c.options.MaxStreams || c.pending+len(f.payload)+reservation > maxDataPending {
 		return c.rejectRequestLocked(
 			f.stream,
 			status(v1.Code_RESOURCE_EXHAUSTED, "server stream or pending-byte limit reached"),
@@ -56,15 +68,27 @@ func (c *session) handleRequest(f frame) error {
 		request.GetOperation() == v1.Operation_WATCH || request.GetOperation() == v1.Operation_HISTORY,
 	)
 	s.requestBytes = len(f.payload)
-	c.pending += s.requestBytes
+	s.responseReservation = reservation
+	if reservation != 0 {
+		s.reserved = 1
+	}
+	c.pending += s.requestBytes + reservation
 	c.requestPending += s.requestBytes
 	c.cond.Broadcast()
 	s.stopContext = context.AfterFunc(streamCtx, func() { c.abortServerStream(s, streamCtx.Err()) })
-	go c.runHandler(s, &request)
+	go c.runHandler(s, &request, budget)
 	return nil
 }
 
-func (c *session) runHandler(s *streamState, request *v1.Request) {
+func (c *session) responseBudget(requestBytes int) int {
+	budget := min(maxDataPending-requestBytes, int(c.maximum)-int(frameHeader))
+	if c.window < uint64(maxDataPending) {
+		budget = min(budget, int(c.window))
+	}
+	return budget
+}
+
+func (c *session) runHandler(s *streamState, request *v1.Request, budget int) {
 	var err error
 	defer func() {
 		if recover() != nil {
@@ -72,9 +96,8 @@ func (c *session) runHandler(s *streamState, request *v1.Request) {
 		}
 		c.finishHandler(s, err)
 	}()
-	budget := min(maxDataPending, int(c.maximum)-int(frameHeader))
-	if c.window < uint64(maxDataPending) {
-		budget = min(budget, int(c.window))
+	if err = s.ctx.Err(); err != nil {
+		return
 	}
 	ctx := extension.WithResponseBudget(s.ctx, budget)
 	err = c.handler(ctx, request, func(batch *v1.Batch) error { return c.emit(s, batch) })
@@ -85,6 +108,7 @@ func (c *session) finishHandler(s *streamState, err error) {
 	defer c.mu.Unlock()
 	contextErr := s.ctx.Err()
 	s.handlerDone = true
+	c.releaseResponseReservationLocked(s)
 	if c.closed {
 		return
 	}
@@ -180,6 +204,16 @@ func (c *session) reserveBatch(s *streamState, n int) error {
 		if !s.streaming && s.responseQueued {
 			return status(v1.Code_INTERNAL, "handler emitted multiple unary batches")
 		}
+		if s.responseReservation != 0 {
+			if n > s.responseReservation {
+				return status(v1.Code_RESOURCE_EXHAUSTED, "batch exceeds reserved mutation response capacity")
+			}
+			// The pre-admitted slot now belongs to this encoding. Keep its
+			// actual byte charge until queueing fails or the writer releases it.
+			c.pending -= s.responseReservation - n
+			s.responseReservation = 0
+			return nil
+		}
 		if n > maxDataPending-c.requestPending {
 			return status(v1.Code_RESOURCE_EXHAUSTED, "active requests leave insufficient response capacity")
 		}
@@ -191,6 +225,17 @@ func (c *session) reserveBatch(s *streamState, n int) error {
 	s.reserved++
 	c.pending += n
 	return nil
+}
+
+func (c *session) releaseResponseReservationLocked(s *streamState) {
+	if s.responseReservation == 0 {
+		return
+	}
+	if !c.closed {
+		c.pending -= s.responseReservation
+	}
+	s.responseReservation = 0
+	s.reserved--
 }
 
 func (c *session) queueBatch(s *streamState, p []byte, n int, err error) error {

@@ -4,11 +4,15 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"sync"
+	"unicode/utf16"
 
 	"google.golang.org/protobuf/proto"
 
@@ -16,6 +20,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 // Options controls wire resource limits and heartbeat policy.
@@ -64,11 +69,19 @@ func Remote(ctx context.Context, options *bootstrap.Options) (*Client, error) {
 // FilesystemRoots never defaults to the working directory or the user's home.
 type LocalOptions struct {
 	FilesystemRoots []filesystem.RootGrant
+	ServiceGrants   []servicecontrol.Grant
+	// AllowProcessControl enables independent PID-based process actions.
+	// ServiceGrants never imply process-control authority.
+	AllowProcessControl bool
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
 func Local(ctx context.Context, path string, options LocalOptions) (*Client, error) {
 	policy, err := filesystem.EncodePolicy(options.FilesystemRoots)
+	if err != nil {
+		return nil, err
+	}
+	servicePolicy, err := servicecontrol.EncodePolicy(options.ServiceGrants)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +92,12 @@ func Local(ctx context.Context, path string, options LocalOptions) (*Client, err
 	if policy != "" {
 		args = append(args, "--filesystem-policy", policy)
 	}
+	if servicePolicy != "" {
+		args = append(args, "--service-control-policy", servicePolicy)
+	}
+	if options.AllowProcessControl {
+		args = append(args, "--allow-process-control")
+	}
 	stream, err := startProcess(ctx, path, args...)
 	if err != nil {
 		return nil, err
@@ -88,6 +107,11 @@ func Local(ctx context.Context, path string, options LocalOptions) (*Client, err
 
 func startProcess(ctx context.Context, path string, args ...string) (*processStream, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
+	if runtime.GOOS == "windows" {
+		if err := prepareWindowsBrokerCommand(cmd); err != nil {
+			return nil, err
+		}
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -110,6 +134,66 @@ func startProcess(ctx context.Context, path string, args ...string) (*processStr
 	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(stream.done) }()
 	return stream, nil
+}
+
+const (
+	windowsCommandLineLimit   = 32767
+	windowsArgumentQuoteUnits = 2
+)
+
+func prepareWindowsBrokerCommand(cmd *exec.Cmd) error {
+	if cmd.Err != nil {
+		return cmd.Err
+	}
+	path, err := filepath.Abs(cmd.Path)
+	if err != nil {
+		return err
+	}
+	if err = validateWindowsBrokerCommandLine(path, cmd.Args[1:]); err != nil {
+		return err
+	}
+	// Count and launch the same resolved executable, including argv[0].
+	cmd.Path = path
+	cmd.Args[0] = path
+	return nil
+}
+
+func validateWindowsBrokerCommandLine(path string, args []string) error {
+	units := windowsArgumentUnits(path) + 1 // Include the terminating UTF-16 NUL.
+	for _, argument := range args {
+		units += 1 + windowsArgumentUnits(argument)
+	}
+	if units > windowsCommandLineLimit {
+		return fmt.Errorf("client: Windows broker command line exceeds 32767 UTF-16 code units: %w", os.ErrInvalid)
+	}
+	return nil
+}
+
+// windowsArgumentUnits counts syscall.EscapeArg output without constructing it.
+func windowsArgumentUnits(argument string) int {
+	if argument == "" {
+		return windowsArgumentQuoteUnits
+	}
+	units, slashes := 0, 0
+	quoted := false
+	for _, character := range argument {
+		switch character {
+		case '\\':
+			units++
+			slashes++
+			continue
+		case '"':
+			units += slashes + 1
+		case ' ', '\t':
+			quoted = true
+		}
+		units += utf16.RuneLen(character)
+		slashes = 0
+	}
+	if quoted {
+		units += windowsArgumentQuoteUnits + slashes
+	}
+	return units
 }
 
 type processStream struct {

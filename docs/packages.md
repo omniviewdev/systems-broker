@@ -1,0 +1,224 @@
+# Package inventory
+
+The `packages` probe reads native dpkg status entries for a package view in a console or TUI. It returns typed observations, including residual configuration and broken states, without running package-manager commands.
+
+This is a view of one installation database, not a whole-host software inventory, SBOM, repository search, vulnerability assessment, payload-integrity check, or package transaction API. This page describes the source contract and consumer behavior; the examples are not claims of observed runtime acceptance.
+
+## Provider and scope
+
+The default provider is Linux dpkg, reading `/var/lib/dpkg/status`. Its provider is `dpkg`, scope is `system`, and metadata source is `linux:dpkg-status`. A Linux host without that database returns `UNSUPPORTED`; the broker does not try another provider. Default collection on non-Linux platforms is also unsupported. There is no native RPM, APK, Homebrew, Windows, or other package-provider claim.
+
+The implementation also accepts an operator-configured offline dpkg status file through `internal/platform/packages.Options{DatabasePath: ...}`. This is a repository-internal embedding/test option, not an SDK option, request field, filesystem grant, or RPC that lets a client choose a path. A fixture must contain actual deb822 dpkg status data. An explicit file remains dpkg evidence even when inspected on another platform with a supported native regular-file backend; it does not inventory that platform's native packages.
+
+For an explicit file, the implementation resolves an absolute path and uses `database:` followed by the hexadecimal SHA-256 of that path as the scope. Its metadata source is `dpkg:configured-status-file`. This scope identifies a configured database location, not its contents or a transaction. Moving the fixture changes its scope. The path itself is not returned as the scope.
+
+Only the status file is read. Pending dpkg update fragments are not merged. Repositories, containers, other databases, unmanaged software, and installed file contents are outside coverage. Reading requires native permission; the probe never elevates privileges.
+
+## Typed records
+
+Each `Record.installed_package` contains an `InstalledPackage` from [`packages.proto`](../api/proto/broker/v1/packages.proto):
+
+| Field | Meaning |
+| --- | --- |
+| `provider` | Native inventory provider; currently `dpkg`. |
+| `scope` | Database scope, such as `system` or an operator-configured database scope. |
+| `native_id` | Native package key: package name plus `:` and architecture when architecture is present; otherwise the name. |
+| `name` | Native package name, without folding architecture into a display name. |
+| optional `version` | Native version text, preserving epoch and Debian revision when present. |
+| optional `architecture` | Native architecture label, such as `amd64`, `arm64`, or `all`. |
+| `state` | Third dpkg `Status` component: installation state. |
+| `desired_state` | First dpkg `Status` component: requested selection state. |
+| `error_state` | Second dpkg `Status` component: native error flag. |
+| optional `description` | Bounded, opt-in deb822 description enrichment. |
+| `provider_revision` | Opaque weak database-observation bytes, shared by records from that collection. |
+
+`Record.id` is `dpkg/<scope>/<native_id>`. For example, `dpkg/system/libexample:amd64` and `dpkg/system/libexample:arm64` are distinct records. Use the returned ID for `GET` and row identity, and keep host identity separate when combining hosts. Version and revision are not part of row identity, so an observed version change updates the same row. Do not reconstruct an ID from a display label.
+
+Optional presence matters. A missing version, architecture, or description is not an empty native value. In Go, inspect the optional pointer when presence matters; a generated `GetVersion()` alone collapses absence to an empty string. The schema name `InstalledPackage` does not mean every returned entry has installed payload.
+
+### Preserve native versions, architectures, and states
+
+Keep a version such as `2:1.4.0-3ubuntu2` intact. Do not strip the epoch, convert the value to a number, apply semantic-version ordering, or treat lexical ordering as dpkg ordering. No version comparator or upgrade-candidate advice is supplied. Keep architecture labels intact and do not collapse multiarch rows by package name.
+
+The parser requires exactly three native `Status` components:
+
+| Component | Returned field | Accepted native labels |
+| --- | --- | --- |
+| Selection | `desired_state` | `unknown`, `install`, `hold`, `deinstall`, `purge` |
+| Error | `error_state` | `ok`, `reinstreq` |
+| Installation | `state` | `not-installed`, `config-files`, `half-installed`, `unpacked`, `half-configured`, `triggers-awaited`, `triggers-pending`, `installed` |
+
+For example, `install ok installed` becomes `desired_state=install`, `error_state=ok`, and `state=installed`. `deinstall ok config-files` is a residual-configuration entry, not installed payload. `install reinstreq half-installed` preserves both the error flag and broken installation state. Do not flatten these examples into one boolean or silently discard non-`installed` rows. A TUI may offer an installed-only display filter, but must label that filter and retain the full observation model.
+
+Deb822 continuation lines are parsed as native fields, not terminal output. Description continuations retain line structure; a continuation consisting of a single dot represents a blank description line. Extra indentation and other dots remain literal.
+
+## Requests and selectors
+
+The probe descriptor advertises `LIST`, `GET`, and `WATCH`. `WATCH` polls snapshots; it is not a native package event feed. There is no package `EXECUTE` or `HISTORY` operation in this probe contract.
+
+| Request | Selectors and behavior |
+| --- | --- |
+| `LIST` | `probe="packages"`; optional `limit` and opaque `cursor` page through record IDs. |
+| `GET` | `probe="packages"`, `id=<returned Record.id>`; returns one current database entry or `NOT_FOUND`. It does not inspect package payloads or repositories. |
+| `WATCH` | `probe="packages"`; optional `interval_ms` requests polling cadence. Use the SDK subscription API. |
+| Description enrichment | `fields=["description"]` or `fields=["installed_package.description"]` on the request. |
+
+Description is omitted by default. Selecting it does not trigger another native provider or a package-manager command. The ordinary bounded fields are always collected when present; selecting `provider`, `scope`, `native_id`, `name`, `version`, `architecture`, `state`, `desired_state`, `error_state`, or `provider_revision` does not turn `fields` into a projection. Other field names are rejected. At most 16 field selectors are accepted; generic runtime limits also cap each selector at 64 bytes.
+
+Package filters are not supported: nonempty PID, port, protocol, address, state, or namespace filters are rejected. Apply package-name or state display filtering in the consumer. Action, filesystem, and service-control payloads are incompatible with package collection. There is no selector for a database path, refresh, download, repair, update, install, removal, or elevation.
+
+The generic runtime defaults to 256 records per `LIST` page, accepts at most 4096 requested records per page, and bounds each encoded response frame to 512 KiB. A page may therefore contain fewer records than requested. Follow `next_cursor` with the same query selectors; the cursor is opaque and query-scoped, not a reserved snapshot. Even when `enumeration_complete=true`, one page is not the entire inventory. Multiple pages can span database changes.
+
+Polling defaults to one second, with a default server minimum of 250 ms. A nonzero interval below the configured server minimum is rejected. The request interval cap is 60,000 ms. Generic request timeouts are capped at 300,000 ms; they do not raise the provider's five-second collection budget. See [protocol](protocol.md) and [runtime](runtime.md) for shared framing, collection, replay, and resource rules.
+
+## SDK use
+
+`(*client.Client).Packages(ctx)` sends one `packages` `LIST` request with no enrichment. It returns one bounded `*v1.Batch`, not an assembled inventory. It does not probe capabilities, retry, or discover another provider. An old broker's `NOT_FOUND` with message `unknown probe` is mapped to structured `UNSUPPORTED`. Other errors remain distinct. The helper checks the result domain, required package identities, record count, and encoded size.
+
+The following function uses an already connected client. It passes each page, including metadata and continuation information, to its consumer. It does not claim an atomic combined snapshot:
+
+```go
+package packageview
+
+import (
+    "context"
+
+    v1 "github.com/omniviewdev/systems-broker/api/v1"
+    "github.com/omniviewdev/systems-broker/pkg/client"
+)
+
+func ReadPages(ctx context.Context, c *client.Client, accept func(*v1.Batch) error) error {
+    page, err := c.Packages(ctx)
+    for err == nil {
+        if err := accept(page); err != nil {
+            return err
+        }
+        if page.GetNextCursor() == "" {
+            return nil
+        }
+        page, err = c.Call(ctx, &v1.Request{
+            Probe:     "packages",
+            Operation: v1.Operation_LIST,
+            Cursor:    page.GetNextCursor(),
+        })
+    }
+    return err
+}
+```
+
+Keep the returned `InstalledPackage` values intact rather than reducing them to names and booleans. For example, a consumer can use `record.GetInstalledPackage()` and test `entry.Version != nil` before reading `*entry.Version`. Preserve the batch metadata alongside displayed rows.
+
+Use `Call` for explicit enrichment or `GET`:
+
+```go
+func GetWithDescription(ctx context.Context, c *client.Client, recordID string) (*v1.Batch, error) {
+    return c.Call(ctx, &v1.Request{
+        Probe:     "packages",
+        Operation: v1.Operation_GET,
+        Id:        recordID,
+        Fields:    []string{"description"},
+    })
+}
+```
+
+Use `Watch` and `Recv` for polling. The `apply` callback below must process event kinds and snapshot boundaries, not replace inventory with every individual frame:
+
+```go
+func WatchPackages(ctx context.Context, c *client.Client, apply func(*v1.Batch) error) error {
+    sub, err := c.Watch(ctx, &v1.Request{
+        Probe:      "packages",
+        Operation:  v1.Operation_WATCH,
+        IntervalMs: 1000,
+    })
+    if err != nil {
+        return err
+    }
+    defer sub.Close()
+    for {
+        batch, err := sub.Recv(ctx)
+        if err != nil {
+            return err
+        }
+        if err := apply(batch); err != nil {
+            return err
+        }
+    }
+}
+```
+
+The SDK can connect locally with `client.Local(ctx, brokerPath, client.LocalOptions{})` or remotely with `client.Remote`. Those transport choices do not change provider coverage or give RPC callers control of `DatabasePath`.
+
+## Revisions, races, and safe UI updates
+
+`provider_revision` is currently a 32-byte hash of before/after held-file and pathname metadata evidence. It is not a content digest, lock, generation token for mutation, or proof of an immutable snapshot. A matching revision does not prove unchanged contents, and polling cannot report every transition.
+
+Collection holds an open file and compares native identity, size, time, and other available metadata before and after reading. It also checks the pathname before and after reading. A changed, replaced, or unavailable pathname; changed or unavailable held-file evidence; or a byte-count mismatch marks records partial, sets `sync_state=PARTIAL`, and sets `metadata.enumeration_complete=false`. Parseable held-file records remain evidence, not a complete replacement. A malformed read instead returns an error; it does not publish a successfully empty inventory.
+
+An empty file or file with no complete package entries returns `DATA_GAP`. Missing, unreadable, malformed, oversized, canceled, or raced data must never become a false “no packages installed” view. A later missing database is also an error, not proof that all rows disappeared.
+
+For a TUI:
+
+- Show provider, scope, observation time, native state components, and coverage limitations. A package row proves a database entry, not verified installed files.
+- Distinguish a failed request from a successful page and an incomplete observation from a complete enumeration. Keep the last good view visibly stale when a new read fails.
+- Treat optional `enumeration_complete` presence as significant: absent is unknown, not true. Read `partial`, `sync_state`, and limitations together. A truncated description can make fields partial while enumeration remains complete.
+- Never infer removals from one page, an unfinished snapshot, or incomplete enumeration. The runtime retains unseen prior rows for an incomplete polling collection rather than manufacturing removal deltas.
+- For watch snapshots, stage `SNAPSHOT_START` and snapshot chunks, then install only at the matching `SNAPSHOT_END`. Apply later typed deltas by returned record ID. Runtime snapshot chunks contain at most 128 records and remain subject to the frame budget.
+- Scope sequence handling to broker `instance_id` and `source_generation`. On a gap or `RESYNC_REQUIRED`, request a fresh snapshot rather than continuing an unproven view.
+
+Complete enumeration proves coverage of this database observation only. Even a valid runtime removal means the database entry was no longer observed within that scope, not that every associated file was removed or that the whole host is free of that software.
+
+## Bounds and cancellation
+
+Collection enforces these limits before publishing an inventory:
+
+| Resource | Bound |
+| --- | --- |
+| Input status data | 64 MiB |
+| Package entries | 65,536 |
+| Encoded record output | Less than 8 MiB: an 8 MiB budget reserves 4096 bytes for the response envelope |
+| Line | 64 KiB |
+| Field value | 1 MiB, including unselected fields, with tighter native-field bounds below |
+| Package paragraph | 2 MiB |
+| Fields per paragraph | 256 |
+| Field name | 128 bytes |
+| Package name / architecture | 255 bytes each |
+| Version | 4096 bytes |
+| Three-part status | 128 bytes |
+| Returned description | 16 KiB per entry, truncated at a UTF-8 boundary |
+| Concurrent collections per probe instance | One admitted collection |
+| Collection budget | Five seconds, including admission wait, or the earlier parent deadline |
+
+An over-limit input, native field, entry count, or encoded inventory returns `RESOURCE_EXHAUSTED`; it is not a silently truncated record list. Opt-in description truncation is the exception: it returns bounded text with partial metadata and a limitation, without declaring enumeration incomplete solely for that reason. Description omission by default is also documented in limitations.
+
+Input must be valid UTF-8 without invalid control bytes. Malformed deb822 headers, duplicate fields, invalid native names or states, missing required `Package` or three-part `Status`, and duplicate provider-qualified package identities return `DATA_GAP`. Version and architecture remain optional. The database must be a regular file, not a directory, symlink, or device. Native file opens and subsequent checks also guard against substituted special files.
+
+The provider checks context cancellation while waiting for its single collection slot, between bounded reads, and around native metadata inspection. It owns no persistent file, subprocess, cache, or goroutine after collection. Cancellation cannot preempt a blocking native filesystem call. Shared runtime collections also have independent bounded scheduling, snapshot, subscription, and retention budgets; the provider caps do not disable them.
+
+## Errors and capability reporting
+
+| Condition | Status |
+| --- | --- |
+| Default provider on non-Linux, or missing default Linux dpkg database | `UNSUPPORTED` |
+| Unsupported native regular-file backend for an offline file | `UNSUPPORTED` |
+| Missing explicitly configured offline database | `NOT_FOUND` |
+| Native access denial | `PERMISSION_DENIED`; no elevation is attempted |
+| Invalid selector or non-regular database path | `INVALID_ARGUMENT` |
+| Malformed, truncated, or empty database | `DATA_GAP` |
+| Input, parsing, entry, or output bound exceeded | `RESOURCE_EXHAUSTED` |
+| Context cancellation / deadline | `CANCELLED` / `DEADLINE_EXCEEDED` |
+
+Do not present unsupported coverage as a permission problem, or access denial as an empty inventory. Other native I/O failures can return `INTERNAL` without exposing the configured path. `GET` can independently return `NOT_FOUND` when a requested record is absent.
+
+Capability reporting performs a real bounded collection rather than asserting availability from the operating-system name alone. It maps unsupported coverage to capability `UNSUPPORTED_OS`, access denial to `CAP_PERMISSION_DENIED`, resource exhaustion to `RESOURCE_LIMIT`, and other collection failures to `FAILED`. A successful partial collection is `DEGRADED`. Read the capability reason and collection limitations, not just its descriptor's Linux platform label.
+
+## No package mutation
+
+Current package support does not execute commands, use a network package source, refresh indexes, download artifacts, calculate updates, repair installations, perform transactions, or elevate privileges. Reading a local status file must not make a UI offer an operational install or remove button.
+
+Any future install, upgrade, or removal feature needs a separate typed API with explicit approval and policy, native authorization, transaction identity, and honest submission/outcome reporting. It must not overload this inventory probe, reinterpret package IDs as commands, or treat `provider_revision` as transaction approval. None of those transaction APIs are part of the current feature.
+
+## Recorded native acceptance
+
+The reviewed Linux arm64 working tree read **663 actual installed-package records across three LIST pages** through strict-trust non-root SSH. The fixture's installed `dpkg` version was `1.22.6ubuntu6.6`, architecture `arm64`; every page retained complete native enumeration evidence and the final cursor was empty. The same scenario exercised independent systemd authority and successful owned-session cleanup. See [recorded management acceptance](evidence/console-management-native-arm64.json).
+
+The SDK's `Packages` convenience method returns one page, not an assembled inventory. Follow `NextCursor` using the same LIST selectors before describing the loaded rows as the complete response. This one Ubuntu fixture does not establish other package providers, architectures, distributions, native Windows behavior, or package mutation support.

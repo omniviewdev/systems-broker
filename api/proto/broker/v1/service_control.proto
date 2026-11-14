@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+// Package broker.v1 defines bounded native service control outside process actions.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// ServiceControlAction is an explicitly granted native unit operation.
+enum ServiceControlAction {
+  // SERVICE_CONTROL_ACTION_UNSPECIFIED never requests mutation.
+  SERVICE_CONTROL_ACTION_UNSPECIFIED = 0;
+  // SERVICE_CONTROL_ACTION_START requests native start.
+  SERVICE_CONTROL_ACTION_START = 1;
+  // SERVICE_CONTROL_ACTION_STOP requests native stop.
+  SERVICE_CONTROL_ACTION_STOP = 2;
+  // SERVICE_CONTROL_ACTION_RESTART requests native restart.
+  SERVICE_CONTROL_ACTION_RESTART = 3;
+  // SERVICE_CONTROL_ACTION_RELOAD requests native unit reload, not manager reload.
+  SERVICE_CONTROL_ACTION_RELOAD = 4;
+}
+
+// ServiceControlSubmission distinguishes a queued native job from completion.
+enum ServiceControlSubmission {
+  // SERVICE_CONTROL_SUBMISSION_UNSPECIFIED is not submission evidence.
+  SERVICE_CONTROL_SUBMISSION_UNSPECIFIED = 0;
+  // SERVICE_CONTROL_SUBMISSION_NOT_SUBMITTED means no native request was submitted.
+  SERVICE_CONTROL_SUBMISSION_NOT_SUBMITTED = 1;
+  // SERVICE_CONTROL_SUBMISSION_SUBMITTED means a native job reference was returned.
+  SERVICE_CONTROL_SUBMISSION_SUBMITTED = 2;
+  // SERVICE_CONTROL_SUBMISSION_UNKNOWN means transport loss obscured submission.
+  SERVICE_CONTROL_SUBMISSION_UNKNOWN = 3;
+}
+
+// ServiceControlOutcome describes observed native completion, not desired state.
+enum ServiceControlOutcome {
+  // SERVICE_CONTROL_OUTCOME_UNSPECIFIED is not outcome evidence.
+  SERVICE_CONTROL_OUTCOME_UNSPECIFIED = 0;
+  // SERVICE_CONTROL_OUTCOME_SUCCEEDED means the native job reported done.
+  SERVICE_CONTROL_OUTCOME_SUCCEEDED = 1;
+  // SERVICE_CONTROL_OUTCOME_FAILED preserves an unsuccessful native result.
+  SERVICE_CONTROL_OUTCOME_FAILED = 2;
+  // SERVICE_CONTROL_OUTCOME_CANCELED means the native manager reported cancellation.
+  SERVICE_CONTROL_OUTCOME_CANCELED = 3;
+  // SERVICE_CONTROL_OUTCOME_TIMED_OUT means the native manager reported timeout.
+  SERVICE_CONTROL_OUTCOME_TIMED_OUT = 4;
+  // SERVICE_CONTROL_OUTCOME_UNKNOWN means completion could not be established.
+  SERVICE_CONTROL_OUTCOME_UNKNOWN = 5;
+}
+
+// ServiceControlRef binds an exact unit to broker and native-manager lifetimes.
+message ServiceControlRef {
+  // instance_id must match the broker that inspected the target.
+  string instance_id = 1;
+  // manager identifies the native manager, currently systemd.
+  string manager = 2;
+  // scope identifies the explicitly supported native manager scope.
+  string scope = 3;
+  // unit is the canonical native unit name, not a PID or shell fragment.
+  string unit = 4;
+  // manager_generation is the observed native manager's unique bus owner.
+  string manager_generation = 5;
+}
+
+// ServiceControlInspectRequest resolves fresh native state before confirmation.
+message ServiceControlInspectRequest {
+  // manager selects an implemented native manager.
+  string manager = 1;
+  // scope selects a supported manager scope.
+  string scope = 2;
+  // unit is the exact native unit name.
+  string unit = 3;
+}
+
+// ServiceControlExecuteRequest requests one independently granted native action.
+message ServiceControlExecuteRequest {
+  // target must still match the inspected broker and native-manager lifetime.
+  ServiceControlRef target = 1;
+  // action must be explicitly granted for this exact target.
+  ServiceControlAction action = 2;
+}
+
+// ServiceControlRequest selects exactly one bounded service control operation.
+message ServiceControlRequest {
+  // operation must be present; inspection never grants mutation authority.
+  oneof operation {
+    // inspect obtains fresh, whitelisted state and current granted actions.
+    ServiceControlInspectRequest inspect = 1;
+    // execute submits and observes a native job under independent policy.
+    ServiceControlExecuteRequest execute = 2;
+  }
+}
+
+// ServiceControlInspectResult describes fresh state with explicit property presence.
+message ServiceControlInspectResult {
+  // reference binds subsequent execution to this observed manager lifetime.
+  ServiceControlRef reference = 1;
+  // load_state is the observed native unit load state when available.
+  optional string load_state = 2;
+  // active_state is the observed native primary state when available.
+  optional string active_state = 3;
+  // sub_state is the observed native detailed state when available.
+  optional string sub_state = 4;
+  // main_pid is only an observed association, never a process-control reference.
+  optional uint32 main_pid = 5;
+  // allowed_actions reports broker grants, not a guarantee of native permission.
+  repeated ServiceControlAction allowed_actions = 6;
+  // limitations records incomplete property visibility without fabricated values.
+  repeated string limitations = 7;
+}
+
+// ServiceControlExecuteResult preserves submission, native job, and outcome separately.
+message ServiceControlExecuteResult {
+  // target is the manager-qualified target of the attempted operation.
+  ServiceControlRef target = 1;
+  // action is the requested native operation.
+  ServiceControlAction action = 2;
+  // submission reports whether native submission was established.
+  ServiceControlSubmission submission = 3;
+  // outcome reports observed terminal completion or explicit uncertainty.
+  ServiceControlOutcome outcome = 4;
+  // job is the native job reference when submission returned one.
+  string job = 5;
+  // native_result preserves the native completion label when observed.
+  string native_result = 6;
+  // after contains fresh post-operation state when available.
+  ServiceControlInspectResult after = 7;
+  // limitations describes uncertainty; cancellation does not undo native side effects.
+  repeated string limitations = 8;
+}
+
+// ServiceControlResult carries exactly one matching typed unary result.
+message ServiceControlResult {
+  // result matches the request operation.
+  oneof result {
+    // inspect is fresh read-only native state.
+    ServiceControlInspectResult inspect = 1;
+    // execute is native submission and terminal-result evidence.
+    ServiceControlExecuteResult execute = 2;
+  }
+}

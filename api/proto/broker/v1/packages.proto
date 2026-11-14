@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+// Package broker.v1 contains typed native package database observations.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// InstalledPackage describes one provider-qualified package database entry.
+// It is installed-state evidence, not repository advice or a transaction plan.
+message InstalledPackage {
+  // provider identifies the native inventory provider, such as dpkg.
+  string provider = 1;
+  // scope identifies the observed installation database or account scope.
+  string scope = 2;
+  // native_id is the provider's stable package key, not an executable command.
+  string native_id = 3;
+  // name is the provider's package name.
+  string name = 4;
+  // version preserves the raw native installed version when available.
+  optional string version = 5;
+  // architecture is the native architecture label when available.
+  optional string architecture = 6;
+  // state is the native installation state, including residual or broken entries.
+  string state = 7;
+  // desired_state preserves the provider's requested selection state.
+  string desired_state = 8;
+  // error_state preserves the native error-state label.
+  string error_state = 9;
+  // description is bounded optional enrichment, not eagerly required for inventory.
+  optional string description = 10;
+  // provider_revision is weak database observation evidence, not an immutable snapshot.
+  bytes provider_revision = 11;
+}

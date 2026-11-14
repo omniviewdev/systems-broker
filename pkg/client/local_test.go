@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 const localPolicyTestPath = "/tmp/fs root '\";$(exit 88);${HOME};\n`exit 89`"
@@ -29,37 +31,96 @@ func (localPolicyTestStdio) Close() error {
 	return errors.Join(os.Stdin.Close(), os.Stdout.Close())
 }
 
+type localPolicyTestAuthority struct {
+	roots          []filesystem.RootGrant
+	grants         []servicecontrol.Grant
+	processControl bool
+}
+
 func serveLocalPolicyTestProcess() int {
-	var roots []filesystem.RootGrant
-	switch len(os.Args) {
-	case 2:
-	case 4:
-		if os.Args[2] != "--filesystem-policy" {
-			return 1
-		}
-		var err error
-		roots, err = filesystem.DecodePolicy(os.Args[3])
-		if err != nil || len(roots) != 1 || roots[0] != (filesystem.RootGrant{
-			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
-		}) {
-			return 1
-		}
-	default:
+	authority, err := parseLocalPolicyTestAuthority(os.Args[2:])
+	if err != nil {
 		return 1
 	}
-	_ = protocol.Serve(context.Background(), localPolicyTestStdio{}, protocol.Options{InstanceID: testInstance},
-		func(_ context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
-			if request.GetOperation() != v1.Operation_OPERATION_FILESYSTEM ||
-				request.GetFilesystem().GetRoots() == nil {
-				return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "only root discovery expected"}
-			}
-			result := filesystemTestRoots()
-			if len(roots) == 0 {
-				result.Roots = nil
-			}
-			return emit(&v1.Batch{Filesystem: &v1.FilesystemResult{Result: &v1.FilesystemResult_Roots{Roots: result}}})
-		})
+	_ = protocol.Serve(
+		context.Background(),
+		localPolicyTestStdio{},
+		protocol.Options{InstanceID: testInstance},
+		authority.handle,
+	)
 	return 0
+}
+
+func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, error) {
+	var authority localPolicyTestAuthority
+	var err error
+	if len(args) >= 2 && args[0] == "--filesystem-policy" {
+		authority.roots, err = filesystem.DecodePolicy(args[1])
+		if err != nil || len(authority.roots) != 1 || authority.roots[0] != (filesystem.RootGrant{
+			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
+		}) {
+			return authority, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) >= 2 && args[0] == "--service-control-policy" {
+		authority.grants, err = servicecontrol.DecodePolicy(args[1])
+		if err != nil || len(authority.grants) == 0 {
+			return authority, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) > 0 && args[0] == "--allow-process-control" {
+		authority.processControl = true
+		args = args[1:]
+	}
+	if len(args) != 0 {
+		return authority, os.ErrInvalid
+	}
+	return authority, nil
+}
+
+func (a localPolicyTestAuthority) handle(
+	_ context.Context,
+	request *v1.Request,
+	emit func(*v1.Batch) error,
+) error {
+	switch {
+	case request.GetOperation() == v1.Operation_OPERATION_FILESYSTEM && request.GetFilesystem().GetRoots() != nil:
+		result := filesystemTestRoots()
+		if len(a.roots) == 0 {
+			result.Roots = nil
+		}
+		return emit(&v1.Batch{Filesystem: &v1.FilesystemResult{Result: &v1.FilesystemResult_Roots{Roots: result}}})
+	case request.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL && request.GetServiceControl().GetInspect() != nil:
+		result := a.inspect(request.GetServiceControl().GetInspect())
+		return emit(
+			&v1.Batch{
+				ServiceControl: &v1.ServiceControlResult{Result: &v1.ServiceControlResult_Inspect{Inspect: result}},
+			},
+		)
+	case request.GetProbe() == "launch.authority":
+		result := &v1.Batch{Metadata: &v1.Metadata{}}
+		if a.processControl {
+			result.Metadata.Limitations = []string{"process-control-enabled"}
+		}
+		return emit(result)
+	default:
+		return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "unexpected launch fixture request"}
+	}
+}
+
+func (a localPolicyTestAuthority) inspect(request *v1.ServiceControlInspectRequest) *v1.ServiceControlInspectResult {
+	result := &v1.ServiceControlInspectResult{Reference: serviceControlTestRef()}
+	result.Reference.Unit = request.GetUnit()
+	for _, grant := range a.grants {
+		if grant.Manager != request.GetManager() || grant.Scope != request.GetScope() ||
+			!slices.Contains(grant.Units, request.GetUnit()) {
+			continue
+		}
+		result.AllowedActions = append(result.AllowedActions, grant.Actions...)
+	}
+	return result
 }
 
 func TestLocalFilesystemPolicyUsesOwnedNativeArguments(t *testing.T) {
@@ -108,5 +169,84 @@ func TestLocalRejectsInvalidPolicyBeforeProcessStart(t *testing.T) {
 	})
 	if !errors.Is(err, os.ErrInvalid) {
 		t.Fatalf("invalid root policy reached subprocess launch: %v", err)
+	}
+}
+
+func TestLocalServiceAndProcessAuthorityStayIndependent(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		granted bool
+		process bool
+	}{
+		{"empty", false, false},
+		{"services-only", true, false},
+		{"process-only", false, true},
+		{"services-and-process", true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			options := localManagementTestOptions(test.granted, test.process)
+			sdk, err := client.Local(t.Context(), executable, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sdk.Close() })
+			options.AllowProcessControl = !test.process
+			if test.granted {
+				options.ServiceGrants[0].Units[0] = "changed.service"
+				options.ServiceGrants[0].Actions[0] = v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP
+				options.ServiceGrants[0].Actions = append(
+					options.ServiceGrants[0].Actions,
+					v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START,
+				)
+			}
+			requireLocalManagementAuthority(t, sdk, test.granted, test.process)
+		})
+	}
+}
+
+func localManagementTestOptions(granted, process bool) client.LocalOptions {
+	options := client.LocalOptions{AllowProcessControl: process}
+	if granted {
+		options.FilesystemRoots = []filesystem.RootGrant{{ID: "selected", Path: localPolicyTestPath, ReadContent: true}}
+		options.ServiceGrants = []servicecontrol.Grant{{
+			Manager: "systemd", Scope: "system", Units: []string{"example.service"},
+			Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
+		}}
+	}
+	return options
+}
+
+func requireLocalManagementAuthority(t *testing.T, sdk *client.Client, granted, process bool) {
+	t.Helper()
+	inspection, err := sdk.ServiceInspect(t.Context(), serviceControlTestInspectRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []v1.ServiceControlAction
+	if granted {
+		want = []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART}
+	}
+	if !slices.Equal(inspection.GetAllowedActions(), want) {
+		t.Fatalf("caller mutation changed launched service authority: %v", inspection.GetAllowedActions())
+	}
+	batch, err := sdk.Call(t.Context(), &v1.Request{Probe: "launch.authority"})
+	if err != nil || (len(batch.GetMetadata().GetLimitations()) != 0) != process {
+		t.Fatalf("process authority did not follow explicit launch option: %v, %v", batch, err)
+	}
+}
+
+func TestLocalRejectsInvalidServicePolicyBeforeProcessStart(t *testing.T) {
+	t.Parallel()
+	_, err := client.Local(t.Context(), "/nonexistent-broker", client.LocalOptions{
+		ServiceGrants: []servicecontrol.Grant{{Manager: "systemd", Scope: "system", Units: []string{"*.service"}}},
+	})
+	if !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("invalid service policy reached subprocess launch: %v", err)
 	}
 }

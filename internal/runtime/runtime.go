@@ -16,8 +16,10 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
+	servicepolicy "github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 // Options are server policy, never client-granted authority.
@@ -25,6 +27,7 @@ import (
 type Options struct {
 	AllowProcessControl bool
 	FilesystemRoots     []filesystempolicy.RootGrant
+	ServiceGrants       []servicepolicy.Grant
 	MaxGroups           int
 	MaxSubscriptions    int
 	MaxSnapshotBytes    int
@@ -101,6 +104,7 @@ type Runtime struct {
 	encoded          atomic.Uint64
 	actions          chan struct{}
 	filesystem       *filesystem.Service
+	serviceControl   *servicecontrol.Service
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -144,6 +148,15 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	r.filesystem = files
 	r.opts.FilesystemRoots = nil
+	control, err := servicecontrol.New(ctx, servicecontrol.Options{
+		Grants: owned.ServiceGrants, InstanceID: r.instance,
+	})
+	if err != nil {
+		cancel()
+		return nil, errors.Join(err, files.Close())
+	}
+	r.serviceControl = control
+	r.opts.ServiceGrants = nil
 
 	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
 	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
@@ -162,7 +175,8 @@ func (r *Runtime) register(probes []extension.Probe) error {
 		if id == "" {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
-		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID || id == filesystemProbeID {
+		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
+			id == filesystemProbeID || id == serviceControlID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -193,6 +207,7 @@ func (r *Runtime) Close() error {
 	}
 	r.mu.Unlock()
 	filesystemErr := r.filesystem.Close()
+	serviceControlErr := r.serviceControl.Close()
 
 	r.wg.Wait()
 	r.mu.Lock()
@@ -205,7 +220,7 @@ func (r *Runtime) Close() error {
 	r.snapshotBytes = 0
 	r.publicationBytes = 0
 
-	return filesystemErr
+	return errors.Join(filesystemErr, serviceControlErr)
 }
 
 // Handle implements the protocol handler without depending on transport internals.
@@ -234,6 +249,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	output := r.countOutput(emit)
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
 		return r.handleFilesystem(ctx, q.GetFilesystem(), output)
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
+		return r.handleServiceControl(ctx, q.GetServiceControl(), output)
 	}
 	probe, err := r.lookup(q.GetProbe())
 	if err != nil {

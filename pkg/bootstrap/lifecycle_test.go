@@ -15,6 +15,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 // This fixture exercises byte transport and lifecycle, not system telemetry.
@@ -59,9 +63,14 @@ func localOptions(t *testing.T, base string) *normalizedOptions {
 
 func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployment {
 	t.Helper()
+	return startLocalFixture(t, o, token, []byte(echoFixture))
+}
+
+func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
+	t.Helper()
 	requirePOSIX(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	manifest := testManifest([]byte(echoFixture))
+	manifest := testManifest(fixture)
 	script, err := posixLifecycle(o, &manifest.Artifacts[0], token)
 	if err != nil {
 		cancel()
@@ -103,7 +112,7 @@ func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployme
 		if line != "SB1 UPLOAD "+token {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
-		if _, err = io.WriteString(stdin, echoFixture); err != nil {
+		if _, err = stdin.Write(fixture); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -342,4 +351,74 @@ func assertCacheBudget(t *testing.T, o *normalizedOptions) {
 	if payload > o.Cache.MaxBytes || slots > o.Cache.MaxEntries {
 		t.Fatalf("cache exceeded budget: %d bytes, %d slots", payload, slots)
 	}
+}
+
+func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
+	t.Parallel()
+	requirePOSIX(t)
+	for _, test := range []struct {
+		name       string
+		filesystem bool
+		service    bool
+		process    bool
+	}{
+		{"empty-stdio-only", false, false, false},
+		{"services-only", false, true, false},
+		{"process-only", false, false, true},
+		{"all-authorities", true, true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			base := t.TempDir()
+			options := testOptions()
+			options.RemoteDirs = []string{base}
+			options.AllowProcessControl = test.process
+			if test.filesystem {
+				options.FilesystemRoots = []filesystem.RootGrant{{
+					ID: "selected", Path: "/tmp/root '\";$(exit 88);${HOME};\n`exit 89`", ReadContent: true,
+				}}
+			}
+			if test.service {
+				options.ServiceGrants = []servicecontrol.Grant{{
+					Manager: "systemd", Scope: "system", Units: []string{"example.service"},
+					Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
+				}}
+			}
+			normalized, fixture := posixManagementLaunchFixture(t, options)
+			deployment := startLocalFixture(t, normalized, strings.Repeat("6", 64), fixture)
+			deployment.finish(t, []byte{0, 255, 10, 13, 42})
+			entries, err := os.ReadDir(base)
+			if err != nil || len(entries) != 0 {
+				t.Fatalf("launch argument fixture left deployment state: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
+func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOptions, []byte) {
+	t.Helper()
+	normalized, err := normalize(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--stdio"}
+	if len(options.FilesystemRoots) != 0 {
+		args = append(args, "--filesystem-policy", normalized.FilesystemPolicy)
+	}
+	if len(options.ServiceGrants) != 0 {
+		args = append(args, "--service-control-policy", normalized.ServicePolicy)
+		options.ServiceGrants[0].Units[0] = "changed.service"
+		options.ServiceGrants[0].Actions[0] = v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP
+	}
+	if options.AllowProcessControl {
+		args = append(args, "--allow-process-control")
+	}
+	options.AllowProcessControl = !options.AllowProcessControl
+	var fixture strings.Builder
+	fixture.WriteString("#!/bin/sh\nset -eu\n[ \"$#\" = " + strconv.Itoa(len(args)) + " ] || exit 90\n")
+	for _, arg := range args {
+		fixture.WriteString("[ \"$1\" = " + shellQuote(arg) + " ] || exit 91\nshift\n")
+	}
+	fixture.WriteString("exec cat\n")
+	return normalized, []byte(fixture.String())
 }

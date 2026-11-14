@@ -452,3 +452,81 @@ try {
 }
 `
 }
+
+func TestWindowsBrokerStartInfoEnforcesAggregateUTF16Budget(t *testing.T) {
+	t.Parallel()
+	process := startWindowsStream(t, windowsBrokerBudgetScript(t), "")
+	stderrDone := make(chan error, 1)
+	go func() {
+		_, copyErr := io.Copy(process.diagnostics, process.stderr)
+		stderrDone <- copyErr
+	}()
+	if _, err := process.stdin.Write(process.prefix); err != nil {
+		t.Fatal(err)
+	}
+	if err := process.stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"BOUNDARY", "ARGUMENT_LIMIT", "REJECTED", "ARGUMENT_LIMIT", "FLAG_REJECTED"} {
+		process.requireStatus(t, "SB_BUDGET "+status)
+	}
+	extra, readErr := io.Copy(io.Discard, process.stdout)
+	waitErr := process.wait()
+	stderrErr := <-stderrDone
+	text, _ := process.diagnostics.snapshot()
+	if readErr != nil || waitErr != nil || stderrErr != nil || extra != 0 || len(text) != 0 {
+		t.Fatalf("native Windows argument budget: read %v, wait %v, stderr %v, extra %d; %q",
+			readErr, waitErr, stderrErr, extra, text)
+	}
+}
+
+func windowsBrokerBudgetScript(t *testing.T) string {
+	t.Helper()
+	_, function, found := strings.Cut(windowsLifecycleBody, "function New-BrokerStartInfo")
+	if !found {
+		t.Fatal("Windows broker start-info function missing")
+	}
+	function, _, found = strings.Cut(function, "function Start-Broker")
+	if !found {
+		t.Fatal("Windows broker start-info boundary missing")
+	}
+	return `param([IO.Stream]$WireInput)
+$ErrorActionPreference='Stop'
+$Out=[BrokerBootstrapStream]::new(-11,$false)
+$Session=[IO.Path]::GetTempPath()
+$FilesystemPolicy=[string]::new([char]97,16384)
+$ServicePolicy=''
+$ProcessControl=$false
+function Status([string]$Value){
+    $Bytes=[Text.Encoding]::ASCII.GetBytes("SB_BUDGET $Value"+[char]10)
+    $Out.Write($Bytes,0,$Bytes.Length);$Out.Flush()
+}
+function New-BrokerStartInfo` + function + `
+try {
+    $Path='C:\a 𝄞\broker.exe'
+    $Prefix='--stdio --filesystem-policy '+$FilesystemPolicy+' --service-control-policy '
+    $PolicyUnits=32767-($Path.Length+$Prefix.Length+4)
+    $ServicePolicy=[string]::new([char]98,$PolicyUnits)
+    $Info=New-BrokerStartInfo $Path
+    if($Info.FileName -ne $Path -or ($Path.Length+$Info.Arguments.Length+4) -ne 32767){throw 'Exact boundary changed'}
+    Status 'BOUNDARY'
+    $ServicePolicy+='b'
+    try{
+        $null=New-BrokerStartInfo $Path
+        throw 'Aggregate overflow accepted'
+    }catch [ArgumentException]{
+        if($_.Exception.ParamName -ne 'BrokerCommandLine'){throw}
+        Status 'REJECTED'
+    }
+    $ServicePolicy=[string]::new([char]98,$PolicyUnits)
+    $ProcessControl=$true
+    try{
+        $null=New-BrokerStartInfo $Path
+        throw 'Process flag overflow accepted'
+    }catch [ArgumentException]{
+        if($_.Exception.ParamName -ne 'BrokerCommandLine'){throw}
+        Status 'FLAG_REJECTED'
+    }
+}finally{$Out.Dispose()}
+`
+}

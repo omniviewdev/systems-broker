@@ -4,6 +4,8 @@ syntax = "proto3";
 package broker.v1;
 
 import "broker/v1/filesystem.proto";
+import "broker/v1/packages.proto";
+import "broker/v1/service_control.proto";
 
 option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
 
@@ -118,6 +120,8 @@ enum Operation {
   HISTORY = 4;
   // OPERATION_FILESYSTEM executes one typed read-only filesystem operation outside telemetry retention.
   OPERATION_FILESYSTEM = 5;
+  // OPERATION_SERVICE_CONTROL performs an independently granted native service operation.
+  OPERATION_SERVICE_CONTROL = 6;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -150,6 +154,8 @@ message Request {
   string source_generation = 14;
   // filesystem selects a typed filesystem operation and is forbidden on telemetry requests.
   FilesystemRequest filesystem = 15;
+  // service_control selects typed native service inspection or independently granted control.
+  ServiceControlRequest service_control = 16;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -662,6 +668,8 @@ message Record {
     Diagnostics diagnostics = 13;
     // trace describes one native event or loss observation.
     Trace trace = 14;
+    // installed_package describes one provider-qualified offline package observation.
+    InstalledPackage installed_package = 15;
   }
 }
 
@@ -748,4 +756,6 @@ message Batch {
   string source_generation = 13;
   // filesystem carries a typed unary filesystem result; file bytes never enter records or history.
   FilesystemResult filesystem = 14;
+  // service_control carries typed native submission and outcome evidence outside telemetry history.
+  ServiceControlResult service_control = 15;
 }

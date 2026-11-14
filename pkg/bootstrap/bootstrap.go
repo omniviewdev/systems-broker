@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 const (
@@ -87,6 +88,12 @@ type Options struct {
 	// FilesystemRoots are explicit native directories granted to the launched
 	// broker. Deployment/cache paths never imply filesystem browsing authority.
 	FilesystemRoots []filesystem.RootGrant
+	// ServiceGrants authorize only exact native service actions.
+	// FilesystemRoots and deployment paths never imply service-control authority.
+	ServiceGrants []servicecontrol.Grant
+	// AllowProcessControl enables independent PID-based process actions.
+	// It defaults to false, including when ServiceGrants is nonempty.
+	AllowProcessControl bool
 	// DialContext supports caller-owned routing, such as a proxy dialer.
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
@@ -106,6 +113,8 @@ type normalizedOptions struct {
 	MaxArtifactBytes   int64
 	Cache              CacheOptions
 	FilesystemPolicy   string
+	ServicePolicy      string
+	ProcessControl     bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -348,6 +357,8 @@ func (c *Connection) transfer(ctx context.Context, file *os.File, token string) 
 	switch line {
 	case "SB1 CACHE " + token:
 		c.Cached = true
+	case "SB1 ARGUMENT_LIMIT " + token:
+		return c.failure(ctx, "authority", windowsBrokerCommandLineError())
 	case "SB1 UPLOAD " + token:
 		if _, err = io.CopyN(c.stdin, file, c.Artifact.Size); err != nil {
 			return c.failure(ctx, "upload", err)
@@ -359,10 +370,17 @@ func (c *Connection) transfer(ctx context.Context, file *os.File, token string) 
 	if err != nil {
 		return c.failure(ctx, "remote integrity", err)
 	}
+	if line == "SB1 ARGUMENT_LIMIT "+token {
+		return c.failure(ctx, "authority", windowsBrokerCommandLineError())
+	}
 	if line != "SB1 RUN "+token {
 		return c.failure(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
 	}
 	return nil
+}
+
+func windowsBrokerCommandLineError() error {
+	return fmt.Errorf("windows broker command line exceeds 32767 UTF-16 code units: %w", os.ErrInvalid)
 }
 
 func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
@@ -489,6 +507,10 @@ func normalize(options *Options) (*normalizedOptions, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap: invalid filesystem authority: %w", err)
 	}
+	servicePolicy, err := servicecontrol.EncodePolicy(options.ServiceGrants)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid service authority: %w", err)
+	}
 	manifest, err := snapshotManifest(options)
 	if err != nil {
 		return nil, err
@@ -501,6 +523,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache, DialContext: options.DialContext,
 		FilesystemPolicy: filesystemPolicy,
+		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

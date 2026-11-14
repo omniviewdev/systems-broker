@@ -57,6 +57,8 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("cache_marker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	assign("cache_slot", strconv.Itoa(slot))
 	assign("filesystem_policy", o.FilesystemPolicy)
+	assign("service_policy", o.ServicePolicy)
+	assign("process_control", strconv.FormatBool(o.ProcessControl))
 	bases := `/tmp "${HOME:-}"`
 	if len(o.RemoteDirs) != 0 {
 		quoted := make([]string, len(o.RemoteDirs))
@@ -249,6 +251,12 @@ exec 3<&0
 set -- --stdio
 if [ -n "$filesystem_policy" ]; then
     set -- "$@" --filesystem-policy "$filesystem_policy"
+fi
+if [ -n "$service_policy" ]; then
+    set -- "$@" --service-control-policy "$service_policy"
+fi
+if [ "$process_control" = true ]; then
+    set -- "$@" --allow-process-control
 fi
 "$artifact_path" "$@" <&3 &
 child=$!

@@ -18,6 +18,10 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 func testOptions() *Options {
@@ -257,5 +261,118 @@ func BenchmarkBoundedDiagnostics(b *testing.B) {
 		if _, err := buffer.Write(data); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
+	t.Parallel()
+	empty, err := normalize(testOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.ServicePolicy != "" || empty.ProcessControl || empty.FilesystemPolicy != "" {
+		t.Fatal("empty options granted launch authority")
+	}
+	options := testOptions()
+	options.FilesystemRoots = []filesystem.RootGrant{{ID: "selected", Path: "/selected", ReadContent: true}}
+	options.ServiceGrants = []servicecontrol.Grant{{
+		Manager: "systemd", Scope: "system", Units: []string{"example.service"},
+		Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
+	}}
+	options.AllowProcessControl = true
+	normalized, err := normalize(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filesystemPolicy, err := filesystem.EncodePolicy(options.FilesystemRoots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	servicePolicy, err := servicecontrol.EncodePolicy(options.ServiceGrants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.FilesystemRoots[0].Path = "/changed"
+	options.ServiceGrants[0].Units[0] = "changed.service"
+	options.ServiceGrants[0].Actions[0] = v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP
+	options.ServiceGrants[0].Actions = append(
+		options.ServiceGrants[0].Actions,
+		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START,
+	)
+	options.AllowProcessControl = false
+	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
+		!normalized.ProcessControl {
+		t.Fatal("caller mutation changed normalized launch authority")
+	}
+	const token = "snapshot"
+	config := windowsConfig(normalized, token)
+	if !strings.Contains(config, "$ServicePolicy="+powershellQuote(servicePolicy)+"\n") ||
+		!strings.Contains(config, "$FilesystemPolicy="+powershellQuote(filesystemPolicy)+"\n") ||
+		!strings.Contains(config, "$ProcessControl=$true\n") ||
+		strings.Contains(config, "changed.service") {
+		t.Fatal("Windows configuration did not retain encoded policy snapshot")
+	}
+	requireRawURLPolicyArgument(t, filesystemPolicy)
+	requireRawURLPolicyArgument(t, servicePolicy)
+	for _, fixed := range []string{
+		"$Info.Arguments='--stdio'",
+		"if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}",
+		"if($ProcessControl){$Info.Arguments+=' --allow-process-control'}",
+		"$Info.UseShellExecute=$false",
+	} {
+		if !strings.Contains(windowsLifecycleBody, fixed) {
+			t.Fatalf("Windows launcher lost fixed native argument boundary: %s", fixed)
+		}
+	}
+}
+
+func requireRawURLPolicyArgument(t *testing.T, policy string) {
+	t.Helper()
+	for _, character := range policy {
+		if (character < 'a' || character > 'z') && (character < 'A' || character > 'Z') &&
+			(character < '0' || character > '9') && character != '-' && character != '_' {
+			t.Fatal("launch policy is not raw URL-base64 argument data")
+		}
+	}
+}
+
+func TestInvalidServiceAuthorityStopsBeforeDial(t *testing.T) {
+	t.Parallel()
+	options := testOptions()
+	options.ServiceGrants = []servicecontrol.Grant{{
+		Manager: "systemd", Scope: "system", Units: []string{"*.service"},
+		Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
+	}}
+	options.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("invalid service authority reached network")
+		return nil, errors.New("unexpected dial")
+	}
+	_, err := Connect(t.Context(), options)
+	if !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("invalid service authority did not fail validation: %v", err)
+	}
+}
+
+func TestWindowsArgumentLimitRetainsAuthorityError(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name   string
+		status string
+	}{
+		{"before upload", "SB1 ARGUMENT_LIMIT token\n"},
+		{"fallback after cache", "SB1 CACHE token\nSB1 ARGUMENT_LIMIT token\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			connection := &Connection{
+				reader: bufio.NewReader(strings.NewReader(test.status)),
+				stderr: newBoundedBuffer(stderrLimit),
+			}
+			err := connection.transfer(t.Context(), nil, "token")
+			var status *Error
+			if !errors.Is(err, os.ErrInvalid) || !errors.As(err, &status) || status.Stage != "authority" {
+				t.Fatalf("Windows argument budget lost its structured startup error: %v", err)
+			}
+		})
 	}
 }
