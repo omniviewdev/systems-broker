@@ -133,9 +133,9 @@ These are design boundaries, not a security certification. Read the [security mo
 
 ## Where it stands
 
-**Private repository, active development.** Real Linux SSH lifecycle, native systemd updates, and privileged process/TCP tracing have passed. Darwin arm64 native inspection also runs without CGO. Raw tests and controlled live workloads are recorded.
+**Private repository, active development.** Native inspection runs on Linux, macOS, and Windows across amd64/arm64. Real Linux and Windows SSH lifecycle scenarios passed, including verified deployment, typed snapshots, live updates, and executable cleanup. Native systemd updates and privileged process/TCP tracing also have recorded runtime evidence.
 
-Windows native/OpenSSH and final release gates remain tracked in the [acceptance ledger](docs/implementation-plan.md). See [platform support](docs/platform-support.md) and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support.
+Final hardening and release gates remain tracked in the [acceptance ledger](docs/implementation-plan.md). See [platform support](docs/platform-support.md) and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support.
 
 ## Go deeper
 

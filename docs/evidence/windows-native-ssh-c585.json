@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "source_commit": "8af2ccb0965fb131f872e5a0f66060597a471875",
+  "run": "https://github.com/omniviewdev/systems-broker/actions/runs/43598109519",
+  "platforms": {
+    "amd64": {
+      "result": {
+        "schema_version": 1,
+        "platform": "windows",
+        "architecture": "amd64",
+        "native": "passed",
+        "ssh": "passed",
+        "cleanup": "passed"
+      },
+      "cleanup": {
+        "status": "passed",
+        "attempts": [
+          {
+            "status": "passed",
+            "stages": [
+              {
+                "stage": "profile-drain",
+                "status": "passed",
+                "sid": "S-1-5-21-3289802278-1561746829-1498425070-1003",
+                "profiles": [
+                  {
+                    "path": "C:\\Users\\sbwdd7db6bb9b55",
+                    "sid": "S-1-5-21-3289802278-1561746829-1498425070-1003",
+                    "loaded": false
+                  }
+                ]
+              },
+              {
+                "stage": "job",
+                "status": "passed",
+                "path": "Global\\systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd"
+              },
+              {
+                "stage": "task",
+                "status": "passed",
+                "path": "systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd"
+              },
+              {
+                "stage": "profile",
+                "status": "passed",
+                "sid": "S-1-5-21-3289802278-1561746829-1498425070-1003",
+                "profiles": [
+                  {
+                    "path": "C:\\Users\\sbwdd7db6bb9b55",
+                    "sid": "S-1-5-21-3289802278-1561746829-1498425070-1003",
+                    "loaded": false,
+                    "ref_count": null,
+                    "status": 0
+                  }
+                ]
+              },
+              {
+                "stage": "account",
+                "status": "passed",
+                "path": "sbwdd7db6bb9b55",
+                "sid": "S-1-5-21-3289802278-1561746829-1498425070-1003"
+              },
+              {
+                "stage": "directory",
+                "status": "passed",
+                "path": "C:\\ProgramData\\systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd"
+              }
+            ],
+            "time": "2026-11-14T13:08:25.4090859Z"
+          }
+        ],
+        "schema_version": 1,
+        "errors": []
+      },
+      "owned_job": {
+        "schema_version": 1,
+        "job_name": "Global\\systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd",
+        "job_assigned": true,
+        "active_before": 3,
+        "active_after": 0,
+        "status": "passed"
+      },
+      "manifest": {
+        "schema_version": 1,
+        "artifacts": [
+          {
+            "name": "systems-broker_windows-live-c58536ad5a28_windows_amd64.exe",
+            "platform": "windows",
+            "arch": "amd64",
+            "version": "windows-live-c58536ad5a28",
+            "sha256": "3391dd5d48eb04b7728fbfedb104622cff4d54aa2fe4428d3c279194871fdd42",
+            "size": 5059072,
+            "protocol": {
+              "max": 1,
+              "min": 1
+            },
+            "build": {
+              "commit": "8af2ccb0965fb131f872e5a0f66060597a471875",
+              "go_version": "go1.27.4",
+              "time": "2026-11-14T13:07:45Z",
+              "cgo_enabled": false
+            }
+          }
+        ]
+      },
+      "ssh_configuration": {
+        "loopback_port": 63733,
+        "listener_start_ticks": 639302584912436600,
+        "architecture": "amd64",
+        "listener_pid": 1028,
+        "server_path": "C:\\ProgramData\\systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd\\control\\OpenSSH-Win64\\sshd.exe",
+        "schema_version": 1,
+        "server_version": "10.4.0.0",
+        "process_job": "Global\\systems-broker-windows-live-dd7db6bb9b55482a8c73087192b196dd",
+        "shell_registry": {
+          "DefaultShell": null,
+          "DefaultShellCommandOption": null,
+          "DefaultShellEscapeArguments": null
+        },
+        "process_job_creator_sid": "S-1-5-21-3289802278-1561746829-1498425070-500"
+      },
+      "ssh_tests": [
+        {
+          "test": "TestWindowsRemoteBootstrap/wrong_host_key_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 1.26
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/wrong_artifact_hash_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 2.29
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/corrupted_real_upload_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 3.31
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/real_upload_launch_native_and_exe_cleanup",
+          "result": "pass",
+          "elapsed_seconds": 2.38
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap",
+          "result": "pass",
+          "elapsed_seconds": 9.4
+        },
+        {
+          "test": "(package)",
+          "result": "pass",
+          "elapsed_seconds": 9.422
+        }
+      ]
+    },
+    "arm64": {
+      "result": {
+        "schema_version": 1,
+        "platform": "windows",
+        "architecture": "arm64",
+        "native": "passed",
+        "ssh": "passed",
+        "cleanup": "passed"
+      },
+      "cleanup": {
+        "schema_version": 1,
+        "errors": [],
+        "attempts": [
+          {
+            "time": "2026-11-14T13:09:45.5342278Z",
+            "stages": [
+              {
+                "stage": "profile-drain",
+                "status": "passed",
+                "sid": "S-1-5-21-1215348803-3168199654-447715953-1001",
+                "profiles": [
+                  {
+                    "path": "C:\\Users\\sbw332778234e79",
+                    "sid": "S-1-5-21-1215348803-3168199654-447715953-1001",
+                    "loaded": false
+                  }
+                ]
+              },
+              {
+                "stage": "job",
+                "status": "passed",
+                "path": "Global\\systems-broker-windows-live-332778234e794fe78cb0791a627ee180"
+              },
+              {
+                "stage": "task",
+                "status": "passed",
+                "path": "systems-broker-windows-live-332778234e794fe78cb0791a627ee180"
+              },
+              {
+                "stage": "profile",
+                "status": "passed",
+                "sid": "S-1-5-21-1215348803-3168199654-447715953-1001",
+                "profiles": [
+                  {
+                    "path": "C:\\Users\\sbw332778234e79",
+                    "sid": "S-1-5-21-1215348803-3168199654-447715953-1001",
+                    "loaded": false,
+                    "ref_count": null,
+                    "status": 0
+                  }
+                ]
+              },
+              {
+                "stage": "account",
+                "status": "passed",
+                "path": "sbw332778234e79",
+                "sid": "S-1-5-21-1215348803-3168199654-447715953-1001"
+              },
+              {
+                "stage": "directory",
+                "status": "passed",
+                "path": "C:\\ProgramData\\systems-broker-windows-live-332778234e794fe78cb0791a627ee180"
+              }
+            ],
+            "status": "passed"
+          }
+        ],
+        "status": "passed"
+      },
+      "owned_job": {
+        "schema_version": 1,
+        "job_name": "Global\\systems-broker-windows-live-332778234e794fe78cb0791a627ee180",
+        "job_assigned": true,
+        "active_before": 3,
+        "active_after": 0,
+        "status": "passed"
+      },
+      "manifest": {
+        "schema_version": 1,
+        "artifacts": [
+          {
+            "name": "systems-broker_windows-live-c58536ad5a28_windows_arm64.exe",
+            "platform": "windows",
+            "arch": "arm64",
+            "version": "windows-live-c58536ad5a28",
+            "sha256": "5b258f2d811d5f43f27d720ea61006efdfbea6efdac11ec02a1bf58c91b14ac0",
+            "size": 4708352,
+            "protocol": {
+              "min": 1,
+              "max": 1
+            },
+            "build": {
+              "cgo_enabled": false,
+              "time": "2026-11-14T13:08:45Z",
+              "commit": "8af2ccb0965fb131f872e5a0f66060597a471875",
+              "go_version": "go1.27.4"
+            }
+          }
+        ]
+      },
+      "ssh_configuration": {
+        "server_path": "C:\\ProgramData\\systems-broker-windows-live-332778234e794fe78cb0791a627ee180\\control\\OpenSSH-ARM64\\sshd.exe",
+        "process_job_creator_sid": "S-1-5-21-1215348803-3168199654-447715953-500",
+        "architecture": "arm64",
+        "shell_registry": {
+          "DefaultShell": null,
+          "DefaultShellCommandOption": null,
+          "DefaultShellEscapeArguments": null
+        },
+        "process_job": "Global\\systems-broker-windows-live-332778234e794fe78cb0791a627ee180",
+        "server_version": "10.4.0.0",
+        "schema_version": 1,
+        "loopback_port": 55070,
+        "listener_pid": 6176,
+        "listener_start_ticks": 639302585622749000
+      },
+      "ssh_tests": [
+        {
+          "test": "TestWindowsRemoteBootstrap/wrong_host_key_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 0.45
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/wrong_artifact_hash_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 5.05
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/corrupted_real_upload_is_rejected",
+          "result": "pass",
+          "elapsed_seconds": 4.79
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap/real_upload_launch_native_and_exe_cleanup",
+          "result": "pass",
+          "elapsed_seconds": 3.65
+        },
+        {
+          "test": "TestWindowsRemoteBootstrap",
+          "result": "pass",
+          "elapsed_seconds": 14.28
+        },
+        {
+          "test": "(package)",
+          "result": "pass",
+          "elapsed_seconds": 14.329
+        }
+      ]
+    }
+  }
+}

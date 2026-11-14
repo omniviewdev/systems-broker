@@ -140,15 +140,15 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Milestone 9 — Windows backend
 
-**State:** native amd64/arm64 conformance accepted; real Windows OpenSSH deployment/cleanup remains a failing gate.
+**State:** accepted native amd64/arm64 backend and real Windows OpenSSH deployment/cleanup baseline.
 
 **Implementation scope:** native process/thread/host, IP Helper networking, SCM services, SID/token identity, stable process creation identity, handle lifecycle, filesystem/executable cleanup, Windows OpenSSH discovery/launch, and optional ETW restrictions.
 
-**Recorded evidence:** native process/host/network/SID checks, local SDK/CLI scenarios, full native module tests, and vet passed on both Windows architectures in CI run 43583306520. Real OpenSSH authentication and discovery ran on both architectures, but upload stalled and fixture cleanup retained busy files in run 43583306538. Those SSH scenarios are failures, not acceptance.
+**Recorded evidence:** native process/host/network/SID checks, local SDK/CLI scenarios, full native module tests, and vet passed on both Windows architectures in CI run 43583306520. Real Windows OpenSSH conformance passed both architectures in [run 43598109519](https://github.com/omniviewdev/systems-broker/actions/runs/43598109519), source `8af2ccb0965fb131f872e5a0f66060597a471875`: host-key/hash rejection, corrupted real upload, genuine verified upload/launch, native SDK snapshots and process create/remove watches, executable cleanup, and complete owned fixture cleanup. Earlier stalled-upload and cleanup runs remain failures, not retroactive passes.
 
 **Acceptance:** native monitoring and permitted network inspection work; identities use Windows semantics; SSH launch works; platform conformance passes; unsupported tracing/elevation remains explicit.
 
-**Remaining work / defects:** fix the real Windows SSH raw-input/upload path and owned fixture descendant cleanup, then pass unchanged host-key/hash rejection, genuine launch, native monitoring, and executable cleanup scenarios on both architectures. Portable OpenSSH pre-authentication ACLs require separate binary-only access. Cross-builds do not substitute for these gates.
+**Limits / resolved defects:** native event-backed byte streams fix inherited overlapped stdin/stdout/stderr, child stdin flush preserves interactive protocol frames, and UTF-8 without a preamble preserves binary boundaries. The disposable fixture uses verified isolated OpenSSH 10.4 on both architectures because the built-in 9.5.6.4 server leaked loaded profiles; authenticated monitors must reap children before job termination. A separate cold ARM PowerShell/compiler regression is still under milestone-10 investigation. No ETW, elevation, or arbitrary command capability is implied.
 
 **Dependencies / risks / decisions:** depends on proven Linux core contracts and 4 for SSH launch. Never parse PowerShell, WMI command output, `tasklist`, or `netstat`; do not substitute Unix ownership/cleanup assumptions.
 
@@ -162,7 +162,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **Acceptance:** reviewed release scope matches implemented and runtime-tested capabilities; critical defects fixed; reproducible tooling and versioned artifacts verified; security/limits/unsupported configurations documented; CLI/SDK examples run; final report cites actual evidence. Optional unaccepted capabilities must remain unavailable and explicitly excluded.
 
-**Remaining work / defects:** pass Windows SSH on both native architectures after fixing inherited overlapped streams and owned fixture cleanup; finish final cross-platform lint/race checks; verify clean-source six-target release reproducibility and checksums; publish final acceptance evidence and draft artifacts. Active publication race/lint checks, bounded-cursor isolation regression, and the unchanged 1,000-process/2,049-socket workload now pass. Manifest signing remains an explicit optional caller trust policy, not an invented default signing identity. No binary artifacts belong in source control.
+**Remaining work / defects:** resolve the separate cold Windows ARM PowerShell compiler regression, finish final cross-platform checks, verify clean-source six-target release reproducibility and checksums, and publish final acceptance evidence and draft artifacts. Real Windows SSH on both architectures, active publication race/lint checks, bounded-cursor isolation, and the unchanged 1,000-process/2,049-socket workload now pass. Manifest signing remains an explicit optional caller trust policy, not an invented default signing identity. No binary artifacts belong in source control.
 
 **Dependencies / risks / decisions:** depends on all advertised features' acceptance. Six builds are required where pure-Go implementations permit; any unsupported build fails visibly. Review final dependencies, sums, licenses, and vulnerabilities. Draft publication is intentional until acceptance and optional manifest-signature policy are settled.
 
