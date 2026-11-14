@@ -99,6 +99,8 @@ Windows OpenSSH opens its inherited pipes with `FILE_FLAG_OVERLAPPED`. .NET Fram
 
 Only the locally generated loader code is gzip-compressed to stay below `cmd.exe`'s 8191-character command-line limit. Its decompression is bounded by its known, exact uncompressed length. The script prefix still precedes the artifact on stdin, and subsequent broker bytes stay on the same stream. Artifact and protocol bytes are never compressed, base64-encoded, or decoded as text. The quoted launcher contains no variables or backticks, so an outer PowerShell default shell cannot expand it before invocation. PowerShell diagnostics use text output, and progress is silenced before native helper initialization.
 
+Before starting a child, the supervisor selects UTF-8 without a preamble for `Process.StandardInput`. The native input copy flushes the child's pipe after each write, so small protocol requests do not wait for EOF in a buffered `FileStream`. This prevents encoding preambles and buffered-handshake deadlocks at their source; it does not strip or reinterpret any wire bytes.
+
 Windows path and marker values enter fixed scripts as base64-encoded UTF-8 data. Both the main script and detached watcher decode data expressions instead of inserting caller paths into PowerShell string literals, including paths containing Unicode quotation marks.
 
 Windows code is implemented but requires real Windows OpenSSH runtime validation before a support claim. Linux and macOS likewise require their platform test runs; cross-compilation or script-generation tests alone are not runtime proof.

@@ -47,6 +47,7 @@ func powershellStreamCommand(script string) (string, []byte) {
 		"[void]$Compiler.ReferencedAssemblies.Add('System.dll')\n" +
 		"$Compiler.CompilerOptions='/unsafe'\nAdd-Type -TypeDefinition @'\n" + windowsNativeStream +
 		"\n'@ -CompilerParameters $Compiler\n" +
+		"[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)\n" +
 		"$s=[BrokerBootstrapStream]::new(-10,$true)\ntry {\n$b=New-Object byte[] " + strconv.Itoa(len(payload)) +
 		"\n$n=0;while($n -lt $b.Length){$r=$s.Read($b,$n,$b.Length-$n);if($r -eq 0){throw 'Incomplete bootstrap script'};$n+=$r}\n" +
 		"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b))) $s\n}finally{$s.Dispose()}"
@@ -72,6 +73,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 public sealed unsafe class BrokerBootstrapStream : Stream {
     const int Pending = 997, BrokenPipe = 109, NoData = 232, EndOfFile = 38, NotFound = 1168;
@@ -125,6 +127,22 @@ public sealed unsafe class BrokerBootstrapStream : Stream {
             offset += done;
             count -= done;
         } while (count != 0);
+    }
+    public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) {
+        if (destination == null) throw new ArgumentNullException("destination");
+        if (bufferSize <= 0) throw new ArgumentOutOfRangeException("bufferSize");
+        if (!CanRead || !destination.CanWrite) throw new NotSupportedException();
+        return Task.Factory.StartNew(() => {
+            byte[] buffer = new byte[bufferSize];
+            int count;
+            while ((count = Read(buffer, 0, buffer.Length)) != 0) {
+                cancellationToken.ThrowIfCancellationRequested();
+                destination.Write(buffer, 0, count);
+                // Process.StandardInput.BaseStream buffers short protocol frames.
+                // Flush every write; waiting for EOF deadlocks request/response.
+                destination.Flush();
+            }
+        }, cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
     int Transfer(byte[] buffer, int offset, int count) {
         if (buffer == null) throw new ArgumentNullException("buffer");
