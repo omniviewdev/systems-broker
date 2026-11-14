@@ -125,11 +125,11 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
     $broker = Join-Path $ArtifactDir $name
     $brokerctl = Join-Path $ArtifactDir 'brokerctl.exe'
     $workload = Join-Path $ArtifactDir 'workload.exe'
-    $stdioEcho = Join-Path $ArtifactDir 'stdio-echo.exe'
+    $nativeFixture = Join-Path $ArtifactDir 'native-fixture.exe'
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-buildvcs=true', '-ldflags=-s -w', '-o', $broker, './cmd/broker')
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-buildvcs=true', '-o', $brokerctl, './cmd/brokerctl')
     Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-o', $workload, './tests/windows/workload')
-    Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-o', $stdioEcho, './tests/windows/stdioecho')
+    Invoke-Go -Arguments @('build', '-mod=readonly', '-trimpath', '-o', $nativeFixture, './tests/windows/fixture')
     $manifest = [ordered]@{
         schema_version = 1
         artifacts = @([ordered]@{
@@ -155,7 +155,7 @@ function Build-NativeArtifacts([string]$ArtifactDir) {
         broker = $broker
         brokerctl = $brokerctl
         workload = $workload
-        stdio_echo = $stdioEcho
+        native_fixture = $nativeFixture
         artifact_dir = $ArtifactDir
         manifest = $manifestPath
         address = ''
@@ -292,6 +292,11 @@ function New-TestAccount {
     }
     Set-TestDirectoryAcl $script:State.Root $user.SID.Value -ThisDirectoryOnly
     Set-TestDirectoryAcl (Join-Path $script:State.Root 'deploy') $user.SID.Value -Writable
+    # Provision the owned Windows profile as account setup, not on the first
+    # bounded SSH command. This does not execute a warm-up shell or workload.
+    Initialize-TestProcessJob
+    $script:State.ProfilePath = [BrokerWindowsLive.ProfileControl]::Create($user.SID.Value, $user.Name)
+    Save-State
     return $user
 }
 
@@ -301,6 +306,8 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
 namespace BrokerWindowsLive {
@@ -356,6 +363,51 @@ namespace BrokerWindowsLive {
         private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, uint revision, out IntPtr descriptor, out uint size);
         [DllImport("kernel32.dll")]
         private static extern IntPtr LocalFree(IntPtr memory);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern uint GetSecurityInfo(SafeFileHandle handle, int objectType, uint information, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr descriptor);
+        [DllImport("advapi32.dll")]
+        private static extern uint GetSecurityDescriptorLength(IntPtr descriptor);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool QueryInformationJobObject(SafeFileHandle job, int informationClass, out ExtendedLimits limits, int length, IntPtr returnLength);
+
+        private static void Validate(SafeFileHandle job, string creatorSid) {
+            creatorSid = new SecurityIdentifier(creatorSid).Value;
+            IntPtr descriptor;
+            uint error = GetSecurityInfo(job, 6, 0x0001 | 0x0004, out _, out _, out _, out _, out descriptor);
+            if (error != 0) throw new Win32Exception((int)error, "Read opened fixture job security");
+            try {
+                var bytes = new byte[checked((int)GetSecurityDescriptorLength(descriptor))];
+                Marshal.Copy(descriptor, bytes, 0, bytes.Length);
+                var security = new RawSecurityDescriptor(bytes, 0);
+                if (security.Owner == null || security.Owner.Value != creatorSid ||
+                    (security.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0 ||
+                    security.DiscretionaryAcl == null || security.DiscretionaryAcl.Count < 2 ||
+                    security.DiscretionaryAcl.Count > 3)
+                    throw new InvalidOperationException("Opened fixture job owner or protected DACL does not match private state");
+                bool creator = false, administrators = false, system = false;
+                foreach (GenericAce entry in security.DiscretionaryAcl) {
+                    var ace = entry as CommonAce;
+                    if (ace == null || ace.AceQualifier != AceQualifier.AccessAllowed || ace.AceFlags != AceFlags.None ||
+                        (ace.AccessMask != 0x10000000 && ace.AccessMask != 0x001f003f))
+                        throw new InvalidOperationException("Opened fixture job has an unexpected access rule");
+                    string sid = ace.SecurityIdentifier.Value;
+                    if (sid != creatorSid && sid != "S-1-5-32-544" && sid != "S-1-5-18")
+                        throw new InvalidOperationException("Opened fixture job grants access to a foreign principal");
+                    creator |= sid == creatorSid;
+                    administrators |= sid == "S-1-5-32-544";
+                    system |= sid == "S-1-5-18";
+                }
+                if (!creator || !administrators || !system)
+                    throw new InvalidOperationException("Opened fixture job is missing its required private principals");
+            } finally {
+                LocalFree(descriptor);
+            }
+            ExtendedLimits limits;
+            if (!QueryInformationJobObject(job, 9, out limits, Marshal.SizeOf<ExtendedLimits>(), IntPtr.Zero))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Read opened fixture job limits");
+            if ((limits.Basic.Flags & (0x2000 | 0x0800 | 0x1000)) != 0x2000)
+                throw new InvalidOperationException("Opened fixture job does not enforce kill-on-close without breakaway");
+        }
 
         public static SafeFileHandle Create(string name, string ownerSid) {
             IntPtr descriptor;
@@ -388,18 +440,27 @@ namespace BrokerWindowsLive {
             }
             return job;
         }
-        public static SafeFileHandle Open(string name) {
-            SafeFileHandle job = OpenJobObjectW(0x0004 | 0x0008, false, name);
-            if (!job.IsInvalid) return job;
+        public static SafeFileHandle Open(string name, string creatorSid) {
+            SafeFileHandle job = OpenJobObjectW(0x0004 | 0x0008 | 0x00020000, false, name);
+            if (!job.IsInvalid) {
+                try {
+                    Validate(job, creatorSid);
+                    return job;
+                } catch {
+                    job.Dispose();
+                    throw;
+                }
+            }
             int error = Marshal.GetLastWin32Error();
             job.Dispose();
             if (error == 2) return null;
             throw new Win32Exception(error, "Open owned fixture job");
         }
-        public static int Run(string jobName, string executable, string arguments, string directory) {
-            using (SafeFileHandle job = OpenJobObjectW(0x0001, false, jobName)) {
+        public static int Run(string jobName, string creatorSid, string executable, string arguments, string directory) {
+            using (SafeFileHandle job = OpenJobObjectW(0x0001 | 0x0004 | 0x00020000, false, jobName)) {
                 if (job.IsInvalid)
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Open fixture job for SYSTEM launcher assignment");
+                Validate(job, creatorSid);
                 using (Process self = Process.GetCurrentProcess()) {
                     if (!AssignProcessToJobObject(job, self.SafeHandle))
                         throw new Win32Exception(Marshal.GetLastWin32Error(), "Assign SYSTEM launcher before daemon creation");
@@ -435,9 +496,68 @@ namespace BrokerWindowsLive {
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Query owned fixture job");
             return accounting.ActiveProcesses;
         }
-        public static void Terminate(SafeFileHandle job) {
+        public static void Terminate(SafeFileHandle job, string creatorSid) {
+            Validate(job, creatorSid);
             if (!TerminateJobObject(job, 1))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Terminate owned fixture job");
+        }
+    }
+    public static class ProfileControl {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct FileTime {
+            public uint Low, High;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct UniqueProcess {
+            public uint PID;
+            public FileTime Start;
+        }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct LockOwner {
+            public UniqueProcess Process;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Application;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+            public uint ApplicationType, Status, SessionID;
+            [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
+        }
+        [DllImport("userenv.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int CreateProfile(string sid, string user, System.Text.StringBuilder path, uint length);
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint RmStartSession(out uint session, uint flags, System.Text.StringBuilder key);
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint RmRegisterResources(uint session, uint fileCount, string[] files, uint appCount, IntPtr apps, uint serviceCount, IntPtr services);
+        [DllImport("rstrtmgr.dll", ExactSpelling = true)]
+        private static extern uint RmGetList(uint session, out uint needed, ref uint count, [In, Out] LockOwner[] owners, out uint rebootReasons);
+        [DllImport("rstrtmgr.dll", ExactSpelling = true)]
+        private static extern uint RmEndSession(uint session);
+
+        public static string Create(string sid, string user) {
+            var path = new System.Text.StringBuilder(260);
+            int result = CreateProfile(sid, user, path, (uint)path.Capacity);
+            if (result != 0) throw new COMException("Create owned Windows user profile", result);
+            return path.ToString();
+        }
+        public static LockOwner[] Owners(string path) {
+            uint session;
+            uint result = RmStartSession(out session, 0, new System.Text.StringBuilder(33));
+            if (result != 0) throw new Win32Exception((int)result, "Start read-only profile lock diagnostics");
+            try {
+                result = RmRegisterResources(session, 1, new[] { path }, 0, IntPtr.Zero, 0, IntPtr.Zero);
+                if (result != 0) throw new Win32Exception((int)result, "Register owned profile file for lock diagnostics");
+                uint needed, count = 0, reasons;
+                result = RmGetList(session, out needed, ref count, null, out reasons);
+                if (result == 0) return Array.Empty<LockOwner>();
+                if (result != 234) throw new Win32Exception((int)result, "Size profile lock-owner list");
+                if (needed > 1024) throw new InvalidOperationException("Profile lock-owner list exceeded its bound");
+                var owners = new LockOwner[needed];
+                count = needed;
+                result = RmGetList(session, out needed, ref count, owners, out reasons);
+                if (result != 0) throw new Win32Exception((int)result, "Read profile lock-owner list");
+                if (count != owners.Length) Array.Resize(ref owners, (int)count);
+                return owners;
+            } finally {
+                RmEndSession(session);
+            }
         }
     }
 }
@@ -471,6 +591,7 @@ function Save-SSHDiagnostics {
         listener_start_ticks = $script:State.ListenerTicks
         loopback_port = $script:State.Port
         process_job = ('Global\' + $script:State.ResourceName)
+        process_job_creator_sid = $script:State.JobCreatorSID
         shell_registry = $shell
     }
 }
@@ -544,7 +665,7 @@ try {
     Add-Type -LiteralPath (Join-Path $state.Root 'control\process-job.cs')
     $arguments = '-D -f "' + $state.SSHDConfig + '" -E "' + $state.SSHDLog + '"'
     $exitCode = [BrokerWindowsLive.ProcessJob]::Run(
-        ('Global\' + $state.ResourceName), $state.SSHD, $arguments, (Split-Path -Parent $state.SSHD))
+        ('Global\' + $state.ResourceName), $state.JobCreatorSID, $state.SSHD, $arguments, (Split-Path -Parent $state.SSHD))
     exit $exitCode
 } catch {
     $cause = $_.Exception.GetBaseException()
@@ -553,7 +674,7 @@ try {
 }
 '@
     [IO.File]::WriteAllText($launcherPath, $launcher, [Text.UTF8Encoding]::new($false))
-    $ownerSID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $ownerSID = $script:State.JobCreatorSID
     $script:SSHJob = [BrokerWindowsLive.ProcessJob]::Create(('Global\' + $script:State.ResourceName), $ownerSID)
     $script:State.JobCreated = $true
     Save-State
@@ -611,11 +732,11 @@ function Remove-TestProcessTrees {
         if ($script:SSHJob -or $script:State.JobCreated) {
             Initialize-TestProcessJob
             $job = $script:SSHJob
-            if (-not $job) { $job = [BrokerWindowsLive.ProcessJob]::Open($journal.job_name) }
+            if (-not $job) { $job = [BrokerWindowsLive.ProcessJob]::Open($journal.job_name, $script:State.JobCreatorSID) }
             if ($job) {
                 try {
                     $journal.active_before = [BrokerWindowsLive.ProcessJob]::ActiveProcesses($job)
-                    [BrokerWindowsLive.ProcessJob]::Terminate($job)
+                    [BrokerWindowsLive.ProcessJob]::Terminate($job, $script:State.JobCreatorSID)
                     $join = [Diagnostics.Stopwatch]::StartNew()
                     do {
                         $journal.active_after = [BrokerWindowsLive.ProcessJob]::ActiveProcesses($job)
@@ -635,6 +756,44 @@ function Remove-TestProcessTrees {
     }
 }
 
+function Get-OwnedProfileLocks([string]$Path) {
+    Initialize-TestProcessJob
+    $options = [IO.EnumerationOptions]::new()
+    $options.RecurseSubdirectories = $true
+    $options.AttributesToSkip = [IO.FileAttributes]::ReparsePoint
+    $options.IgnoreInaccessible = $false
+    $files = 0
+    foreach ($file in [IO.Directory]::EnumerateFiles($Path, '*', $options)) {
+        $files++
+        if ($files -gt 4096) { throw 'Owned profile lock diagnostics exceeded 4096 files' }
+        try {
+            $stream = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+            $stream.Dispose()
+        } catch [IO.IOException] {
+            $code = $_.Exception.HResult -band 0xffff
+            if ($code -notin @(32, 33)) { throw }
+            $owners = @()
+            foreach ($owner in [BrokerWindowsLive.ProfileControl]::Owners($file)) {
+                $start = [DateTime]::FromFileTimeUtc(([long]$owner.Process.Start.High -shl 32) -bor $owner.Process.Start.Low)
+                $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$($owner.Process.PID)" -ErrorAction SilentlyContinue
+                $identity = $null
+                if ($process -and [long]($process.CreationDate.ToUniversalTime().Ticks / 10) -eq [long]($start.Ticks / 10)) {
+                    $identity = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction SilentlyContinue
+                }
+                $owners += @{
+                    pid = $owner.Process.PID
+                    start_ticks = $start.Ticks
+                    application = $owner.Application
+                    service = $owner.Service
+                    executable = $(if ($identity -and $identity.ReturnValue -eq 0) { $process.ExecutablePath } else { $null })
+                    sid = $(if ($identity -and $identity.ReturnValue -eq 0) { $identity.Sid } else { $null })
+                }
+            }
+            @{ path = $file; win32_error = $code; owners = $owners }
+        }
+    }
+}
+
 function Remove-LiveEnvironment {
     if (-not (Test-Path -LiteralPath $StatePath)) { return }
     $script:State = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json -AsHashtable
@@ -646,11 +805,21 @@ function Remove-LiveEnvironment {
         throw 'Refusing cleanup for an invalid or foreign state file'
     }
     $failures = [Collections.Generic.List[string]]::new()
+    $stages = [Collections.Generic.List[object]]::new()
+    $processStage = [ordered]@{ stage = 'job'; status = 'started'; path = ('Global\' + $script:State.ResourceName) }
+    $stages.Add($processStage)
     $processesStopped = $false
     try {
         Remove-TestProcessTrees
         $processesStopped = $true
-    } catch { $failures.Add('Owned process termination: ' + $_.Exception.Message) }
+        $processStage.status = 'passed'
+    } catch {
+        $processStage.status = 'failed'
+        $processStage.error = $_.Exception.Message
+        $failures.Add('Owned process termination: ' + $_.Exception.Message)
+    }
+    $taskStage = [ordered]@{ stage = 'task'; status = 'started'; path = $script:State.TaskName }
+    $stages.Add($taskStage)
     try {
         $task = Get-ScheduledTask -TaskName $script:State.TaskName -ErrorAction SilentlyContinue
         if ($task) {
@@ -664,13 +833,45 @@ function Remove-LiveEnvironment {
             Stop-ScheduledTask -InputObject $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -InputObject $task -Confirm:$false
         }
-    } catch { $failures.Add($_.Exception.Message) }
+        $taskStage.status = 'passed'
+    } catch {
+        $taskStage.status = 'failed'
+        $taskStage.error = $_.Exception.Message
+        $failures.Add("Owned task cleanup '$($script:State.TaskName)': $($_.Exception.Message)")
+    }
     if ($processesStopped) {
+        $profileStage = [ordered]@{ stage = 'profile'; status = 'started'; sid = $script:State.UserSID; profiles = @() }
+        $stages.Add($profileStage)
         try {
             if ($script:State.UserSID) {
-                Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$($script:State.UserSID)'" | Remove-CimInstance
+                foreach ($profile in @(Get-CimInstance -ClassName Win32_UserProfile -Filter "SID='$($script:State.UserSID)'")) {
+                    $details = [ordered]@{
+                        path = $profile.LocalPath
+                        sid = $profile.SID
+                        loaded = $profile.Loaded
+                        ref_count = $profile.refCount
+                        status = $profile.Status
+                    }
+                    $profileStage.profiles += $details
+                    try {
+                        Remove-CimInstance -InputObject $profile
+                    } catch {
+                        $details.error = $_.Exception.Message
+                        try { $details.file_locks = @(Get-OwnedProfileLocks $profile.LocalPath) } catch {
+                            $details.lock_diagnostic_error = $_.Exception.Message
+                        }
+                        throw
+                    }
+                }
             }
-        } catch { $failures.Add($_.Exception.Message) }
+            $profileStage.status = 'passed'
+        } catch {
+            $profileStage.status = 'failed'
+            $profileStage.error = $_.Exception.Message
+            $failures.Add("Owned profile cleanup for SID '$($script:State.UserSID)': $($_.Exception.Message)")
+        }
+        $accountStage = [ordered]@{ stage = 'account'; status = 'started'; path = $script:State.UserName; sid = $script:State.UserSID }
+        $stages.Add($accountStage)
         try {
             $user = Get-LocalUser -Name $script:State.UserName -ErrorAction SilentlyContinue
             if ($user) {
@@ -679,7 +880,14 @@ function Remove-LiveEnvironment {
                 }
                 Remove-LocalUser -InputObject $user
             }
-        } catch { $failures.Add($_.Exception.Message) }
+            $accountStage.status = 'passed'
+        } catch {
+            $accountStage.status = 'failed'
+            $accountStage.error = $_.Exception.Message
+            $failures.Add("Owned account cleanup '$($script:State.UserName)': $($_.Exception.Message)")
+        }
+        $directoryStage = [ordered]@{ stage = 'directory'; status = 'started'; path = $script:State.Root }
+        $stages.Add($directoryStage)
         try {
             # User-private bootstrap ACLs deliberately omit administrators. Recover
             # only this run's owned subtree after all temporary processes stop.
@@ -690,10 +898,22 @@ function Remove-LiveEnvironment {
                 if ($LASTEXITCODE -ne 0) { throw 'Could not reclaim disposable session directory ACLs' }
                 Remove-Item -LiteralPath $script:State.Root -Recurse -Force
             }
-        } catch { $failures.Add("Owned directory cleanup '$($_.TargetObject)': $($_.Exception.Message)") }
+            $directoryStage.status = 'passed'
+        } catch {
+            $directoryStage.status = 'failed'
+            $directoryStage.error = $_.Exception.Message
+            $failures.Add("Owned directory cleanup '$($_.TargetObject)': $($_.Exception.Message)")
+        }
     }
     $cleanup = if ($failures.Count -eq 0) { 'passed' } else { 'failed' }
-    Write-JsonFile (Join-Path $EvidenceDir 'cleanup.json') @{ schema_version = 1; status = $cleanup; errors = @($failures.ToArray()) }
+    $cleanupPath = Join-Path $EvidenceDir 'cleanup.json'
+    $attempts = @()
+    if (Test-Path -LiteralPath $cleanupPath) {
+        $previous = Get-Content -LiteralPath $cleanupPath -Raw | ConvertFrom-Json -AsHashtable
+        if ($previous.ContainsKey('attempts')) { $attempts = @($previous.attempts) }
+    }
+    $attempts += @{ time = [DateTime]::UtcNow.ToString('o'); status = $cleanup; stages = @($stages.ToArray()) }
+    Write-JsonFile $cleanupPath @{ schema_version = 1; status = $cleanup; errors = @($failures.ToArray()); attempts = $attempts }
     $script:Result.cleanup = $cleanup
     if ($failures.Count -gt 0) { throw ('Windows live cleanup failed: ' + ($failures -join '; ')) }
     Remove-Item -LiteralPath $StatePath -Force
@@ -723,12 +943,14 @@ try {
         UserName = ('sbw' + $token.Substring(0, 12))
         AccountDescription = ('sbw ' + $token)
         UserSID = ''
+        ProfilePath = ''
         SSHD = ''
         SSHDConfig = ''
         SSHDLog = ''
         LauncherExecutable = ''
         ListenerPID = 0
         ListenerTicks = 0
+        JobCreatorSID = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         JobCreated = $false
         JobAssigned = $false
         Port = 0

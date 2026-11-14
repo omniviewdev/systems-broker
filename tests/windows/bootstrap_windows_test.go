@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -50,7 +49,9 @@ func TestWindowsRemoteBootstrap(t *testing.T) {
 		config := *options.SSHConfig
 		config.HostKeyCallback = ssh.FixedHostKey(wrong)
 		bad.SSHConfig = &config
+		started := time.Now()
 		broker, err := client.Remote(ctx, &bad)
+		t.Logf("host-key rejection elapsed: %s", time.Since(started))
 		if broker != nil {
 			_ = broker.Close()
 		}
@@ -196,7 +197,7 @@ func recordNativeStdioDiagnostic(t *testing.T, ctx context.Context, connection *
 	var stdout, stderr cappedOutput
 	session.Stdin = bytes.NewReader(input[:])
 	session.Stdout, session.Stderr = &stdout, &stderr
-	err = session.Run(`cmd.exe /d /s /c ""` + cfg.StdioEcho + `""`)
+	err = session.Run(nativeFixtureCommand(cfg.NativeFixture))
 	t.Logf(
 		"native binary stdio diagnostic (not a conformance result): equal=%t; err=%v; context=%v; sent=%d; received=%d; stdout=%x; stderr=%q",
 		err == nil && !stdout.truncated && bytes.Equal(stdout.Bytes(), input[:]),
@@ -209,8 +210,12 @@ func recordNativeStdioDiagnostic(t *testing.T, ctx context.Context, connection *
 	)
 }
 
-func powershellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+func nativeFixtureCommand(executable string, arguments ...string) string {
+	command := `cmd.exe /d /s /c ""` + executable + `"`
+	for _, argument := range arguments {
+		command += " " + argument
+	}
+	return command + `"`
 }
 
 func powershellCommand(script string) string {
@@ -240,29 +245,47 @@ func (output *cappedOutput) Write(data []byte) (int, error) {
 	return count, nil
 }
 
-func runPowerShell(ctx context.Context, connection *ssh.Client, script string) ([]byte, error) {
+func runFixtureCommand(ctx context.Context, connection *ssh.Client, command string) ([]byte, error) {
 	commandCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	started := time.Now()
+	stopOpening := context.AfterFunc(commandCtx, func() { _ = connection.Close() })
 	session, err := connection.NewSession()
+	openElapsed := time.Since(started)
+	stopOpening()
 	if err != nil {
-		return nil, err
+		if contextErr := commandCtx.Err(); contextErr != nil {
+			err = contextErr
+		}
+		return nil, fmt.Errorf(
+			"native fixture session open: %w; context=%v; elapsed=%s",
+			err,
+			commandCtx.Err(),
+			openElapsed,
+		)
 	}
 	defer session.Close()
 	stop := context.AfterFunc(commandCtx, func() { _ = session.Close() })
 	defer stop()
 	var stdout, stderr cappedOutput
 	session.Stdout, session.Stderr = &stdout, &stderr
-	if err := session.Run(powershellCommand(script)); err != nil {
+	err = session.Run(command)
+	if contextErr := commandCtx.Err(); contextErr != nil {
+		err = contextErr
+	}
+	if err != nil {
 		return nil, fmt.Errorf(
-			"native PowerShell fixture: %w; context=%v; stdout=%q; stderr=%q",
+			"native fixture command: %w; context=%v; open=%s; total=%s; stdout=%q; stderr=%q",
 			err,
 			commandCtx.Err(),
+			openElapsed,
+			time.Since(started),
 			stdout.String(),
 			stderr.String(),
 		)
 	}
 	if stdout.truncated || stderr.truncated {
-		return nil, errors.New("native PowerShell fixture exceeded its output bound")
+		return nil, errors.New("native fixture command exceeded its output bound")
 	}
 	return stdout.Bytes(), nil
 }
@@ -280,19 +303,9 @@ type uploadedSession struct {
 }
 
 func remoteSessions(ctx context.Context, observer *ssh.Client, cfg configuration) ([]uploadedSession, error) {
-	script := `$SID=[Security.Principal.WindowsIdentity]::GetCurrent().User
-$Sessions=@(Get-ChildItem -LiteralPath ` + powershellQuote(cfg.DeployDir) + ` -Directory -Force -Filter ` + powershellQuote(".systems-broker-"+cfg.Owner+"-*") + ` | ForEach-Object {
-    $Mark=[IO.File]::ReadAllText((Join-Path $_.FullName '.owner')) | ConvertFrom-Json
-    $ACL=Get-Acl -LiteralPath $_.FullName
-    $Private=$ACL.AreAccessRulesProtected
-    foreach($Rule in $ACL.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if($Rule.IdentityReference.Value -ne $SID.Value){$Private=$false}}
-    $Path=Join-Path $_.FullName 'broker.exe'
-    $Hash='';$Length=0
-    if(Test-Path -LiteralPath $Path){$Hash=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant();$Length=(Get-Item -LiteralPath $Path).Length}
-    @{directory=$_.FullName;child=$Mark.Child;sha256=$Hash;size=$Length;owner_sid=$ACL.GetOwner([Security.Principal.SecurityIdentifier]).Value;private=$Private;owner=$Mark.Owner;magic=$Mark.Magic;phase=$Mark.Phase}
-})
-if($Sessions.Count -eq 0){[Console]::Out.WriteLine('[]')}else{[Console]::Out.WriteLine((ConvertTo-Json -InputObject $Sessions -Depth 4 -Compress))}`
-	data, err := runPowerShell(ctx, observer, script)
+	data, err := runFixtureCommand(ctx, observer, nativeFixtureCommand(cfg.NativeFixture, "inventory",
+		base64.StdEncoding.EncodeToString([]byte(cfg.DeployDir)),
+		base64.StdEncoding.EncodeToString([]byte(cfg.Owner))))
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +373,7 @@ func assertNormalRemoteCleanup(
 		script := `$Live=$false
 try{$P=[Diagnostics.Process]::GetProcessById(` + fmt.Sprint(process.Pid) + `);try{$Live=($P.StartTime.ToUniversalTime().ToFileTimeUtc() -eq ` + fmt.Sprint(process.StartToken) + `)}finally{$P.Dispose()}}catch [ArgumentException]{}
 [Console]::Out.WriteLine((ConvertTo-Json -InputObject @{live=$Live} -Compress))`
-		data, err := runPowerShell(ctx, observer, script)
+		data, err := runFixtureCommand(ctx, observer, powershellCommand(script))
 		if err != nil {
 			return false, err
 		}
@@ -406,18 +419,17 @@ func remoteWorkload(t *testing.T, ctx context.Context, cfg configuration, config
 	}
 	session.Stderr = os.Stderr
 	marker := cfg.Owner + "-remote"
-	if err := session.Start(powershellCommand(remoteWorkloadScript(cfg.Workload, marker))); err != nil {
+	if err := session.Start(nativeFixtureCommand(cfg.Workload, "-marker", marker)); err != nil {
 		_ = session.Close()
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- session.Wait() }()
 	work := &workload{stop: func() error {
-		_, writeErr := io.WriteString(stdin, "stop\n")
 		closeErr := stdin.Close()
 		select {
 		case err := <-done:
-			return errors.Join(writeErr, closeErr, err)
+			return errors.Join(closeErr, err)
 		case <-time.After(15 * time.Second):
 			_ = session.Close()
 			_ = connection.Close()
@@ -434,31 +446,4 @@ func remoteWorkload(t *testing.T, ctx context.Context, cfg configuration, config
 		t.Fatal("SSH fixture did not run as the temporary nonadministrator SID")
 	}
 	return work
-}
-
-func remoteWorkloadScript(path, marker string) string {
-	return `$Info=New-Object Diagnostics.ProcessStartInfo
-$Info.FileName=` + powershellQuote(path) + `
-$Info.Arguments='-marker '+` + powershellQuote(marker) + `
-$Info.UseShellExecute=$false;$Info.CreateNoWindow=$true
-$Info.RedirectStandardInput=$true;$Info.RedirectStandardOutput=$true;$Info.RedirectStandardError=$true
-$Child=New-Object Diagnostics.Process
-$Child.StartInfo=$Info
-$Started=$false
-try{
-    if(-not $Child.Start()){throw 'Native workload did not start'}
-    $Started=$true
-    $Errors=$Child.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
-    $Ready=$Child.StandardOutput.ReadLine()
-    if(-not $Ready){throw 'Native workload omitted readiness'}
-    [Console]::Out.WriteLine($Ready);[Console]::Out.Flush()
-    [void][Console]::In.ReadLine()
-    $Child.StandardInput.WriteLine('stop');$Child.StandardInput.Close()
-    if(-not $Child.WaitForExit(5000)){throw 'Native workload exit deadline'}
-    if(-not $Errors.Wait(5000)){throw 'Native workload stderr deadline'}
-    if($Child.ExitCode -ne 0){throw 'Native workload failed'}
-}finally{
-    if($Started -and -not $Child.HasExited){$Child.Kill();[void]$Child.WaitForExit(5000)}
-    $Child.Dispose()
-}`
 }

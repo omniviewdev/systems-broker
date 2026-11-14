@@ -4,14 +4,18 @@ package bootstrap
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -278,6 +282,7 @@ type windowsStreamProcess struct {
 func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamProcess {
 	t.Helper()
 	command, prefix := powershellStreamCommand(script)
+	command = traceWindowsLoader(t, command)
 	if len(command) >= 8191 {
 		t.Fatal("PowerShell loader exceeds cmd.exe command-line limit")
 	}
@@ -451,4 +456,131 @@ try {
     $Out.Dispose();$Err.Dispose()
 }
 `
+}
+
+// This temporary diagnostic records cold ARM phases outside inherited stdio.
+func traceWindowsLoader(t *testing.T, command string) string {
+	t.Helper()
+	if runtime.GOARCH != "arm64" {
+		return command
+	}
+	path := filepath.Join(t.TempDir(), "loader-phases.log")
+	t.Cleanup(func() {
+		data, err := os.ReadFile(path)
+		t.Logf("cold ARM loader phases: %v\n%s", err, data)
+	})
+	loader := decodeWindowsTraceLoader(t, command)
+	pathValue := powershellQuote(path)
+	trace := "function Trace-Loader([string]$Phase){[IO.File]::AppendAllText(" + pathValue +
+		",[DateTime]::UtcNow.ToString('o')+' '+$Phase+[Environment]::NewLine)}\n"
+	loader = trace + "Trace-Loader ('entered pid='+$PID+' bits='+([IntPtr]::Size*8))\n" + loader
+	loader = strings.Replace(
+		loader,
+		"Add-Type -TypeDefinition",
+		"Trace-Loader 'before-compile'\nAdd-Type -TypeDefinition",
+		1,
+	)
+	loader = strings.Replace(
+		loader,
+		"'@ -CompilerParameters $Compiler\n",
+		"'@ -CompilerParameters $Compiler\nTrace-Loader 'compiled'\n",
+		1,
+	)
+	loader = strings.Replace(
+		loader,
+		"[Console]::InputEncoding=",
+		"Trace-Loader 'before-encoding'\n[Console]::InputEncoding=",
+		1,
+	)
+	loader = strings.Replace(
+		loader,
+		"$s=[BrokerBootstrapStream]::new",
+		"Trace-Loader 'encoding-set'\n$s=[BrokerBootstrapStream]::new",
+		1,
+	)
+	loader = strings.Replace(loader, "\ntry {\n$b=", "\nTrace-Loader 'stdin-created'\ntry {\n$b=", 1)
+	loader = strings.Replace(
+		loader,
+		"& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))",
+		"Trace-Loader 'prefix-complete'\n& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($b)))",
+		1,
+	)
+	loader = traceWindowsNativeTransfer(loader, path)
+	return encodeWindowsTraceLoader(t, loader)
+}
+
+func decodeWindowsTraceLoader(t *testing.T, command string) string {
+	t.Helper()
+	_, encoded, ok := strings.Cut(command, "FromBase64String('")
+	if !ok {
+		t.Fatal("diagnostic loader has no compressed source")
+	}
+	encoded, _, ok = strings.Cut(encoded, "')")
+	if !ok {
+		t.Fatal("diagnostic loader has no compressed source terminator")
+	}
+	compressed, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	const maxTraceSource = 256 << 10
+	data, err := io.ReadAll(io.LimitReader(reader, maxTraceSource+1))
+	if err != nil || len(data) > maxTraceSource {
+		t.Fatalf("diagnostic loader source: bytes=%d error=%v", len(data), err)
+	}
+	return string(data)
+}
+
+func traceWindowsNativeTransfer(loader, path string) string {
+	encoded := base64.StdEncoding.EncodeToString([]byte(path))
+	declarations := "\n    static readonly object traceGate = new object();\n" +
+		"    int traceCount;\n    static void TraceNative(string phase) { lock(traceGate) { File.AppendAllText(" +
+		"System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(\"" + encoded + "\"))," +
+		"DateTime.UtcNow.ToString(\"o\")+\" \"+phase+Environment.NewLine); } }\n"
+	loader = strings.Replace(
+		loader,
+		"public sealed unsafe class BrokerBootstrapStream : Stream {",
+		"public sealed unsafe class BrokerBootstrapStream : Stream {"+declarations,
+		1,
+	)
+	loader = strings.Replace(
+		loader,
+		"int error;",
+		"bool tracing = Interlocked.Increment(ref traceCount) == 1;\n                    int error;",
+		1,
+	)
+	loader = strings.Replace(
+		loader,
+		"error = success ? 0 : Marshal.GetLastWin32Error();",
+		"error = success ? 0 : Marshal.GetLastWin32Error();\n                        if(tracing) TraceNative(\"submitted read=\"+reading+\" error=\"+error);",
+		1,
+	)
+	return strings.Replace(
+		loader,
+		"issued = false;\n                    if (error != 0)",
+		"issued = false;\n                    if(tracing) TraceNative(\"completed read=\"+reading+\" error=\"+error+\" bytes=\"+done);\n                    if (error != 0)",
+		1,
+	)
+}
+
+func encodeWindowsTraceLoader(t *testing.T, loader string) string {
+	t.Helper()
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if _, err := writer.Write([]byte(loader)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(compressed.Bytes())
+	launcher := "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([IO.BinaryReader]::new(" +
+		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
+		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
+	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\""
 }

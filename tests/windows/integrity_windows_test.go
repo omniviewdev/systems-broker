@@ -5,6 +5,7 @@ package windowslive
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,13 +145,9 @@ func corruptUnreadByte(path string, offset int64) error {
 }
 
 func remoteDirectoryPrepared(ctx context.Context, observer *ssh.Client, cfg configuration) (bool, error) {
-	script := `$Count=@(Get-ChildItem -LiteralPath ` + powershellQuote(
-		cfg.DeployDir,
-	) + ` -Directory -Force -Filter ` + powershellQuote(
-		".systems-broker-"+cfg.Owner+"-*",
-	) + `).Count
-[Console]::Out.WriteLine((ConvertTo-Json -InputObject @{prepared=($Count -gt 0)} -Compress))`
-	data, err := runPowerShell(ctx, observer, script)
+	data, err := runFixtureCommand(ctx, observer, nativeFixtureCommand(cfg.NativeFixture, "prepared",
+		base64.StdEncoding.EncodeToString([]byte(cfg.DeployDir)),
+		base64.StdEncoding.EncodeToString([]byte(cfg.Owner))))
 	if err != nil {
 		return false, err
 	}
