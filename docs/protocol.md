@@ -104,3 +104,13 @@ Handler errors of type `extension.Error` or `protocol.Error` carry safe status m
 Local framing and state violations use `protocol.FrameError`; structured operation statuses remain `protocol.Error`. Encoded sizes are bounded before narrowing to unsigned wire lengths or byte credit. Deadline propagation clones a request only when it shortens the transmitted timeout, leaving caller-owned requests unchanged.
 
 Tests cover partial I/O, all twelve frame types, malformed and oversized frames, unknown types and flags, independent negotiation fixtures, concurrent unary requests, streaming HISTORY, stream quotas, queue exhaustion, credit overflow and control progress, cancellation, deadlines, disconnects, heartbeats, and blocked-write shutdown. Decoder fuzzing is bounded to 4,096-byte frames. Framing, generated Protobuf encoding/decoding, and full `net.Pipe` unary round trips have benchmarks. Test and benchmark results must be recorded by the integration owner; this document makes no performance or completed-runtime-validation claim.
+
+## Read-only filesystem domain
+
+`OPERATION_FILESYSTEM` is operation number 5. Its request selects probe `filesystem` and carries exactly one typed `FilesystemRequest` in `Request.filesystem` (field 15). Results use `Batch.filesystem` (field 14), with a matching typed unary result and broker instance ID. Filesystem requests reject legacy telemetry selectors rather than silently ignoring them. Unknown or missing operation payloads fail closed. The SDK rejects wrong or missing result variants and reports older peers as unsupported; it does not substitute a telemetry query.
+
+Root discovery, stat, lazy directory pages, bounded regular-file ranges, and explicit continuation close are separate operations. Startup grants—not request paths, SSH credentials, or deployment directories—create authority. Native path components remain bytes with an explicit POSIX-byte or Windows-UTF16LE encoding. Display names are escaped text, never lookup keys.
+
+The transport supplies each handler a response budget bounded by negotiated frame size, initial response credit, and pending-data limits. The filesystem runtime reserves its envelope before native work. Results respect encoded-byte limits independently of entry and file-range limits; requests are never silently shortened. File contents bypass telemetry cache, diffing, and history.
+
+See [filesystem authority, lifecycle, native limitations, and acceptance](filesystem.md) and the [schema](../api/proto/broker/v1/filesystem.proto). This domain does not add client DATA frames, filesystem WATCH, file upload, or arbitrary execution.

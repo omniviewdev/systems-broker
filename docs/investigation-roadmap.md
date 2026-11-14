@@ -2,14 +2,14 @@
 
 ## Decision
 
-Complete and harden the current native telemetry broker before implementing filesystem browsing, general command execution, or package management. These are accepted product directions, not rejected use cases. They need distinct authorization, transfer, identity, and operation-lifetime contracts. No dormant capabilities, untyped payloads, or misleading stubs are added to the current release.
+The read-only filesystem slice now has a dedicated typed domain: explicit named roots, native metadata, lazy directory pages, bounded file ranges, and cursor close. It does not turn mounted-filesystem telemetry into a tree cache. Linux/macOS runtime checks and the separate [filesystem acceptance record](filesystem.md) establish its scope; Windows remains explicitly experimental until native proof is available. Filesystem watches, edits, general command execution, and package management remain separate product directions with distinct authorization and lifetime contracts.
 
 The shared model remains cohesive: one authenticated SSH connection abstraction, generated typed contracts, bounded logical operations, native platform backends, discoverable capabilities, explicit observation coverage, and independently authorized mutation. A shared model does not imply that every data type belongs in the telemetry snapshot cache or that every operation should terminate identically on disconnect.
 
 ## Active investigation cycle
 
 1. Diagnose with typed host, process, network, service, identity, capability, and history observations.
-2. Inspect explicitly authorized detail, including future root-scoped files and provider-scoped package inventory.
+2. Inspect explicitly authorized root-scoped files and, when implemented, provider-scoped package inventory.
 3. Plan a concrete operation with target identity, preconditions, resource limits, expected effects, and verification.
 4. Authorize that exact operation under the application's approval policy and the remote server's independent policy.
 5. Apply through a typed domain action where available, or a separately authorized external SSH tool.
@@ -32,8 +32,8 @@ Remote filenames, file contents, process arguments, package metadata, remediatio
 
 ## Filesystem implementation sequence
 
-1. Add typed root-scoped metadata and incremental directory iteration. Do not collect or sort an entire tree merely to return its first page.
-2. Add bounded file ranges and a dedicated transfer lifecycle. File contents bypass snapshot differencing and event history.
+1. **Implemented:** typed root-scoped metadata and incremental directory iteration, without collecting or sorting an entire tree to return its first page.
+2. **Implemented:** bounded regular-file ranges outside snapshot differencing and event history; independent content grants and held native handles preserve the separate lifetime.
 3. Add native directory watches with explicit coverage, loss, reconciliation, and resynchronization. Sharing must not cross root-policy boundaries.
 4. Add conditional edits only after containment and read-only conformance pass on Linux, Darwin, and Windows.
 

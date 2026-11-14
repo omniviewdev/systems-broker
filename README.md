@@ -33,6 +33,7 @@ Building a systems explorer, troubleshooting tool, or remote inventory view shou
 Systems Broker separates those jobs:
 
 - **Inspect the host.** Query processes, sockets, host metrics, local identity, and services where the host exposes them.
+- **Browse explicitly granted roots.** Request native directory pages, link metadata, and separately authorized file ranges.
 - **Follow changes.** Start with a snapshot, then keep your application state current with observed deltas.
 - **Embed the API.** Use the Go SDK in your application; `brokerctl` uses that same SDK.
 
@@ -99,9 +100,24 @@ go build -o .tools/brokerctl ./cmd/brokerctl
 .tools/brokerctl processes watch --local --broker .tools/broker --duration 10s
 ```
 
-Start with `capabilities`: availability depends on the OS, account permissions, and native facilities. Add `--json` to receive newline-delimited Protobuf JSON batches. On Windows, use `.exe` filenames and native paths.
+Start with `capabilities`: availability depends on the OS, account permissions, and native facilities. Add `--json` for newline-delimited Protobuf JSON; filesystem commands return typed operation results rather than telemetry batches. On Windows, use `.exe` filenames and native paths.
 
 Want another view? Try `host metrics` or `network sockets` in place of `processes list`. Running `broker --stdio` directly expects binary protocol input; use `brokerctl` for human-readable output.
+
+### Browse only what you grant
+
+No filesystem root is implicit. Grant a named directory when launching a session:
+
+```sh
+.tools/brokerctl filesystem list --local --broker .tools/broker \
+  --fs-root "workspace=$PWD" --root workspace --limit 128
+
+.tools/brokerctl filesystem read --local --broker .tools/broker \
+  --fs-root "workspace=$PWD" --fs-read-content workspace \
+  --root workspace --path go.mod --offset 0 --length 512
+```
+
+The first command grants names and metadata, not file contents. The second adds explicit content access. Directory pages stay lazy and in native order; they are live observations, not snapshots. File ranges are bounded binary bytes. No filesystem watches, edits, or arbitrary commands are hidden behind these operations. See the [filesystem contract and acceptance limits](docs/filesystem.md).
 
 ### Take it over SSH
 
@@ -138,6 +154,8 @@ These are design boundaries, not a security certification. Read the [security mo
 The draft includes six CGO-disabled broker binaries, an integrity manifest, and complete license/source packaging. Repeated clean builds matched all ten asset hashes; uploaded sizes and hashes were verified. GitHub billing blocked the hosted packaging runner, so the draft uses those locally verified builds—not a claimed hosted release pass.
 
 See the [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
+
+The new read-only filesystem slice has its own acceptance gates. The `v0.1.0` native results above do **not** establish filesystem support; see [filesystem delivery status](docs/filesystem.md#scope-and-acceptance).
 
 ## Go deeper
 

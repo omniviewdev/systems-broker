@@ -168,11 +168,11 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 ## Researched investigation and remediation follow-ups
 
-The user requested filesystem browsing and streamed updates, optional file edits, agent commands, and package management. Sol research is complete; implementation is deliberately outside the accepted `v0.1.0` core release. The [investigation roadmap](investigation-roadmap.md) records the cohesive model, security boundaries, ordering, and acceptance gates. This is an explicit scope decision, not an implemented capability.
+The user requested filesystem browsing and streamed updates, optional file edits, agent commands, and package management. Sol research is complete; these workflows remain outside the accepted `v0.1.0` core release. F1 has since been implemented as the separately scoped follow-up below. The [investigation roadmap](investigation-roadmap.md) records the cohesive model, security boundaries, ordering, and remaining acceptance gates.
 
 | Follow-up | First accepted slice | Required gate before expansion |
 | --- | --- | --- |
-| F1 Filesystem inspection | Named-root metadata, incremental directory pages, bounded range reads | Native containment and policy tests on Linux, Darwin, and Windows; no whole-tree/file buffering |
+| F1 Filesystem inspection — implemented | Named-root metadata, incremental directory pages, bounded range reads | Linux/macOS runtime proof recorded; Windows explicitly experimental by operator approval; no whole-tree/file buffering |
 | F2 Filesystem updates | Shared directory watches and reconciliation | Native loss, recursive coverage, source generations, bounded handles, resynchronization |
 | F3 Conditional edits | Explicit staged write with expected revision | Independent write policy, atomic replacement/durability conflicts, mode/ownership semantics, race tests |
 | C1 Agent commands | Separately authorized application-owned SSH sessions | Exact shell semantics, bounded byte I/O, approval and audit; no implied broker executor |
@@ -181,3 +181,13 @@ The user requested filesystem browsing and streamed updates, optional file edits
 | P2 Package advice and mutation | Cached advice, then authorized planning and apply | Separate network authorization, provider locks and irreversible phases, recovery lifetime, post-apply verification |
 
 No path/command/package strings are added to telemetry selectors or process actions. File contents bypass telemetry journals. Package transactions do not inherit transient disconnect cancellation blindly. The initial Go 1.26.1 root-safety findings informed a toolchain upgrade; the active project pin is now the user's requested latest stable Go 1.27.4.
+
+## Milestone 11 — Read-only filesystem follow-up
+
+**State:** implemented through native backends, typed protocol, immutable local/SSH startup grants, SDK, and actual CLI in final code source `cb55afb01bcce7d175ff25f41be8afc672e046b6`. This includes the independently reviewed Intel Darwin `$INODE64` symbol fix; Intel execution attempts remained unavailable. Workload measurements retain their separate `30ede01` source pin. The `v0.1.0` tag and draft assets remain unchanged.
+
+**Acceptance:** Linux arm64 and Darwin arm64 native race checks, runtime/SDK/CLI regression checks, authenticated non-root Linux SSH, exact binary CLI output, link/traversal/policy denials, rotating bounded cursors, native metadata-free types, golden lint, and Protobuf generation/format/lint passed. Native 100,002-entry workloads used bounded 128-entry pages; sparse 1 TiB ranges returned only requested bytes. Independent service, native, consumer, and new directory-parser reviews cover the new boundaries. See [filesystem details](filesystem.md) and [retained evidence](evidence/filesystem-readonly-arm64.json).
+
+**Approved limitation:** Windows filesystem support is experimental and not natively accepted. Windows arm64 broker/native/live-test executables cross-build and tagged lint passes; existing hosted billing restrictions, failed local Parallels initialization, and no repository self-hosted runner blocked execution. The operator explicitly approved this completion bar. Older telemetry-only native CI is not reused as filesystem evidence.
+
+**Still separate:** directory watches, file edits, arbitrary execution, and package inventory/remediation are not implied by read-only browsing. Roots are not OS sandboxes; hard-link provenance, mounts, native provider blocking, weak metadata revisions, and Darwin device-open residuals remain documented limits. A separate TUI consumer follows only after this slice's documentation, cleanup, and pushes finish.

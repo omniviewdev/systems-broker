@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-14",
+  "source_commit": "cb55afb01bcce7d175ff25f41be8afc672e046b6",
+  "measurement_source_commit": "bd324f4191a4a372558f32809a1b73db0e1ec420",
+  "branch": "feature/filesystem-readonly",
+  "toolchain": "go1.27.4",
+  "scope": ["explicit immutable startup roots", "native nofollow metadata", "lazy native-order directory pages", "bounded regular-file range reads", "rotating cursor close and expiry", "typed SDK and local/SSH CLI"],
+  "not_implemented_in_this_slice": ["filesystem watches", "file edits", "arbitrary commands", "package inventory or transactions"],
+  "runtime_checks": [
+    {"platform": "darwin/arm64", "command": "go test -race ./internal/filesystem", "result": "pass", "latest_package_seconds": 1.985},
+    {"platform": "darwin/arm64", "command": "go test -race ./internal/runtime ./pkg/client ./cmd/broker ./cmd/brokerctl", "result": "pass", "note": "Executed in combined narrow integration runs; cmd/broker has no package tests. Actual broker and CLI were separately built and launched."},
+    {"platform": "linux/arm64", "environment": "Docker golang:1.27.4-bookworm on Docker Desktop", "command": "go test -race ./internal/filesystem", "result": "pass", "latest_package_seconds": 1.042},
+    {"platform": "linux/arm64", "command": "go test -race ./internal/runtime", "result": "pass", "package_seconds": 2.394},
+    {"platform": "darwin/arm64 client to linux/arm64 OpenSSH", "command": "./tests/integration/run.sh -race -run TestSSHFilesystemAuthorityAndBinaryRanges", "result": "pass", "package_seconds": 1.570, "coverage": ["non-root authenticated deployment", "literal shell syntax in root pathname", "binary range bytes and offset", "link metadata without target traversal", "parent traversal rejection", "independent metadata-only content denial"]}
+  ],
+  "actual_cli": {"result": "pass", "coverage": ["no implicit roots", "two-entry native-order pages through EOF", "regular-file/directory/symlink types without metadata", "link stat", "metadata-only content denial", "explicit raw binary range"], "raw_range_hex": "ff 0a 1b 78", "comparison": "cmp against exact expected bytes"},
+  "quality": {"protobuf": "pinned generation, Buf format and lint passed", "golden_lint": {"darwin_arm64_changed_core": "0 issues", "linux_arm64_changed_core": "0 issues", "windows_arm64_core_and_windows_live": "0 issues"}, "formatting": "golden formatter diffs applied through snapshot-anchored edits", "reviews": ["Unix native security review", "Windows native security review", "common service security review", "SDK/CLI/startup consumer review", "Linux native directory parser review", "Darwin native directory ABI and ownership review"], "fixed_findings": ["preserve native Unix directory entry types without child stat", "reopen Windows root using empty NT name and normalize startup dot segments", "bind Intel Darwin fdopendir$INODE64 and readdir_r$INODE64 symbols explicitly"]},
+  "windows": {"status": "experimental", "native_runtime": "not executed", "operator_explicitly_accepted_experimental": true, "cross_builds": ["windows/arm64 native filesystem test executable", "windows/arm64 windows_live test executable", "windows/arm64 broker executable"], "blockers": ["GitHub-hosted jobs blocked before first step by existing billing restriction", "Parallels initialization failed after normal application launch", "repository self-hosted runner count is zero"], "not_claimed": ["native Windows filesystem acceptance", "filesystem acceptance inherited from v0.1.0 telemetry CI"]},
+  "additional_architecture_attempts": [{"platform": "darwin/amd64", "result": "compiled but execution unavailable", "error": "bad CPU type in executable", "native_acceptance": false}, {"platform": "linux/amd64", "environment": "Docker --platform linux/amd64", "result": "execution unavailable before Go starts", "error": "exec format error", "native_acceptance": false}],
+  "workloads": [
+    {"os": "darwin", "arch": "arm64", "entries": 10002, "pages": 79, "page_limit": 128, "metadata": false, "first_page_us": 265, "listing_us": 9360, "sampled_heap_growth_bytes": 2768432, "binary_and_sparse_read_us": 148, "sparse_logical_bytes": 1099511627776},
+    {"os": "darwin", "arch": "arm64", "entries": 100002, "pages": 782, "page_limit": 128, "metadata": false, "first_page_us": 315, "listing_us": 153683, "sampled_heap_growth_bytes": 3072296, "binary_and_sparse_read_us": 175, "sparse_logical_bytes": 1099511627776},
+    {"os": "linux", "arch": "arm64", "entries": 100002, "pages": 782, "page_limit": 128, "metadata": false, "first_page_us": 143, "listing_us": 56097, "sampled_heap_growth_bytes": 2940832, "binary_and_sparse_read_us": 136, "sparse_logical_bytes": 1099511627776}
+  ],
+  "measurement_limits": ["individual local runs, not latency guarantees", "fixture creation and service startup excluded from timing", "per-page runtime.MemStats sampling adds overhead", "sampled Go heap growth is not peak RSS or native allocation accounting", "no new native acceptance claim for untested architectures", "Darwin nonblocking regular-file validation does not guarantee an atomic regular-only open or zero device-open effects under hostile substitution"],
+  "cleanup": "temporary fixtures removed; throwaway workload source and generated proof executables are removed before delivery"
+}
