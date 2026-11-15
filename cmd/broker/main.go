@@ -93,7 +93,7 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	filesystemPolicy := flags.String(
 		"filesystem-policy",
 		"",
-		"Explicit bounded encoded read-only filesystem root policy (disabled by default)",
+		"Explicit bounded encoded filesystem read and metadata-observation policy (disabled by default)",
 	)
 	servicePolicy := flags.String(
 		"service-control-policy",

@@ -42,25 +42,49 @@ func Dial(ctx context.Context, stream io.ReadWriteCloser, options Options) (*Cli
 	return &Client{wire: wire}, nil
 }
 func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
-	return c.wire.Call(ctx, q)
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
+		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
+	}
+	batch, err := c.wire.Call(ctx, q)
+	if err == nil && batch.GetFilesystemObservation() != nil {
+		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
+	}
+	return batch, err
 }
 func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error) {
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
+		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
+	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	return &Subscription{stream: s}, nil
 }
-func (c *Client) Close() error                                      { return c.wire.Close() }
-func (c *Client) InstanceID() string                                { return c.wire.InstanceID() }
-func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) { return s.stream.Recv(ctx) }
-func (s *Subscription) Close() error                                { return s.stream.Close() }
+func (c *Client) Close() error       { return c.wire.Close() }
+func (c *Client) InstanceID() string { return c.wire.InstanceID() }
+func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) {
+	batch, err := s.stream.Recv(ctx)
+	if err == nil && batch.GetFilesystemObservation() != nil {
+		_ = s.stream.Close()
+		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
+	}
+	return batch, err
+}
+func (s *Subscription) Close() error { return s.stream.Close() }
 
 // RecvBatch waits for one batch and drains at most eight already queued batches.
 // Batches remain ordered and immutable. A later error or EOF follows the returned batches.
 // Recv and RecvBatch share one serialized receiver; context cancellation closes the watch.
 func (s *Subscription) RecvBatch(ctx context.Context) ([]*v1.Batch, error) {
-	return s.stream.RecvBatch(ctx)
+	batches, err := s.stream.RecvBatch(ctx)
+	for _, batch := range batches {
+		if batch.GetFilesystemObservation() != nil {
+			_ = s.stream.Close()
+			return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
+		}
+	}
+	return batches, err
 }
 
 // Remote authenticates, deploys an ephemeral broker, and negotiates its API.
@@ -292,7 +316,7 @@ func (v *View) applyBatch(batch *v1.Batch) error {
 }
 
 func (v *View) validateBatch(batch *v1.Batch) error {
-	if batch == nil || batch.GetInstanceId() == "" {
+	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil {
 		return ErrResync
 	}
 	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {

@@ -2,9 +2,11 @@
 
 ## Scope and acceptance
 
-Implemented: explicit root grants, native metadata, lazy directory pages, and bounded regular-file range reads, through the protocol, broker startup policy, Go SDK, and actual CLI. Linux arm64 and macOS arm64 have runtime evidence. Windows has cross-build and tagged-lint evidence only and is **explicitly experimental**, as approved by the operator; no Windows native acceptance is claimed. Directory watches, edits, command execution, and package management remain separate operations, not hidden features of filesystem reads.
+Implemented: explicit root grants, native metadata, lazy directory pages, bounded regular-file ranges and separately granted native directory invalidation. Linux arm64 and macOS arm64 have scoped runtime evidence. Windows reads have cross-build/tagged-lint evidence only and remain **experimental**; Windows observation is unsupported. Edits, command execution and package operations are not hidden filesystem-read features.
 
 Mounted-filesystem capacity remains `host.filesystems`. Browsing and file bytes use the separate typed `FilesystemRequest` / `FilesystemResult` domain and `OPERATION_FILESYSTEM`. They bypass telemetry collection, sorting, snapshot caches, differencing, and history.
+
+Native directory invalidation uses the separate, independently granted [observation contract](filesystem-observation.md). It does not change unary read cardinality, add implicit grants, enumerate a baseline or make directory pages into atomic snapshots. Observation loss stops its source; explicit consumer refresh and restart remain distinct.
 
 ## Authority and native names
 
@@ -51,6 +53,7 @@ Acceptance requires actual SDK and CLI behavior, local and real-SSH root-policy 
 | Read one live directory page | `FilesystemList` | Entries, rotating continuation, native EOF |
 | Read an exact bounded range | `FilesystemRead` | Raw bytes, requested offset/length, observed EOF, before/after evidence |
 | Release a continuation | `FilesystemClose` | Explicit close result |
+| Observe one separately granted immediate directory | `FilesystemObserve` | Version-acknowledged Ready, ordered dirty hints and explicit terminal loss; no child enumeration or content |
 
 Use `brokerctl filesystem roots|stat|list|read`. `--fs-root ID=PATH` grants a broker-native directory; repeat it for multiple roots. `--fs-read-content ID` independently grants file bytes. `--root ID` only selects an existing grant. Relative Unicode names use `--path`; `--components-json` preserves native components as base64 for names Unicode cannot express. `read --raw` writes exact bytes without a header or added newline; JSON uses Protobuf byte encoding. Human output remains escaped.
 

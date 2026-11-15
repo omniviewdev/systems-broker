@@ -1,8 +1,8 @@
 # Filesystem convergence, lazy browsing, and conditional edits
 
-Status: implementation plan with an initial delivered directory-ownership milestone. The read-only filesystem baseline and reusable SDK directory owner are implemented; [implementation progress](../implementation-progress.md) records their exact scope and acceptance. Watches, reconciliation/history, selected content streams and edits below remain proposed. Ownership follows [Native server-management architecture](../server-management-architecture.md).
+Status: the rooted read baseline, shared SDK directory/name-index/preview owners, and an initial separately granted native invalidation stream are delivered. [Implementation progress](../implementation-progress.md) and the [observation contract](../filesystem-observation.md) record exact scope and acceptance. Reconciled child deltas, metadata history, selected content streams and edits remain proposed. Ownership follows [Native server-management architecture](../server-management-architecture.md).
 
-The source baseline is `73bb8dc57233fa9911252942aeff5bc6414cd0b8`. The inspected Console consumes `v0.1.1-0.20261115015627-a3c18a2aef0d`. Proposed type and method names below are design labels, not generated messages, assigned operation numbers, exported SDK methods, or advertised capabilities.
+The original planning baseline was `73bb8dc57233fa9911252942aeff5bc6414cd0b8`. Current implementation lives in the linked contracts and delivery ledger. Proposed names below remain design labels except where those contracts explicitly document generated operations and SDK methods. The first watch cut deliberately supports one exact directory per source, no membership mutation or baseline, two sources and depth 32; it does not advertise every future mode or ceiling in this plan.
 
 ## 1. Decision
 

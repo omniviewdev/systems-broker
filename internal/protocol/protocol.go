@@ -344,10 +344,14 @@ func (c *Client) Close() error {
 	return nil
 }
 
+func streamingOperation(operation v1.Operation) bool {
+	return operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY ||
+		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
+}
+
 // Call executes one unary operation and waits for its terminal status.
 func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	if request == nil || request.GetOperation() == v1.Operation_WATCH ||
-		request.GetOperation() == v1.Operation_HISTORY {
+	if request == nil || streamingOperation(request.GetOperation()) {
 		return nil, status(v1.Code_INVALID_ARGUMENT, "Call requires a unary request")
 	}
 	s, err := c.session.open(ctx, request)
@@ -371,11 +375,10 @@ func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, erro
 	return batch, nil
 }
 
-// Watch starts WATCH or HISTORY. Recv preserves batch order and sequence values.
+// Watch starts WATCH, HISTORY, or FILESYSTEM_OBSERVE. Recv preserves batch order and sequence values.
 func (c *Client) Watch(ctx context.Context, request *v1.Request) (*Stream, error) {
-	if request == nil ||
-		(request.GetOperation() != v1.Operation_WATCH && request.GetOperation() != v1.Operation_HISTORY) {
-		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires WATCH or HISTORY")
+	if request == nil || !streamingOperation(request.GetOperation()) {
+		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires WATCH, HISTORY, or FILESYSTEM_OBSERVE")
 	}
 	return c.session.open(ctx, request)
 }

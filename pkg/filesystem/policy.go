@@ -1,5 +1,5 @@
 // Package filesystem defines explicit filesystem authority supplied at broker launch.
-// Request paths cannot create root grants or enable content access.
+// Request paths cannot create root grants or enable content access or metadata observation.
 package filesystem
 
 import (
@@ -22,24 +22,28 @@ const (
 	// MaxEncodedPolicyBytes keeps the ASCII policy argument below native command-line limits.
 	MaxEncodedPolicyBytes = 16 << 10
 	// MaxRootPathBytes bounds one operator-supplied native root path.
-	MaxRootPathBytes = 4096
-	maxRootIDBytes   = 64
+	MaxRootPathBytes    = 4096
+	maxRootIDBytes      = 64
+	launchPolicyVersion = 1
 )
 
 // RootGrant authorizes names beneath one explicitly selected native directory.
 // Path is interpreted on the broker host, not on the client's operating system.
 // Configuration paths must be valid UTF-8; child names use lossless native encodings.
 // Grants authorize contained names, not content provenance or an OS sandbox.
+// ReadContent and ObserveMetadata are independent and default to false.
 // On macOS, ordinary filesystem reads use nonblocking opens and held-handle type
 // validation, as VS Code does; this does not eliminate hostile device-open races.
 type RootGrant struct {
-	ID          string `json:"id"`
-	Path        string `json:"path"`
-	ReadContent bool   `json:"read_content"`
+	ID              string `json:"id"`
+	Path            string `json:"path"`
+	ReadContent     bool   `json:"read_content"`
+	ObserveMetadata bool   `json:"observe_metadata"`
 }
 
 type launchPolicy struct {
-	Roots []RootGrant `json:"roots"`
+	Version int         `json:"version"`
+	Roots   []RootGrant `json:"roots"`
 }
 
 // ValidateGrants checks portable policy bounds without interpreting target-native paths.
@@ -82,6 +86,7 @@ func validRootID(value string) bool {
 
 // EncodePolicy snapshots grants as bounded ASCII launch data, never executable text.
 // Empty grants produce an empty argument and authorize no directory.
+// Nonempty policies use version 1 so observation authority is never legacy authority.
 func EncodePolicy(grants []RootGrant) (string, error) {
 	if err := ValidateGrants(grants); err != nil {
 		return "", err
@@ -89,7 +94,7 @@ func EncodePolicy(grants []RootGrant) (string, error) {
 	if len(grants) == 0 {
 		return "", nil
 	}
-	data, err := json.Marshal(launchPolicy{Roots: grants})
+	data, err := json.Marshal(launchPolicy{Version: launchPolicyVersion, Roots: grants})
 	if err != nil {
 		return "", fmt.Errorf("filesystem: encode root policy: %w", err)
 	}
@@ -101,6 +106,7 @@ func EncodePolicy(grants []RootGrant) (string, error) {
 
 // DecodePolicy validates bounded launch data and returns owned root grants.
 // Empty policy is intentionally disabled rather than a home or working-directory grant.
+// Legacy version-0 policies remain valid only without metadata-observation authority.
 func DecodePolicy(encoded string) ([]RootGrant, error) {
 	if encoded == "" {
 		return nil, nil
@@ -122,8 +128,26 @@ func DecodePolicy(encoded string) ([]RootGrant, error) {
 	if err = decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("filesystem: trailing policy document: %w", os.ErrInvalid)
 	}
+	if err = validatePolicyVersion(policy); err != nil {
+		return nil, err
+	}
 	if err = ValidateGrants(policy.Roots); err != nil {
 		return nil, err
 	}
 	return policy.Roots, nil
+}
+
+func validatePolicyVersion(policy launchPolicy) error {
+	switch policy.Version {
+	case 0:
+		for _, grant := range policy.Roots {
+			if grant.ObserveMetadata {
+				return fmt.Errorf("filesystem: legacy policy cannot authorize metadata observation: %w", os.ErrInvalid)
+			}
+		}
+	case launchPolicyVersion:
+	default:
+		return fmt.Errorf("filesystem: unsupported policy version: %w", os.ErrInvalid)
+	}
+	return nil
 }

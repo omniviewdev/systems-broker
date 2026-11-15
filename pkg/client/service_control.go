@@ -88,7 +88,7 @@ func (c *Client) callServiceControl(
 		return nil, err
 	}
 	if batch == nil || batch.GetServiceControl() == nil || batch.GetFilesystem() != nil ||
-		len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" {
+		batch.GetFilesystemObservation() != nil || len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" {
 		return nil, invalidServiceControlResult("broker did not return a dedicated service-control result")
 	}
 	result := batch.GetServiceControl()

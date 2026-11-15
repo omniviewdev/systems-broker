@@ -850,3 +850,166 @@ func TestRecvBatchWaitsOnlyForFirstBatch(t *testing.T) {
 		t.Fatalf("drain waited beyond its first batch: count=%d error=%v", len(batches), err)
 	}
 }
+
+func filesystemObservationRequest() *v1.Request {
+	return &v1.Request{
+		Probe: "filesystem.observe", Operation: v1.Operation_OPERATION_FILESYSTEM_OBSERVE,
+		FilesystemObserve: &v1.FilesystemObserveRequest{
+			ContractVersion: 1,
+			Target: &v1.FilesystemTarget{
+				Root: &v1.FilesystemRootRef{Id: "fixture", Generation: "root-generation"},
+				Path: &v1.FilesystemPath{Encoding: v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_POSIX_BYTES},
+			},
+		},
+	}
+}
+
+func filesystemObservationBatch(sequence uint64) *v1.Batch {
+	observation := &v1.FilesystemObservation{
+		ContractVersion: 1, Target: filesystemObservationRequest().GetFilesystemObserve().GetTarget(),
+		ObservedAtUnixNano: int64(sequence),
+	}
+	if sequence == 1 {
+		observation.Update = &v1.FilesystemObservation_Ready{Ready: &v1.FilesystemObservationReady{
+			Backend: "fixture", DirectoryIdentity: []byte("held-directory"),
+			Limitations: []string{"Invalidation only"}, MaxObservations: 2, MaxPathComponents: 32,
+		}}
+	} else {
+		observation.Update = &v1.FilesystemObservation_DirectoryDirty{DirectoryDirty: &v1.FilesystemDirectoryDirty{}}
+	}
+	return &v1.Batch{
+		InstanceId: "observation-instance", SourceGeneration: "observation-source", Sequence: sequence,
+		FilesystemObservation: observation,
+	}
+}
+
+func TestFilesystemObservationUsesDedicatedTypedStream(t *testing.T) {
+	t.Parallel()
+	admitted := make(chan struct{}, 1)
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
+			admitted <- struct{}{}
+			want := filesystemObservationRequest()
+			want.TimeoutMs = request.GetTimeoutMs()
+			if !proto.Equal(request, want) {
+				return extension.Status(v1.Code_INVALID_ARGUMENT, "observation request changed")
+			}
+			for sequence := uint64(1); sequence <= 3; sequence++ {
+				if err := emit(filesystemObservationBatch(sequence)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, true)
+	if _, err := client.Call(testContext(t), filesystemObservationRequest()); err == nil {
+		t.Fatal("unary Call accepted an observation stream")
+	} else {
+		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+	}
+	select {
+	case <-admitted:
+		t.Fatal("unary rejection reached the handler")
+	default:
+	}
+	stream, err := client.Watch(testContext(t), filesystemObservationRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	for sequence := uint64(1); sequence <= 3; sequence++ {
+		batch, recvErr := stream.Recv(testContext(t))
+		if recvErr != nil || !proto.Equal(batch, filesystemObservationBatch(sequence)) {
+			t.Fatalf("typed observation %d changed: batch=%v error=%v", sequence, batch, recvErr)
+		}
+	}
+	if _, err = stream.Recv(testContext(t)); !errors.Is(err, io.EOF) {
+		t.Fatalf("observation terminal: %v", err)
+	}
+	waitState(t, client.session, func() bool {
+		return len(client.session.streams) == 0 && client.session.pending == 0
+	})
+}
+
+func TestFilesystemObservationOldPeerRejectsBeforeReady(t *testing.T) {
+	t.Parallel()
+	peer, client := startRawClient(t, Options{})
+	stream, err := client.Watch(testContext(t), filesystemObservationRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	requestFrame := readWire(t, peer)
+	var request v1.Request
+	if err = proto.Unmarshal(requestFrame.payload, &request); err != nil {
+		t.Fatal(err)
+	}
+	if requestFrame.typ != frameRequest || request.GetOperation() != v1.Operation_OPERATION_FILESYSTEM_OBSERVE ||
+		request.GetFilesystemObserve().GetContractVersion() != 1 {
+		t.Fatalf("dedicated request lost fail-closed negotiation: %v", &request)
+	}
+	if err = writeFrame(peer, frame{
+		stream: requestFrame.stream, typ: frameError,
+		payload: statusPayload(status(v1.Code_INVALID_ARGUMENT, "unknown operation")),
+	}, DefaultMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := stream.Recv(testContext(t))
+	if batch != nil {
+		t.Fatal("old peer established observation without Ready")
+	}
+	requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+	waitState(t, client.session, func() bool { return client.session.pending == 0 })
+}
+
+func TestFilesystemObservationAbortPreservesDeliveredHints(t *testing.T) {
+	t.Parallel()
+	hooks := make(chan func(error) bool, 1)
+	client := testPair(t, Options{}, Options{},
+		func(ctx context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			hooks <- func(err error) bool { return extension.AbortResponse(ctx, err) }
+			for sequence := uint64(1); sequence <= 2; sequence++ {
+				if err := emit(filesystemObservationBatch(sequence)); err != nil {
+					return err
+				}
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}, false)
+	stream, err := client.Watch(testContext(t), filesystemObservationRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	waitState(t, client.session, func() bool { return stream.state.inCount == 2 })
+	select {
+	case abort := <-hooks:
+		if !abort(extension.Status(v1.Code_RESYNC_REQUIRED, "native attachment lost")) {
+			t.Fatal("handler context omitted response-abort hook")
+		}
+	case <-testContext(t).Done():
+		t.Fatal("handler did not expose its owned hook")
+	}
+	waitState(t, client.session, func() bool {
+		return stream.state.peerEnded && stream.state.inCount == 2
+	})
+	client.session.mu.Lock()
+	retained := stream.state.receiveReservation != 0 && client.session.pending == stream.state.receiveReservation
+	client.session.mu.Unlock()
+	if !retained {
+		t.Fatal("terminal released capacity before delivered hints were drained")
+	}
+	for sequence := uint64(1); sequence <= 2; sequence++ {
+		batch, recvErr := stream.Recv(testContext(t))
+		if recvErr != nil || !proto.Equal(batch, filesystemObservationBatch(sequence)) {
+			t.Fatalf("abort retracted delivered hint %d: batch=%v error=%v", sequence, batch, recvErr)
+		}
+	}
+	if _, err = stream.Recv(testContext(t)); err == nil {
+		t.Fatal("abort silently dropped its terminal loss status")
+	} else {
+		requireCode(t, err, v1.Code_RESYNC_REQUIRED)
+	}
+	waitState(t, client.session, func() bool {
+		return client.session.pending == 0 && stream.state.receiveReservation == 0
+	})
+}

@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+// Package broker.v1 defines bounded native systems operations.
+package broker.v1;
+
+import "broker/v1/filesystem.proto";
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// FilesystemObserveRequest selects one separately authorized immediate directory.
+// Observation never enumerates children, reads content, or follows moved-out scopes.
+message FilesystemObserveRequest {
+  // target preserves the granted root lifetime and exact relative native components.
+  FilesystemTarget target = 1;
+  // contract_version must be 1 and requires negotiated observation support.
+  uint32 contract_version = 2;
+}
+
+// FilesystemObservationReady acknowledges native attachment, not a fresh snapshot.
+// Native notifications can coalesce, arrive late, or miss documented changes.
+message FilesystemObservationReady {
+  // backend identifies the actual native notification implementation.
+  string backend = 1;
+  // directory_identity is held native object evidence, not eternal lifetime or authority.
+  bytes directory_identity = 2;
+  // limitations describes native coverage without claiming content or mutation auditing.
+  repeated string limitations = 3;
+  // max_observations is the enforced session observation-stream ceiling.
+  uint32 max_observations = 4;
+  // max_path_components is the observation depth ceiling, independent of read paths.
+  uint32 max_path_components = 5;
+}
+
+// FilesystemDirectoryDirty invalidates a directory view without asserting child changes.
+// Multiple native conditions may become one unpublished hint; no event count is implied.
+message FilesystemDirectoryDirty {}
+
+// FilesystemObservation is a source-qualified invalidation outside telemetry history.
+// Native loss or ambiguous attachment terminates with RESYNC_REQUIRED, never silent restart.
+message FilesystemObservation {
+  // contract_version must match the explicitly requested and negotiated version.
+  uint32 contract_version = 1;
+  // target repeats the immutable exact selection; display paths never become authority.
+  FilesystemTarget target = 2;
+  // observed_at_unix_nano is broker wall-clock publication time and may move backward.
+  int64 observed_at_unix_nano = 5;
+  // update is a closed typed union; unknown or absent alternatives are not valid progress.
+  oneof update {
+    // ready is the first and only attachment acknowledgement in this stream.
+    FilesystemObservationReady ready = 3;
+    // directory_dirty requires revalidation or explicit bounded listing by the consumer.
+    FilesystemDirectoryDirty directory_dirty = 4;
+  }
+}

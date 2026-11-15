@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	brokerruntime "github.com/omniviewdev/systems-broker/internal/runtime"
@@ -165,4 +167,71 @@ func filesystemWireName(encoding v1.FilesystemNameEncoding, value string) []byte
 		name[index*2] = value[index]
 	}
 	return name
+}
+
+func TestFilesystemObservationNativeStreamStaysOutsideTelemetry(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	connection := filesystemSession(t, []filesystem.RootGrant{{
+		ID: "observed", Path: root, ObserveMetadata: true,
+	}}, protocol.Options{})
+	roots, err := connection.FilesystemRoots(t.Context())
+	if err != nil || len(roots.GetRoots()) != 1 {
+		t.Fatalf("explicit observation root unavailable: roots=%v error=%v", roots, err)
+	}
+	descriptor := roots.GetRoots()[0]
+	if !descriptor.GetObserveMetadataSupported() {
+		t.Skip("native directory observation is unsupported on this platform")
+	}
+	if !descriptor.GetObserveMetadataAllowed() {
+		t.Fatal("explicit metadata-observation authority did not reach runtime")
+	}
+	target := &v1.FilesystemTarget{
+		Root: descriptor.GetReference(), Path: &v1.FilesystemPath{Encoding: descriptor.GetNameEncoding()},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	subscription, err := connection.FilesystemObserve(ctx, &v1.FilesystemObserveRequest{
+		Target: target, ContractVersion: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer subscription.Close()
+	ready, err := subscription.Recv(ctx)
+	observation := ready.GetFilesystemObservation()
+	if err != nil || observation.GetContractVersion() != 1 || observation.GetReady() == nil ||
+		ready.GetSequence() != 1 || ready.GetInstanceId() != connection.InstanceID() ||
+		ready.GetSourceGeneration() == "" || !proto.Equal(observation.GetTarget(), target) ||
+		observation.GetReady().GetBackend() == "" || len(observation.GetReady().GetDirectoryIdentity()) == 0 ||
+		observation.GetReady().GetMaxObservations() != 2 || observation.GetReady().GetMaxPathComponents() != 32 {
+		t.Fatalf("runtime did not forward native version1 Ready: batch=%v error=%v", ready, err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "created-after-ready"), []byte("owned fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := subscription.Recv(ctx)
+	if err != nil || dirty.GetFilesystemObservation().GetDirectoryDirty() == nil ||
+		dirty.GetFilesystemObservation().GetContractVersion() != 1 || dirty.GetSequence() != 2 ||
+		dirty.GetSourceGeneration() != ready.GetSourceGeneration() ||
+		dirty.GetInstanceId() != ready.GetInstanceId() ||
+		!proto.Equal(dirty.GetFilesystemObservation().GetTarget(), target) {
+		t.Fatalf("dedicated stream lost typed native invalidation: batch=%v error=%v", dirty, err)
+	}
+	requireObservationOutsideTelemetry(t, ready, dirty)
+	if _, err = connection.FilesystemStat(ctx, target); err != nil {
+		t.Fatalf("active observation blocked independent native metadata: %v", err)
+	}
+}
+
+func requireObservationOutsideTelemetry(t *testing.T, batches ...*v1.Batch) {
+	t.Helper()
+	for _, batch := range batches {
+		if batch.GetMetadata() != nil || len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" ||
+			batch.GetFilesystem() != nil || batch.GetServiceControl() != nil || batch.GetSourceType() != "" ||
+			batch.GetCollectionStartUnixNano() != 0 || batch.GetCollectionEndUnixNano() != 0 ||
+			batch.GetIntervalMs() != 0 || batch.GetLost() != 0 {
+			t.Fatalf("observation gained telemetry, unary result, or history envelope fields: %v", batch)
+		}
+	}
 }

@@ -21,18 +21,20 @@ type Options struct {
 }
 
 type heldRoot struct {
-	id           string
-	generation   string
-	readContent  bool
-	capabilities nativeCapabilities
-	native       nativeRoot
+	id              string
+	generation      string
+	readContent     bool
+	observeMetadata bool
+	capabilities    nativeCapabilities
+	native          nativeRoot
 }
 
-// Service owns native roots and live directory cursors for one broker session.
+// Service owns native roots, directory cursors, and observations for one broker session.
 // Native work keeps its admission and descriptor charge until actual completion.
 type Service struct {
 	mu              sync.Mutex
 	workers         sync.WaitGroup
+	observers       sync.WaitGroup
 	ctx             context.Context
 	cancel          context.CancelFunc
 	closedDone      chan struct{}
@@ -40,6 +42,7 @@ type Service struct {
 	rootOrder       []*heldRoot
 	cursors         map[*directoryCursor]struct{}
 	tokens          map[string]*directoryCursor
+	observations    map[*directoryObservation]struct{}
 	maxCursors      int
 	cursorIdle      time.Duration
 	activeWorkers   int
@@ -74,9 +77,10 @@ func New(ctx context.Context, options Options) (*Service, error) {
 		ctx: serviceCtx, cancel: cancel, closedDone: make(chan struct{}),
 		roots: make(map[string]*heldRoot, len(grants)), rootOrder: make([]*heldRoot, 0, len(grants)),
 		cursors: make(map[*directoryCursor]struct{}), tokens: make(map[string]*directoryCursor),
-		maxCursors: options.MaxCursors, cursorIdle: options.CursorIdleTimeout,
+		observations: make(map[*directoryObservation]struct{}, observationStreamLimit),
+		maxCursors:   options.MaxCursors, cursorIdle: options.CursorIdleTimeout,
 		descriptorLimit: len(grants)*nativeRootDescriptors + options.MaxCursors*nativeCursorDescriptors +
-			nativeWorkerLimit*nativeWorkerDescriptors,
+			nativeWorkerLimit*nativeWorkerDescriptors + observationStreamLimit*observationDescriptorReservation,
 	}
 	if err = service.openRoots(grants, generation); err != nil {
 		cancel()
@@ -165,7 +169,7 @@ func (s *Service) Handle(
 func (s *Service) Capability() *v1.Capability {
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
-			Id: "filesystem", Version: "1", Domain: "filesystem", Mode: "unary",
+			Id: filesystemDomain, Version: "1", Domain: filesystemDomain, Mode: "unary",
 			Description: "Bounded read-only operations beneath explicitly granted native roots",
 			Platforms:   []string{"darwin", "linux", "windows"},
 			Operations:  []v1.Operation{v1.Operation_OPERATION_FILESYSTEM},
@@ -199,6 +203,7 @@ func (s *Service) Close() error {
 	s.cancel()
 	clear(s.tokens)
 	s.mu.Unlock()
+	s.observers.Wait()
 	s.workers.Wait()
 	for cursor := range s.cursors {
 		s.rememberCloseError(s.closeCursor(cursor))
@@ -222,7 +227,8 @@ func (s *Service) openRoots(grants []publicfilesystem.RootGrant, generation stri
 		if native != nil {
 			root := &heldRoot{
 				id: grant.ID, generation: generation, readContent: grant.ReadContent,
-				native: native, capabilities: native.Capabilities(),
+				observeMetadata: grant.ObserveMetadata,
+				native:          native, capabilities: native.Capabilities(),
 			}
 			s.roots[grant.ID] = root
 			s.rootOrder = append(s.rootOrder, root)

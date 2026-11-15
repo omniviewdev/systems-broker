@@ -1836,3 +1836,234 @@ func runtimeTestSourceSequences(t *testing.T, initial *v1.Batch, instance string
 		}
 	}
 }
+
+func runtimeObservationRequest() *v1.Request {
+	return &v1.Request{
+		Probe: filesystemObserveID, Operation: v1.Operation_OPERATION_FILESYSTEM_OBSERVE,
+		FilesystemObserve: &v1.FilesystemObserveRequest{
+			ContractVersion: 1,
+			Target: &v1.FilesystemTarget{
+				Root: &v1.FilesystemRootRef{Id: "fixture", Generation: "root-generation"},
+				Path: &v1.FilesystemPath{Encoding: v1.FilesystemNameEncoding_FILESYSTEM_NAME_ENCODING_POSIX_BYTES},
+			},
+		},
+	}
+}
+
+func TestFilesystemObservationRejectsMixedRequestsBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	mutations := map[string]func(*v1.Request){
+		"wrong probe":       func(q *v1.Request) { q.Probe = diagnosticsProbeID },
+		"missing payload":   func(q *v1.Request) { q.FilesystemObserve = nil },
+		"missing version":   func(q *v1.Request) { q.FilesystemObserve.ContractVersion = 0 },
+		"unknown version":   func(q *v1.Request) { q.FilesystemObserve.ContractVersion = 2 },
+		"unary filesystem":  func(q *v1.Request) { q.Filesystem = &v1.FilesystemRequest{} },
+		"service control":   func(q *v1.Request) { q.ServiceControl = &v1.ServiceControlRequest{} },
+		"record selector":   func(q *v1.Request) { q.Id = "record" },
+		"record limit":      func(q *v1.Request) { q.Limit = 1 },
+		"cursor":            func(q *v1.Request) { q.Cursor = "cursor" },
+		"sampling interval": func(q *v1.Request) { q.IntervalMs = 1 },
+		"enrichment":        func(q *v1.Request) { q.Fields = []string{"field"} },
+		"filter":            func(q *v1.Request) { q.Filter = &v1.Filter{} },
+		"action":            func(q *v1.Request) { q.Action = &v1.Action{} },
+		"replay":            func(q *v1.Request) { q.AfterSequence = 1 },
+		"instance resume":   func(q *v1.Request) { q.InstanceId = "prior-instance" },
+		"source resume":     func(q *v1.Request) { q.SourceGeneration = "prior-source" },
+		"unknown operation": func(q *v1.Request) { q.Operation = v1.Operation_OPERATION_FILESYSTEM_OBSERVE + 1 },
+		"unknown selectors": func(q *v1.Request) { q.ProtoReflect().SetUnknown([]byte{0xf8, 0x07, 0x01}) },
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			request := runtimeObservationRequest()
+			mutate(request)
+			// No services exist: envelope rejection must precede native dispatch,
+			// telemetry lookup, publication, and history admission.
+			r := &Runtime{ctx: t.Context()}
+			emitted := false
+			err := r.Handle(t.Context(), request, func(*v1.Batch) error {
+				emitted = true
+				return nil
+			})
+			runtimeTestCode(t, err, v1.Code_INVALID_ARGUMENT)
+			if emitted || r.active.Load() != 0 || len(r.groups) != 0 || r.collections.Load() != 0 {
+				t.Fatal("invalid observation request admitted work or published output")
+			}
+		})
+	}
+	if err := validate(runtimeObservationRequest()); err != nil {
+		t.Fatalf("dedicated version1 envelope rejected: %v", err)
+	}
+}
+
+func TestFilesystemObservationPayloadCannotEnterOtherOperations(t *testing.T) {
+	t.Parallel()
+	operations := []v1.Operation{
+		v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH, v1.Operation_EXECUTE,
+		v1.Operation_HISTORY, v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
+	}
+	for _, operation := range operations {
+		for _, keepPayload := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/payload=%t", operation, keepPayload), func(t *testing.T) {
+				t.Parallel()
+				request := runtimeObservationRequest()
+				request.Operation = operation
+				if keepPayload {
+					request.Probe = diagnosticsProbeID
+					if operation == v1.Operation_OPERATION_FILESYSTEM {
+						request.Probe = filesystemProbeID
+						request.Filesystem = &v1.FilesystemRequest{
+							Operation: &v1.FilesystemRequest_Roots{Roots: &v1.FilesystemRootsRequest{}},
+						}
+					}
+					if operation == v1.Operation_OPERATION_SERVICE_CONTROL {
+						request.Probe = serviceControlID
+						request.ServiceControl = &v1.ServiceControlRequest{}
+					}
+				} else {
+					request.FilesystemObserve = nil
+				}
+				r := &Runtime{ctx: t.Context()}
+				err := r.Handle(t.Context(), request, func(*v1.Batch) error {
+					t.Error("cross-domain request emitted output")
+					return nil
+				})
+				runtimeTestCode(t, err, v1.Code_INVALID_ARGUMENT)
+			})
+		}
+	}
+}
+
+func TestFilesystemObservationCapabilityIsReservedAndSeparate(t *testing.T) {
+	t.Parallel()
+	_, err := New(t.Context(), nil, newRuntimeTestProbe(filesystemObserveID))
+	runtimeTestCode(t, err, v1.Code_INVALID_ARGUMENT)
+	r := runtimeTestNew(t, nil)
+	batch, err := (&capabilityProbe{runtime: r}).Collect(t.Context(), &v1.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilities := make(map[string]*v1.Capability)
+	for _, record := range batch.GetRecords() {
+		capabilities[record.GetId()] = record.GetCapability()
+	}
+	ordinary, observation := capabilities[filesystemProbeID], capabilities[filesystemObserveID]
+	if ordinary == nil || !proto.Equal(ordinary, r.filesystem.Capability()) ||
+		observation == nil || !proto.Equal(observation, r.filesystem.ObservationCapability()) {
+		t.Fatalf("filesystem capability inventory did not come from separate service surfaces: %v", batch)
+	}
+	if operations := ordinary.GetDescriptor_().GetOperations(); len(operations) != 1 ||
+		operations[0] != v1.Operation_OPERATION_FILESYSTEM {
+		t.Fatalf("ordinary filesystem capability gained observation authority: %v", ordinary)
+	}
+	if operations := observation.GetDescriptor_().GetOperations(); len(operations) != 1 ||
+		operations[0] != v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+		t.Fatalf("observation capability advertises ordinary telemetry or unary operations: %v", observation)
+	}
+}
+
+func runtimeObservationBatch() *v1.Batch {
+	return &v1.Batch{
+		Sequence: 1, SourceGeneration: "native-observation-source",
+		FilesystemObservation: &v1.FilesystemObservation{
+			ContractVersion: 1, Target: runtimeObservationRequest().GetFilesystemObserve().GetTarget(),
+			ObservedAtUnixNano: 1,
+			Update: &v1.FilesystemObservation_Ready{Ready: &v1.FilesystemObservationReady{
+				Backend: "fixture", DirectoryIdentity: []byte("held-directory"),
+				Limitations: []string{"Invalidation only"}, MaxObservations: 2, MaxPathComponents: 32,
+			}},
+		},
+	}
+}
+
+func TestFilesystemObservationForwardingAddsOnlyInstance(t *testing.T) {
+	t.Parallel()
+	r := &Runtime{instance: "runtime-instance"}
+	native := runtimeObservationBatch()
+	before := proto.CloneOf(native)
+	want := proto.CloneOf(native)
+	want.InstanceId = r.instance
+	var forwarded *v1.Batch
+	err := r.emitFilesystemObservation(native, func(batch *v1.Batch) error {
+		forwarded = batch
+		return nil
+	})
+	if err != nil || !proto.Equal(forwarded, want) || !proto.Equal(native, before) {
+		t.Fatalf("runtime changed native observation truth: forwarded=%v native=%v error=%v", forwarded, native, err)
+	}
+	if len(r.groups) != 0 || r.snapshotBytes != 0 || r.publicationBytes != 0 {
+		t.Fatal("observation entered telemetry publication or retained history")
+	}
+}
+
+func TestFilesystemObservationRejectsMixedNativeEnvelopes(t *testing.T) {
+	t.Parallel()
+	mutations := map[string]func(*v1.Batch){
+		"missing observation": func(batch *v1.Batch) { batch.FilesystemObservation = nil },
+		"missing source":      func(batch *v1.Batch) { batch.SourceGeneration = "" },
+		"missing sequence":    func(batch *v1.Batch) { batch.Sequence = 0 },
+		"native instance":     func(batch *v1.Batch) { batch.InstanceId = "forged" },
+		"metadata":            func(batch *v1.Batch) { batch.Metadata = &v1.Metadata{} },
+		"records":             func(batch *v1.Batch) { batch.Records = []*v1.Record{{Id: "record"}} },
+		"cursor":              func(batch *v1.Batch) { batch.NextCursor = "cursor" },
+		"event kind":          func(batch *v1.Batch) { batch.Kind = v1.EventKind_UPDATE },
+		"telemetry sync":      func(batch *v1.Batch) { batch.SyncState = v1.SyncState_PARTIAL },
+		"lost events":         func(batch *v1.Batch) { batch.Lost = 1 },
+		"collection start":    func(batch *v1.Batch) { batch.CollectionStartUnixNano = 1 },
+		"collection end":      func(batch *v1.Batch) { batch.CollectionEndUnixNano = 1 },
+		"sampling interval":   func(batch *v1.Batch) { batch.IntervalMs = 1 },
+		"telemetry source":    func(batch *v1.Batch) { batch.SourceType = eventSourceMode },
+		"unary filesystem":    func(batch *v1.Batch) { batch.Filesystem = &v1.FilesystemResult{} },
+		"service control":     func(batch *v1.Batch) { batch.ServiceControl = &v1.ServiceControlResult{} },
+		"unknown fields":      func(batch *v1.Batch) { batch.ProtoReflect().SetUnknown([]byte{0xf8, 0x07, 0x01}) },
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			batch := runtimeObservationBatch()
+			mutate(batch)
+			r := &Runtime{instance: "runtime-instance"}
+			emitted := false
+			err := r.emitFilesystemObservation(batch, func(*v1.Batch) error {
+				emitted = true
+				return nil
+			})
+			runtimeTestCode(t, err, v1.Code_INTERNAL)
+			if emitted {
+				t.Fatal("mixed-domain observation reached transport")
+			}
+		})
+	}
+	r := &Runtime{instance: "runtime-instance"}
+	err := r.emitFilesystemObservation(nil, func(*v1.Batch) error {
+		t.Error("nil observation reached transport")
+		return nil
+	})
+	runtimeTestCode(t, err, v1.Code_INTERNAL)
+}
+
+func TestFilesystemObservationReservesRuntimeEnvelopeBudget(t *testing.T) {
+	t.Parallel()
+	for _, budget := range []int{1, filesystemEnvelopeBytes} {
+		r := &Runtime{ctx: t.Context()}
+		err := r.Handle(extension.WithResponseBudget(t.Context(), budget), runtimeObservationRequest(),
+			func(*v1.Batch) error {
+				t.Error("undersized response budget admitted an observation")
+				return nil
+			})
+		runtimeTestCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	}
+	r := &Runtime{instance: "runtime-instance"}
+	batch := runtimeObservationBatch()
+	withInstance := proto.CloneOf(batch)
+	withInstance.InstanceId = r.instance
+	budget := proto.Size(withInstance) - 1
+	output := r.countOutput(extension.WithResponseBudget(t.Context(), budget), func(*v1.Batch) error {
+		t.Error("observation exceeded authoritative transport response budget")
+		return nil
+	})
+	runtimeTestCode(t, r.emitFilesystemObservation(batch, output), v1.Code_RESOURCE_EXHAUSTED)
+	if r.encoded.Load() != 0 {
+		t.Fatal("rejected observation was accounted as delivered")
+	}
+}

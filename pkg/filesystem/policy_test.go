@@ -2,8 +2,10 @@ package filesystem_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +21,11 @@ func TestDecodePolicyRejectsAmbiguousAuthority(t *testing.T) {
 		"unknown root envelope":       `{"root":"/"}`,
 		"path used as identifier":     `{"roots":[{"id":"../escape","path":"/safe"}]}`,
 		"embedded NUL":                `{"roots":[{"id":"config","path":"/safe\u0000suffix"}]}`,
+		"unknown policy version":      `{"version":2,"roots":[]}`,
+		"negative policy version":     `{"version":-1,"roots":[]}`,
+		"unversioned observation":     `{"roots":[{"id":"config","path":"/config","observe_metadata":true}]}`,
+		"version zero observation":    `{"version":0,"roots":[{"id":"config","path":"/config","observe_metadata":true}]}`,
+		"invalid observation type":    `{"version":1,"roots":[{"id":"config","path":"/config","observe_metadata":"true"}]}`,
 	}
 	for name, document := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -56,4 +63,80 @@ func TestPolicyByteAndRootLimits(t *testing.T) {
 			t.Fatalf("lossy startup authority accepted: policy bytes=%d error=%v", len(encoded), err)
 		}
 	})
+}
+
+func TestDecodePolicyKeepsReadGrantsWithoutObservation(t *testing.T) {
+	t.Parallel()
+	for name, document := range map[string]string{
+		"unversioned":          `{"roots":[{"id":"config","path":"/config","read_content":true}]}`,
+		"version zero":         `{"version":0,"roots":[{"id":"config","path":"/config","read_content":true}]}`,
+		"version one":          `{"version":1,"roots":[{"id":"config","path":"/config","read_content":true}]}`,
+		"explicit false right": `{"version":0,"roots":[{"id":"config","path":"/config","read_content":true,"observe_metadata":false}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			grants, err := filesystem.DecodePolicy(base64.RawURLEncoding.EncodeToString([]byte(document)))
+			want := []filesystem.RootGrant{{ID: "config", Path: "/config", ReadContent: true}}
+			if err != nil || !slices.Equal(grants, want) {
+				t.Fatalf("read grant changed authority: grants=%+v error=%v", grants, err)
+			}
+		})
+	}
+}
+
+func TestEncodePolicyPreservesIndependentRights(t *testing.T) {
+	t.Parallel()
+	for _, grant := range []filesystem.RootGrant{
+		{ID: "metadata", Path: "/operator-selected '\"=$literal"},
+		{ID: "content", Path: "/operator-selected '\"=$literal", ReadContent: true},
+		{ID: "observed", Path: "/operator-selected '\"=$literal", ObserveMetadata: true},
+		{ID: "both", Path: "/operator-selected '\"=$literal", ReadContent: true, ObserveMetadata: true},
+	} {
+		t.Run(grant.ID, func(t *testing.T) {
+			t.Parallel()
+			want := []filesystem.RootGrant{grant}
+			encoded, err := filesystem.EncodePolicy(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var document struct {
+				Version int                    `json:"version"`
+				Roots   []filesystem.RootGrant `json:"roots"`
+			}
+			if err = json.Unmarshal(data, &document); err != nil {
+				t.Fatal(err)
+			}
+			if document.Version != 1 || !slices.Equal(document.Roots, want) {
+				t.Fatalf("launch policy lost version or exact authority: %+v", document)
+			}
+			grants, err := filesystem.DecodePolicy(encoded)
+			if err != nil || !slices.Equal(grants, want) {
+				t.Fatalf("policy round trip changed independent rights: grants=%+v error=%v", grants, err)
+			}
+		})
+	}
+}
+
+func TestEmptyPolicyStaysDisabled(t *testing.T) {
+	t.Parallel()
+	for _, grants := range [][]filesystem.RootGrant{nil, {}} {
+		encoded, err := filesystem.EncodePolicy(grants)
+		if err != nil || encoded != "" {
+			t.Fatalf("empty grants created launch authority: policy=%q error=%v", encoded, err)
+		}
+	}
+	grants, err := filesystem.DecodePolicy("")
+	if err != nil || grants != nil {
+		t.Fatalf("absent policy created roots: grants=%+v error=%v", grants, err)
+	}
+	for _, document := range []string{`{"roots":[]}`, `{"version":1,"roots":[]}`} {
+		grants, err = filesystem.DecodePolicy(base64.RawURLEncoding.EncodeToString([]byte(document)))
+		if err != nil || len(grants) != 0 {
+			t.Fatalf("empty policy created roots: grants=%+v error=%v", grants, err)
+		}
+	}
 }

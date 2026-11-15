@@ -52,7 +52,8 @@ func (c *Client) packageBatch(ctx context.Context, request *v1.Request) (*v1.Bat
 		return nil, err
 	}
 	if batch == nil || batch.GetFilesystem() != nil || batch.GetServiceControl() != nil ||
-		len(batch.GetRecords()) > packagesMaxRecords || proto.Size(batch) > packagesMaxResultBytes {
+		batch.GetFilesystemObservation() != nil || len(batch.GetRecords()) > packagesMaxRecords ||
+		proto.Size(batch) > packagesMaxResultBytes {
 		return nil, invalidPackagesResult()
 	}
 	for _, record := range batch.GetRecords() {

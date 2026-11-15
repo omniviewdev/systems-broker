@@ -1,0 +1,96 @@
+{
+  "contract_version": 1,
+  "scope": "Initial separately granted, nonrecursive directory invalidation. Actual native SDK/transport evidence; no child deltas, content observation, history, polling fallback or edit support.",
+  "darwin": {
+    "ancestor_move_out_ends_source": true,
+    "backend": "darwin/kqueue-vnode",
+    "cancel_and_owned_process_close_ns": 28625,
+    "checkpoint_invalidated_before_ui_delivery": true,
+    "connection_survives_source_loss": true,
+    "empty_directory_ready_ns": 364084,
+    "first_hint_ns": 368333,
+    "held_root_rename_continues": true,
+    "metadata_only_root_observation_denied": true,
+    "move_out_to_terminal_ns": 615667,
+    "observation_independent_of_content": true,
+    "owned_shutdown_completed": true,
+    "platform": "darwin/arm64",
+    "scope": "Owned temporary directories only. No host content reads, package/service/process control, recursive watch, polling fallback or automatic restart. Timings are individual native samples, not guarantees.",
+    "slow_reader_valid_hints_before_terminal": 8,
+    "two_stream_limit_enforced": true,
+    "unary_reads_survive_active_observation": true,
+    "wide_directory_fixture_entries": 10000,
+    "wide_directory_ready_ns": 530042
+  },
+  "linux": {
+    "ancestor_move_out_ends_source": true,
+    "backend": "linux/inotify",
+    "cancel_and_owned_process_close_ns": 77916,
+    "checkpoint_invalidated_before_ui_delivery": true,
+    "connection_survives_source_loss": true,
+    "empty_directory_ready_ns": 281875,
+    "first_hint_ns": 230209,
+    "held_root_rename_continues": true,
+    "metadata_only_root_observation_denied": true,
+    "move_out_to_terminal_ns": 425542,
+    "observation_independent_of_content": true,
+    "owned_shutdown_completed": true,
+    "platform": "linux/arm64",
+    "scope": "Owned temporary directories only. No host content reads, package/service/process control, recursive watch, polling fallback or automatic restart. Timings are individual native samples, not guarantees.",
+    "slow_reader_valid_hints_before_terminal": 8,
+    "two_stream_limit_enforced": true,
+    "unary_reads_survive_active_observation": true,
+    "wide_directory_fixture_entries": 10000,
+    "wide_directory_ready_ns": 1030542
+  },
+  "linux_isolation": {
+    "image": "alpine:3.22",
+    "user": "65534:65534",
+    "read_only_root": true,
+    "network": "none",
+    "capabilities": "all dropped",
+    "no_new_privileges": true,
+    "identity": "Owned disposable machine-id fixture"
+  },
+  "native_linux_race_suite": {
+    "image": "golang:1.27.4-bookworm",
+    "user": "65534:65534",
+    "network": "none",
+    "command": "go test -mod=readonly -race -count=1 ./internal/filesystem",
+    "result": "pass"
+  },
+  "profile": {
+    "accepted_dirty_hints": 7040,
+    "fixture_creates": 10000,
+    "platform": "darwin/arm64",
+    "scenario_allocated_bytes": 20302232,
+    "scenario_elapsed_ns": 1712659208,
+    "scenario_mallocs": 299068,
+    "scope": "Actual native filesystem Broker plus SDK over owned in-process framed transport. Scenario allocation includes owned file creation/path formatting and transport. CPU/heap stacks separate components; not a pure collector benchmark, event count, TUI frame-rate test or snapshot freshness proof. No telemetry probes or host content reads."
+  },
+  "architecture_reviews": {
+    "initial": [
+      "Native attachment/lifetime/resource boundaries",
+      "Protocol/SDK/consumer layer boundaries"
+    ],
+    "mid_implementation": [
+      "Darwin held-chain/kqueue ownership: no source findings",
+      "Versioned policy and explicit consent: no source findings"
+    ],
+    "integrated": [
+      "Linux/native service charged teardown and terminal-abort routing: no source findings",
+      "Protocol/runtime/SDK negotiation, accounting and checkpoint ownership: no source findings",
+      "Console ownership: stale range action could reach a nil context; fixed at content admission and regression-tested"
+    ],
+    "live_followup": "Real TUI found Enter could discard cached stale evidence and stat against canceled view; fixed before metadata/Enter mutation and verified at120x40/80x24."
+  },
+  "limits": {
+    "observation_streams": 2,
+    "path_components": 32,
+    "reserved_descriptors_per_source": 37,
+    "aggregate_watch_descriptors": 74,
+    "aggregate_directory_marks": 66,
+    "native_buffer_bytes_per_source": 65536
+  },
+  "acceptance_limits": "Native Darwin/Linux arm64 only. Cross-builds never prove native Windows or Intel execution. Ready is attachment, not freshness. Native samples are individual measurements; profiling allocation includes fixture writes/path formatting/transport. Private CPU/heap profiles and images remain ignored."
+}

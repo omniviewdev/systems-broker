@@ -47,7 +47,8 @@ func (c *Client) PackageProviders(ctx context.Context) (*v1.Batch, error) {
 
 func validPackageProvidersBatch(batch *v1.Batch) bool {
 	if batch == nil || batch.GetFilesystem() != nil || batch.GetServiceControl() != nil ||
-		len(batch.GetRecords()) > packageProvidersMaxRecords || proto.Size(batch) > packageProvidersMaxResultBytes {
+		batch.GetFilesystemObservation() != nil || len(batch.GetRecords()) > packageProvidersMaxRecords ||
+		proto.Size(batch) > packageProvidersMaxResultBytes {
 		return false
 	}
 	identities := make(map[string]struct{}, len(batch.GetRecords()))

@@ -738,3 +738,228 @@ func TestFailedRequestEncodingReleasesReceiveReservation(t *testing.T) {
 		t.Fatal("failed request encoding leaked its future receive capacity")
 	}
 }
+
+func TestUnknownObservationOperationRejectsBeforeHandler(t *testing.T) {
+	t.Parallel()
+	admitted := make(chan struct{}, 1)
+	peer, server := startRawServer(t, Options{},
+		func(ctx context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
+			admitted <- struct{}{}
+			return echoHandler(ctx, request, emit)
+		})
+	request := filesystemObservationRequest()
+	request.Operation = v1.Operation_OPERATION_FILESYSTEM_OBSERVE + 1
+	sendRequest(t, peer, 1, request)
+	f := readWire(t, peer)
+	if f.typ != frameError || f.stream != 1 {
+		t.Fatalf("unknown operation did not fail before handler admission: %#v", f)
+	}
+	remote, err := decodeStatus(f.payload, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireCode(t, remote, v1.Code_INVALID_ARGUMENT)
+	select {
+	case <-admitted:
+		t.Fatal("unknown operation reached handler")
+	default:
+	}
+	sendRequest(t, peer, 3, &v1.Request{Probe: "fixture"})
+	if f = readWire(t, peer); f.typ != frameResponse || f.stream != 3 {
+		t.Fatalf("unknown operation poisoned unrelated unary: %#v", f)
+	}
+	if f = readWire(t, peer); f.typ != frameEnd || f.stream != 3 {
+		t.Fatalf("unrelated unary terminal: %#v", f)
+	}
+	waitState(t, server, func() bool {
+		return len(server.streams) == 0 && server.pending == 0 && server.requestPending == 0 &&
+			server.controlCount == 0 && server.controlBytes == 0
+	})
+}
+
+func TestFilesystemObservationTransportRetainsUnknownFields(t *testing.T) {
+	t.Parallel()
+	unknown := protowire.AppendTag(nil, 127, protowire.VarintType)
+	unknown = protowire.AppendVarint(unknown, 1)
+	request := filesystemObservationRequest()
+	request.ProtoReflect().SetUnknown(unknown)
+	request.GetFilesystemObserve().GetTarget().ProtoReflect().SetUnknown(unknown)
+	batch := filesystemObservationBatch(1)
+	batch.ProtoReflect().SetUnknown(unknown)
+	batch.GetFilesystemObservation().GetReady().ProtoReflect().SetUnknown(unknown)
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, received *v1.Request, emit func(*v1.Batch) error) error {
+			want := proto.CloneOf(request)
+			want.TimeoutMs = received.GetTimeoutMs()
+			if !proto.Equal(received, want) {
+				return extension.Status(v1.Code_INTERNAL, "transport erased unknown required selectors")
+			}
+			return emit(batch)
+		}, false)
+	stream, err := client.Watch(testContext(t), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	received, err := stream.Recv(testContext(t))
+	if err != nil || !proto.Equal(received, batch) {
+		t.Fatalf("transport erased fields before domain validation: batch=%v error=%v", received, err)
+	}
+}
+
+func TestFilesystemObservationLossBypassesSaturatedUnsentQueue(t *testing.T) {
+	t.Parallel()
+	hooks := make(chan func(error) bool, 1)
+	emissionStopped := make(chan error, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	ready := filesystemObservationBatch(1)
+	peer, server := startRawServer(t, Options{
+		MaxStreams: 2, MaxFrame: 512, InitialWindow: uint64(proto.Size(ready)),
+	}, saturatedFilesystemObservationHandler(ready, hooks, emissionStopped, release))
+	request := filesystemObservationRequest()
+	sendRequest(t, peer, 1, request)
+	first := readWire(t, peer)
+	if first.typ != frameResponse || first.stream != 1 {
+		t.Fatalf("observation omitted its delivered Ready: %#v", first)
+	}
+	var delivered v1.Batch
+	if err := proto.Unmarshal(first.payload, &delivered); err != nil || !proto.Equal(&delivered, ready) {
+		t.Fatalf("Ready changed before loss: %v %v", &delivered, err)
+	}
+	waitState(t, server, func() bool {
+		s := server.streams[1]
+		return s != nil && s.sendCredit == 0 && s.outCount == maxQueuedFrames && !s.handlerDone
+	})
+	var abort func(error) bool
+	select {
+	case abort = <-hooks:
+	case <-testContext(t).Done():
+		t.Fatal("observation handler did not expose abort hook")
+	}
+	if !abort(extension.Status(v1.Code_RESYNC_REQUIRED, "%s", strings.Repeat("attachment lost ", 128))) {
+		t.Fatal("handler context omitted terminal loss hook")
+	}
+	if !abort(extension.Status(v1.Code_INTERNAL, "later error must not replace native loss")) {
+		t.Fatal("owned hook disappeared before native teardown")
+	}
+	requireObservationEmissionStopped(t, emissionStopped)
+	terminal := readWire(t, peer)
+	if terminal.typ != frameError || terminal.stream != 1 || len(terminal.payload) > 512-int(frameHeader) {
+		t.Fatalf("loss did not replace unsent success with bounded terminal ERROR: %#v", terminal)
+	}
+	remote, err := decodeStatus(terminal.payload, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireCode(t, remote, v1.Code_RESYNC_REQUIRED)
+	waitState(t, server, func() bool {
+		s := server.streams[1]
+		return s != nil && s.wireEnded && !s.handlerDone && s.outCount == 0 && s.reserved == 0
+	})
+	requireObservationAbortReservations(t, server, request)
+	sendRequest(t, peer, 3, &v1.Request{Probe: "fixture"})
+	if f := readWire(t, peer); f.typ != frameResponse || f.stream != 3 {
+		t.Fatalf("native loss stalled unrelated unary: %#v", f)
+	}
+	if f := readWire(t, peer); f.typ != frameEnd || f.stream != 3 {
+		t.Fatalf("native loss damaged unrelated unary terminal: %#v", f)
+	}
+	releaseOnce.Do(func() { close(release) })
+	waitState(t, server, func() bool {
+		return len(server.streams) == 0 && server.pending == 0 && server.requestPending == 0 &&
+			server.controlCount == 0 && server.controlBytes == 0
+	})
+}
+
+func requireObservationAbortReservations(t *testing.T, server *session, request *v1.Request) {
+	t.Helper()
+	server.mu.Lock()
+	retained := server.pending == proto.Size(request) && server.requestPending == proto.Size(request) &&
+		server.controlCount == 0 && server.controlBytes == 0
+	server.mu.Unlock()
+	if !retained {
+		t.Fatal("abort leaked output charges or released a still-running handler reservation")
+	}
+}
+
+func saturatedFilesystemObservationHandler(
+	ready *v1.Batch, hooks chan<- func(error) bool, stopped chan<- error, release <-chan struct{},
+) Handler {
+	return func(ctx context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
+		if request.GetOperation() != v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+			return echoHandler(ctx, request, emit)
+		}
+		hooks <- func(err error) bool { return extension.AbortResponse(ctx, err) }
+		err := emit(ready)
+		for sequence := uint64(2); err == nil && sequence <= maxQueuedFrames+2; sequence++ {
+			err = emit(filesystemObservationBatch(sequence))
+		}
+		stopped <- err
+		<-release
+		return err
+	}
+}
+
+func requireObservationEmissionStopped(t *testing.T, stopped <-chan error) {
+	t.Helper()
+	select {
+	case err := <-stopped:
+		if err == nil {
+			t.Fatal("abort did not cancel blocked emission")
+		}
+	case <-testContext(t).Done():
+		t.Fatal("abort left emission blocked behind unsent output")
+	}
+}
+
+func TestOpaqueRequestFieldsCannotShadowKnownFields(t *testing.T) {
+	t.Parallel()
+	fields := (&v1.Request{}).ProtoReflect().Descriptor().Fields()
+	operation := protowire.AppendTag(nil, fields.ByName("operation").Number(), protowire.VarintType)
+	operation = protowire.AppendVarint(operation, uint64(v1.Operation_OPERATION_FILESYSTEM_OBSERVE))
+	observePayload, err := proto.Marshal(&v1.FilesystemObserveRequest{ContractVersion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := protowire.AppendTag(nil, fields.ByName("filesystem_observe").Number(), protowire.BytesType)
+	observe = protowire.AppendBytes(observe, observePayload)
+	probe := protowire.AppendTag(nil, fields.ByName("probe").Number(), protowire.BytesType)
+	probe = protowire.AppendString(probe, "filesystem.observe")
+	cases := map[string][]byte{
+		"operation override":   operation,
+		"observation selector": observe,
+		"probe override":       probe,
+		"malformed field":      {0x80},
+	}
+	for name, raw := range cases {
+		for _, streaming := range []bool{false, true} {
+			mode := "Call"
+			if streaming {
+				mode = "Watch"
+			}
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				c := isolatedSession(t, nil)
+				client := &Client{session: c}
+				request := &v1.Request{Probe: "fixture", Operation: v1.Operation_LIST}
+				request.ProtoReflect().SetUnknown(raw)
+				var operationErr error
+				if streaming {
+					request.Operation = v1.Operation_WATCH
+					_, operationErr = client.Watch(testContext(t), request)
+				} else {
+					_, operationErr = client.Call(testContext(t), request)
+				}
+				requireCode(t, operationErr, v1.Code_INVALID_ARGUMENT)
+				c.mu.Lock()
+				retained := c.pending != 0 || len(c.streams) != 0 || c.nextID != 1
+				c.mu.Unlock()
+				if retained {
+					t.Fatal("opaque known-field shadow reserved a request or receive window")
+				}
+			})
+		}
+	}
+}

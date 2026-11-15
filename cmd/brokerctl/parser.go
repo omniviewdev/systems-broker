@@ -26,18 +26,19 @@ const (
 )
 
 type cliOptions struct {
-	host                  string
-	key                   string
-	knownHosts            string
-	artifacts             string
-	manifest              string
-	broker                string
-	filesystemRoots       []filesystem.RootGrant
-	filesystemReadContent []string
-	local                 bool
-	json                  bool
-	duration              time.Duration
-	interval              time.Duration
+	host                      string
+	key                       string
+	knownHosts                string
+	artifacts                 string
+	manifest                  string
+	broker                    string
+	filesystemRoots           []filesystem.RootGrant
+	filesystemReadContent     []string
+	filesystemObserveMetadata []string
+	local                     bool
+	json                      bool
+	duration                  time.Duration
+	interval                  time.Duration
 }
 
 type invocation struct {
@@ -322,6 +323,7 @@ Common flags: --local --broker PATH --host TARGET --key PATH --known-hosts PATH
               --after N --instance ID --generation GENERATION --pid PID --port PORT
               --protocol PROTOCOL --address ADDRESS --state STATE --namespace NAMESPACE
 Startup grants: --fs-root ID=PATH (repeatable) --fs-read-content ID (repeatable)
+                --fs-observe-metadata ID (repeatable; independent of content reads)
                 No implicit filesystem roots; --root does not grant access.
 Filesystem flags: --root ID --path RELATIVE/UNICODE --components-json '["BASE64"]'
                   --limit 128 --metadata (list); --offset 0 --length 4096 --raw (read)

@@ -6,12 +6,13 @@ import (
 	"math"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
-// Stream is a bounded WATCH or HISTORY response. Close it when abandoning unread batches.
+// Stream is a bounded server-streaming response. Close it when abandoning unread batches.
 // Concurrent Recv calls are serialized. Cancelling a Recv context cancels the stream.
 type Stream struct {
 	session *session
@@ -22,8 +23,12 @@ func (c *session) open(ctx context.Context, request *v1.Request) (*Stream, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_SERVICE_CONTROL {
+	if request.GetOperation() < v1.Operation_LIST ||
+		request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
 		return nil, status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	if err := validateRequestUnknownFields(request); err != nil {
+		return nil, err
 	}
 	request, err := requestWithDeadline(ctx, request)
 	if err != nil {
@@ -39,6 +44,28 @@ func (c *session) open(ctx context.Context, request *v1.Request) (*Stream, error
 	}
 	p, err := (proto.MarshalOptions{}).MarshalAppend(make([]byte, 0, n), request)
 	return c.queueRequest(s, p, n, err)
+}
+
+func validateRequestUnknownFields(request *v1.Request) error {
+	message := request.ProtoReflect()
+	raw := message.GetUnknown()
+	if len(raw) == 0 {
+		return nil
+	}
+	fields := message.Descriptor().Fields()
+	// Genuine unknown fields stay forward-compatible. Known fields hidden in
+	// raw unknown bytes would otherwise shadow validated values when encoded.
+	for len(raw) != 0 {
+		number, _, consumed := protowire.ConsumeField(raw)
+		if consumed < 0 {
+			return status(v1.Code_INVALID_ARGUMENT, "malformed opaque request fields")
+		}
+		if fields.ByNumber(number) != nil {
+			return status(v1.Code_INVALID_ARGUMENT, "opaque request fields shadow a known field")
+		}
+		raw = raw[consumed:]
+	}
+	return nil
 }
 
 func requestWithDeadline(ctx context.Context, request *v1.Request) (*v1.Request, error) {
@@ -98,7 +125,7 @@ func (c *session) reserveRequest(ctx context.Context, request *v1.Request, n int
 		streamCtx,
 		id,
 		cancel,
-		request.GetOperation() == v1.Operation_WATCH || request.GetOperation() == v1.Operation_HISTORY,
+		streamingOperation(request.GetOperation()),
 	)
 	s.reserved = 1
 	s.receiveReservation = receiveReservation

@@ -681,7 +681,7 @@ func (c *session) handleCancel(id uint32) error {
 
 func (c *session) handleBatch(f frame) error {
 	var batch v1.Batch
-	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.payload, &batch); err != nil {
+	if err := proto.Unmarshal(f.payload, &batch); err != nil {
 		return invalid("malformed batch protobuf")
 	}
 	c.mu.Lock()

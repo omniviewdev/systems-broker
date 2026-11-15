@@ -265,7 +265,8 @@ func inventoryOperation(operation v1.Operation) bool {
 	case v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH:
 		return true
 	case v1.Operation_EXECUTE, v1.Operation_HISTORY,
-		v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL:
+		v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
+		v1.Operation_OPERATION_FILESYSTEM_OBSERVE:
 		return false
 	}
 	return false

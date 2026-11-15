@@ -23,7 +23,7 @@ func (c *session) rejectRequestLocked(id uint32, err error) error {
 
 func (c *session) handleRequest(f frame) error {
 	var request v1.Request
-	decodeErr := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(f.payload, &request)
+	decodeErr := proto.Unmarshal(f.payload, &request)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.closing {
@@ -36,7 +36,8 @@ func (c *session) handleRequest(f frame) error {
 	if decodeErr != nil {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "malformed request protobuf"))
 	}
-	if request.GetOperation() < v1.Operation_LIST || request.GetOperation() > v1.Operation_OPERATION_SERVICE_CONTROL {
+	if request.GetOperation() < v1.Operation_LIST ||
+		request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "unknown operation"))
 	}
 	budget := c.responseBudget(len(f.payload))
@@ -68,7 +69,7 @@ func (c *session) handleRequest(f frame) error {
 		streamCtx,
 		f.stream,
 		cancel,
-		request.GetOperation() == v1.Operation_WATCH || request.GetOperation() == v1.Operation_HISTORY,
+		streamingOperation(request.GetOperation()),
 	)
 	s.requestBytes = len(f.payload)
 	s.responseReservation = reservation
@@ -103,6 +104,7 @@ func (c *session) runHandler(s *streamState, request *v1.Request, budget int) {
 		return
 	}
 	ctx := extension.WithResponseBudget(s.ctx, budget)
+	ctx = extension.WithResponseAbort(ctx, func(err error) { c.abortServerStream(s, err) })
 	err = c.handler(ctx, request, func(batch *v1.Batch) error { return c.emit(s, batch) })
 }
 
@@ -138,7 +140,7 @@ func (c *session) finishHandler(s *streamState, err error) {
 func (c *session) abortServerStream(s *streamState, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed || s.stopped || s.wireEnded {
+	if c.closed || c.streams[s.id] != s || s.stopped || s.wireEnded {
 		return
 	}
 	s.stopped = true

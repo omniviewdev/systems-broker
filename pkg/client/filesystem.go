@@ -145,7 +145,8 @@ func (c *Client) callFilesystem(ctx context.Context, request *v1.FilesystemReque
 		}
 		return nil, err
 	}
-	if batch == nil || batch.GetFilesystem() == nil || len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" {
+	if batch == nil || batch.GetFilesystem() == nil || batch.GetFilesystemObservation() != nil ||
+		len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" {
 		return nil, invalidFilesystemResult("broker did not return a dedicated filesystem result")
 	}
 	result := batch.GetFilesystem()

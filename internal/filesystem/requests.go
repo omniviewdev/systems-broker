@@ -260,14 +260,18 @@ func (s *Service) discoverRoots(budget int) (*v1.FilesystemResult, error) {
 	roots := &v1.FilesystemRootsResult{
 		Roots: make([]*v1.FilesystemRoot, 0, len(s.rootOrder)), MaxPageEntries: maxPageLimit,
 		MaxReadBytes: effectiveReadLimit(budget), MaxCursors: uint32(cursorLimit),
-		CursorIdleMs: uint32(idleTicks),
+		CursorIdleMs: uint32(idleTicks), MaxObservations: observationStreamLimit,
+		MaxObservationPathComponents: observationPathLimit,
 	}
 	for _, root := range s.rootOrder {
+		observationSupported, observationReason := observationSupport(root)
 		roots.Roots = append(roots.GetRoots(), &v1.FilesystemRoot{
 			Reference:    &v1.FilesystemRootRef{Id: root.id, Generation: root.generation},
 			NameEncoding: root.capabilities.encoding, ContentReadAllowed: root.readContent,
 			ContentReadSupported: root.capabilities.readSupported, ContentReadReason: root.capabilities.readReason,
-			Source: root.capabilities.source,
+			Source:                 root.capabilities.source,
+			ObserveMetadataAllowed: root.observeMetadata, ObserveMetadataSupported: observationSupported,
+			ObserveMetadataReason: observationReason,
 		})
 	}
 	return &v1.FilesystemResult{Result: &v1.FilesystemResult_Roots{Roots: roots}}, nil

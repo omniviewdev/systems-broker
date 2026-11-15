@@ -113,6 +113,36 @@ func TestFilesystemStartupGrantsStaySeparateFromSelectors(t *testing.T) {
 	}
 }
 
+func TestFilesystemObservationGrantsRemainExplicit(t *testing.T) {
+	t.Parallel()
+	parsed := filesystemTestInvocation(t, "roots",
+		"--fs-observe-metadata", "workspace", "--fs-root", "workspace=/srv/data",
+		"--fs-root", "content=/srv/content", "--fs-root", "plain=/srv/plain",
+		"--fs-read-content", "content", "--fs-observe-metadata", "workspace")
+	want := []filesystem.RootGrant{
+		{ID: "workspace", Path: "/srv/data", ObserveMetadata: true},
+		{ID: "content", Path: "/srv/content", ReadContent: true},
+		{ID: "plain", Path: "/srv/plain"},
+	}
+	if !slices.Equal(parsed.options.filesystemRoots, want) {
+		t.Fatalf("metadata observation changed independent root rights: %+v", parsed.options.filesystemRoots)
+	}
+	encoded, err := filesystem.EncodePolicy(parsed.options.filesystemRoots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grants, err := filesystem.DecodePolicy(encoded)
+	if err != nil || !slices.Equal(grants, want) {
+		t.Fatalf("CLI launch policy lost root rights: grants=%+v error=%v", grants, err)
+	}
+	telemetry, err := parseInvocation([]string{
+		"capabilities", "--fs-root", "workspace=/srv/data", "--fs-observe-metadata", "workspace",
+	})
+	if err != nil || !slices.Equal(telemetry.options.filesystemRoots, want[:1]) {
+		t.Fatalf("observation grant depends on request domain: invocation=%+v error=%v", telemetry, err)
+	}
+}
+
 func TestFilesystemRejectsTelemetryAndResumeSelectors(t *testing.T) {
 	t.Parallel()
 	for _, selector := range []string{
@@ -146,6 +176,10 @@ func TestFilesystemRejectsInvalidFlagsAndGrants(t *testing.T) {
 		"filesystem roots --fs-root workspace=", "filesystem roots --fs-root =/srv/data",
 		"filesystem roots --fs-root ../workspace=/srv/data", "filesystem roots --fs-read-content workspace",
 		"filesystem roots --fs-root workspace=/srv/a --fs-root workspace=/srv/b",
+		"filesystem roots --fs-observe-metadata workspace",
+		"filesystem roots --fs-root workspace=/srv/data --fs-observe-metadata archive",
+		"filesystem roots --fs-root workspace=/srv/data --fs-observe-metadata /srv/data",
+		"filesystem roots --fs-root workspace=/srv/data --fs-observe-metadata=",
 		"filesystem stat --root workspace --path item --components-json []",
 		"filesystem stat --root workspace --components-json null",
 	} {

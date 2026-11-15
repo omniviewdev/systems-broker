@@ -74,6 +74,14 @@ func filesystemGrantFlags(flags *flag.FlagSet, options *cliOptions) {
 			return nil
 		},
 	)
+	flags.Func(
+		"fs-observe-metadata",
+		"Allow metadata observation for an explicit --fs-root ID (repeatable)",
+		func(id string) error {
+			options.filesystemObserveMetadata = append(options.filesystemObserveMetadata, id)
+			return nil
+		},
+	)
 }
 
 func validateFilesystemGrants(options *cliOptions) error {
@@ -85,6 +93,15 @@ func validateFilesystemGrants(options *cliOptions) error {
 			return fmt.Errorf("--fs-read-content %q requires a matching --fs-root", id)
 		}
 		options.filesystemRoots[index].ReadContent = true
+	}
+	for _, id := range options.filesystemObserveMetadata {
+		index := slices.IndexFunc(options.filesystemRoots, func(grant filesystem.RootGrant) bool {
+			return grant.ID == id
+		})
+		if index < 0 {
+			return fmt.Errorf("--fs-observe-metadata %q requires a matching --fs-root", id)
+		}
+		options.filesystemRoots[index].ObserveMetadata = true
 	}
 	if _, err := filesystem.EncodePolicy(options.filesystemRoots); err != nil {
 		return fmt.Errorf("invalid filesystem startup grants: %w", err)

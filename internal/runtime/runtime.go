@@ -176,7 +176,7 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == filesystemProbeID || id == serviceControlID {
+			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -246,7 +246,10 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		defer cancel()
 	}
 
-	output := r.countOutput(emit)
+	output := r.countOutput(ctx, emit)
+	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+		return r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
 		return r.handleFilesystem(ctx, q.GetFilesystem(), output)
 	}
@@ -288,10 +291,14 @@ func (r *Runtime) lookup(id string) (extension.Probe, error) {
 	return probe, nil
 }
 
-func (r *Runtime) countOutput(emit func(*v1.Batch) error) func(*v1.Batch) error {
+func (r *Runtime) countOutput(ctx context.Context, emit func(*v1.Batch) error) func(*v1.Batch) error {
+	budget := extension.ResponseBudget(ctx)
+	if budget == 0 || budget > maxBatchBytes {
+		budget = maxBatchBytes
+	}
 	return func(batch *v1.Batch) error {
 		size := proto.Size(batch)
-		if size < 0 || size > maxBatchBytes {
+		if size < 0 || size > budget {
 			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "response exceeds frame budget")
 		}
 		if err := emit(batch); err != nil {

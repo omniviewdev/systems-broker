@@ -85,6 +85,12 @@ message FilesystemRoot {
   string content_read_reason = 5;
   // source identifies the native backend.
   string source = 6;
+  // observe_metadata_allowed reports independent startup authority for directory observation.
+  bool observe_metadata_allowed = 7;
+  // observe_metadata_supported reports implemented native attachment, not per-path success.
+  bool observe_metadata_supported = 8;
+  // observe_metadata_reason describes native coverage or unsupported backend without paths.
+  string observe_metadata_reason = 9;
 }
 
 // FilesystemTimestamp preserves source times outside the signed UnixNano range.
@@ -205,6 +211,10 @@ message FilesystemRootsResult {
   uint32 max_cursors = 4;
   // cursor_idle_ms bounds inactivity before a directory continuation expires.
   uint32 cursor_idle_ms = 5;
+  // max_observations bounds active or still-closing native directory observations.
+  uint32 max_observations = 6;
+  // max_observation_path_components bounds observation depth separately from reads.
+  uint32 max_observation_path_components = 7;
 }
 
 // FilesystemStatResult reports native name metadata, not symlink target metadata.

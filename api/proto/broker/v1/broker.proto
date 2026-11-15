@@ -4,6 +4,7 @@ syntax = "proto3";
 package broker.v1;
 
 import "broker/v1/filesystem.proto";
+import "broker/v1/filesystem_observe.proto";
 import "broker/v1/packages.proto";
 import "broker/v1/service_control.proto";
 
@@ -122,6 +123,8 @@ enum Operation {
   OPERATION_FILESYSTEM = 5;
   // OPERATION_SERVICE_CONTROL performs an independently granted native service operation.
   OPERATION_SERVICE_CONTROL = 6;
+  // OPERATION_FILESYSTEM_OBSERVE streams independently granted directory invalidations.
+  OPERATION_FILESYSTEM_OBSERVE = 7;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -156,6 +159,8 @@ message Request {
   FilesystemRequest filesystem = 15;
   // service_control selects typed native service inspection or independently granted control.
   ServiceControlRequest service_control = 16;
+  // filesystem_observe selects one native directory without enumerating or retaining content.
+  FilesystemObserveRequest filesystem_observe = 17;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -763,4 +768,7 @@ message Batch {
   FilesystemResult filesystem = 14;
   // service_control carries typed native submission and outcome evidence outside telemetry history.
   ServiceControlResult service_control = 15;
+  // filesystem_observation carries native directory invalidation outside telemetry history.
+  // instance_id, source_generation and sequence qualify its ordered attachment lifetime.
+  FilesystemObservation filesystem_observation = 16;
 }

@@ -385,9 +385,15 @@ type FilesystemRoot struct {
 	// content_read_reason explains a native restriction without exposing native paths.
 	ContentReadReason string `protobuf:"bytes,5,opt,name=content_read_reason,json=contentReadReason,proto3" json:"content_read_reason,omitempty"`
 	// source identifies the native backend.
-	Source        string `protobuf:"bytes,6,opt,name=source,proto3" json:"source,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Source string `protobuf:"bytes,6,opt,name=source,proto3" json:"source,omitempty"`
+	// observe_metadata_allowed reports independent startup authority for directory observation.
+	ObserveMetadataAllowed bool `protobuf:"varint,7,opt,name=observe_metadata_allowed,json=observeMetadataAllowed,proto3" json:"observe_metadata_allowed,omitempty"`
+	// observe_metadata_supported reports implemented native attachment, not per-path success.
+	ObserveMetadataSupported bool `protobuf:"varint,8,opt,name=observe_metadata_supported,json=observeMetadataSupported,proto3" json:"observe_metadata_supported,omitempty"`
+	// observe_metadata_reason describes native coverage or unsupported backend without paths.
+	ObserveMetadataReason string `protobuf:"bytes,9,opt,name=observe_metadata_reason,json=observeMetadataReason,proto3" json:"observe_metadata_reason,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *FilesystemRoot) Reset() {
@@ -458,6 +464,27 @@ func (x *FilesystemRoot) GetContentReadReason() string {
 func (x *FilesystemRoot) GetSource() string {
 	if x != nil {
 		return x.Source
+	}
+	return ""
+}
+
+func (x *FilesystemRoot) GetObserveMetadataAllowed() bool {
+	if x != nil {
+		return x.ObserveMetadataAllowed
+	}
+	return false
+}
+
+func (x *FilesystemRoot) GetObserveMetadataSupported() bool {
+	if x != nil {
+		return x.ObserveMetadataSupported
+	}
+	return false
+}
+
+func (x *FilesystemRoot) GetObserveMetadataReason() string {
+	if x != nil {
+		return x.ObserveMetadataReason
 	}
 	return ""
 }
@@ -1169,9 +1196,13 @@ type FilesystemRootsResult struct {
 	// max_cursors bounds retained native directory iterators for the session.
 	MaxCursors uint32 `protobuf:"varint,4,opt,name=max_cursors,json=maxCursors,proto3" json:"max_cursors,omitempty"`
 	// cursor_idle_ms bounds inactivity before a directory continuation expires.
-	CursorIdleMs  uint32 `protobuf:"varint,5,opt,name=cursor_idle_ms,json=cursorIdleMs,proto3" json:"cursor_idle_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CursorIdleMs uint32 `protobuf:"varint,5,opt,name=cursor_idle_ms,json=cursorIdleMs,proto3" json:"cursor_idle_ms,omitempty"`
+	// max_observations bounds active or still-closing native directory observations.
+	MaxObservations uint32 `protobuf:"varint,6,opt,name=max_observations,json=maxObservations,proto3" json:"max_observations,omitempty"`
+	// max_observation_path_components bounds observation depth separately from reads.
+	MaxObservationPathComponents uint32 `protobuf:"varint,7,opt,name=max_observation_path_components,json=maxObservationPathComponents,proto3" json:"max_observation_path_components,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *FilesystemRootsResult) Reset() {
@@ -1235,6 +1266,20 @@ func (x *FilesystemRootsResult) GetMaxCursors() uint32 {
 func (x *FilesystemRootsResult) GetCursorIdleMs() uint32 {
 	if x != nil {
 		return x.CursorIdleMs
+	}
+	return 0
+}
+
+func (x *FilesystemRootsResult) GetMaxObservations() uint32 {
+	if x != nil {
+		return x.MaxObservations
+	}
+	return 0
+}
+
+func (x *FilesystemRootsResult) GetMaxObservationPathComponents() uint32 {
+	if x != nil {
+		return x.MaxObservationPathComponents
 	}
 	return 0
 }
@@ -1641,14 +1686,17 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"components\"s\n" +
 	"\x10FilesystemTarget\x120\n" +
 	"\x04root\x18\x01 \x01(\v2\x1c.broker.v1.FilesystemRootRefR\x04root\x12-\n" +
-	"\x04path\x18\x02 \x01(\v2\x19.broker.v1.FilesystemPathR\x04path\"\xc4\x02\n" +
+	"\x04path\x18\x02 \x01(\v2\x19.broker.v1.FilesystemPathR\x04path\"\xf4\x03\n" +
 	"\x0eFilesystemRoot\x12:\n" +
 	"\treference\x18\x01 \x01(\v2\x1c.broker.v1.FilesystemRootRefR\treference\x12F\n" +
 	"\rname_encoding\x18\x02 \x01(\x0e2!.broker.v1.FilesystemNameEncodingR\fnameEncoding\x120\n" +
 	"\x14content_read_allowed\x18\x03 \x01(\bR\x12contentReadAllowed\x124\n" +
 	"\x16content_read_supported\x18\x04 \x01(\bR\x14contentReadSupported\x12.\n" +
 	"\x13content_read_reason\x18\x05 \x01(\tR\x11contentReadReason\x12\x16\n" +
-	"\x06source\x18\x06 \x01(\tR\x06source\"E\n" +
+	"\x06source\x18\x06 \x01(\tR\x06source\x128\n" +
+	"\x18observe_metadata_allowed\x18\a \x01(\bR\x16observeMetadataAllowed\x12<\n" +
+	"\x1aobserve_metadata_supported\x18\b \x01(\bR\x18observeMetadataSupported\x126\n" +
+	"\x17observe_metadata_reason\x18\t \x01(\tR\x15observeMetadataReason\"E\n" +
 	"\x13FilesystemTimestamp\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\x03R\aseconds\x12\x14\n" +
 	"\x05nanos\x18\x02 \x01(\rR\x05nanos\"\xb1\x03\n" +
@@ -1699,14 +1747,16 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"\x04list\x18\x03 \x01(\v2 .broker.v1.FilesystemListRequestH\x00R\x04list\x126\n" +
 	"\x04read\x18\x04 \x01(\v2 .broker.v1.FilesystemReadRequestH\x00R\x04read\x129\n" +
 	"\x05close\x18\x05 \x01(\v2!.broker.v1.FilesystemCloseRequestH\x00R\x05closeB\v\n" +
-	"\toperation\"\xdf\x01\n" +
+	"\toperation\"\xd1\x02\n" +
 	"\x15FilesystemRootsResult\x12/\n" +
 	"\x05roots\x18\x01 \x03(\v2\x19.broker.v1.FilesystemRootR\x05roots\x12(\n" +
 	"\x10max_page_entries\x18\x02 \x01(\rR\x0emaxPageEntries\x12$\n" +
 	"\x0emax_read_bytes\x18\x03 \x01(\rR\fmaxReadBytes\x12\x1f\n" +
 	"\vmax_cursors\x18\x04 \x01(\rR\n" +
 	"maxCursors\x12$\n" +
-	"\x0ecursor_idle_ms\x18\x05 \x01(\rR\fcursorIdleMs\"H\n" +
+	"\x0ecursor_idle_ms\x18\x05 \x01(\rR\fcursorIdleMs\x12)\n" +
+	"\x10max_observations\x18\x06 \x01(\rR\x0fmaxObservations\x12E\n" +
+	"\x1fmax_observation_path_components\x18\a \x01(\rR\x1cmaxObservationPathComponents\"H\n" +
 	"\x14FilesystemStatResult\x120\n" +
 	"\x05entry\x18\x01 \x01(\v2\x1a.broker.v1.FilesystemEntryR\x05entry\"\x97\x01\n" +
 	"\x14FilesystemListResult\x124\n" +

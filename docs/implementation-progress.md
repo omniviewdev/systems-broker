@@ -65,12 +65,24 @@ The Linux installed reader selects dpkg when its database exists, or APK root-la
 
 This delivers the initial P01 provider/field evidence boundary, another P02 installed-evidence adapter, and shared selected-preview ownership. It does not complete all provider root/lifetime provenance, Homebrew receipt/link/pin facts, package relationships, metadata observation, jobs or transactions.
 
+## Fourth milestone: separately granted native directory invalidation
+
+The [native observation contract](filesystem-observation.md) adds one exact immediate directory per source, two separately charged sources per session, a 32-component observation depth and 37 reserved descriptors per source. Linux uses held-ancestry inotify/procfs attachment; Darwin uses held-ancestry kqueue. No directory baseline, recursive registration, child names, content tracking, polling or implicit reattachment is added. Ordinary read grants and local convenience roots do not gain observation authority.
+
+The dedicated operation requires contract version 1 and an initial typed Ready acknowledgement. Batch instance/source/sequence remains the sole ordering envelope. Native loss aborts the exact stream independently of blocked DATA delivery, discards unsent hints and preserves unrelated requests. SDK owns validation, cancellation and opaque listing checkpoints; Console retains stale rows/preview evidence and requires explicit refresh or restart. Name mode deliberately rebuilds only its existing bounded immediate-directory index on explicit `r`.
+
+Periodic architecture review ran before source work, during native/policy integration, and across the final native/core, protocol/SDK and Console boundaries. It identified terminal-loss priority, aggregate descriptor/mark admission and a stale-preview range crash; all received concrete fixes. Actual TUI testing additionally found Enter could discard stale cached evidence and stat against a canceled view. Metadata admission now rejects that action before mutation; both real terminal sizes verify the fix.
+
+[Native evidence](evidence/filesystem-observation-native.json) records Darwin and non-root Linux arm64 attachment, denial without the independent grant, content-right independence, a 10,000-entry directory, blocked-reader terminal loss, ancestor move-out, root rename, checkpoint invalidation and continued unary requests. The Linux filesystem race suite passed in a non-root, no-network container. A native in-process Broker/SDK CPU/heap scenario exercised 10,000 owned file creations; its allocations include fixture and transport work, not only the collector. Native Windows observation remains unsupported.
+
+Next filesystem boundary: bounded reconciled-directory admission, interval/baseline and deletion-proof semantics, then optional content-stream ownership. Conditional edits require the shared approval/operation lifecycle and honest native concurrency/publication guarantees first. This milestone does not complete those remaining plan sections.
+
 ## Workstream ledger
 
 | Plan | Code status | Remaining next boundary |
 | --- | --- | --- |
 | [Package evidence/catalogues](plans/package-evidence-catalogues.md) | Started: typed provider/field evidence, dpkg/APK/Homebrew inventory and selected metadata, shared SDK/Console consumers | Stronger root/lifetime/provider provenance; remaining Homebrew receipt/link/pin evidence; exact dependency/ownership evidence before catalogues |
-| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: SDK native cursor, bounded global name index and selected-preview owners; clean Console cutover | Separately granted native metadata observation, gap/reconciliation contracts and later conditional edits |
+| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: SDK cursor/name-index/preview owners; separately granted Linux/Darwin invalidation with typed SDK checkpoints and actual Console integration | Bounded reconciled-directory intervals and deletion proofs; optional content streams; common operation ownership before conditional edits |
 | [Host diagnostics/services/logs](plans/host-diagnostics-services-logs.md) | Existing observations/actions retained; portable process CPU rates and independent memory availability improved | H0 qualified-evidence contracts, broader native resource facts, and dedicated structured-log domain |
 | [Agent jobs/evidence](plans/agent-jobs-evidence.md) | Proposed common lifecycle not started | Approval authority, exact target/revision bindings, admission, receipts and truthful durability/unknown outcomes |
 | [Native package transactions](plans/native-package-transactions.md) | Not enabled | Accepted native adapters/execution policy, common operation ownership, native planning/fencing and provider-specific recovery |

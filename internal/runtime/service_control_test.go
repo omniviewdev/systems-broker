@@ -273,7 +273,7 @@ func TestServiceControlWireFailuresStayLocal(t *testing.T) {
 	)
 	requireManagementCode(t, managementRequestError(t, connection, request), v1.Code_POLICY_DENIED)
 	requireManagementDiagnostics(t, connection)
-	request.Operation = v1.Operation_OPERATION_SERVICE_CONTROL + 1
+	request.Operation = v1.Operation_OPERATION_FILESYSTEM_OBSERVE + 1
 	requireManagementCode(t, managementRequestError(t, connection, request), v1.Code_INVALID_ARGUMENT)
 	requireManagementDiagnostics(t, connection)
 }
