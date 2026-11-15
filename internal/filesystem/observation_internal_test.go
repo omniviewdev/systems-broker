@@ -30,7 +30,9 @@ func TestObservationRejectsInvalidSelectionBeforeNativeLookup(t *testing.T) {
 		},
 		{
 			"unknown-version",
-			func(request *v1.FilesystemObserveRequest) { request.ContractVersion++ },
+			func(request *v1.FilesystemObserveRequest) {
+				request.ContractVersion = reconciliationContractVersion + 1
+			},
 			v1.Code_UNSUPPORTED,
 		},
 		{

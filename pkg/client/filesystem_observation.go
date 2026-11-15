@@ -201,8 +201,8 @@ func (subscription *FilesystemObservationSubscription) acceptLocked(batch *v1.Ba
 
 func validFilesystemObserveRequest(request *v1.FilesystemObserveRequest) bool {
 	return request != nil && request.GetContractVersion() == filesystemObservationVersion &&
-		len(request.ProtoReflect().GetUnknown()) == 0 && validFilesystemObservationTarget(request.GetTarget()) &&
-		proto.Size(request) <= filesystemMaxResultBytes
+		request.GetReconciliation() == nil && len(request.ProtoReflect().GetUnknown()) == 0 &&
+		validFilesystemObservationTarget(request.GetTarget()) && proto.Size(request) <= filesystemMaxResultBytes
 }
 
 func validFilesystemObservationTarget(target *v1.FilesystemTarget) bool {
@@ -214,6 +214,23 @@ func validFilesystemObservationTarget(target *v1.FilesystemTarget) bool {
 }
 
 func validFilesystemObservationBatch(batch *v1.Batch) bool {
+	if !validFilesystemObservationEnvelope(batch, filesystemObservationVersion) {
+		return false
+	}
+	observation := batch.GetFilesystemObservation()
+	switch update := observation.GetUpdate().(type) {
+	case *v1.FilesystemObservation_Ready:
+		return update != nil && update.Ready != nil && update.Ready.GetReconciliation() == nil &&
+			len(update.Ready.ProtoReflect().GetUnknown()) == 0
+	case *v1.FilesystemObservation_DirectoryDirty:
+		return update != nil && update.DirectoryDirty != nil &&
+			len(update.DirectoryDirty.ProtoReflect().GetUnknown()) == 0
+	default:
+		return false
+	}
+}
+
+func validFilesystemObservationEnvelope(batch *v1.Batch, version uint32) bool {
 	if batch == nil || batch.GetFilesystemObservation() == nil || batch.GetMetadata() != nil ||
 		len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" || batch.GetFilesystem() != nil ||
 		batch.GetServiceControl() != nil || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
@@ -226,30 +243,27 @@ func validFilesystemObservationBatch(batch *v1.Batch) bool {
 		return false
 	}
 	observation := batch.GetFilesystemObservation()
-	if observation.GetContractVersion() != filesystemObservationVersion ||
+	if observation.GetContractVersion() != version ||
 		!validFilesystemObservationTarget(observation.GetTarget()) ||
 		len(observation.ProtoReflect().GetUnknown()) != 0 {
 		return false
 	}
-	switch update := observation.GetUpdate().(type) {
-	case *v1.FilesystemObservation_Ready:
-		return update != nil && update.Ready != nil && len(update.Ready.ProtoReflect().GetUnknown()) == 0
-	case *v1.FilesystemObservation_DirectoryDirty:
-		return update != nil && update.DirectoryDirty != nil &&
-			len(update.DirectoryDirty.ProtoReflect().GetUnknown()) == 0
-	default:
-		return false
-	}
+	return true
 }
 
 func validFilesystemObservationReady(ready *v1.FilesystemObservationReady, target *v1.FilesystemTarget) bool {
+	return ready != nil && ready.GetReconciliation() == nil && validFilesystemObservationCoverage(ready, target)
+}
+
+func validFilesystemObservationCoverage(ready *v1.FilesystemObservationReady, target *v1.FilesystemTarget) bool {
 	if ready == nil || !validFilesystemObservationText(ready.GetBackend(), filesystemObservationMaxBackendBytes) ||
 		len(ready.GetDirectoryIdentity()) == 0 ||
 		len(ready.GetDirectoryIdentity()) > filesystemObservationMaxIdentityBytes ||
 		len(ready.GetLimitations()) == 0 || len(ready.GetLimitations()) > filesystemObservationMaxLimitations ||
 		ready.GetMaxObservations() == 0 || ready.GetMaxObservations() > filesystemObservationMaxStreams ||
 		ready.GetMaxPathComponents() == 0 || ready.GetMaxPathComponents() > filesystemObservationMaxComponents ||
-		int(ready.GetMaxPathComponents()) < len(target.GetPath().GetComponents()) {
+		int(ready.GetMaxPathComponents()) < len(target.GetPath().GetComponents()) ||
+		len(ready.ProtoReflect().GetUnknown()) != 0 {
 		return false
 	}
 	for _, limitation := range ready.GetLimitations() {

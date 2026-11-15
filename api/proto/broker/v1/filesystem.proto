@@ -91,6 +91,8 @@ message FilesystemRoot {
   bool observe_metadata_supported = 8;
   // observe_metadata_reason describes native coverage or unsupported backend without paths.
   string observe_metadata_reason = 9;
+  // reconciliation_supported reports bounded native enumeration, not an observation grant.
+  bool reconciliation_supported = 10;
 }
 
 // FilesystemTimestamp preserves source times outside the signed UnixNano range.
@@ -215,6 +217,10 @@ message FilesystemRootsResult {
   uint32 max_observations = 6;
   // max_observation_path_components bounds observation depth separately from reads.
   uint32 max_observation_path_components = 7;
+  // max_reconciliation_entries bounds each retained or candidate reconciled membership.
+  uint32 max_reconciliation_entries = 8;
+  // max_reconciliation_state_bytes bounds charged memory for each reconciled membership.
+  uint32 max_reconciliation_state_bytes = 9;
 }
 
 // FilesystemStatResult reports native name metadata, not symlink target metadata.

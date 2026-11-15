@@ -4,6 +4,7 @@ package filesystem
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +42,12 @@ type posixDirectoryReader interface {
 	Close() error
 }
 
+// boundedPOSIXDirectoryReader adds finite work without changing unary cursors.
+// Native readers charge every record and API attempt inside their own loops.
+type boundedPOSIXDirectoryReader interface {
+	NextBounded(context.Context, int, *observationWork) ([]*v1.FilesystemEntry, bool, error)
+}
+
 type posixDirectory struct {
 	mu     sync.Mutex
 	file   *os.File
@@ -56,6 +63,10 @@ type posixParent struct {
 
 func (root *posixRoot) Capabilities() nativeCapabilities {
 	return root.capabilities
+}
+
+func (root *posixRoot) SupportsReconciliation() bool {
+	return root.directoryReader != nil
 }
 
 func (root *posixRoot) Stat(components [][]byte) (*v1.FilesystemEntry, error) {
@@ -204,24 +215,92 @@ func (directory *posixDirectory) Next(maxEntries int) ([]*v1.FilesystemEntry, bo
 	return entries, end, nil
 }
 
+func (directory *posixDirectory) NextBounded(
+	ctx context.Context,
+	maxEntries int,
+	work *observationWork,
+) ([]*v1.FilesystemEntry, bool, error) {
+	if maxEntries <= 0 || maxEntries > nativeUnixMaxBatch {
+		return nil, false, extension.Status(v1.Code_INVALID_ARGUMENT, "invalid native directory batch size")
+	}
+	if err := work.check(ctx); err != nil {
+		return nil, false, err
+	}
+
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	if directory.file == nil {
+		return nil, false, os.ErrClosed
+	}
+	if directory.end {
+		return nil, true, nil
+	}
+	reader, ok := directory.reader.(boundedPOSIXDirectoryReader)
+	if !ok {
+		return nil, false, extension.Status(
+			v1.Code_UNSUPPORTED,
+			"filesystem directory reader cannot bound reconciliation work",
+		)
+	}
+	entries, end, err := reader.NextBounded(ctx, maxEntries, work)
+	if err != nil {
+		return nil, false, fmt.Errorf("enumerate held filesystem directory: %w", err)
+	}
+	if checkErr := work.check(ctx); checkErr != nil {
+		return nil, false, checkErr
+	}
+	directory.end = end
+	return entries, end, nil
+}
+
 func (directory *posixDirectory) StatChild(name []byte) (*v1.FilesystemEntry, error) {
+	return directory.statChild(context.Background(), name, nil)
+}
+
+func (directory *posixDirectory) StatChildBounded(
+	ctx context.Context,
+	name []byte,
+	work *observationWork,
+) (*v1.FilesystemEntry, error) {
+	return directory.statChild(ctx, name, work)
+}
+
+func (directory *posixDirectory) statChild(
+	ctx context.Context,
+	name []byte,
+	work *observationWork,
+) (*v1.FilesystemEntry, error) {
 	if err := validateNativePath(nativePOSIXEncoding, [][]byte{name}); err != nil {
+		return nil, err
+	}
+	if err := work.inspection(ctx); err != nil {
 		return nil, err
 	}
 
 	directory.mu.Lock()
 	defer directory.mu.Unlock()
-
 	if directory.file == nil {
 		return nil, os.ErrClosed
 	}
 
 	var stat unix.Stat_t
-	if err := unix.Fstatat(int(directory.file.Fd()), string(name), &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return nil, fmt.Errorf("inspect held filesystem directory child: %w", err)
+	for {
+		if err := work.nativeCall(ctx); err != nil {
+			return nil, err
+		}
+		err := unix.Fstatat(int(directory.file.Fd()), string(name), &stat, unix.AT_SYMLINK_NOFOLLOW)
+		runtime.KeepAlive(directory.file)
+		if checkErr := work.check(ctx); checkErr != nil {
+			return nil, checkErr
+		}
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect held filesystem directory child: %w", err)
+		}
+		return posixStatEntry(name, &stat), nil
 	}
-
-	return posixStatEntry(name, &stat), nil
 }
 
 func (directory *posixDirectory) Close() error {

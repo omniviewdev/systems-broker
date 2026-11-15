@@ -21,7 +21,7 @@ func (s *Service) list(ctx context.Context, operation *preparedOperation, budget
 			cursor.directory, err = operation.root.native.OpenDirectory(operation.components)
 		}
 	} else {
-		cursor, err = s.acquireCursor(operation, true)
+		cursor, err = s.acquireCursor(operation)
 	}
 	outcome := operationResult{cursor: cursor}
 	if err != nil {

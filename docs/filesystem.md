@@ -32,6 +32,8 @@ Linux uses inert `O_PATH` acquisition and verified descriptor promotion on teste
 
 Directory pages use native order without loading or sorting the complete directory. Each continuation owns a bounded live iterator and binds its root, session generation, path, and query. Continuations expire, can be closed explicitly, and are released on EOF, cancellation, terminal error, or disconnect. Replayed, expired, and cross-query references require a restart; the server never silently begins page one again.
 
+Explicit release is idempotent after authorization of the exact root generation: an absent owner needs no disposal. A still-retained expiring/closing owner joins actual native completion; concurrent closes share that completion and its error. Resume/replay/query checks remain strict, and a known cursor cannot be released through another root. This keeps ordinary refresh after idle expiry from becoming a false cleanup failure without masking native close errors.
+
 Concurrent changes may cause missing, repeated, or stale native enumeration observations. EOF means that iterator reached its end, not that all entries existed simultaneously. Optional per-entry metadata makes native work explicit; individual inspection failures must remain distinct from omitted metadata or an empty directory.
 
 File ranges use one verified held regular-file handle and a bounded buffer, independent of file size. Offsets, lengths, encoded response budgets, native workers, and handles are bounded separately. File bytes remain uninterpreted and never enter telemetry history or diagnostic bodies. Metadata revisions detect some changes; they are not content hashes, immutable snapshots, or atomic edit preconditions.
@@ -54,6 +56,7 @@ Acceptance requires actual SDK and CLI behavior, local and real-SSH root-policy 
 | Read an exact bounded range | `FilesystemRead` | Raw bytes, requested offset/length, observed EOF, before/after evidence |
 | Release a continuation | `FilesystemClose` | Explicit close result |
 | Observe one separately granted immediate directory | `FilesystemObserve` | Version-acknowledged Ready, ordered dirty hints and explicit terminal loss; no child enumeration or content |
+| Reconcile an explicitly admitted immediate directory | `FilesystemReconcile` | Version-2 Ready, atomic committed SDK intervals, typed native name-absence proofs and bounded epoch viewports |
 
 Use `brokerctl filesystem roots|stat|list|read`. `--fs-root ID=PATH` grants a broker-native directory; repeat it for multiple roots. `--fs-read-content ID` independently grants file bytes. `--root ID` only selects an existing grant. Relative Unicode names use `--path`; `--components-json` preserves native components as base64 for names Unicode cannot express. `read --raw` writes exact bytes without a header or added newline; JSON uses Protobuf byte encoding. Human output remains escaped.
 

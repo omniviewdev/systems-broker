@@ -169,12 +169,16 @@ func validFilesystemRoots(result *v1.FilesystemRootsResult) bool {
 		result.GetMaxPageEntries() == 0 || result.GetMaxPageEntries() > filesystemMaxPageEntries ||
 		result.GetMaxReadBytes() == 0 || result.GetMaxReadBytes() > filesystemMaxReadBytes ||
 		result.GetMaxCursors() == 0 || result.GetMaxCursors() > filesystemMaxCursors ||
-		result.GetCursorIdleMs() == 0 || result.GetCursorIdleMs() > filesystemMaxCursorIdleMS {
+		result.GetCursorIdleMs() == 0 || result.GetCursorIdleMs() > filesystemMaxCursorIdleMS ||
+		result.GetMaxReconciliationEntries() > filesystemReconciliationMaxEntries ||
+		result.GetMaxReconciliationStateBytes() > filesystemReconciliationMaxStateBytes ||
+		(result.GetMaxReconciliationEntries() == 0) != (result.GetMaxReconciliationStateBytes() == 0) {
 		return false
 	}
 	for index, root := range result.GetRoots() {
 		if root == nil || !validFilesystemRootRef(root.GetReference()) ||
-			!validFilesystemEncoding(root.GetNameEncoding()) || root.GetSource() == "" {
+			!validFilesystemEncoding(root.GetNameEncoding()) || root.GetSource() == "" ||
+			root.GetReconciliationSupported() && result.GetMaxReconciliationEntries() == 0 {
 			return false
 		}
 		for _, previous := range result.GetRoots()[:index] {

@@ -1,6 +1,10 @@
 package filesystem
 
-import "context"
+import (
+	"context"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+)
 
 const (
 	filesystemDomain                 = "filesystem"
@@ -15,6 +19,12 @@ const (
 // observation support merely by implementing directory enumeration.
 type nativeObservationRoot interface {
 	OpenObservation(components [][]byte) (nativeObservation, error)
+}
+
+// nativeReconciliationRoot reports backend capability without attaching a source.
+// The separate observation grant still governs access.
+type nativeReconciliationRoot interface {
+	SupportsReconciliation() bool
 }
 
 // observationEvidence remains immutable until the native owner is closed.
@@ -33,5 +43,20 @@ type nativeObservation interface {
 	Evidence() observationEvidence
 	Revalidate() error
 	Run(context.Context, func()) error
+	Close() error
+}
+
+// nativeReconciliationObservation is optional; version-one invalidation sources
+// do not gain reconciliation merely by implementing nativeObservation.
+type nativeReconciliationObservation interface {
+	OpenReconciliationDirectory(context.Context, *observationWork) (nativeReconciliationDirectory, error)
+	RevalidateReconciliation(context.Context, *observationWork) error
+}
+
+// nativeReconciliationDirectory enumerates one independently opened held leaf.
+// StatChildBounded preserves raw no-follow ENOENT for absence classification.
+type nativeReconciliationDirectory interface {
+	NextBounded(context.Context, int, *observationWork) ([]*v1.FilesystemEntry, bool, error)
+	StatChildBounded(context.Context, []byte, *observationWork) (*v1.FilesystemEntry, error)
 	Close() error
 }

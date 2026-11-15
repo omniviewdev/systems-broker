@@ -1,14 +1,14 @@
-# Native directory observation
+# Native directory observation and reconciliation
 
-Directory observation is a separately granted, invalidation-only server stream. It attaches to **one immediate directory** without listing children or reading content. It does not promise an atomic directory snapshot, complete mutation history, recursive coverage, child-content tracking, or writer attribution.
+Directory observation uses a separately granted server stream for **one immediate directory**. Contract version 1 supplies cheap invalidation hints without enumeration. Explicit version 2 adds a bounded, reconciled names/types view. Neither mode promises atomic snapshots, complete mutation history, recursion, child-content tracking, or writer attribution.
 
-The [filesystem read contract](filesystem.md) remains unchanged. Metadata history, reconciled child deltas, content streams and conditional edits retain separate delivery gates in the [filesystem plan](plans/filesystem-convergence-edits.md).
+Ordinary filesystem reads keep their cardinality and authority. Explicit cursor release now acknowledges an already absent owner idempotently and joins an owner still closing; resume/replay checks remain strict. Metadata history, content streams and conditional edits retain separate gates in the [filesystem plan](plans/filesystem-convergence-edits.md).
 
 ## Ownership
 
-- **Broker:** root authority, native permission, held ancestry, native attachment, finite admission, notification draining, loss and teardown.
-- **SDK:** exact typed request, application-version acknowledgement, ordered delivery, source validation, cancellation and reusable listing checkpoints.
-- **Console/IDE/agents:** explicit subscription choice, navigation, stale presentation and deliberate listing refresh. No frontend filesystem collector or automatic fallback.
+- **Broker:** root authority, held ancestry, native attachment/enumeration, finite work, retained membership, name-absence evidence, loss and teardown.
+- **SDK:** typed negotiation, ordered delivery, checkpoints, atomic interval reconstruction, shared name order and bounded owned viewports.
+- **Console/IDE/agents:** explicit mode, navigation, selected evidence and stale presentation. No frontend filesystem collector, transaction state machine or automatic fallback.
 
 Initial architecture review identified two required integration changes: native loss must bypass credit-stalled unsent data, and aggregate watch handles/marks must remain below their ceilings. The implementation uses a stream-owned terminal-abort hook and a shallower observation depth than ordinary reads. Integrated review and native acceptance are recorded separately in the delivery ledger.
 
@@ -24,25 +24,25 @@ Console explicit consent:
 ./dist/systems-console --local --root workspace="$PWD" --observe-metadata
 ```
 
-The flag applies only to explicitly supplied roots. It does not imply `--read-content`; it conflicts with filesystem opt-out and is rejected without explicit roots. Saved roots can independently set `observe_metadata`; the add-target form defaults this permission to no. Press `w` in Files to start or stop observation for the current directory. Granting permission does not automatically start a watch.
+The flag applies only to explicitly supplied roots. It does not imply `--read-content`; it conflicts with filesystem opt-out and is rejected without explicit roots. Saved roots can independently set `observe_metadata`; the add-target form defaults this permission to no. Press `w` for cheap hints or `W` for explicit bounded Live names. Granting permission never starts a source automatically.
 
 Brokerctl's `--fs-observe-metadata ID` grants an already configured root. Root discovery reports allowed versus implemented attachment separately. Implemented attachment is not proof that a particular native filesystem or current identity permits watching that directory.
 
 ## Typed stream and continuity
 
-`OPERATION_FILESYSTEM_OBSERVE` is a dedicated server stream using existing wire-v1 frames. Its request must select `filesystem.observe`, supply exactly one native target, and require contract version 1. The first successful `Ready` acknowledges that version. Old peers reject the unrecognized operation before native work; absence of an acknowledgement is never interpreted as support. Unary `OPERATION_FILESYSTEM` keeps its original cardinality.
+`OPERATION_FILESYSTEM_OBSERVE` uses existing wire-v1 frames. Requests select `filesystem.observe`, one exact native target and a required application contract. Version 1 rejects reconciliation options. Version 2 requires names/types projection and finite reconciliation options; zero numeric bounds select defaults, nonzero values may lower but never raise ceilings. Ready acknowledges the requested version and effective bounds. Old peers reject unsupported versions; no missing acknowledgement means support. Unary `OPERATION_FILESYSTEM` keeps its cardinality.
 
-`Batch.instance_id`, `source_generation` and `sequence` are the sole ordering envelope. Every payload repeats the exact immutable root reference and native path. Sequence starts at 1 and advances per published hint, **not per native mutation**. Wall-clock publication time does not establish order.
+`Batch.instance_id`, `source_generation` and `sequence` are the sole ordering envelope. Every payload repeats the exact immutable target. Sequence starts at 1 and advances per published payload, **not per native mutation**. Collection/publication wall clocks do not establish order.
 
 - **Ready:** attachment identity, backend, effective limits and native blind spots. It establishes neither a baseline nor freshness of previously loaded rows.
 - **DirectoryDirty:** invalidate membership and metadata evidence. It asserts no child name, write type, deletion, event count or content change.
 - **Terminal error:** native overflow, lost attachment or ambiguous rooted continuity ends the source with `RESYNC_REQUIRED`. Denial, unsupported attachment and resource exhaustion remain distinct failures.
 
-There is no silent reattachment, telemetry WATCH fallback, filesystem polling, history replay or whole-directory reconciliation. Nothing enters telemetry records or retained telemetry history. Unknown version-1 selectors or mixed-domain payloads fail closed.
+There is no silent reattachment, telemetry WATCH fallback, filesystem polling or history replay. Version 1 never enumerates; only an explicitly requested version-2 source reconciles. Nothing enters telemetry records or retained telemetry history. Unknown selectors, versions and mixed-domain payloads fail closed.
 
 ## Native attachment and loss
 
-Linux uses nonblocking inotify with an eventfd cancellation wake. It attaches through a verified procfs reference to held directory descriptors, independently of content support. Darwin uses kqueue `EVFILT_VNODE` on held directories and a user-event cancellation wake. Neither implementation creates directory iterators or opens every child.
+Linux uses nonblocking inotify with an eventfd wake and verified procfs references to held descriptors. Darwin uses kqueue `EVFILT_VNODE` and a user-event wake. Attachment itself creates no directory iterator or persistent child watches. Version 2 opens one independent iterator relative to that exact held leaf, not by resolving the original path again.
 
 The owner retains the granted root and each selected relative ancestor. Directory-only, no-follow lookup preserves exact POSIX bytes. Below-root rename, deletion, revoke or equivalent attachment loss stops the source, including in-root moves: callers must resolve a new selection explicitly. The configured held root may itself be renamed; its deletion or revocation is not ignored. Revalidation compares native directory identity, not the metadata-revision hash, before acknowledgement and dirty publication.
 
@@ -60,13 +60,13 @@ Native pumps drain independently of subscriber delivery. Unpublished dirtiness c
 | Reserved watch descriptors, including one revalidation descriptor | 37 per source, 74 aggregate |
 | Native event buffer | 64 KiB per source |
 | Published result | 64 KiB, reduced by connection response budget |
-| Unpublished dirty storage | One bounded flag plus terminal latch |
+| Unpublished dirty storage | One coalesced flag, monotonic hint revision and terminal latch |
 
 These reservations fit below the plan's 128 additional watch handles and marks. Constructor setup uses existing native-worker admission. Two separately charged observation controllers and pumps do not permanently occupy the four unary workers. Per-source revalidation is serialized; an unhealthy filesystem can block it. Cancellation does not release admission, descriptors or buffers before actual completion.
 
 Shutdown revokes admission, wakes and joins native work, closes owned attachments, releases source charges, then closes roots. SDK `Close` cancels the stream idempotently; it does not promise synchronous remote kernel teardown. A rapidly closing source still consumes its slot until teardown actually finishes.
 
-## SDK and explicit refresh
+## Version-1 SDK and explicit refresh
 
 `Client.FilesystemObserve` returns a `FilesystemObservationSubscription`. `Recv` yields one owned, validated batch at a time. It checks the initial acknowledgement and subsequent exact instance/source/target/sequence. Receive cancellation cancels only that stream. Malformed acknowledgement, source drift, sequence loss and unexpected termination cannot establish active observation. No detached collector or retry is created.
 
@@ -97,3 +97,40 @@ Files retains stale rows after invalidation; it does not invent removals or fetc
 Native order refresh stays paged. Existing Name order deliberately rebuilds its bounded immediate-directory SDK index on explicit refresh, never on watch start or dirty notification. `S` remains the explicit order choice. Index limits do not trigger a hidden native-order fallback or a recursive scan. Observation receive never holds the unary filesystem RPC gate, so reads and cleanup remain usable.
 
 After source loss, `r` can reread names without restoring observation. Restart requires explicit `w`. Partial native coverage remains partial even when the latest listing completed without an accepted intervening hint. Windows observation remains unsupported; cross-builds do not promote its existing experimental filesystem status to native acceptance.
+
+## Explicit bounded reconciliation
+
+`Client.FilesystemReconcile` returns a `FilesystemReconciledDirectory`. `Recv` exposes only Ready, Dirty and complete committed updates. It consumes Start/Entries/End internally. SDK validates source, sequence, exact target, predecessor epoch, unique name operations, removal proofs, counts, coverage and bounds before changing membership. Interrupted transactions retain the previous interval visibly stale. Returned evidence and viewport entries never expose mutable internal protobufs.
+
+`Page(epoch, offset, limit)` materializes an owned, directory-first natural-name viewport for exactly that committed epoch. It returns at most 512 entries and 64 KiB of encoded entries; byte bounds can make a page shorter than requested. `Page(epoch, 0, 0)` reads only epoch/count/stale metadata. No baseline exists before a valid End. A new epoch is a new observation interval, not proof of continuous native freshness.
+
+The Broker attaches and drains before scanning. Each attempt uses an independent held-leaf iterator, bounded native records/API attempts and exact-name lookup. Accepted hints advance a revision checked across collection and worker handoff. A fixed 20 ms native-hint coalescing wait precedes each attempt inside the same cycle budget; it holds no native worker, performs no filesystem polling and never resets indefinitely.
+
+Enumeration EOF alone cannot remove a prior name. Every omitted committed name needs a no-follow lookup beneath the same held parent. Only native `ENOENT` produces `HELD_PARENT_NOFOLLOW_ENOENT` evidence, with its lookup interval. A found binding is retained/upserted; a dangling symlink remains present. Permission errors, unknown failures, incomplete enumeration, duplicates or lost ancestry never become deletions. Absence describes that lookup interval—not object destruction, persistent absence, a move pairing or an atomic snapshot.
+
+| Resource | Reconciliation ceiling |
+| --- | --- |
+| Committed membership and independent candidate | Each: 2,048 names **and** 512 KiB conservatively charged state |
+| Additional bounded work ownership | 256 KiB per source; verified-removal bookkeeping does not raise candidate state limits |
+| Reserved state/work, two sources | At most 2.5 MiB, in addition to existing transport/native buffers |
+| Reconciliation workers | At most 2 within the existing 4-worker native pool |
+| Passes per cycle | 2 sharing one budget |
+| Observed native records, including skipped/duplicate records | 8,192 per cycle |
+| Child inspections | 4,096 per cycle |
+| Native API attempts, including reader retries/revalidation | 16,384 per cycle |
+| Elapsed cycle work | 2 seconds, checked between calls; no universal native interruption guarantee |
+| Publication | One bounded chunk at a time; at most 128 records and the negotiated 64 KiB ceiling |
+
+Broker and SDK share conservative protobuf/name/key/map-capacity/index accounting. A directory can hit bytes before name count; shrinking membership does not erase retained map-capacity charges. Source, worker, memory and descriptor charges remain until actual completion. The existing 37-descriptor reservation covers one iterator per source, including Darwin's libc-owned duplicate and a revalidation descriptor.
+
+Only complete intervals without accepted scan overlap commit. Finite budget exhaustion reports `RESOURCE_EXHAUSTED`; exhausted dirty passes or lost continuity report `RESYNC_REQUIRED`. Native loss still aborts blocked delivery independently of DATA credit. No automatic fallback, infinite retry or recursive widening follows.
+
+### Console mode boundaries
+
+- `W` starts/stops explicit Live names, capped at 512 entries and 512 KiB state.
+- `w` starts/stops cheap hints; from Live it releases reconciliation and retains stale Name-ordered cached rows without scanning.
+- `r` restarts a baseline only while Live is active. A stopped source requires explicit `W`; ordinary rereading never silently reattaches it.
+- `S` explicitly exits Live into actual Native streaming.
+- Commits preserve exact-name selection but never freshen cached metadata or preview bytes. Explicit inspection/reread remains necessary; removing selection wipes its owned bytes.
+
+Root/view/session changes reject late updates and cancel owners. LIMIT and STOPPED retain stale evidence rather than showing an empty successful directory. Native Windows observation remains unsupported. Late native delivery and privileged namespace limitations remain interval boundaries.

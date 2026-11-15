@@ -1856,7 +1856,7 @@ func TestFilesystemObservationRejectsMixedRequestsBeforeDispatch(t *testing.T) {
 		"wrong probe":       func(q *v1.Request) { q.Probe = diagnosticsProbeID },
 		"missing payload":   func(q *v1.Request) { q.FilesystemObserve = nil },
 		"missing version":   func(q *v1.Request) { q.FilesystemObserve.ContractVersion = 0 },
-		"unknown version":   func(q *v1.Request) { q.FilesystemObserve.ContractVersion = 2 },
+		"unknown version":   func(q *v1.Request) { q.FilesystemObserve.ContractVersion = 3 },
 		"unary filesystem":  func(q *v1.Request) { q.Filesystem = &v1.FilesystemRequest{} },
 		"service control":   func(q *v1.Request) { q.ServiceControl = &v1.ServiceControlRequest{} },
 		"record selector":   func(q *v1.Request) { q.Id = "record" },

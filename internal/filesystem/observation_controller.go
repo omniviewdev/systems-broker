@@ -17,26 +17,34 @@ type observationFailure struct {
 	err error
 }
 
-// directoryObservation owns one controller, one pump, and their complete teardown.
-// The pump touches only the bounded invalidation flag and terminal latch.
-// Revalidation and ordinary delivery run serially on the charged controller.
+// directoryObservation owns one controller, one independent pump, and actual teardown.
+// The pump touches only bounded hint state and the terminal latch.
+// Reconciliation leases native workers, never retaining a lease during delivery.
 type directoryObservation struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	stopService func() bool
-	target      *v1.FilesystemTarget
-	targetBytes int
-	budget      int
-	emit        func(*v1.Batch) error
-	generation  string
-	sequence    uint64
-	native      nativeObservation
-	pumpDone    chan struct{}
-	wake        chan struct{}
-	result      chan error
-	done        chan struct{}
-	dirty       atomic.Bool
-	terminal    atomic.Pointer[observationFailure]
+	service            *Service
+	reconciliation     *v1.FilesystemReconciliationLimits
+	reservedStateBytes int
+	baseline           *reconciliationState
+	committedEpoch     uint64
+	nextEpoch          uint64
+	hintRevision       atomic.Uint64
+	ctx                context.Context
+	cancel             context.CancelFunc
+	stopService        func() bool
+	target             *v1.FilesystemTarget
+	targetBytes        int
+	budget             int
+	emit               func(*v1.Batch) error
+	generation         string
+	sequence           uint64
+	native             nativeObservation
+	pumpDone           chan struct{}
+	scanDone           chan struct{}
+	wake               chan struct{}
+	result             chan error
+	done               chan struct{}
+	dirty              atomic.Bool
+	terminal           atomic.Pointer[observationFailure]
 }
 
 func (s *Service) controlObservation(source *directoryObservation, backend nativeObservationRoot) {
@@ -48,11 +56,19 @@ func (s *Service) controlObservation(source *directoryObservation, backend nativ
 	if err == nil {
 		source.native, err = backend.OpenObservation(source.target.GetPath().GetComponents())
 	}
-	// Native setup alone occupies a unary worker. Source ownership remains charged
-	// while Run, Revalidate, an emitter, or native Close still owns the attachment.
-	s.releaseWorker()
+	// Setup holds a native worker until the actual native call returns.
+	if source.reconciliation != nil {
+		s.releaseReconciliationWorker()
+	} else {
+		s.releaseWorker()
+	}
 	if err == nil && source.native == nil {
 		err = extension.Status(v1.Code_INTERNAL, "native filesystem omitted directory observation")
+	}
+	if err == nil && source.reconciliation != nil {
+		if _, supported := source.native.(nativeReconciliationObservation); !supported {
+			err = extension.Status(v1.Code_UNSUPPORTED, "native attachment does not support bounded reconciliation")
+		}
 	}
 	if err == nil {
 		err = source.observe()
@@ -63,6 +79,9 @@ func (s *Service) controlObservation(source *directoryObservation, backend nativ
 	source.cancel()
 	if source.pumpDone != nil {
 		<-source.pumpDone
+	}
+	if source.scanDone != nil {
+		<-source.scanDone
 	}
 	if source.native != nil {
 		s.rememberCloseError(safeNativeError(source.native.Close(), "close observation"))
@@ -83,8 +102,14 @@ func (source *directoryObservation) observe() error {
 		Backend: evidence.backend, DirectoryIdentity: evidence.directoryIdentity, Limitations: evidence.limitations,
 		MaxObservations: observationStreamLimit, MaxPathComponents: observationPathLimit,
 	}
+	if source.reconciliation != nil {
+		ready.Reconciliation = source.reconciliation
+	}
 	if err := source.publish(ready); err != nil {
 		return err
+	}
+	if source.reconciliation != nil {
+		return source.observeReconciliation()
 	}
 	for {
 		select {
@@ -122,6 +147,18 @@ func (source *directoryObservation) markDirty() {
 	if source.terminal.Load() != nil {
 		return
 	}
+	if source.reconciliation != nil {
+		for {
+			revision := source.hintRevision.Load()
+			if revision == math.MaxUint64 {
+				source.fail(extension.Status(v1.Code_RESYNC_REQUIRED, "filesystem observation hint revision exhausted"))
+				return
+			}
+			if source.hintRevision.CompareAndSwap(revision, revision+1) {
+				break
+			}
+		}
+	}
 	source.dirty.Store(true)
 	if source.terminal.Load() != nil {
 		source.dirty.Store(false)
@@ -145,6 +182,9 @@ func (source *directoryObservation) fail(err error) {
 }
 
 func (source *directoryObservation) publish(ready *v1.FilesystemObservationReady) error {
+	if source.reconciliation != nil {
+		return source.publishReconciliationSignal(source.ctx, ready, nil)
+	}
 	if err := source.currentError(); err != nil {
 		return err
 	}

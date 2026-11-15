@@ -8,12 +8,61 @@ import "broker/v1/filesystem.proto";
 option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
 
 // FilesystemObserveRequest selects one separately authorized immediate directory.
-// Observation never enumerates children, reads content, or follows moved-out scopes.
+// Version 1 invalidates views; version 2 explicitly opts into bounded reconciliation.
 message FilesystemObserveRequest {
   // target preserves the granted root lifetime and exact relative native components.
   FilesystemTarget target = 1;
-  // contract_version must be 1 and requires negotiated observation support.
+  // contract_version selects negotiated invalidation (1) or explicit reconciliation (2).
   uint32 contract_version = 2;
+  // reconciliation is required for version 2 and prohibited for version 1.
+  FilesystemReconciliationOptions reconciliation = 3;
+}
+
+// FilesystemReconciliationProjection selects the bounded child facts to reconcile.
+enum FilesystemReconciliationProjection {
+  // FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED is never a valid projection.
+  FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED = 0;
+  // FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES omits child metadata and content.
+  FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES = 1;
+}
+
+// FilesystemReconciliationOptions explicitly requests finite immediate-directory work.
+// Zero numeric limits select defaults; nonzero limits may lower but never raise bounds.
+message FilesystemReconciliationOptions {
+  // projection must explicitly select names and types.
+  FilesystemReconciliationProjection projection = 1;
+  // max_entries bounds both retained and candidate directory membership.
+  uint32 max_entries = 2;
+  // max_state_bytes bounds conservatively charged memory for each membership.
+  uint32 max_state_bytes = 3;
+  // max_records bounds observed native records across the complete cycle.
+  uint32 max_records = 4;
+  // max_inspections bounds native child inspections across the complete cycle.
+  uint32 max_inspections = 5;
+  // max_native_calls bounds native API attempts across the complete cycle.
+  uint32 max_native_calls = 6;
+  // max_elapsed_ms bounds elapsed work checked between native operations.
+  uint32 max_elapsed_ms = 7;
+  // max_passes bounds all enumeration attempts in the same cycle.
+  uint32 max_passes = 8;
+}
+
+// FilesystemReconciliationLimits reports effective finite reconciliation bounds.
+message FilesystemReconciliationLimits {
+  // max_entries bounds both retained and candidate directory membership.
+  uint32 max_entries = 1;
+  // max_state_bytes bounds conservatively charged memory for each membership.
+  uint32 max_state_bytes = 2;
+  // max_records bounds observed native records across the complete cycle.
+  uint32 max_records = 3;
+  // max_inspections bounds native child inspections across the complete cycle.
+  uint32 max_inspections = 4;
+  // max_native_calls bounds native API attempts across the complete cycle.
+  uint32 max_native_calls = 5;
+  // max_elapsed_ms bounds elapsed work checked between native operations.
+  uint32 max_elapsed_ms = 6;
+  // max_passes bounds all enumeration attempts in the same cycle.
+  uint32 max_passes = 7;
 }
 
 // FilesystemObservationReady acknowledges native attachment, not a fresh snapshot.
@@ -29,13 +78,83 @@ message FilesystemObservationReady {
   uint32 max_observations = 4;
   // max_path_components is the observation depth ceiling, independent of read paths.
   uint32 max_path_components = 5;
+  // reconciliation reports version 2 effective bounds and is absent for version 1.
+  FilesystemReconciliationLimits reconciliation = 6;
 }
 
 // FilesystemDirectoryDirty invalidates a directory view without asserting child changes.
 // Multiple native conditions may become one unpublished hint; no event count is implied.
 message FilesystemDirectoryDirty {}
 
-// FilesystemObservation is a source-qualified invalidation outside telemetry history.
+// FilesystemReconciliationStart begins one staged interval, not an atomic snapshot.
+message FilesystemReconciliationStart {
+  // epoch strictly increases within this observation source and may skip failed attempts.
+  uint64 epoch = 1;
+  // previous_epoch identifies the last committed epoch; the first baseline uses zero.
+  uint64 previous_epoch = 2;
+  // baseline is true only for the first complete membership in this source.
+  bool baseline = 3;
+  // collection_start_unix_nano begins the collection interval and is not a freshness claim.
+  int64 collection_start_unix_nano = 4;
+}
+
+// FilesystemNameAbsenceProof identifies the held-parent native lookup evidence.
+enum FilesystemNameAbsenceProof {
+  // FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED is never valid removal evidence.
+  FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED = 0;
+  // FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT records a no-follow ENOENT lookup.
+  FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT = 1;
+}
+
+// FilesystemNameAbsence reports interval lookup evidence, not persistent object deletion.
+message FilesystemNameAbsence {
+  // native_name is one exact native name in the enclosing root's encoding.
+  bytes native_name = 1;
+  // proof identifies an actual no-follow lookup relative to the held parent.
+  FilesystemNameAbsenceProof proof = 2;
+  // lookup_start_unix_nano is the broker wall-clock time before the native lookup.
+  int64 lookup_start_unix_nano = 3;
+  // lookup_end_unix_nano is the broker wall-clock time after the native lookup.
+  int64 lookup_end_unix_nano = 4;
+}
+
+// FilesystemReconciliationEntries carries one bounded chunk of an uncommitted interval.
+message FilesystemReconciliationEntries {
+  // epoch binds this chunk to its preceding start and following end.
+  uint64 epoch = 1;
+  // entries contains projected upserts, or all observed entries for the first baseline.
+  repeated FilesystemEntry entries = 2;
+  // removals contains prior names with held-parent no-follow absence evidence.
+  repeated FilesystemNameAbsence removals = 3;
+}
+
+// FilesystemReconciliationEnd commits only a complete interval without observed scan overlap.
+message FilesystemReconciliationEnd {
+  // epoch binds this evidence to the preceding start and chunks.
+  uint64 epoch = 1;
+  // entry_count is the complete resulting membership count.
+  uint32 entry_count = 2;
+  // upsert_count counts all entries carried by this interval's chunks.
+  uint32 upsert_count = 3;
+  // removal_count counts all absence proofs carried by this interval's chunks.
+  uint32 removal_count = 4;
+  // collection_end_unix_nano closes the collection interval without asserting atomicity.
+  int64 collection_end_unix_nano = 5;
+  // enumeration_complete confirms successful bounded immediate-directory enumeration.
+  bool enumeration_complete = 6;
+  // removal_checks_complete confirms every missing prior name received valid lookup evidence.
+  bool removal_checks_complete = 7;
+  // notifications_observed_during_scan must be false before this interval can commit.
+  bool notifications_observed_during_scan = 8;
+  // records counts all observed native records across the complete cycle.
+  uint32 records = 9;
+  // inspections counts all native child inspections across the complete cycle.
+  uint32 inspections = 10;
+  // native_calls counts all native API attempts across the complete cycle.
+  uint32 native_calls = 11;
+}
+
+// FilesystemObservation carries source-qualified directory updates outside telemetry history.
 // Native loss or ambiguous attachment terminates with RESYNC_REQUIRED, never silent restart.
 message FilesystemObservation {
   // contract_version must match the explicitly requested and negotiated version.
@@ -50,5 +169,11 @@ message FilesystemObservation {
     FilesystemObservationReady ready = 3;
     // directory_dirty requires revalidation or explicit bounded listing by the consumer.
     FilesystemDirectoryDirty directory_dirty = 4;
+    // reconciliation_start begins a version 2 staged interval.
+    FilesystemReconciliationStart reconciliation_start = 6;
+    // reconciliation_entries carries uncommitted version 2 upserts and absence proofs.
+    FilesystemReconciliationEntries reconciliation_entries = 7;
+    // reconciliation_end commits a complete version 2 interval with bounded work evidence.
+    FilesystemReconciliationEnd reconciliation_end = 8;
   }
 }

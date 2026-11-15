@@ -1,8 +1,8 @@
 # Filesystem convergence, lazy browsing, and conditional edits
 
-Status: the rooted read baseline, shared SDK directory/name-index/preview owners, and an initial separately granted native invalidation stream are delivered. [Implementation progress](../implementation-progress.md) and the [observation contract](../filesystem-observation.md) record exact scope and acceptance. Reconciled child deltas, metadata history, selected content streams and edits remain proposed. Ownership follows [Native server-management architecture](../server-management-architecture.md).
+Status: rooted reads, shared SDK directory/name-index/preview owners, separately granted native invalidation, and explicit bounded names/types reconciliation are delivered. [Implementation progress](../implementation-progress.md) and the [observation contract](../filesystem-observation.md) record exact scope and acceptance. Metadata history, selected content streams and edits remain proposed. Ownership follows [Native server-management architecture](../server-management-architecture.md).
 
-The original planning baseline was `73bb8dc57233fa9911252942aeff5bc6414cd0b8`. Current implementation lives in the linked contracts and delivery ledger. Proposed names below remain design labels except where those contracts explicitly document generated operations and SDK methods. The first watch cut deliberately supports one exact directory per source, no membership mutation or baseline, two sources and depth 32; it does not advertise every future mode or ceiling in this plan.
+The original planning baseline was `73bb8dc57233fa9911252942aeff5bc6414cd0b8`. Current contracts and the ledger take precedence over proposal labels below. Delivered observation selects one exact directory, two sources and depth 32. Version 1 is enumeration-free; explicit version 2 reconciles bounded names/types with held-parent absence proofs. Membership mutation, recursive/file watches, history and edits are not advertised.
 
 ## 1. Decision
 
@@ -22,7 +22,7 @@ The current [filesystem contract](../filesystem.md), [schema](../../api/proto/br
 
 | Existing surface | Actual contract | Consequence for this plan |
 | --- | --- | --- |
-| `filesystem.RootGrant` | `ID`, broker-native startup `Path`, and independent `ReadContent`. At most eight roots. No Broker or SDK default roots. | New watch, edit, and retention authority must have explicit zero-denied policy fields. Existing read grants do not acquire those rights. |
+| `filesystem.RootGrant` | `ID`, broker-native startup `Path`, independent `ReadContent` and default-off `ObserveMetadata`. At most eight roots. No Broker or SDK default roots. | Existing reads do not acquire observation, edit or retention authority; reconciliation additionally needs explicit mode selection and finite admission. |
 | `FilesystemRootRef` | Opaque root ID and broker-session generation. Discovery does not return the configured absolute path. | Keep session identity separate from watch generations, directory epochs, and edit attempts. |
 | `FilesystemPath` / `FilesystemTarget` | Exact relative components and explicit POSIX-byte or Windows-UTF16LE encoding. Empty components select the granted root. | Display names, URIs, normalized strings, and absolute paths never become lookup authority. |
 | `FilesystemEntry` | Exact native name, escaped display name, native type, metadata presence/status, and `accessible_name`. | An enumerated but prohibited native name remains visible. A failed stat is not an empty directory. |
@@ -160,6 +160,9 @@ A page carries its observed directory identity, watch/source epoch where request
 Watch only expanded/visible directories and selected open files initially. Collapsing a subtree releases its references. Watching a root does not imply recursive directory registration. Parent watches detect replace-by-rename; watching only an old file object misses the new name binding. A directory-only backend may not detect every in-place child-content write. It must advertise that distinction and optionally watch selected file handles under a separate bounded file-watch allowance.
 
 ### 6.2 Optional bounded reconciled directory mode
+
+Delivered scope: contract version 2, names/types projection, held-leaf enumeration and typed per-name no-follow `ENOENT` evidence; SDK atomically reconstructs committed intervals. Source and SDK share state/capacity charges. Two finite passes share the entire cycle budget; fixed native-hint coalescing is not filesystem polling. Bounds terminate with `RESOURCE_EXHAUSTED`; continuity/churn loss remains `RESYNC_REQUIRED`. There is no fallback or in-stream recovery. See the [exact delivered contract](../filesystem-observation.md#explicit-bounded-reconciliation); additional modes and policies below remain proposals.
+
 
 A caller may explicitly request a retained baseline for a small immediate directory. Reserve its count, memory, native-call, and elapsed-work budget before starting. Attach/drain native notifications first, enumerate with current bounded native batches, then reconcile dirty names/directories. Start/end markers describe the observed interval and coverage.
 

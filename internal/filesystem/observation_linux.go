@@ -103,6 +103,39 @@ func (observation *linuxObservation) Revalidate() error {
 	return nil
 }
 
+func (observation *linuxObservation) OpenReconciliationDirectory(
+	ctx context.Context,
+	work *observationWork,
+) (nativeReconciliationDirectory, error) {
+	if observation.lost.Load() {
+		return nil, linuxObservationLost()
+	}
+	directory, err := observation.chain.openReconciliationDirectory(ctx, work, 0)
+	if err != nil {
+		return nil, err
+	}
+	if observation.lost.Load() {
+		return nil, errors.Join(linuxObservationLost(), directory.Close())
+	}
+	return directory, nil
+}
+
+func (observation *linuxObservation) RevalidateReconciliation(ctx context.Context, work *observationWork) error {
+	if observation.lost.Load() {
+		return linuxObservationLost()
+	}
+	if err := observation.chain.revalidateBounded(ctx, work); err != nil {
+		if status, ok := errors.AsType[*extension.Error](err); ok && status.Code == v1.Code_RESYNC_REQUIRED {
+			observation.lost.Store(true)
+		}
+		return err
+	}
+	if observation.lost.Load() {
+		return linuxObservationLost()
+	}
+	return nil
+}
+
 func (observation *linuxObservation) Run(ctx context.Context, dirty func()) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -4,6 +4,7 @@ package filesystem
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -63,8 +64,19 @@ func newPOSIXDirectoryReader(api *darwinDirectoryAPI, file *os.File) (posixDirec
 }
 
 func (reader *darwinDirectoryReader) Next(maxEntries int) ([]*v1.FilesystemEntry, bool, error) {
+	return reader.NextBounded(context.Background(), maxEntries, nil)
+}
+
+func (reader *darwinDirectoryReader) NextBounded(
+	ctx context.Context,
+	maxEntries int,
+	work *observationWork,
+) ([]*v1.FilesystemEntry, bool, error) {
 	if reader.directory == 0 {
 		return nil, false, os.ErrClosed
+	}
+	if err := work.check(ctx); err != nil {
+		return nil, false, err
 	}
 	if reader.end {
 		return nil, true, nil
@@ -72,22 +84,11 @@ func (reader *darwinDirectoryReader) Next(maxEntries int) ([]*v1.FilesystemEntry
 
 	entries := make([]*v1.FilesystemEntry, 0, maxEntries)
 	for len(entries) < maxEntries {
-		reader.result = 0
-		// readdir_r returns a nonnegative error number directly, not through
-		// errno. Its uint32 result preserves that C int without a signed cast.
-		status := reader.api.readdir(reader.directory, &reader.entry, &reader.result)
-		if status == uint32(unix.EINTR) {
-			continue
+		if err := reader.readEntry(ctx, work); err != nil {
+			return nil, false, err
 		}
-		if status != 0 {
-			return nil, false, unix.Errno(status)
-		}
-		if reader.result == 0 {
-			reader.end = true
+		if reader.end {
 			return entries, true, nil
-		}
-		if reader.result != uintptr(unsafe.Pointer(&reader.entry)) {
-			return nil, false, errors.New("native directory entry returned an invalid address")
 		}
 
 		entry, present, err := darwinDirectoryEntry(&reader.entry)
@@ -100,6 +101,38 @@ func (reader *darwinDirectoryReader) Next(maxEntries int) ([]*v1.FilesystemEntry
 	}
 
 	return entries, false, nil
+}
+
+func (reader *darwinDirectoryReader) readEntry(ctx context.Context, work *observationWork) error {
+	for {
+		if err := work.nativeCall(ctx); err != nil {
+			return err
+		}
+		reader.result = 0
+		// readdir_r returns a nonnegative error number directly, not through
+		// errno. Its uint32 result preserves that C int without a signed cast.
+		status := reader.api.readdir(reader.directory, &reader.entry, &reader.result)
+		if status == uint32(unix.EINTR) {
+			continue
+		}
+		if status != 0 {
+			return unix.Errno(status)
+		}
+		if reader.result == 0 {
+			if err := work.check(ctx); err != nil {
+				return err
+			}
+			reader.end = true
+			return nil
+		}
+		if err := work.record(ctx); err != nil {
+			return err
+		}
+		if reader.result != uintptr(unsafe.Pointer(&reader.entry)) {
+			return errors.New("native directory entry returned an invalid address")
+		}
+		return nil
+	}
 }
 
 func (reader *darwinDirectoryReader) Close() error {

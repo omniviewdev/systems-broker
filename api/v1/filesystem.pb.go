@@ -392,8 +392,10 @@ type FilesystemRoot struct {
 	ObserveMetadataSupported bool `protobuf:"varint,8,opt,name=observe_metadata_supported,json=observeMetadataSupported,proto3" json:"observe_metadata_supported,omitempty"`
 	// observe_metadata_reason describes native coverage or unsupported backend without paths.
 	ObserveMetadataReason string `protobuf:"bytes,9,opt,name=observe_metadata_reason,json=observeMetadataReason,proto3" json:"observe_metadata_reason,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// reconciliation_supported reports bounded native enumeration, not an observation grant.
+	ReconciliationSupported bool `protobuf:"varint,10,opt,name=reconciliation_supported,json=reconciliationSupported,proto3" json:"reconciliation_supported,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *FilesystemRoot) Reset() {
@@ -487,6 +489,13 @@ func (x *FilesystemRoot) GetObserveMetadataReason() string {
 		return x.ObserveMetadataReason
 	}
 	return ""
+}
+
+func (x *FilesystemRoot) GetReconciliationSupported() bool {
+	if x != nil {
+		return x.ReconciliationSupported
+	}
+	return false
 }
 
 // FilesystemTimestamp preserves source times outside the signed UnixNano range.
@@ -1201,8 +1210,12 @@ type FilesystemRootsResult struct {
 	MaxObservations uint32 `protobuf:"varint,6,opt,name=max_observations,json=maxObservations,proto3" json:"max_observations,omitempty"`
 	// max_observation_path_components bounds observation depth separately from reads.
 	MaxObservationPathComponents uint32 `protobuf:"varint,7,opt,name=max_observation_path_components,json=maxObservationPathComponents,proto3" json:"max_observation_path_components,omitempty"`
-	unknownFields                protoimpl.UnknownFields
-	sizeCache                    protoimpl.SizeCache
+	// max_reconciliation_entries bounds each retained or candidate reconciled membership.
+	MaxReconciliationEntries uint32 `protobuf:"varint,8,opt,name=max_reconciliation_entries,json=maxReconciliationEntries,proto3" json:"max_reconciliation_entries,omitempty"`
+	// max_reconciliation_state_bytes bounds charged memory for each reconciled membership.
+	MaxReconciliationStateBytes uint32 `protobuf:"varint,9,opt,name=max_reconciliation_state_bytes,json=maxReconciliationStateBytes,proto3" json:"max_reconciliation_state_bytes,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *FilesystemRootsResult) Reset() {
@@ -1280,6 +1293,20 @@ func (x *FilesystemRootsResult) GetMaxObservations() uint32 {
 func (x *FilesystemRootsResult) GetMaxObservationPathComponents() uint32 {
 	if x != nil {
 		return x.MaxObservationPathComponents
+	}
+	return 0
+}
+
+func (x *FilesystemRootsResult) GetMaxReconciliationEntries() uint32 {
+	if x != nil {
+		return x.MaxReconciliationEntries
+	}
+	return 0
+}
+
+func (x *FilesystemRootsResult) GetMaxReconciliationStateBytes() uint32 {
+	if x != nil {
+		return x.MaxReconciliationStateBytes
 	}
 	return 0
 }
@@ -1686,7 +1713,7 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"components\"s\n" +
 	"\x10FilesystemTarget\x120\n" +
 	"\x04root\x18\x01 \x01(\v2\x1c.broker.v1.FilesystemRootRefR\x04root\x12-\n" +
-	"\x04path\x18\x02 \x01(\v2\x19.broker.v1.FilesystemPathR\x04path\"\xf4\x03\n" +
+	"\x04path\x18\x02 \x01(\v2\x19.broker.v1.FilesystemPathR\x04path\"\xaf\x04\n" +
 	"\x0eFilesystemRoot\x12:\n" +
 	"\treference\x18\x01 \x01(\v2\x1c.broker.v1.FilesystemRootRefR\treference\x12F\n" +
 	"\rname_encoding\x18\x02 \x01(\x0e2!.broker.v1.FilesystemNameEncodingR\fnameEncoding\x120\n" +
@@ -1696,7 +1723,9 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"\x06source\x18\x06 \x01(\tR\x06source\x128\n" +
 	"\x18observe_metadata_allowed\x18\a \x01(\bR\x16observeMetadataAllowed\x12<\n" +
 	"\x1aobserve_metadata_supported\x18\b \x01(\bR\x18observeMetadataSupported\x126\n" +
-	"\x17observe_metadata_reason\x18\t \x01(\tR\x15observeMetadataReason\"E\n" +
+	"\x17observe_metadata_reason\x18\t \x01(\tR\x15observeMetadataReason\x129\n" +
+	"\x18reconciliation_supported\x18\n" +
+	" \x01(\bR\x17reconciliationSupported\"E\n" +
 	"\x13FilesystemTimestamp\x12\x18\n" +
 	"\aseconds\x18\x01 \x01(\x03R\aseconds\x12\x14\n" +
 	"\x05nanos\x18\x02 \x01(\rR\x05nanos\"\xb1\x03\n" +
@@ -1747,7 +1776,7 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"\x04list\x18\x03 \x01(\v2 .broker.v1.FilesystemListRequestH\x00R\x04list\x126\n" +
 	"\x04read\x18\x04 \x01(\v2 .broker.v1.FilesystemReadRequestH\x00R\x04read\x129\n" +
 	"\x05close\x18\x05 \x01(\v2!.broker.v1.FilesystemCloseRequestH\x00R\x05closeB\v\n" +
-	"\toperation\"\xd1\x02\n" +
+	"\toperation\"\xd4\x03\n" +
 	"\x15FilesystemRootsResult\x12/\n" +
 	"\x05roots\x18\x01 \x03(\v2\x19.broker.v1.FilesystemRootR\x05roots\x12(\n" +
 	"\x10max_page_entries\x18\x02 \x01(\rR\x0emaxPageEntries\x12$\n" +
@@ -1756,7 +1785,9 @@ const file_broker_v1_filesystem_proto_rawDesc = "" +
 	"maxCursors\x12$\n" +
 	"\x0ecursor_idle_ms\x18\x05 \x01(\rR\fcursorIdleMs\x12)\n" +
 	"\x10max_observations\x18\x06 \x01(\rR\x0fmaxObservations\x12E\n" +
-	"\x1fmax_observation_path_components\x18\a \x01(\rR\x1cmaxObservationPathComponents\"H\n" +
+	"\x1fmax_observation_path_components\x18\a \x01(\rR\x1cmaxObservationPathComponents\x12<\n" +
+	"\x1amax_reconciliation_entries\x18\b \x01(\rR\x18maxReconciliationEntries\x12C\n" +
+	"\x1emax_reconciliation_state_bytes\x18\t \x01(\rR\x1bmaxReconciliationStateBytes\"H\n" +
 	"\x14FilesystemStatResult\x120\n" +
 	"\x05entry\x18\x01 \x01(\v2\x1a.broker.v1.FilesystemEntryR\x05entry\"\x97\x01\n" +
 	"\x14FilesystemListResult\x124\n" +

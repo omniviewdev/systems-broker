@@ -4,6 +4,7 @@ package filesystem
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -42,8 +43,19 @@ func newPOSIXDirectoryReader(file *os.File) (posixDirectoryReader, error) {
 }
 
 func (reader *linuxDirectoryReader) Next(maxEntries int) ([]*v1.FilesystemEntry, bool, error) {
+	return reader.NextBounded(context.Background(), maxEntries, nil)
+}
+
+func (reader *linuxDirectoryReader) NextBounded(
+	ctx context.Context,
+	maxEntries int,
+	work *observationWork,
+) ([]*v1.FilesystemEntry, bool, error) {
 	if reader.file == nil {
 		return nil, false, os.ErrClosed
+	}
+	if err := work.check(ctx); err != nil {
+		return nil, false, err
 	}
 	if reader.end {
 		return nil, true, nil
@@ -52,12 +64,15 @@ func (reader *linuxDirectoryReader) Next(maxEntries int) ([]*v1.FilesystemEntry,
 	entries := make([]*v1.FilesystemEntry, 0, maxEntries)
 	for len(entries) < maxEntries && !reader.end {
 		if len(reader.pending) == 0 {
-			if err := reader.refill(); err != nil {
+			if err := reader.refill(ctx, work, unix.ReadDirent); err != nil {
 				return nil, false, err
 			}
 			if reader.end {
 				break
 			}
+		}
+		if err := work.record(ctx); err != nil {
+			return nil, false, err
 		}
 
 		record, err := parseLinuxDirectoryRecord(reader.pending)
@@ -87,10 +102,20 @@ func (reader *linuxDirectoryReader) Close() error {
 	return nil
 }
 
-func (reader *linuxDirectoryReader) refill() error {
+func (reader *linuxDirectoryReader) refill(
+	ctx context.Context,
+	work *observationWork,
+	readDirent func(int, []byte) (int, error),
+) error {
 	for {
-		count, err := unix.ReadDirent(int(reader.file.Fd()), reader.buffer)
+		if err := work.nativeCall(ctx); err != nil {
+			return err
+		}
+		count, err := readDirent(int(reader.file.Fd()), reader.buffer)
 		runtime.KeepAlive(reader.file)
+		if checkErr := work.check(ctx); checkErr != nil {
+			return checkErr
+		}
 		if errors.Is(err, unix.EINTR) {
 			continue
 		}

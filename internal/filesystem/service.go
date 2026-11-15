@@ -32,24 +32,28 @@ type heldRoot struct {
 // Service owns native roots, directory cursors, and observations for one broker session.
 // Native work keeps its admission and descriptor charge until actual completion.
 type Service struct {
-	mu              sync.Mutex
-	workers         sync.WaitGroup
-	observers       sync.WaitGroup
-	ctx             context.Context
-	cancel          context.CancelFunc
-	closedDone      chan struct{}
-	roots           map[string]*heldRoot
-	rootOrder       []*heldRoot
-	cursors         map[*directoryCursor]struct{}
-	tokens          map[string]*directoryCursor
-	observations    map[*directoryObservation]struct{}
-	maxCursors      int
-	cursorIdle      time.Duration
-	activeWorkers   int
-	descriptors     int
-	descriptorLimit int
-	closed          bool
-	closeErr        error
+	mu                    sync.Mutex
+	workers               sync.WaitGroup
+	observers             sync.WaitGroup
+	ctx                   context.Context
+	cancel                context.CancelFunc
+	closedDone            chan struct{}
+	roots                 map[string]*heldRoot
+	rootOrder             []*heldRoot
+	cursors               map[*directoryCursor]struct{}
+	tokens                map[string]*directoryCursor
+	observations          map[*directoryObservation]struct{}
+	maxCursors            int
+	cursorIdle            time.Duration
+	activeWorkers         int
+	reconciliationWorkers int
+	reconciliationWaiters int
+	reconciliationBytes   int
+	workerWake            chan struct{}
+	descriptors           int
+	descriptorLimit       int
+	closed                bool
+	closeErr              error
 }
 
 // New validates and opens explicitly granted roots without retaining native paths.
@@ -76,7 +80,8 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	service := &Service{
 		ctx: serviceCtx, cancel: cancel, closedDone: make(chan struct{}),
 		roots: make(map[string]*heldRoot, len(grants)), rootOrder: make([]*heldRoot, 0, len(grants)),
-		cursors: make(map[*directoryCursor]struct{}), tokens: make(map[string]*directoryCursor),
+		workerWake: make(chan struct{}, 1),
+		cursors:    make(map[*directoryCursor]struct{}), tokens: make(map[string]*directoryCursor),
 		observations: make(map[*directoryObservation]struct{}, observationStreamLimit),
 		maxCursors:   options.MaxCursors, cursorIdle: options.CursorIdleTimeout,
 		descriptorLimit: len(grants)*nativeRootDescriptors + options.MaxCursors*nativeCursorDescriptors +
@@ -287,6 +292,7 @@ func (s *Service) releaseWorker() {
 	s.mu.Lock()
 	s.activeWorkers--
 	s.descriptors -= nativeWorkerDescriptors
+	s.signalWorkerLocked()
 	s.mu.Unlock()
 	s.workers.Done()
 }

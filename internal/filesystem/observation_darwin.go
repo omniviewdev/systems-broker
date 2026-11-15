@@ -21,6 +21,8 @@ const (
 	darwinObservationEventLimit     = observationPathLimit + 2
 	darwinObservationTerminalNotes  = unix.NOTE_DELETE | unix.NOTE_REVOKE
 	darwinObservationDirtyNotes     = unix.NOTE_WRITE | unix.NOTE_ATTRIB | unix.NOTE_LINK | unix.NOTE_EXTEND
+	// The retained reader factory duplicates one descriptor and calls fdopendir.
+	darwinReconciliationReaderCalls = 2
 )
 
 type darwinObservation struct {
@@ -68,6 +70,17 @@ func (observation *darwinObservation) Evidence() observationEvidence {
 
 func (observation *darwinObservation) Revalidate() error {
 	return observation.chain.revalidate()
+}
+
+func (observation *darwinObservation) OpenReconciliationDirectory(
+	ctx context.Context,
+	work *observationWork,
+) (nativeReconciliationDirectory, error) {
+	return observation.chain.openReconciliationDirectory(ctx, work, darwinReconciliationReaderCalls)
+}
+
+func (observation *darwinObservation) RevalidateReconciliation(ctx context.Context, work *observationWork) error {
+	return observation.chain.revalidateBounded(ctx, work)
 }
 
 func (observation *darwinObservation) Run(ctx context.Context, dirty func()) error {

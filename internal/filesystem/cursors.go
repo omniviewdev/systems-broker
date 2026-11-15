@@ -15,6 +15,8 @@ type pendingEntry struct {
 
 type directoryCursor struct {
 	root            *heldRoot
+	closed          chan struct{}
+	closeErr        error
 	components      [][]byte
 	childPath       [][]byte
 	limit           int
@@ -28,6 +30,7 @@ type directoryCursor struct {
 	nativeEnd       bool
 	busy            bool
 	closing         bool
+	expired         bool
 }
 
 func (s *Service) newCursor(operation *preparedOperation) (*directoryCursor, error) {
@@ -50,20 +53,21 @@ func (s *Service) newCursor(operation *preparedOperation) (*directoryCursor, err
 	return cursor, nil
 }
 
-func (s *Service) acquireCursor(operation *preparedOperation, checkQuery bool) (*directoryCursor, error) {
+func (s *Service) acquireCursor(operation *preparedOperation) (*directoryCursor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cursor := s.tokens[operation.cursor]
 	if cursor == nil || cursor.busy || cursor.root != operation.root {
 		return nil, cursorResync()
 	}
-	if checkQuery && (cursor.limit != operation.limit || cursor.includeMetadata != operation.includeMetadata ||
-		!sameComponents(cursor.components, operation.components)) {
+	if cursor.limit != operation.limit || cursor.includeMetadata != operation.includeMetadata ||
+		!sameComponents(cursor.components, operation.components) {
 		return nil, cursorResync()
 	}
 	delete(s.tokens, operation.cursor)
 	cursor.busy = true
 	if time.Since(cursor.lastUsed) >= s.cursorIdle {
+		cursor.expired = true
 		return cursor, cursorResync()
 	}
 	return cursor, nil
@@ -110,27 +114,49 @@ func (s *Service) finishCursor(outcome operationResult, accepted bool, decided c
 	s.rememberCloseError(s.closeCursor(cursor))
 }
 
-func (s *Service) closeCursor(cursor *directoryCursor) error {
-	s.mu.Lock()
+type cursorCloseWork struct {
+	cursor    *directoryCursor
+	directory nativeDirectory
+	owner     bool
+}
+
+func (s *Service) beginCursorCloseLocked(cursor *directoryCursor) cursorCloseWork {
 	if cursor.closing {
-		s.mu.Unlock()
-		return nil
+		return cursorCloseWork{cursor: cursor}
 	}
 	cursor.closing = true
+	cursor.closed = make(chan struct{})
 	s.removeCursorTokenLocked(cursor)
-	directory := cursor.directory
+	work := cursorCloseWork{cursor: cursor, directory: cursor.directory, owner: true}
 	cursor.directory = nil
+	return work
+}
+
+func (s *Service) closeCursor(cursor *directoryCursor) error {
+	s.mu.Lock()
+	work := s.beginCursorCloseLocked(cursor)
 	s.mu.Unlock()
+	return s.finishCursorClose(work)
+}
+
+func (s *Service) finishCursorClose(work cursorCloseWork) error {
+	cursor := work.cursor
+	if !work.owner {
+		<-cursor.closed
+		return cursor.closeErr
+	}
 	var err error
-	if directory != nil {
-		err = safeNativeError(directory.Close(), "close cursor")
+	if work.directory != nil {
+		err = safeNativeError(work.directory.Close(), "close cursor")
 	}
 	clear(cursor.pending[:])
 	cursor.pendingStart = 0
 	cursor.pendingCount = 0
 	s.mu.Lock()
+	cursor.closeErr = err
 	delete(s.cursors, cursor)
 	s.descriptors -= nativeCursorDescriptors
+	close(cursor.closed)
 	s.mu.Unlock()
 	return err
 }
@@ -141,14 +167,41 @@ func (s *Service) removeCursorTokenLocked(cursor *directoryCursor) {
 	}
 }
 
-func (s *Service) closeContinuation(operation *preparedOperation) operationResult {
-	cursor, err := s.acquireCursor(operation, false)
-	if err != nil {
-		return operationResult{cursor: cursor, err: err}
+// Closing an absent continuation is idempotent. A retained closing iterator is
+// still owned: join its actual completion rather than acknowledging early.
+func (s *Service) lookupCloseCursor(operation *preparedOperation) (cursorCloseWork, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cursor := s.tokens[operation.cursor]
+	if cursor == nil {
+		for retained := range s.cursors {
+			if retained.token == operation.cursor {
+				cursor = retained
+				break
+			}
+		}
 	}
-	if err = s.closeCursor(cursor); err != nil {
-		s.rememberCloseError(err)
+	if cursor == nil {
+		return cursorCloseWork{}, nil
+	}
+	if cursor.root != operation.root || cursor.busy && !cursor.expired && !cursor.closing {
+		return cursorCloseWork{}, cursorResync()
+	}
+	delete(s.tokens, operation.cursor)
+	cursor.busy = true
+	return s.beginCursorCloseLocked(cursor), nil
+}
+
+func (s *Service) closeContinuation(operation *preparedOperation) operationResult {
+	lookup, err := s.lookupCloseCursor(operation)
+	if err != nil {
 		return operationResult{err: err}
+	}
+	if lookup.cursor != nil {
+		if closeErr := s.finishCursorClose(lookup); closeErr != nil {
+			s.rememberCloseError(closeErr)
+			return operationResult{err: closeErr}
+		}
 	}
 	return operationResult{result: &v1.FilesystemResult{
 		Result: &v1.FilesystemResult_Close{Close: &v1.FilesystemCloseResult{}},
@@ -181,6 +234,7 @@ func (s *Service) expireCursors(now time.Time) {
 			break
 		}
 		cursor.busy = true
+		cursor.expired = true
 		delete(s.tokens, cursor.token)
 		expired[count] = cursor
 		count++

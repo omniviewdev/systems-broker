@@ -159,7 +159,7 @@ func validate(q *v1.Request) error {
 func validateRequestDomain(q *v1.Request) error {
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
 		request := q.GetFilesystemObserve()
-		if q.GetProbe() != filesystemObserveID || request == nil || request.GetContractVersion() != 1 ||
+		if q.GetProbe() != filesystemObserveID || !validFilesystemObserveRequest(request) ||
 			q.GetFilesystem() != nil || q.GetServiceControl() != nil || hasTelemetrySelectors(q) ||
 			len(q.ProtoReflect().GetUnknown()) != 0 {
 			return extension.Status(
@@ -196,6 +196,31 @@ func validateRequestDomain(q *v1.Request) error {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "service control payload requires service control operation")
 	}
 	return nil
+}
+
+func validFilesystemObserveRequest(request *v1.FilesystemObserveRequest) bool {
+	if request == nil || len(request.ProtoReflect().GetUnknown()) != 0 ||
+		!validFilesystemObservationTarget(request.GetTarget()) {
+		return false
+	}
+	options := request.GetReconciliation()
+	switch request.GetContractVersion() {
+	case filesystemObservationVersionInvalidation:
+		return options == nil
+	case filesystemObservationVersionReconciliation:
+		return options != nil && len(options.ProtoReflect().GetUnknown()) == 0 &&
+			options.GetProjection() ==
+				v1.FilesystemReconciliationProjection_FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES
+	default:
+		return false
+	}
+}
+
+func validFilesystemObservationTarget(target *v1.FilesystemTarget) bool {
+	return target != nil && target.GetRoot() != nil && target.GetPath() != nil &&
+		len(target.ProtoReflect().GetUnknown()) == 0 &&
+		len(target.GetRoot().ProtoReflect().GetUnknown()) == 0 &&
+		len(target.GetPath().ProtoReflect().GetUnknown()) == 0
 }
 
 func hasTelemetrySelectors(q *v1.Request) bool {

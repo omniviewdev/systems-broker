@@ -104,13 +104,20 @@ func TestFilesystemCursorBindingRotationAndClose(t *testing.T) {
 	}
 	consumerRequireCode(t, consumerCallError(t, service,
 		consumerListRequest(target, original, 1, false), consumerResultBudget), v1.Code_RESYNC_REQUIRED)
+	consumerRequireCode(t, consumerCallError(t, service, &v1.FilesystemRequest{
+		Operation: &v1.FilesystemRequest_Close{Close: &v1.FilesystemCloseRequest{
+			Root: consumerTarget(roots.GetRoots()[1]).GetRoot(), Cursor: page.GetNextCursor(),
+		}},
+	}, consumerResultBudget), v1.Code_RESYNC_REQUIRED)
 	closeRequest := &v1.FilesystemRequest{Operation: &v1.FilesystemRequest_Close{Close: &v1.FilesystemCloseRequest{
 		Root: target.GetRoot(), Cursor: page.GetNextCursor(),
 	}}}
 	if result := consumerCall(t, service, closeRequest, consumerResultBudget); result.GetClose() == nil {
 		t.Fatal("close omitted typed acknowledgement")
 	}
-	consumerRequireCode(t, consumerCallError(t, service, closeRequest, consumerResultBudget), v1.Code_RESYNC_REQUIRED)
+	if result := consumerCall(t, service, closeRequest, consumerResultBudget); result.GetClose() == nil {
+		t.Fatal("repeated close omitted its idempotent acknowledgement")
+	}
 	consumerList(t, service, target, "", 1, false)
 }
 
@@ -226,6 +233,13 @@ func TestFilesystemCursorIdleExpiry(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	consumerRequireCode(t, consumerCallError(t, service,
 		consumerListRequest(target, page.GetNextCursor(), 1, false), consumerResultBudget), v1.Code_RESYNC_REQUIRED)
+	closeRequest := &v1.FilesystemRequest{Operation: &v1.FilesystemRequest_Close{Close: &v1.FilesystemCloseRequest{
+		Root: target.GetRoot(), Cursor: page.GetNextCursor(),
+	}}}
+	if result := consumerCall(t, service, closeRequest, consumerResultBudget); result.GetClose() == nil {
+		t.Fatal("expired continuation could not acknowledge its completed cleanup")
+	}
+	consumerList(t, service, target, "", 1, false)
 }
 
 func TestFilesystemDepthLimitKeepsUnreachableNamesVisible(t *testing.T) {

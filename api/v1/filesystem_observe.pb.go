@@ -23,16 +23,116 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// FilesystemReconciliationProjection selects the bounded child facts to reconcile.
+type FilesystemReconciliationProjection int32
+
+const (
+	// FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED is never a valid projection.
+	FilesystemReconciliationProjection_FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED FilesystemReconciliationProjection = 0
+	// FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES omits child metadata and content.
+	FilesystemReconciliationProjection_FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES FilesystemReconciliationProjection = 1
+)
+
+// Enum value maps for FilesystemReconciliationProjection.
+var (
+	FilesystemReconciliationProjection_name = map[int32]string{
+		0: "FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED",
+		1: "FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES",
+	}
+	FilesystemReconciliationProjection_value = map[string]int32{
+		"FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED":     0,
+		"FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES": 1,
+	}
+)
+
+func (x FilesystemReconciliationProjection) Enum() *FilesystemReconciliationProjection {
+	p := new(FilesystemReconciliationProjection)
+	*p = x
+	return p
+}
+
+func (x FilesystemReconciliationProjection) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FilesystemReconciliationProjection) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_filesystem_observe_proto_enumTypes[0].Descriptor()
+}
+
+func (FilesystemReconciliationProjection) Type() protoreflect.EnumType {
+	return &file_broker_v1_filesystem_observe_proto_enumTypes[0]
+}
+
+func (x FilesystemReconciliationProjection) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FilesystemReconciliationProjection.Descriptor instead.
+func (FilesystemReconciliationProjection) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{0}
+}
+
+// FilesystemNameAbsenceProof identifies the held-parent native lookup evidence.
+type FilesystemNameAbsenceProof int32
+
+const (
+	// FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED is never valid removal evidence.
+	FilesystemNameAbsenceProof_FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED FilesystemNameAbsenceProof = 0
+	// FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT records a no-follow ENOENT lookup.
+	FilesystemNameAbsenceProof_FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT FilesystemNameAbsenceProof = 1
+)
+
+// Enum value maps for FilesystemNameAbsenceProof.
+var (
+	FilesystemNameAbsenceProof_name = map[int32]string{
+		0: "FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED",
+		1: "FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT",
+	}
+	FilesystemNameAbsenceProof_value = map[string]int32{
+		"FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED":                 0,
+		"FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT": 1,
+	}
+)
+
+func (x FilesystemNameAbsenceProof) Enum() *FilesystemNameAbsenceProof {
+	p := new(FilesystemNameAbsenceProof)
+	*p = x
+	return p
+}
+
+func (x FilesystemNameAbsenceProof) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FilesystemNameAbsenceProof) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_filesystem_observe_proto_enumTypes[1].Descriptor()
+}
+
+func (FilesystemNameAbsenceProof) Type() protoreflect.EnumType {
+	return &file_broker_v1_filesystem_observe_proto_enumTypes[1]
+}
+
+func (x FilesystemNameAbsenceProof) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FilesystemNameAbsenceProof.Descriptor instead.
+func (FilesystemNameAbsenceProof) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{1}
+}
+
 // FilesystemObserveRequest selects one separately authorized immediate directory.
-// Observation never enumerates children, reads content, or follows moved-out scopes.
+// Version 1 invalidates views; version 2 explicitly opts into bounded reconciliation.
 type FilesystemObserveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// target preserves the granted root lifetime and exact relative native components.
 	Target *FilesystemTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
-	// contract_version must be 1 and requires negotiated observation support.
+	// contract_version selects negotiated invalidation (1) or explicit reconciliation (2).
 	ContractVersion uint32 `protobuf:"varint,2,opt,name=contract_version,json=contractVersion,proto3" json:"contract_version,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// reconciliation is required for version 2 and prohibited for version 1.
+	Reconciliation *FilesystemReconciliationOptions `protobuf:"bytes,3,opt,name=reconciliation,proto3" json:"reconciliation,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *FilesystemObserveRequest) Reset() {
@@ -79,6 +179,223 @@ func (x *FilesystemObserveRequest) GetContractVersion() uint32 {
 	return 0
 }
 
+func (x *FilesystemObserveRequest) GetReconciliation() *FilesystemReconciliationOptions {
+	if x != nil {
+		return x.Reconciliation
+	}
+	return nil
+}
+
+// FilesystemReconciliationOptions explicitly requests finite immediate-directory work.
+// Zero numeric limits select defaults; nonzero limits may lower but never raise bounds.
+type FilesystemReconciliationOptions struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// projection must explicitly select names and types.
+	Projection FilesystemReconciliationProjection `protobuf:"varint,1,opt,name=projection,proto3,enum=broker.v1.FilesystemReconciliationProjection" json:"projection,omitempty"`
+	// max_entries bounds both retained and candidate directory membership.
+	MaxEntries uint32 `protobuf:"varint,2,opt,name=max_entries,json=maxEntries,proto3" json:"max_entries,omitempty"`
+	// max_state_bytes bounds conservatively charged memory for each membership.
+	MaxStateBytes uint32 `protobuf:"varint,3,opt,name=max_state_bytes,json=maxStateBytes,proto3" json:"max_state_bytes,omitempty"`
+	// max_records bounds observed native records across the complete cycle.
+	MaxRecords uint32 `protobuf:"varint,4,opt,name=max_records,json=maxRecords,proto3" json:"max_records,omitempty"`
+	// max_inspections bounds native child inspections across the complete cycle.
+	MaxInspections uint32 `protobuf:"varint,5,opt,name=max_inspections,json=maxInspections,proto3" json:"max_inspections,omitempty"`
+	// max_native_calls bounds native API attempts across the complete cycle.
+	MaxNativeCalls uint32 `protobuf:"varint,6,opt,name=max_native_calls,json=maxNativeCalls,proto3" json:"max_native_calls,omitempty"`
+	// max_elapsed_ms bounds elapsed work checked between native operations.
+	MaxElapsedMs uint32 `protobuf:"varint,7,opt,name=max_elapsed_ms,json=maxElapsedMs,proto3" json:"max_elapsed_ms,omitempty"`
+	// max_passes bounds all enumeration attempts in the same cycle.
+	MaxPasses     uint32 `protobuf:"varint,8,opt,name=max_passes,json=maxPasses,proto3" json:"max_passes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FilesystemReconciliationOptions) Reset() {
+	*x = FilesystemReconciliationOptions{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemReconciliationOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemReconciliationOptions) ProtoMessage() {}
+
+func (x *FilesystemReconciliationOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemReconciliationOptions.ProtoReflect.Descriptor instead.
+func (*FilesystemReconciliationOptions) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FilesystemReconciliationOptions) GetProjection() FilesystemReconciliationProjection {
+	if x != nil {
+		return x.Projection
+	}
+	return FilesystemReconciliationProjection_FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxEntries() uint32 {
+	if x != nil {
+		return x.MaxEntries
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxStateBytes() uint32 {
+	if x != nil {
+		return x.MaxStateBytes
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxRecords() uint32 {
+	if x != nil {
+		return x.MaxRecords
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxInspections() uint32 {
+	if x != nil {
+		return x.MaxInspections
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxNativeCalls() uint32 {
+	if x != nil {
+		return x.MaxNativeCalls
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxElapsedMs() uint32 {
+	if x != nil {
+		return x.MaxElapsedMs
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationOptions) GetMaxPasses() uint32 {
+	if x != nil {
+		return x.MaxPasses
+	}
+	return 0
+}
+
+// FilesystemReconciliationLimits reports effective finite reconciliation bounds.
+type FilesystemReconciliationLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// max_entries bounds both retained and candidate directory membership.
+	MaxEntries uint32 `protobuf:"varint,1,opt,name=max_entries,json=maxEntries,proto3" json:"max_entries,omitempty"`
+	// max_state_bytes bounds conservatively charged memory for each membership.
+	MaxStateBytes uint32 `protobuf:"varint,2,opt,name=max_state_bytes,json=maxStateBytes,proto3" json:"max_state_bytes,omitempty"`
+	// max_records bounds observed native records across the complete cycle.
+	MaxRecords uint32 `protobuf:"varint,3,opt,name=max_records,json=maxRecords,proto3" json:"max_records,omitempty"`
+	// max_inspections bounds native child inspections across the complete cycle.
+	MaxInspections uint32 `protobuf:"varint,4,opt,name=max_inspections,json=maxInspections,proto3" json:"max_inspections,omitempty"`
+	// max_native_calls bounds native API attempts across the complete cycle.
+	MaxNativeCalls uint32 `protobuf:"varint,5,opt,name=max_native_calls,json=maxNativeCalls,proto3" json:"max_native_calls,omitempty"`
+	// max_elapsed_ms bounds elapsed work checked between native operations.
+	MaxElapsedMs uint32 `protobuf:"varint,6,opt,name=max_elapsed_ms,json=maxElapsedMs,proto3" json:"max_elapsed_ms,omitempty"`
+	// max_passes bounds all enumeration attempts in the same cycle.
+	MaxPasses     uint32 `protobuf:"varint,7,opt,name=max_passes,json=maxPasses,proto3" json:"max_passes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FilesystemReconciliationLimits) Reset() {
+	*x = FilesystemReconciliationLimits{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemReconciliationLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemReconciliationLimits) ProtoMessage() {}
+
+func (x *FilesystemReconciliationLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemReconciliationLimits.ProtoReflect.Descriptor instead.
+func (*FilesystemReconciliationLimits) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxEntries() uint32 {
+	if x != nil {
+		return x.MaxEntries
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxStateBytes() uint32 {
+	if x != nil {
+		return x.MaxStateBytes
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxRecords() uint32 {
+	if x != nil {
+		return x.MaxRecords
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxInspections() uint32 {
+	if x != nil {
+		return x.MaxInspections
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxNativeCalls() uint32 {
+	if x != nil {
+		return x.MaxNativeCalls
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxElapsedMs() uint32 {
+	if x != nil {
+		return x.MaxElapsedMs
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationLimits) GetMaxPasses() uint32 {
+	if x != nil {
+		return x.MaxPasses
+	}
+	return 0
+}
+
 // FilesystemObservationReady acknowledges native attachment, not a fresh snapshot.
 // Native notifications can coalesce, arrive late, or miss documented changes.
 type FilesystemObservationReady struct {
@@ -93,13 +410,15 @@ type FilesystemObservationReady struct {
 	MaxObservations uint32 `protobuf:"varint,4,opt,name=max_observations,json=maxObservations,proto3" json:"max_observations,omitempty"`
 	// max_path_components is the observation depth ceiling, independent of read paths.
 	MaxPathComponents uint32 `protobuf:"varint,5,opt,name=max_path_components,json=maxPathComponents,proto3" json:"max_path_components,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// reconciliation reports version 2 effective bounds and is absent for version 1.
+	Reconciliation *FilesystemReconciliationLimits `protobuf:"bytes,6,opt,name=reconciliation,proto3" json:"reconciliation,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *FilesystemObservationReady) Reset() {
 	*x = FilesystemObservationReady{}
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[1]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -111,7 +430,7 @@ func (x *FilesystemObservationReady) String() string {
 func (*FilesystemObservationReady) ProtoMessage() {}
 
 func (x *FilesystemObservationReady) ProtoReflect() protoreflect.Message {
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[1]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -124,7 +443,7 @@ func (x *FilesystemObservationReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesystemObservationReady.ProtoReflect.Descriptor instead.
 func (*FilesystemObservationReady) Descriptor() ([]byte, []int) {
-	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{1}
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *FilesystemObservationReady) GetBackend() string {
@@ -162,6 +481,13 @@ func (x *FilesystemObservationReady) GetMaxPathComponents() uint32 {
 	return 0
 }
 
+func (x *FilesystemObservationReady) GetReconciliation() *FilesystemReconciliationLimits {
+	if x != nil {
+		return x.Reconciliation
+	}
+	return nil
+}
+
 // FilesystemDirectoryDirty invalidates a directory view without asserting child changes.
 // Multiple native conditions may become one unpublished hint; no event count is implied.
 type FilesystemDirectoryDirty struct {
@@ -172,7 +498,7 @@ type FilesystemDirectoryDirty struct {
 
 func (x *FilesystemDirectoryDirty) Reset() {
 	*x = FilesystemDirectoryDirty{}
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[2]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -184,7 +510,7 @@ func (x *FilesystemDirectoryDirty) String() string {
 func (*FilesystemDirectoryDirty) ProtoMessage() {}
 
 func (x *FilesystemDirectoryDirty) ProtoReflect() protoreflect.Message {
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[2]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -197,10 +523,356 @@ func (x *FilesystemDirectoryDirty) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesystemDirectoryDirty.ProtoReflect.Descriptor instead.
 func (*FilesystemDirectoryDirty) Descriptor() ([]byte, []int) {
-	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{2}
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{4}
 }
 
-// FilesystemObservation is a source-qualified invalidation outside telemetry history.
+// FilesystemReconciliationStart begins one staged interval, not an atomic snapshot.
+type FilesystemReconciliationStart struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// epoch strictly increases within this observation source and may skip failed attempts.
+	Epoch uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// previous_epoch identifies the last committed epoch; the first baseline uses zero.
+	PreviousEpoch uint64 `protobuf:"varint,2,opt,name=previous_epoch,json=previousEpoch,proto3" json:"previous_epoch,omitempty"`
+	// baseline is true only for the first complete membership in this source.
+	Baseline bool `protobuf:"varint,3,opt,name=baseline,proto3" json:"baseline,omitempty"`
+	// collection_start_unix_nano begins the collection interval and is not a freshness claim.
+	CollectionStartUnixNano int64 `protobuf:"varint,4,opt,name=collection_start_unix_nano,json=collectionStartUnixNano,proto3" json:"collection_start_unix_nano,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *FilesystemReconciliationStart) Reset() {
+	*x = FilesystemReconciliationStart{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemReconciliationStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemReconciliationStart) ProtoMessage() {}
+
+func (x *FilesystemReconciliationStart) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemReconciliationStart.ProtoReflect.Descriptor instead.
+func (*FilesystemReconciliationStart) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FilesystemReconciliationStart) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationStart) GetPreviousEpoch() uint64 {
+	if x != nil {
+		return x.PreviousEpoch
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationStart) GetBaseline() bool {
+	if x != nil {
+		return x.Baseline
+	}
+	return false
+}
+
+func (x *FilesystemReconciliationStart) GetCollectionStartUnixNano() int64 {
+	if x != nil {
+		return x.CollectionStartUnixNano
+	}
+	return 0
+}
+
+// FilesystemNameAbsence reports interval lookup evidence, not persistent object deletion.
+type FilesystemNameAbsence struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// native_name is one exact native name in the enclosing root's encoding.
+	NativeName []byte `protobuf:"bytes,1,opt,name=native_name,json=nativeName,proto3" json:"native_name,omitempty"`
+	// proof identifies an actual no-follow lookup relative to the held parent.
+	Proof FilesystemNameAbsenceProof `protobuf:"varint,2,opt,name=proof,proto3,enum=broker.v1.FilesystemNameAbsenceProof" json:"proof,omitempty"`
+	// lookup_start_unix_nano is the broker wall-clock time before the native lookup.
+	LookupStartUnixNano int64 `protobuf:"varint,3,opt,name=lookup_start_unix_nano,json=lookupStartUnixNano,proto3" json:"lookup_start_unix_nano,omitempty"`
+	// lookup_end_unix_nano is the broker wall-clock time after the native lookup.
+	LookupEndUnixNano int64 `protobuf:"varint,4,opt,name=lookup_end_unix_nano,json=lookupEndUnixNano,proto3" json:"lookup_end_unix_nano,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *FilesystemNameAbsence) Reset() {
+	*x = FilesystemNameAbsence{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemNameAbsence) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemNameAbsence) ProtoMessage() {}
+
+func (x *FilesystemNameAbsence) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemNameAbsence.ProtoReflect.Descriptor instead.
+func (*FilesystemNameAbsence) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *FilesystemNameAbsence) GetNativeName() []byte {
+	if x != nil {
+		return x.NativeName
+	}
+	return nil
+}
+
+func (x *FilesystemNameAbsence) GetProof() FilesystemNameAbsenceProof {
+	if x != nil {
+		return x.Proof
+	}
+	return FilesystemNameAbsenceProof_FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED
+}
+
+func (x *FilesystemNameAbsence) GetLookupStartUnixNano() int64 {
+	if x != nil {
+		return x.LookupStartUnixNano
+	}
+	return 0
+}
+
+func (x *FilesystemNameAbsence) GetLookupEndUnixNano() int64 {
+	if x != nil {
+		return x.LookupEndUnixNano
+	}
+	return 0
+}
+
+// FilesystemReconciliationEntries carries one bounded chunk of an uncommitted interval.
+type FilesystemReconciliationEntries struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// epoch binds this chunk to its preceding start and following end.
+	Epoch uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// entries contains projected upserts, or all observed entries for the first baseline.
+	Entries []*FilesystemEntry `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	// removals contains prior names with held-parent no-follow absence evidence.
+	Removals      []*FilesystemNameAbsence `protobuf:"bytes,3,rep,name=removals,proto3" json:"removals,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FilesystemReconciliationEntries) Reset() {
+	*x = FilesystemReconciliationEntries{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemReconciliationEntries) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemReconciliationEntries) ProtoMessage() {}
+
+func (x *FilesystemReconciliationEntries) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemReconciliationEntries.ProtoReflect.Descriptor instead.
+func (*FilesystemReconciliationEntries) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *FilesystemReconciliationEntries) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEntries) GetEntries() []*FilesystemEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *FilesystemReconciliationEntries) GetRemovals() []*FilesystemNameAbsence {
+	if x != nil {
+		return x.Removals
+	}
+	return nil
+}
+
+// FilesystemReconciliationEnd commits only a complete interval without observed scan overlap.
+type FilesystemReconciliationEnd struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// epoch binds this evidence to the preceding start and chunks.
+	Epoch uint64 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// entry_count is the complete resulting membership count.
+	EntryCount uint32 `protobuf:"varint,2,opt,name=entry_count,json=entryCount,proto3" json:"entry_count,omitempty"`
+	// upsert_count counts all entries carried by this interval's chunks.
+	UpsertCount uint32 `protobuf:"varint,3,opt,name=upsert_count,json=upsertCount,proto3" json:"upsert_count,omitempty"`
+	// removal_count counts all absence proofs carried by this interval's chunks.
+	RemovalCount uint32 `protobuf:"varint,4,opt,name=removal_count,json=removalCount,proto3" json:"removal_count,omitempty"`
+	// collection_end_unix_nano closes the collection interval without asserting atomicity.
+	CollectionEndUnixNano int64 `protobuf:"varint,5,opt,name=collection_end_unix_nano,json=collectionEndUnixNano,proto3" json:"collection_end_unix_nano,omitempty"`
+	// enumeration_complete confirms successful bounded immediate-directory enumeration.
+	EnumerationComplete bool `protobuf:"varint,6,opt,name=enumeration_complete,json=enumerationComplete,proto3" json:"enumeration_complete,omitempty"`
+	// removal_checks_complete confirms every missing prior name received valid lookup evidence.
+	RemovalChecksComplete bool `protobuf:"varint,7,opt,name=removal_checks_complete,json=removalChecksComplete,proto3" json:"removal_checks_complete,omitempty"`
+	// notifications_observed_during_scan must be false before this interval can commit.
+	NotificationsObservedDuringScan bool `protobuf:"varint,8,opt,name=notifications_observed_during_scan,json=notificationsObservedDuringScan,proto3" json:"notifications_observed_during_scan,omitempty"`
+	// records counts all observed native records across the complete cycle.
+	Records uint32 `protobuf:"varint,9,opt,name=records,proto3" json:"records,omitempty"`
+	// inspections counts all native child inspections across the complete cycle.
+	Inspections uint32 `protobuf:"varint,10,opt,name=inspections,proto3" json:"inspections,omitempty"`
+	// native_calls counts all native API attempts across the complete cycle.
+	NativeCalls   uint32 `protobuf:"varint,11,opt,name=native_calls,json=nativeCalls,proto3" json:"native_calls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FilesystemReconciliationEnd) Reset() {
+	*x = FilesystemReconciliationEnd{}
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilesystemReconciliationEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilesystemReconciliationEnd) ProtoMessage() {}
+
+func (x *FilesystemReconciliationEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilesystemReconciliationEnd.ProtoReflect.Descriptor instead.
+func (*FilesystemReconciliationEnd) Descriptor() ([]byte, []int) {
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *FilesystemReconciliationEnd) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetEntryCount() uint32 {
+	if x != nil {
+		return x.EntryCount
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetUpsertCount() uint32 {
+	if x != nil {
+		return x.UpsertCount
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetRemovalCount() uint32 {
+	if x != nil {
+		return x.RemovalCount
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetCollectionEndUnixNano() int64 {
+	if x != nil {
+		return x.CollectionEndUnixNano
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetEnumerationComplete() bool {
+	if x != nil {
+		return x.EnumerationComplete
+	}
+	return false
+}
+
+func (x *FilesystemReconciliationEnd) GetRemovalChecksComplete() bool {
+	if x != nil {
+		return x.RemovalChecksComplete
+	}
+	return false
+}
+
+func (x *FilesystemReconciliationEnd) GetNotificationsObservedDuringScan() bool {
+	if x != nil {
+		return x.NotificationsObservedDuringScan
+	}
+	return false
+}
+
+func (x *FilesystemReconciliationEnd) GetRecords() uint32 {
+	if x != nil {
+		return x.Records
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetInspections() uint32 {
+	if x != nil {
+		return x.Inspections
+	}
+	return 0
+}
+
+func (x *FilesystemReconciliationEnd) GetNativeCalls() uint32 {
+	if x != nil {
+		return x.NativeCalls
+	}
+	return 0
+}
+
+// FilesystemObservation carries source-qualified directory updates outside telemetry history.
 // Native loss or ambiguous attachment terminates with RESYNC_REQUIRED, never silent restart.
 type FilesystemObservation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -216,6 +888,9 @@ type FilesystemObservation struct {
 	//
 	//	*FilesystemObservation_Ready
 	//	*FilesystemObservation_DirectoryDirty
+	//	*FilesystemObservation_ReconciliationStart
+	//	*FilesystemObservation_ReconciliationEntries
+	//	*FilesystemObservation_ReconciliationEnd
 	Update        isFilesystemObservation_Update `protobuf_oneof:"update"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -223,7 +898,7 @@ type FilesystemObservation struct {
 
 func (x *FilesystemObservation) Reset() {
 	*x = FilesystemObservation{}
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[3]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -235,7 +910,7 @@ func (x *FilesystemObservation) String() string {
 func (*FilesystemObservation) ProtoMessage() {}
 
 func (x *FilesystemObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[3]
+	mi := &file_broker_v1_filesystem_observe_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -248,7 +923,7 @@ func (x *FilesystemObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilesystemObservation.ProtoReflect.Descriptor instead.
 func (*FilesystemObservation) Descriptor() ([]byte, []int) {
-	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{3}
+	return file_broker_v1_filesystem_observe_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *FilesystemObservation) GetContractVersion() uint32 {
@@ -297,6 +972,33 @@ func (x *FilesystemObservation) GetDirectoryDirty() *FilesystemDirectoryDirty {
 	return nil
 }
 
+func (x *FilesystemObservation) GetReconciliationStart() *FilesystemReconciliationStart {
+	if x != nil {
+		if x, ok := x.Update.(*FilesystemObservation_ReconciliationStart); ok {
+			return x.ReconciliationStart
+		}
+	}
+	return nil
+}
+
+func (x *FilesystemObservation) GetReconciliationEntries() *FilesystemReconciliationEntries {
+	if x != nil {
+		if x, ok := x.Update.(*FilesystemObservation_ReconciliationEntries); ok {
+			return x.ReconciliationEntries
+		}
+	}
+	return nil
+}
+
+func (x *FilesystemObservation) GetReconciliationEnd() *FilesystemReconciliationEnd {
+	if x != nil {
+		if x, ok := x.Update.(*FilesystemObservation_ReconciliationEnd); ok {
+			return x.ReconciliationEnd
+		}
+	}
+	return nil
+}
+
 type isFilesystemObservation_Update interface {
 	isFilesystemObservation_Update()
 }
@@ -311,32 +1013,118 @@ type FilesystemObservation_DirectoryDirty struct {
 	DirectoryDirty *FilesystemDirectoryDirty `protobuf:"bytes,4,opt,name=directory_dirty,json=directoryDirty,proto3,oneof"`
 }
 
+type FilesystemObservation_ReconciliationStart struct {
+	// reconciliation_start begins a version 2 staged interval.
+	ReconciliationStart *FilesystemReconciliationStart `protobuf:"bytes,6,opt,name=reconciliation_start,json=reconciliationStart,proto3,oneof"`
+}
+
+type FilesystemObservation_ReconciliationEntries struct {
+	// reconciliation_entries carries uncommitted version 2 upserts and absence proofs.
+	ReconciliationEntries *FilesystemReconciliationEntries `protobuf:"bytes,7,opt,name=reconciliation_entries,json=reconciliationEntries,proto3,oneof"`
+}
+
+type FilesystemObservation_ReconciliationEnd struct {
+	// reconciliation_end commits a complete version 2 interval with bounded work evidence.
+	ReconciliationEnd *FilesystemReconciliationEnd `protobuf:"bytes,8,opt,name=reconciliation_end,json=reconciliationEnd,proto3,oneof"`
+}
+
 func (*FilesystemObservation_Ready) isFilesystemObservation_Update() {}
 
 func (*FilesystemObservation_DirectoryDirty) isFilesystemObservation_Update() {}
+
+func (*FilesystemObservation_ReconciliationStart) isFilesystemObservation_Update() {}
+
+func (*FilesystemObservation_ReconciliationEntries) isFilesystemObservation_Update() {}
+
+func (*FilesystemObservation_ReconciliationEnd) isFilesystemObservation_Update() {}
 
 var File_broker_v1_filesystem_observe_proto protoreflect.FileDescriptor
 
 const file_broker_v1_filesystem_observe_proto_rawDesc = "" +
 	"\n" +
-	"\"broker/v1/filesystem_observe.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\"z\n" +
+	"\"broker/v1/filesystem_observe.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\"\xce\x01\n" +
 	"\x18FilesystemObserveRequest\x123\n" +
 	"\x06target\x18\x01 \x01(\v2\x1b.broker.v1.FilesystemTargetR\x06target\x12)\n" +
-	"\x10contract_version\x18\x02 \x01(\rR\x0fcontractVersion\"\xe2\x01\n" +
+	"\x10contract_version\x18\x02 \x01(\rR\x0fcontractVersion\x12R\n" +
+	"\x0ereconciliation\x18\x03 \x01(\v2*.broker.v1.FilesystemReconciliationOptionsR\x0ereconciliation\"\xf2\x02\n" +
+	"\x1fFilesystemReconciliationOptions\x12M\n" +
+	"\n" +
+	"projection\x18\x01 \x01(\x0e2-.broker.v1.FilesystemReconciliationProjectionR\n" +
+	"projection\x12\x1f\n" +
+	"\vmax_entries\x18\x02 \x01(\rR\n" +
+	"maxEntries\x12&\n" +
+	"\x0fmax_state_bytes\x18\x03 \x01(\rR\rmaxStateBytes\x12\x1f\n" +
+	"\vmax_records\x18\x04 \x01(\rR\n" +
+	"maxRecords\x12'\n" +
+	"\x0fmax_inspections\x18\x05 \x01(\rR\x0emaxInspections\x12(\n" +
+	"\x10max_native_calls\x18\x06 \x01(\rR\x0emaxNativeCalls\x12$\n" +
+	"\x0emax_elapsed_ms\x18\a \x01(\rR\fmaxElapsedMs\x12\x1d\n" +
+	"\n" +
+	"max_passes\x18\b \x01(\rR\tmaxPasses\"\xa2\x02\n" +
+	"\x1eFilesystemReconciliationLimits\x12\x1f\n" +
+	"\vmax_entries\x18\x01 \x01(\rR\n" +
+	"maxEntries\x12&\n" +
+	"\x0fmax_state_bytes\x18\x02 \x01(\rR\rmaxStateBytes\x12\x1f\n" +
+	"\vmax_records\x18\x03 \x01(\rR\n" +
+	"maxRecords\x12'\n" +
+	"\x0fmax_inspections\x18\x04 \x01(\rR\x0emaxInspections\x12(\n" +
+	"\x10max_native_calls\x18\x05 \x01(\rR\x0emaxNativeCalls\x12$\n" +
+	"\x0emax_elapsed_ms\x18\x06 \x01(\rR\fmaxElapsedMs\x12\x1d\n" +
+	"\n" +
+	"max_passes\x18\a \x01(\rR\tmaxPasses\"\xb5\x02\n" +
 	"\x1aFilesystemObservationReady\x12\x18\n" +
 	"\abackend\x18\x01 \x01(\tR\abackend\x12-\n" +
 	"\x12directory_identity\x18\x02 \x01(\fR\x11directoryIdentity\x12 \n" +
 	"\vlimitations\x18\x03 \x03(\tR\vlimitations\x12)\n" +
 	"\x10max_observations\x18\x04 \x01(\rR\x0fmaxObservations\x12.\n" +
-	"\x13max_path_components\x18\x05 \x01(\rR\x11maxPathComponents\"\x1a\n" +
-	"\x18FilesystemDirectoryDirty\"\xc3\x02\n" +
+	"\x13max_path_components\x18\x05 \x01(\rR\x11maxPathComponents\x12Q\n" +
+	"\x0ereconciliation\x18\x06 \x01(\v2).broker.v1.FilesystemReconciliationLimitsR\x0ereconciliation\"\x1a\n" +
+	"\x18FilesystemDirectoryDirty\"\xb5\x01\n" +
+	"\x1dFilesystemReconciliationStart\x12\x14\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12%\n" +
+	"\x0eprevious_epoch\x18\x02 \x01(\x04R\rpreviousEpoch\x12\x1a\n" +
+	"\bbaseline\x18\x03 \x01(\bR\bbaseline\x12;\n" +
+	"\x1acollection_start_unix_nano\x18\x04 \x01(\x03R\x17collectionStartUnixNano\"\xdb\x01\n" +
+	"\x15FilesystemNameAbsence\x12\x1f\n" +
+	"\vnative_name\x18\x01 \x01(\fR\n" +
+	"nativeName\x12;\n" +
+	"\x05proof\x18\x02 \x01(\x0e2%.broker.v1.FilesystemNameAbsenceProofR\x05proof\x123\n" +
+	"\x16lookup_start_unix_nano\x18\x03 \x01(\x03R\x13lookupStartUnixNano\x12/\n" +
+	"\x14lookup_end_unix_nano\x18\x04 \x01(\x03R\x11lookupEndUnixNano\"\xab\x01\n" +
+	"\x1fFilesystemReconciliationEntries\x12\x14\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x124\n" +
+	"\aentries\x18\x02 \x03(\v2\x1a.broker.v1.FilesystemEntryR\aentries\x12<\n" +
+	"\bremovals\x18\x03 \x03(\v2 .broker.v1.FilesystemNameAbsenceR\bremovals\"\xec\x03\n" +
+	"\x1bFilesystemReconciliationEnd\x12\x14\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12\x1f\n" +
+	"\ventry_count\x18\x02 \x01(\rR\n" +
+	"entryCount\x12!\n" +
+	"\fupsert_count\x18\x03 \x01(\rR\vupsertCount\x12#\n" +
+	"\rremoval_count\x18\x04 \x01(\rR\fremovalCount\x127\n" +
+	"\x18collection_end_unix_nano\x18\x05 \x01(\x03R\x15collectionEndUnixNano\x121\n" +
+	"\x14enumeration_complete\x18\x06 \x01(\bR\x13enumerationComplete\x126\n" +
+	"\x17removal_checks_complete\x18\a \x01(\bR\x15removalChecksComplete\x12K\n" +
+	"\"notifications_observed_during_scan\x18\b \x01(\bR\x1fnotificationsObservedDuringScan\x12\x18\n" +
+	"\arecords\x18\t \x01(\rR\arecords\x12 \n" +
+	"\vinspections\x18\n" +
+	" \x01(\rR\vinspections\x12!\n" +
+	"\fnative_calls\x18\v \x01(\rR\vnativeCalls\"\xe0\x04\n" +
 	"\x15FilesystemObservation\x12)\n" +
 	"\x10contract_version\x18\x01 \x01(\rR\x0fcontractVersion\x123\n" +
 	"\x06target\x18\x02 \x01(\v2\x1b.broker.v1.FilesystemTargetR\x06target\x121\n" +
 	"\x15observed_at_unix_nano\x18\x05 \x01(\x03R\x12observedAtUnixNano\x12=\n" +
 	"\x05ready\x18\x03 \x01(\v2%.broker.v1.FilesystemObservationReadyH\x00R\x05ready\x12N\n" +
-	"\x0fdirectory_dirty\x18\x04 \x01(\v2#.broker.v1.FilesystemDirectoryDirtyH\x00R\x0edirectoryDirtyB\b\n" +
-	"\x06updateB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
+	"\x0fdirectory_dirty\x18\x04 \x01(\v2#.broker.v1.FilesystemDirectoryDirtyH\x00R\x0edirectoryDirty\x12]\n" +
+	"\x14reconciliation_start\x18\x06 \x01(\v2(.broker.v1.FilesystemReconciliationStartH\x00R\x13reconciliationStart\x12c\n" +
+	"\x16reconciliation_entries\x18\a \x01(\v2*.broker.v1.FilesystemReconciliationEntriesH\x00R\x15reconciliationEntries\x12W\n" +
+	"\x12reconciliation_end\x18\b \x01(\v2&.broker.v1.FilesystemReconciliationEndH\x00R\x11reconciliationEndB\b\n" +
+	"\x06update*\x94\x01\n" +
+	"\"FilesystemReconciliationProjection\x124\n" +
+	"0FILESYSTEM_RECONCILIATION_PROJECTION_UNSPECIFIED\x10\x00\x128\n" +
+	"4FILESYSTEM_RECONCILIATION_PROJECTION_NAMES_AND_TYPES\x10\x01*\x8a\x01\n" +
+	"\x1aFilesystemNameAbsenceProof\x12-\n" +
+	")FILESYSTEM_NAME_ABSENCE_PROOF_UNSPECIFIED\x10\x00\x12=\n" +
+	"9FILESYSTEM_NAME_ABSENCE_PROOF_HELD_PARENT_NOFOLLOW_ENOENT\x10\x01B1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
 
 var (
 	file_broker_v1_filesystem_observe_proto_rawDescOnce sync.Once
@@ -350,24 +1138,43 @@ func file_broker_v1_filesystem_observe_proto_rawDescGZIP() []byte {
 	return file_broker_v1_filesystem_observe_proto_rawDescData
 }
 
-var file_broker_v1_filesystem_observe_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_broker_v1_filesystem_observe_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_broker_v1_filesystem_observe_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_broker_v1_filesystem_observe_proto_goTypes = []any{
-	(*FilesystemObserveRequest)(nil),   // 0: broker.v1.FilesystemObserveRequest
-	(*FilesystemObservationReady)(nil), // 1: broker.v1.FilesystemObservationReady
-	(*FilesystemDirectoryDirty)(nil),   // 2: broker.v1.FilesystemDirectoryDirty
-	(*FilesystemObservation)(nil),      // 3: broker.v1.FilesystemObservation
-	(*FilesystemTarget)(nil),           // 4: broker.v1.FilesystemTarget
+	(FilesystemReconciliationProjection)(0), // 0: broker.v1.FilesystemReconciliationProjection
+	(FilesystemNameAbsenceProof)(0),         // 1: broker.v1.FilesystemNameAbsenceProof
+	(*FilesystemObserveRequest)(nil),        // 2: broker.v1.FilesystemObserveRequest
+	(*FilesystemReconciliationOptions)(nil), // 3: broker.v1.FilesystemReconciliationOptions
+	(*FilesystemReconciliationLimits)(nil),  // 4: broker.v1.FilesystemReconciliationLimits
+	(*FilesystemObservationReady)(nil),      // 5: broker.v1.FilesystemObservationReady
+	(*FilesystemDirectoryDirty)(nil),        // 6: broker.v1.FilesystemDirectoryDirty
+	(*FilesystemReconciliationStart)(nil),   // 7: broker.v1.FilesystemReconciliationStart
+	(*FilesystemNameAbsence)(nil),           // 8: broker.v1.FilesystemNameAbsence
+	(*FilesystemReconciliationEntries)(nil), // 9: broker.v1.FilesystemReconciliationEntries
+	(*FilesystemReconciliationEnd)(nil),     // 10: broker.v1.FilesystemReconciliationEnd
+	(*FilesystemObservation)(nil),           // 11: broker.v1.FilesystemObservation
+	(*FilesystemTarget)(nil),                // 12: broker.v1.FilesystemTarget
+	(*FilesystemEntry)(nil),                 // 13: broker.v1.FilesystemEntry
 }
 var file_broker_v1_filesystem_observe_proto_depIdxs = []int32{
-	4, // 0: broker.v1.FilesystemObserveRequest.target:type_name -> broker.v1.FilesystemTarget
-	4, // 1: broker.v1.FilesystemObservation.target:type_name -> broker.v1.FilesystemTarget
-	1, // 2: broker.v1.FilesystemObservation.ready:type_name -> broker.v1.FilesystemObservationReady
-	2, // 3: broker.v1.FilesystemObservation.directory_dirty:type_name -> broker.v1.FilesystemDirectoryDirty
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	12, // 0: broker.v1.FilesystemObserveRequest.target:type_name -> broker.v1.FilesystemTarget
+	3,  // 1: broker.v1.FilesystemObserveRequest.reconciliation:type_name -> broker.v1.FilesystemReconciliationOptions
+	0,  // 2: broker.v1.FilesystemReconciliationOptions.projection:type_name -> broker.v1.FilesystemReconciliationProjection
+	4,  // 3: broker.v1.FilesystemObservationReady.reconciliation:type_name -> broker.v1.FilesystemReconciliationLimits
+	1,  // 4: broker.v1.FilesystemNameAbsence.proof:type_name -> broker.v1.FilesystemNameAbsenceProof
+	13, // 5: broker.v1.FilesystemReconciliationEntries.entries:type_name -> broker.v1.FilesystemEntry
+	8,  // 6: broker.v1.FilesystemReconciliationEntries.removals:type_name -> broker.v1.FilesystemNameAbsence
+	12, // 7: broker.v1.FilesystemObservation.target:type_name -> broker.v1.FilesystemTarget
+	5,  // 8: broker.v1.FilesystemObservation.ready:type_name -> broker.v1.FilesystemObservationReady
+	6,  // 9: broker.v1.FilesystemObservation.directory_dirty:type_name -> broker.v1.FilesystemDirectoryDirty
+	7,  // 10: broker.v1.FilesystemObservation.reconciliation_start:type_name -> broker.v1.FilesystemReconciliationStart
+	9,  // 11: broker.v1.FilesystemObservation.reconciliation_entries:type_name -> broker.v1.FilesystemReconciliationEntries
+	10, // 12: broker.v1.FilesystemObservation.reconciliation_end:type_name -> broker.v1.FilesystemReconciliationEnd
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_broker_v1_filesystem_observe_proto_init() }
@@ -376,22 +1183,26 @@ func file_broker_v1_filesystem_observe_proto_init() {
 		return
 	}
 	file_broker_v1_filesystem_proto_init()
-	file_broker_v1_filesystem_observe_proto_msgTypes[3].OneofWrappers = []any{
+	file_broker_v1_filesystem_observe_proto_msgTypes[9].OneofWrappers = []any{
 		(*FilesystemObservation_Ready)(nil),
 		(*FilesystemObservation_DirectoryDirty)(nil),
+		(*FilesystemObservation_ReconciliationStart)(nil),
+		(*FilesystemObservation_ReconciliationEntries)(nil),
+		(*FilesystemObservation_ReconciliationEnd)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_broker_v1_filesystem_observe_proto_rawDesc), len(file_broker_v1_filesystem_observe_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   4,
+			NumEnums:      2,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_broker_v1_filesystem_observe_proto_goTypes,
 		DependencyIndexes: file_broker_v1_filesystem_observe_proto_depIdxs,
+		EnumInfos:         file_broker_v1_filesystem_observe_proto_enumTypes,
 		MessageInfos:      file_broker_v1_filesystem_observe_proto_msgTypes,
 	}.Build()
 	File_broker_v1_filesystem_observe_proto = out.File
