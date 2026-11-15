@@ -198,7 +198,7 @@ Keep event names/paths sensitive. Content, diffs, preview bytes, stage chunks, a
 
 ## 7. Platform capability matrix and native gates
 
-All new watch/edit rows below are proposals. Documentation establishes native facilities, not Broker runtime support.
+The read baseline and first Linux/Darwin invalidation-only subset are implemented as documented in the current contracts. Extended watch modes, FSEvents/fanotify/Windows observation and edit rows below remain proposals. Native facility documentation alone does not establish Broker runtime support.
 
 | Platform / native facility | Truthful coverage and version constraints | Planned use and release gate |
 | --- | --- | --- |
@@ -225,7 +225,7 @@ Editing has a separate capability matrix:
 
 ## 8. Explicit resource, allocation, and concurrency ownership
 
-These are proposed initial admission ceilings, not measured throughput claims or changes to today's limits. Operators may lower them. Each allocation/handle needs a named owner and must be charged before creation. Encoded accounting alone is not a total heap/RSS bound.
+The delivered invalidation-only limits are in the [observation contract](../filesystem-observation.md). The broader ceilings below remain proposals, not measured throughput claims or current allocations. Operators may lower limits. Each allocation/handle needs a named owner and must be charged before creation. Encoded accounting alone is not a total heap/RSS bound.
 
 | Resource | Proposed initial bound | Ownership / exhaustion behavior |
 | --- | --- | --- |
