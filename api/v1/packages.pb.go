@@ -49,8 +49,13 @@ type InstalledPackage struct {
 	Description *string `protobuf:"bytes,10,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	// provider_revision is weak database observation evidence, not an immutable snapshot.
 	ProviderRevision []byte `protobuf:"bytes,11,opt,name=provider_revision,json=providerRevision,proto3" json:"provider_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// native_kind is deb for dpkg, or formula/cask for Homebrew; empty means unavailable.
+	// It is native classification evidence, not a command or authorization.
+	NativeKind string `protobuf:"bytes,12,opt,name=native_kind,json=nativeKind,proto3" json:"native_kind,omitempty"`
+	// metadata is absent unless fields selects metadata or installed_package.metadata.
+	Metadata      *PackageMetadata `protobuf:"bytes,13,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InstalledPackage) Reset() {
@@ -160,11 +165,165 @@ func (x *InstalledPackage) GetProviderRevision() []byte {
 	return nil
 }
 
+func (x *InstalledPackage) GetNativeKind() string {
+	if x != nil {
+		return x.NativeKind
+	}
+	return ""
+}
+
+func (x *InstalledPackage) GetMetadata() *PackageMetadata {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+// PackageMetadata contains bounded, opt-in facts from installed native metadata.
+// Optional presence distinguishes unavailable evidence from false or zero values.
+// These facts do not grant authority or describe repository upgrade candidates.
+type PackageMetadata struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// homepage comes from dpkg Homepage or structured installed Homebrew cask JSON.
+	Homepage *string `protobuf:"bytes,1,opt,name=homepage,proto3,oneof" json:"homepage,omitempty"`
+	// source_name is the explicitly recorded dpkg Source package name.
+	SourceName *string `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3,oneof" json:"source_name,omitempty"`
+	// source_version is the explicit parenthesized dpkg Source version, never inferred.
+	SourceVersion *string `protobuf:"bytes,3,opt,name=source_version,json=sourceVersion,proto3,oneof" json:"source_version,omitempty"`
+	// maintainer preserves the dpkg Maintainer field.
+	Maintainer *string `protobuf:"bytes,4,opt,name=maintainer,proto3,oneof" json:"maintainer,omitempty"`
+	// section preserves the dpkg Section field.
+	Section *string `protobuf:"bytes,5,opt,name=section,proto3,oneof" json:"section,omitempty"`
+	// installed_size_bytes converts dpkg Installed-Size KiB with overflow validation.
+	// It is a native estimate, not measured disk usage.
+	InstalledSizeBytes *uint64 `protobuf:"varint,6,opt,name=installed_size_bytes,json=installedSizeBytes,proto3,oneof" json:"installed_size_bytes,omitempty"`
+	// installed_on_request preserves an installed Homebrew receipt boolean.
+	InstalledOnRequest *bool `protobuf:"varint,7,opt,name=installed_on_request,json=installedOnRequest,proto3,oneof" json:"installed_on_request,omitempty"`
+	// installed_as_dependency preserves an installed Homebrew receipt boolean.
+	InstalledAsDependency *bool `protobuf:"varint,8,opt,name=installed_as_dependency,json=installedAsDependency,proto3,oneof" json:"installed_as_dependency,omitempty"`
+	// installed_at_unix_seconds is an integral time recorded in a Homebrew receipt.
+	InstalledAtUnixSeconds *int64 `protobuf:"varint,9,opt,name=installed_at_unix_seconds,json=installedAtUnixSeconds,proto3,oneof" json:"installed_at_unix_seconds,omitempty"`
+	// source_tap comes from an installed Homebrew receipt or structured installed cask JSON.
+	SourceTap *string `protobuf:"bytes,10,opt,name=source_tap,json=sourceTap,proto3,oneof" json:"source_tap,omitempty"`
+	// package_manager_version is the Homebrew version recorded by the installed receipt,
+	// not the currently available package-manager version.
+	PackageManagerVersion *string `protobuf:"bytes,11,opt,name=package_manager_version,json=packageManagerVersion,proto3,oneof" json:"package_manager_version,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *PackageMetadata) Reset() {
+	*x = PackageMetadata{}
+	mi := &file_broker_v1_packages_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageMetadata) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageMetadata) ProtoMessage() {}
+
+func (x *PackageMetadata) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_packages_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageMetadata.ProtoReflect.Descriptor instead.
+func (*PackageMetadata) Descriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PackageMetadata) GetHomepage() string {
+	if x != nil && x.Homepage != nil {
+		return *x.Homepage
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetSourceName() string {
+	if x != nil && x.SourceName != nil {
+		return *x.SourceName
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetSourceVersion() string {
+	if x != nil && x.SourceVersion != nil {
+		return *x.SourceVersion
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetMaintainer() string {
+	if x != nil && x.Maintainer != nil {
+		return *x.Maintainer
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetSection() string {
+	if x != nil && x.Section != nil {
+		return *x.Section
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetInstalledSizeBytes() uint64 {
+	if x != nil && x.InstalledSizeBytes != nil {
+		return *x.InstalledSizeBytes
+	}
+	return 0
+}
+
+func (x *PackageMetadata) GetInstalledOnRequest() bool {
+	if x != nil && x.InstalledOnRequest != nil {
+		return *x.InstalledOnRequest
+	}
+	return false
+}
+
+func (x *PackageMetadata) GetInstalledAsDependency() bool {
+	if x != nil && x.InstalledAsDependency != nil {
+		return *x.InstalledAsDependency
+	}
+	return false
+}
+
+func (x *PackageMetadata) GetInstalledAtUnixSeconds() int64 {
+	if x != nil && x.InstalledAtUnixSeconds != nil {
+		return *x.InstalledAtUnixSeconds
+	}
+	return 0
+}
+
+func (x *PackageMetadata) GetSourceTap() string {
+	if x != nil && x.SourceTap != nil {
+		return *x.SourceTap
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetPackageManagerVersion() string {
+	if x != nil && x.PackageManagerVersion != nil {
+		return *x.PackageManagerVersion
+	}
+	return ""
+}
+
 var File_broker_v1_packages_proto protoreflect.FileDescriptor
 
 const file_broker_v1_packages_proto_rawDesc = "" +
 	"\n" +
-	"\x18broker/v1/packages.proto\x12\tbroker.v1\"\x9a\x03\n" +
+	"\x18broker/v1/packages.proto\x12\tbroker.v1\"\xf3\x03\n" +
 	"\x10InstalledPackage\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1b\n" +
@@ -178,11 +337,44 @@ const file_broker_v1_packages_proto_rawDesc = "" +
 	"errorState\x12%\n" +
 	"\vdescription\x18\n" +
 	" \x01(\tH\x02R\vdescription\x88\x01\x01\x12+\n" +
-	"\x11provider_revision\x18\v \x01(\fR\x10providerRevisionB\n" +
+	"\x11provider_revision\x18\v \x01(\fR\x10providerRevision\x12\x1f\n" +
+	"\vnative_kind\x18\f \x01(\tR\n" +
+	"nativeKind\x126\n" +
+	"\bmetadata\x18\r \x01(\v2\x1a.broker.v1.PackageMetadataR\bmetadataB\n" +
 	"\n" +
 	"\b_versionB\x0f\n" +
 	"\r_architectureB\x0e\n" +
-	"\f_descriptionB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
+	"\f_description\"\xf6\x05\n" +
+	"\x0fPackageMetadata\x12\x1f\n" +
+	"\bhomepage\x18\x01 \x01(\tH\x00R\bhomepage\x88\x01\x01\x12$\n" +
+	"\vsource_name\x18\x02 \x01(\tH\x01R\n" +
+	"sourceName\x88\x01\x01\x12*\n" +
+	"\x0esource_version\x18\x03 \x01(\tH\x02R\rsourceVersion\x88\x01\x01\x12#\n" +
+	"\n" +
+	"maintainer\x18\x04 \x01(\tH\x03R\n" +
+	"maintainer\x88\x01\x01\x12\x1d\n" +
+	"\asection\x18\x05 \x01(\tH\x04R\asection\x88\x01\x01\x125\n" +
+	"\x14installed_size_bytes\x18\x06 \x01(\x04H\x05R\x12installedSizeBytes\x88\x01\x01\x125\n" +
+	"\x14installed_on_request\x18\a \x01(\bH\x06R\x12installedOnRequest\x88\x01\x01\x12;\n" +
+	"\x17installed_as_dependency\x18\b \x01(\bH\aR\x15installedAsDependency\x88\x01\x01\x12>\n" +
+	"\x19installed_at_unix_seconds\x18\t \x01(\x03H\bR\x16installedAtUnixSeconds\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"source_tap\x18\n" +
+	" \x01(\tH\tR\tsourceTap\x88\x01\x01\x12;\n" +
+	"\x17package_manager_version\x18\v \x01(\tH\n" +
+	"R\x15packageManagerVersion\x88\x01\x01B\v\n" +
+	"\t_homepageB\x0e\n" +
+	"\f_source_nameB\x11\n" +
+	"\x0f_source_versionB\r\n" +
+	"\v_maintainerB\n" +
+	"\n" +
+	"\b_sectionB\x17\n" +
+	"\x15_installed_size_bytesB\x17\n" +
+	"\x15_installed_on_requestB\x1a\n" +
+	"\x18_installed_as_dependencyB\x1c\n" +
+	"\x1a_installed_at_unix_secondsB\r\n" +
+	"\v_source_tapB\x1a\n" +
+	"\x18_package_manager_versionB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
 
 var (
 	file_broker_v1_packages_proto_rawDescOnce sync.Once
@@ -196,16 +388,18 @@ func file_broker_v1_packages_proto_rawDescGZIP() []byte {
 	return file_broker_v1_packages_proto_rawDescData
 }
 
-var file_broker_v1_packages_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_broker_v1_packages_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_broker_v1_packages_proto_goTypes = []any{
 	(*InstalledPackage)(nil), // 0: broker.v1.InstalledPackage
+	(*PackageMetadata)(nil),  // 1: broker.v1.PackageMetadata
 }
 var file_broker_v1_packages_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: broker.v1.InstalledPackage.metadata:type_name -> broker.v1.PackageMetadata
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_broker_v1_packages_proto_init() }
@@ -214,13 +408,14 @@ func file_broker_v1_packages_proto_init() {
 		return
 	}
 	file_broker_v1_packages_proto_msgTypes[0].OneofWrappers = []any{}
+	file_broker_v1_packages_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_broker_v1_packages_proto_rawDesc), len(file_broker_v1_packages_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

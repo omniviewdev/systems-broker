@@ -21,8 +21,8 @@ import (
 // https://docs.brew.sh/rubydoc/AbstractTab.html
 // https://docs.brew.sh/rubydoc/Cask/Tab.html
 // https://docs.brew.sh/rubydoc/Cask/Caskroom.html
-func (p *Probe) collectHomebrew(ctx context.Context, description bool, start time.Time) (*v1.Batch, error) {
-	inventory := newHomebrewInventory(ctx, description, start)
+func (p *Probe) collectHomebrew(ctx context.Context, enrichment packageEnrichment, start time.Time) (*v1.Batch, error) {
+	inventory := newHomebrewInventory(ctx, enrichment, start)
 	prefixes, discoveryErr := discoverHomebrewPrefixes(ctx, os.Getenv("HOMEBREW_PREFIX"), os.Getenv("PATH"))
 	if discoveryErr != nil {
 		if err := inventory.tolerate(
@@ -351,7 +351,7 @@ func (t *homebrewTree) keg(rack *os.File, path, name, version string) error {
 		return err
 	}
 	var receipt homebrewReceipt
-	readErr := t.readJSON(keg, "INSTALL_RECEIPT.json", filepath.Join(kegPath, "INSTALL_RECEIPT.json"), &receipt)
+	data, readErr := t.readJSON(keg, "INSTALL_RECEIPT.json", filepath.Join(kegPath, "INSTALL_RECEIPT.json"), &receipt)
 	_ = keg.Close()
 	if readErr != nil {
 		return readErr
@@ -359,7 +359,10 @@ func (t *homebrewTree) keg(rack *os.File, path, name, version string) error {
 	if !homebrewText(receipt.HomebrewVersion, maxVersionBytes) || receipt.Source == nil {
 		return extension.Status(v1.Code_DATA_GAP, "Homebrew formula receipt lacks native installation evidence")
 	}
-	return t.add("formula/"+name+"/"+version, homebrewPackageName(name, &receipt), version, &receipt, nil)
+	if t.inventory.wantMetadata {
+		receipt.metadata = t.receiptMetadata(data)
+	}
+	return t.add("formula", "formula/"+name+"/"+version, homebrewPackageName(name, &receipt), version, &receipt, nil)
 }
 
 type homebrewCaskDefinition struct {
@@ -399,12 +402,15 @@ func (t *homebrewTree) cask(directory *os.File, path, token string) error {
 			name = installed.FullToken
 		}
 	}
-	return t.add("cask/"+token, name, definition.version, &receipt, installed.Description)
+	if t.inventory.wantMetadata {
+		receipt.metadata = t.mergeCaskMetadata(receipt.metadata, installed.metadata)
+	}
+	return t.add("cask", "cask/"+token, name, definition.version, &receipt, installed.Description)
 }
 
 func (t *homebrewTree) caskReceipt(metadata *os.File, path, version string) (homebrewReceipt, error) {
 	var receipt homebrewReceipt
-	err := t.readJSON(metadata, "INSTALL_RECEIPT.json", filepath.Join(path, "INSTALL_RECEIPT.json"), &receipt)
+	data, err := t.readJSON(metadata, "INSTALL_RECEIPT.json", filepath.Join(path, "INSTALL_RECEIPT.json"), &receipt)
 	if errors.Is(err, os.ErrNotExist) {
 		return homebrewReceipt{}, nil
 	}
@@ -421,10 +427,13 @@ func (t *homebrewTree) caskReceipt(metadata *os.File, path, version string) (hom
 	}
 	if receipt.Source.Version != nil && *receipt.Source.Version != version {
 		t.inventory.partial(
-			"One or more cask receipt versions differ from the newest installed definition; receipt architecture and tap are omitted",
+			"One or more cask receipt versions differ from the newest installed definition; optional receipt facts are omitted",
 			true,
 		)
 		return homebrewReceipt{}, nil
+	}
+	if t.inventory.wantMetadata {
+		receipt.metadata = t.receiptMetadata(data)
 	}
 	return receipt, nil
 }
@@ -522,37 +531,48 @@ func (t *homebrewTree) readCaskDefinition(
 func (t *homebrewTree) installedCaskFile(casks *os.File, path, token, version string) (*homebrewCaskMetadata, error) {
 	for _, suffix := range []string{".json", ".internal.json", ".rb"} {
 		name := token + suffix
-		var installed homebrewCaskMetadata
 		if suffix == ".rb" {
 			file, openErr := t.open(casks, name, filepath.Join(path, name), false)
 			if openErr == nil {
 				_ = file.Close()
-				return &installed, nil
+				return &homebrewCaskMetadata{}, nil
 			}
 			if errors.Is(openErr, os.ErrNotExist) {
 				continue
 			}
 			return nil, openErr
 		}
-		var target any = &installed.homebrewCaskIdentity
-		if t.inventory.wantDescription {
-			target = &installed
-		}
-		readErr := t.readJSON(casks, name, filepath.Join(path, name), target)
+		installed, readErr := t.readInstalledCaskJSON(casks, path, name, token, version)
 		if errors.Is(readErr, os.ErrNotExist) {
 			continue
 		}
-		if readErr != nil {
-			return nil, readErr
-		}
-		if installed.Token != "" && installed.Token != token ||
-			installed.Version != nil && *installed.Version != version {
-			return nil, extension.Status(
-				v1.Code_DATA_GAP,
-				"Homebrew installed cask JSON disagrees with its native token or installed version",
-			)
-		}
-		return &installed, nil
+		return installed, readErr
 	}
 	return nil, extension.Status(v1.Code_DATA_GAP, "Homebrew cask newest metadata has no installed definition")
+}
+
+func (t *homebrewTree) readInstalledCaskJSON(
+	casks *os.File,
+	path, name, token, version string,
+) (*homebrewCaskMetadata, error) {
+	var installed homebrewCaskMetadata
+	var target any = &installed.homebrewCaskIdentity
+	if t.inventory.wantDescription {
+		target = &installed
+	}
+	data, err := t.readJSON(casks, name, filepath.Join(path, name), target)
+	if err != nil {
+		return nil, err
+	}
+	if installed.Token != "" && installed.Token != token ||
+		installed.Version != nil && *installed.Version != version {
+		return nil, extension.Status(
+			v1.Code_DATA_GAP,
+			"Homebrew installed cask JSON disagrees with its native token or installed version",
+		)
+	}
+	if t.inventory.wantMetadata {
+		installed.metadata = t.caskMetadata(data)
+	}
+	return &installed, nil
 }

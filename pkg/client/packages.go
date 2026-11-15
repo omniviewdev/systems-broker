@@ -18,7 +18,31 @@ const (
 // NextCursor continues through Call with the same packages LIST selectors; this
 // method never assembles an inventory, probes capabilities, or requests enrichment.
 func (c *Client) Packages(ctx context.Context) (*v1.Batch, error) {
-	batch, err := c.Call(ctx, &v1.Request{Probe: "packages", Operation: v1.Operation_LIST})
+	return c.packageBatch(ctx, &v1.Request{Probe: "packages", Operation: v1.Operation_LIST})
+}
+
+// InspectPackage reads one returned package identity with description and native
+// metadata selected. It performs one GET without discovery, retry, or fallback.
+// A broker that rejects enrichment selectors returns its explicit error.
+func (c *Client) InspectPackage(ctx context.Context, recordID string) (*v1.Batch, error) {
+	if recordID == "" {
+		return nil, &Error{Code: v1.Code_INVALID_ARGUMENT, Message: "package inspection requires a record ID"}
+	}
+	batch, err := c.packageBatch(ctx, &v1.Request{
+		Probe: "packages", Operation: v1.Operation_GET, Id: recordID,
+		Fields: []string{"description", "metadata"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(batch.GetRecords()) != 1 || batch.GetRecords()[0].GetId() != recordID || batch.GetNextCursor() != "" {
+		return nil, invalidPackagesResult()
+	}
+	return batch, nil
+}
+
+func (c *Client) packageBatch(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
+	batch, err := c.Call(ctx, request)
 	if err != nil {
 		var status *Error
 		if errors.As(err, &status) && status.Code == v1.Code_NOT_FOUND && status.Message == "unknown probe" {

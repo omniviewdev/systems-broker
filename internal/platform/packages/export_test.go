@@ -26,7 +26,7 @@ func HoldDatabaseForTest(ctx context.Context, probe *Probe) (*HeldDatabaseForTes
 
 // Collect reads the held native file and records both after-revisions.
 func (h *HeldDatabaseForTest) Collect(ctx context.Context) (*v1.Batch, error) {
-	return h.probe.collectDatabase(ctx, h.database, false, time.Now())
+	return h.probe.collectDatabase(ctx, h.database, packageEnrichment{}, time.Now())
 }
 
 // Close releases the native held file.
@@ -51,7 +51,7 @@ func DecodeDatabaseForTest(
 	scope string,
 	description bool,
 ) ([]*v1.Record, DecoderStatsForTest, error) {
-	decoder := newDecoder(scope, description)
+	decoder := newDecoder(scope, packageEnrichment{description: description})
 	records, _, err := decoder.decode(ctx, file)
 	stats := DecoderStatsForTest{
 		RecordCount: len(decoder.records), DescriptionCapacity: cap(decoder.description),

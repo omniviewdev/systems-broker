@@ -36,6 +36,11 @@ type Options struct {
 	DatabasePath string
 }
 
+type packageEnrichment struct {
+	description bool
+	metadata    bool
+}
+
 // Probe reads native package installation metadata. It owns no persistent files,
 // subprocesses, caches, or goroutines. The runtime supplies paging and polling.
 type Probe struct {
@@ -74,7 +79,7 @@ func New(options Options) *Probe {
 func (p *Probe) Descriptor() *v1.Descriptor {
 	return &v1.Descriptor{
 		Id:          probeID,
-		Version:     "1",
+		Version:     "2",
 		Description: "Native dpkg status entries or installed Homebrew formulae and casks; not a universal software inventory or SBOM",
 		Domain:      probeID,
 		Platforms:   []string{"linux", darwinPlatform},
@@ -86,7 +91,7 @@ func (p *Probe) Descriptor() *v1.Descriptor {
 		},
 		Privileges:     []string{"read access to native regular metadata files and directories; no elevation"},
 		Cost:           "64 MiB input, bounded metadata files and fields, 65536 records, less than 8 MiB encoded output, five-second context budget",
-		Sensitivity:    "package names, raw versions, architectures and native states; descriptions only through fields=description",
+		Sensitivity:    "package names, raw versions, architectures and native states; opt-in fields=description or installed_package.description, fields=metadata or installed_package.metadata",
 		DefaultEnabled: true,
 		Dependencies: []string{
 			"Linux dpkg status data, installed Darwin Homebrew metadata, or an operator-configured offline dpkg status file",
@@ -130,7 +135,7 @@ func (p *Probe) Capability(ctx context.Context) *v1.Capability {
 }
 
 func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	description, err := requestedDescription(request)
+	enrichment, err := requestedEnrichment(request)
 	if err != nil {
 		return nil, err
 	}
@@ -156,13 +161,13 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	defer func() { <-p.gate }()
 	start := time.Now()
 	if p.homebrewDefault() {
-		return p.collectHomebrew(bounded, description, start)
+		return p.collectHomebrew(bounded, enrichment, start)
 	}
 	database, err := p.openDatabase(bounded)
 	if err != nil {
 		return nil, err
 	}
-	batch, collectErr := p.collectDatabase(bounded, database, description, start)
+	batch, collectErr := p.collectDatabase(bounded, database, enrichment, start)
 	closeErr := database.file.Close()
 	if collectErr != nil {
 		return nil, collectErr
@@ -205,21 +210,22 @@ func homebrewError(err error, operation string) error {
 	}
 }
 
-func requestedDescription(request *v1.Request) (bool, error) {
+func requestedEnrichment(request *v1.Request) (packageEnrichment, error) {
+	var enrichment packageEnrichment
 	if request == nil {
-		return false, nil
+		return enrichment, nil
 	}
 	if request.GetProbe() != "" && request.GetProbe() != probeID {
-		return false, extension.Status(v1.Code_INVALID_ARGUMENT, "package collection requires the packages probe")
+		return enrichment, extension.Status(v1.Code_INVALID_ARGUMENT, "package collection requires the packages probe")
 	}
 	if !inventoryOperation(request.GetOperation()) {
-		return false, extension.Status(
+		return enrichment, extension.Status(
 			v1.Code_INVALID_ARGUMENT,
 			"package inventory supports only LIST, GET, and polling WATCH",
 		)
 	}
 	if request.GetAction() != nil || request.GetFilesystem() != nil || request.GetServiceControl() != nil {
-		return false, extension.Status(
+		return enrichment, extension.Status(
 			v1.Code_INVALID_ARGUMENT,
 			"package inventory does not accept action, filesystem, or service-control selectors",
 		)
@@ -228,24 +234,25 @@ func requestedDescription(request *v1.Request) (bool, error) {
 	if filter != nil && (filter.GetPid() != 0 || filter.GetPort() != 0 || filter.GetProtocol() != "" ||
 		filter.GetAddress() != "" || filter.GetState() != "" || filter.GetNamespace() != "" ||
 		len(filter.ProtoReflect().GetUnknown()) != 0) {
-		return false, extension.Status(v1.Code_INVALID_ARGUMENT, "package inventory does not support filters")
+		return enrichment, extension.Status(v1.Code_INVALID_ARGUMENT, "package inventory does not support filters")
 	}
 	if len(request.GetFields()) > maxSelectedFields {
-		return false, extension.Status(v1.Code_INVALID_ARGUMENT, "too many package field selectors")
+		return enrichment, extension.Status(v1.Code_INVALID_ARGUMENT, "too many package field selectors")
 	}
-	description := false
 	for _, field := range request.GetFields() {
 		switch field {
 		case fieldDescription, "installed_package.description":
-			description = true
+			enrichment.description = true
+		case "metadata", "installed_package.metadata":
+			enrichment.metadata = true
 		case "provider", "scope", "native_id", "name", fieldVersion, fieldArchitecture,
-			"state", "desired_state", "error_state", "provider_revision":
+			"state", "desired_state", "error_state", "provider_revision", "native_kind":
 			// These bounded native fields are always collected when present.
 		default:
-			return false, extension.Status(v1.Code_INVALID_ARGUMENT, "unsupported package field selector")
+			return enrichment, extension.Status(v1.Code_INVALID_ARGUMENT, "unsupported package field selector")
 		}
 	}
-	return description, nil
+	return enrichment, nil
 }
 
 func inventoryOperation(operation v1.Operation) bool {

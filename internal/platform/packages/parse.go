@@ -28,11 +28,18 @@ const (
 	maxVersionBytes           = 4096
 	maxStatusBytes            = 128
 	maxDescriptionBytes       = 16 << 10
+	maxMetadataStringBytes    = 4096
+	maxSourceBytes            = maxPackageNameBytes + maxVersionBytes + 3
 	fieldPackage              = "package"
 	fieldArchitecture         = "architecture"
 	fieldVersion              = "version"
 	fieldStatus               = "status"
 	fieldDescription          = "description"
+	fieldHomepage             = "homepage"
+	fieldSource               = "source"
+	fieldMaintainer           = "maintainer"
+	fieldSection              = "section"
+	fieldInstalledSize        = "installed-size"
 	scannerBufferBytes        = 32 << 10
 	lineEndingBytes           = 2
 	asciiDelete               = 0x7f
@@ -54,12 +61,14 @@ type packageEntry struct {
 	name, desired, errorState, state string
 	version, architecture            *string
 	descriptionPresent               bool
+	metadata                         *v1.PackageMetadata
 }
 
 type decoder struct {
 	scope                string
 	prefix               string
 	wantDescription      bool
+	wantMetadata         bool
 	descriptionTruncated bool
 	records              []*v1.Record
 	identities           map[string]struct{}
@@ -74,9 +83,10 @@ type decoder struct {
 	entryTruncated       bool
 }
 
-func newDecoder(scope string, description bool) *decoder {
+func newDecoder(scope string, enrichment packageEnrichment) *decoder {
 	return &decoder{
-		scope: scope, prefix: "dpkg/" + scope + "/", wantDescription: description,
+		scope: scope, prefix: "dpkg/" + scope + "/",
+		wantDescription: enrichment.description, wantMetadata: enrichment.metadata,
 		identities: make(map[string]struct{}), fields: make(map[string]struct{}),
 	}
 }
@@ -192,18 +202,7 @@ func (d *decoder) appendValue(value []byte, continuation bool) error {
 		d.fieldBytes++
 	}
 	d.fieldBytes += len(value)
-	bound := maxFieldBytes
-	switch d.field {
-	case fieldPackage:
-		bound = maxPackageNameBytes
-	case fieldArchitecture:
-		bound = maxArchitectureBytes
-	case fieldVersion:
-		bound = maxVersionBytes
-	case fieldStatus:
-		bound = maxStatusBytes
-	}
-	if d.fieldBytes > bound {
+	if d.fieldBytes > d.fieldValueBound() {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "dpkg status field exceeds its native field bound")
 	}
 	switch d.field {
@@ -226,8 +225,36 @@ func (d *decoder) appendValue(value []byte, continuation bool) error {
 			}
 		}
 		d.appendDescription(value)
+	case fieldHomepage, fieldSource, fieldMaintainer, fieldSection, fieldInstalledSize:
+		if d.wantMetadata {
+			if continuation {
+				d.value = append(d.value, ' ')
+			}
+			d.value = append(d.value, bytes.Trim(value, " \t")...)
+		}
 	}
 	return nil
+}
+
+func (d *decoder) fieldValueBound() int {
+	bound := maxFieldBytes
+	switch d.field {
+	case fieldPackage:
+		bound = maxPackageNameBytes
+	case fieldArchitecture:
+		bound = maxArchitectureBytes
+	case fieldVersion:
+		bound = maxVersionBytes
+	case fieldStatus:
+		bound = maxStatusBytes
+	}
+	if d.wantMetadata && metadataField(d.field) {
+		bound = maxMetadataStringBytes
+		if d.field == fieldSource {
+			bound = maxSourceBytes
+		}
+	}
+	return bound
 }
 
 func (d *decoder) appendDescription(value []byte) {
@@ -265,6 +292,12 @@ func (d *decoder) finishField() error {
 	case fieldStatus:
 		if err := d.finishStatus(); err != nil {
 			return err
+		}
+	case fieldHomepage, fieldSource, fieldMaintainer, fieldSection, fieldInstalledSize:
+		if d.wantMetadata {
+			if err := d.finishMetadata(); err != nil {
+				return err
+			}
 		}
 	}
 	d.field = ""
@@ -353,6 +386,7 @@ func (d *decoder) finishParagraph() error {
 		Provider: "dpkg", Scope: d.scope, NativeId: nativeID, Name: d.entry.name,
 		Version: d.entry.version, Architecture: d.entry.architecture,
 		State: d.entry.state, DesiredState: d.entry.desired, ErrorState: d.entry.errorState,
+		NativeKind: "deb", Metadata: d.entry.metadata,
 	}
 	if d.wantDescription && d.entry.descriptionPresent {
 		native.Description = new(string(d.description))

@@ -54,6 +54,19 @@ Acceptance requires actual SDK and CLI behavior, local and real-SSH root-policy 
 
 Use `brokerctl filesystem roots|stat|list|read`. `--fs-root ID=PATH` grants a broker-native directory; repeat it for multiple roots. `--fs-read-content ID` independently grants file bytes. `--root ID` only selects an existing grant. Relative Unicode names use `--path`; `--components-json` preserves native components as base64 for names Unicode cannot express. `read --raw` writes exact bytes without a header or added newline; JSON uses Protobuf byte encoding. Human output remains escaped.
 
+### SDK directory ownership
+
+`client.NewFilesystemDirectory(sessionCtx, api, request)` validates and clones one bounded exact initial query without an RPC. `api` implements `FilesystemDirectoryClient`; `*client.Client` already does. The initial cursor must be empty. The owner retains only the query and current rotating cursor, never pages, directory trees, or file content. It does not add grants or discover roots.
+
+`Next(ctx)` returns one native-order page, including the final possibly empty EOF page once. Later calls return `io.EOF` without another RPC, even if that later caller context is canceled. EOF is not a snapshot guarantee. Overlapping `Next` calls fail with `RESOURCE_EXHAUSTED` rather than entering a wait queue; that rejection does not change the admitted operation. Cancellation before admission issues no RPC and leaves the owner usable.
+
+Once admitted, `Next` uses the still-live session context, not the caller's view context. Caller cancellation, `Abandon`, or a list error makes the owner terminal. The admitted call recovers the returned rotating token and completes necessary cleanup before returning; it does not close the consumed previous token when a replacement or EOF was returned. If a failure returns no page, it attempts to dispose the previous token. Operation and cleanup errors remain inspectable through `errors.Is` and `errors.As`. Subsequent `Next` calls on an abandoned owner return `context.Canceled`.
+
+Call `Abandon()` synchronously on navigation to prevent further admission; it performs no RPC and starts no goroutine. Then call `Close(ctx)` while the session remains live. An admitted `Next`, or the first idle `Close`, performs cleanup with the session context. An initiating `Close` waits for actual cleanup completion even when its caller context is canceled. A joining `Close` may stop waiting when its own context is canceled, but does not cancel cleanup, release ownership, or replace the stored cleanup result. Concurrent and repeated completed `Close` calls observe that same cleanup result without duplicate RPCs. `Close` reports cleanup errors; `Next` reports its operation error together with any cleanup error.
+
+Keep pane-wide RPC admission outside this owner when coordinating directory pages, previews, and cleanup. Do not reacquire that external gate inside an admitted `Next` cleanup. Keep the session context live until ownership ends: session termination can prevent recovery or explicit disposal, leaving broker session teardown or cursor expiry responsible for native release. Native calls have no universal interruption guarantee. Do not independently resume or close a cursor returned by this managed owner.
+
+
 ## Recorded acceptance
 
 - Native Linux arm64 and Darwin arm64 filesystem regression tests pass with the race detector.

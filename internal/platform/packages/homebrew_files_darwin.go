@@ -38,6 +38,7 @@ type homebrewInventory struct {
 	ctx             context.Context
 	batch           *v1.Batch
 	wantDescription bool
+	wantMetadata    bool
 	inputBytes      int64
 	outputBytes     int
 	entries         int
@@ -66,6 +67,7 @@ type homebrewReceipt struct {
 		Tap     *string `json:"tap"`
 		Version *string `json:"version"`
 	} `json:"source"`
+	metadata *v1.PackageMetadata
 }
 
 type homebrewCaskIdentity struct {
@@ -78,11 +80,12 @@ type homebrewCaskMetadata struct {
 	homebrewCaskIdentity
 
 	Description *string `json:"desc"`
+	metadata    *v1.PackageMetadata
 }
 
-func newHomebrewInventory(ctx context.Context, description bool, start time.Time) *homebrewInventory {
+func newHomebrewInventory(ctx context.Context, enrichment packageEnrichment, start time.Time) *homebrewInventory {
 	return &homebrewInventory{
-		ctx: ctx, wantDescription: description,
+		ctx: ctx, wantDescription: enrichment.description, wantMetadata: enrichment.metadata,
 		batch: &v1.Batch{
 			Metadata: &v1.Metadata{
 				Namespace: "homebrew:discovered-prefixes", Source: "darwin:homebrew-installed-metadata",
@@ -92,6 +95,7 @@ func newHomebrewInventory(ctx context.Context, description bool, start time.Time
 					"Installed means native installation metadata is present, not that application or formula payloads still exist or work; receipt architectures describe installation, not inspected binaries",
 					"Formula versions include each installed keg and its revision; casks use the newest timestamped installed definition, including native latest versions",
 					"Descriptions are available only from selected structured installed cask metadata; Ruby definitions are never evaluated",
+					"Native package metadata is opt-in with fields=metadata; absent receipt facts and formula homepages are not inferred",
 					"Metadata revisions are weak evidence, not a transactionally locked snapshot; polling cannot report every transition",
 					"Cancellation is checked between bounded reads and native metadata calls; a blocking filesystem call cannot be preempted",
 				},
@@ -224,17 +228,17 @@ func (t *homebrewTree) children(directory *os.File) ([]os.DirEntry, error) {
 	return entries, i.ctx.Err()
 }
 
-func (t *homebrewTree) readJSON(parent *os.File, name, path string, value any) error {
+func (t *homebrewTree) readJSON(parent *os.File, name, path string, value any) ([]byte, error) {
 	file, err := t.open(parent, name, path, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = file.Close() }()
 	before := t.evidence[len(t.evidence)-1].before
 	size := before.Size()
 	i := t.inventory
 	if size < 0 || size > maxHomebrewMetadataBytes || size > maxInputBytes-i.inputBytes {
-		return extension.Status(
+		return nil, extension.Status(
 			v1.Code_RESOURCE_EXHAUSTED,
 			"Homebrew inventory reached its 1 MiB metadata-file or 64 MiB total-input bound; enumeration is incomplete",
 		)
@@ -248,14 +252,14 @@ func (t *homebrewTree) readJSON(parent *os.File, name, path string, value any) e
 	n, readErr := io.ReadFull(&reader, data)
 	i.inputBytes += int64(n)
 	if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-		return readErr
+		return nil, readErr
 	}
 	if contextErr := i.ctx.Err(); contextErr != nil {
-		return contextErr
+		return nil, contextErr
 	}
 	after, err := file.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	beforeRevision := revision(before, t.scope+"/"+path)
 	afterRevision := revision(after, t.scope+"/"+path)
@@ -266,19 +270,19 @@ func (t *homebrewTree) readJSON(parent *os.File, name, path string, value any) e
 		)
 	}
 	if n == length {
-		return extension.Status(v1.Code_DATA_GAP, "Homebrew metadata grew during its bounded read")
+		return nil, extension.Status(v1.Code_DATA_GAP, "Homebrew metadata grew during its bounded read")
 	}
 	data = bytes.TrimSpace(data[:n])
 	if !utf8.Valid(data) {
-		return extension.Status(v1.Code_DATA_GAP, "Homebrew metadata contains invalid UTF-8")
+		return nil, extension.Status(v1.Code_DATA_GAP, "Homebrew metadata contains invalid UTF-8")
 	}
 	if len(data) == 0 || data[0] != '{' {
-		return extension.Status(v1.Code_DATA_GAP, "Homebrew installed metadata must be a JSON object")
+		return nil, extension.Status(v1.Code_DATA_GAP, "Homebrew installed metadata must be a JSON object")
 	}
 	if decodeErr := json.Unmarshal(data, value); decodeErr != nil {
-		return extension.Status(v1.Code_DATA_GAP, "Homebrew installed metadata is malformed or truncated JSON")
+		return nil, extension.Status(v1.Code_DATA_GAP, "Homebrew installed metadata is malformed or truncated JSON")
 	}
-	return i.ctx.Err()
+	return data, i.ctx.Err()
 }
 
 func (t *homebrewTree) inspect(firstRecord int) error {
@@ -315,7 +319,7 @@ func (t *homebrewTree) inspect(firstRecord int) error {
 	return t.inventory.ctx.Err()
 }
 
-func (t *homebrewTree) add(nativeID, name, version string, receipt *homebrewReceipt, description *string) error {
+func (t *homebrewTree) add(kind, nativeID, name, version string, receipt *homebrewReceipt, description *string) error {
 	i := t.inventory
 	if len(i.batch.GetRecords()) >= maxPackages {
 		return extension.Status(
@@ -325,7 +329,10 @@ func (t *homebrewTree) add(nativeID, name, version string, receipt *homebrewRece
 	}
 	native := &v1.InstalledPackage{
 		Provider: "homebrew", Scope: t.scope, NativeId: nativeID, Name: name,
-		Version: new(version), State: "installed",
+		Version: new(version), State: "installed", NativeKind: kind,
+	}
+	if i.wantMetadata && receipt != nil {
+		native.Metadata = receipt.metadata
 	}
 	if receipt != nil && receipt.Architecture != nil && *receipt.Architecture != "" {
 		if homebrewText(*receipt.Architecture, maxArchitectureBytes) {

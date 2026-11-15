@@ -94,10 +94,10 @@ func (p *Probe) openDatabase(ctx context.Context) (*openedDatabase, error) {
 func (p *Probe) collectDatabase(
 	ctx context.Context,
 	database *openedDatabase,
-	description bool,
+	enrichment packageEnrichment,
 	start time.Time,
 ) (*v1.Batch, error) {
-	decoder := newDecoder(p.scope, description)
+	decoder := newDecoder(p.scope, enrichment)
 	records, readBytes, readErr := decoder.decode(ctx, database.file)
 	if readErr != nil {
 		return nil, databaseError(readErr, "read", p.explicit)
@@ -107,10 +107,16 @@ func (p *Probe) collectDatabase(
 		return nil, evidenceErr
 	}
 	batch := p.newBatch(records, start, time.Now())
-	if !description {
+	if !enrichment.description {
 		batch.GetMetadata().Limitations = append(
 			batch.GetMetadata().GetLimitations(),
 			"Descriptions are omitted unless selected with fields=description",
+		)
+	}
+	if !enrichment.metadata {
+		batch.GetMetadata().Limitations = append(
+			batch.GetMetadata().GetLimitations(),
+			"Package metadata is omitted unless selected with fields=metadata",
 		)
 	}
 	if decoder.descriptionTruncated {

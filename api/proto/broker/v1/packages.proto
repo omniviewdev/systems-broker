@@ -30,4 +30,39 @@ message InstalledPackage {
   optional string description = 10;
   // provider_revision is weak database observation evidence, not an immutable snapshot.
   bytes provider_revision = 11;
+  // native_kind is deb for dpkg, or formula/cask for Homebrew; empty means unavailable.
+  // It is native classification evidence, not a command or authorization.
+  string native_kind = 12;
+  // metadata is absent unless fields selects metadata or installed_package.metadata.
+  PackageMetadata metadata = 13;
+}
+
+// PackageMetadata contains bounded, opt-in facts from installed native metadata.
+// Optional presence distinguishes unavailable evidence from false or zero values.
+// These facts do not grant authority or describe repository upgrade candidates.
+message PackageMetadata {
+  // homepage comes from dpkg Homepage or structured installed Homebrew cask JSON.
+  optional string homepage = 1;
+  // source_name is the explicitly recorded dpkg Source package name.
+  optional string source_name = 2;
+  // source_version is the explicit parenthesized dpkg Source version, never inferred.
+  optional string source_version = 3;
+  // maintainer preserves the dpkg Maintainer field.
+  optional string maintainer = 4;
+  // section preserves the dpkg Section field.
+  optional string section = 5;
+  // installed_size_bytes converts dpkg Installed-Size KiB with overflow validation.
+  // It is a native estimate, not measured disk usage.
+  optional uint64 installed_size_bytes = 6;
+  // installed_on_request preserves an installed Homebrew receipt boolean.
+  optional bool installed_on_request = 7;
+  // installed_as_dependency preserves an installed Homebrew receipt boolean.
+  optional bool installed_as_dependency = 8;
+  // installed_at_unix_seconds is an integral time recorded in a Homebrew receipt.
+  optional int64 installed_at_unix_seconds = 9;
+  // source_tap comes from an installed Homebrew receipt or structured installed cask JSON.
+  optional string source_tap = 10;
+  // package_manager_version is the Homebrew version recorded by the installed receipt,
+  // not the currently available package-manager version.
+  optional string package_manager_version = 11;
 }

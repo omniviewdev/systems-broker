@@ -31,10 +31,12 @@ Each `Record.installed_package` contains an `InstalledPackage` from [`packages.p
 | `error_state` | Dpkg native error flag; unset for Homebrew. |
 | optional `description` | Bounded, opt-in deb822 or already-structured installed cask enrichment. |
 | `provider_revision` | Opaque weak observation bytes; not a transaction token or content digest. |
+| `native_kind` | Cheap native classification: `deb` for dpkg, `formula` or `cask` for Homebrew; empty means unavailable. |
+| optional `metadata` | Bounded installed-native evidence, collected only when selected. |
 
 `Record.id` is `<provider>/<scope>/<native_id>`. For example, `dpkg/system/libexample:amd64` and `dpkg/system/libexample:arm64` are distinct records. Dpkg version changes update the same row. Homebrew preserves every formula keg version/revision as a distinct row; a cask's current installed metadata keeps `cask/<token>` identity while its separate version may change. Prefixes remain distinct scopes. Use the returned ID for `GET` and row identity, keep host identity separate, and never reconstruct an ID from display text.
 
-Optional presence matters. A missing version, architecture, or description is not an empty native value. In Go, inspect the optional pointer when presence matters; a generated `GetVersion()` alone collapses absence to an empty string. The schema name `InstalledPackage` does not mean every returned entry has installed payload.
+Optional presence matters. A missing version, architecture, description, or metadata fact is not an empty native value. In Go, inspect the optional pointer when presence matters; a generated getter alone collapses absence to an empty string, false, or zero. The schema name `InstalledPackage` does not mean every returned entry has installed payload. Preserve unknown future `native_kind` values; neither classification nor metadata grants authority.
 
 ### Preserve native versions, architectures, and states
 
@@ -52,6 +54,31 @@ For example, `install ok installed` becomes `desired_state=install`, `error_stat
 
 Deb822 continuation lines are parsed as native fields, not terminal output. Description continuations retain line structure; a continuation consisting of a single dot represents a blank description line. Extra indentation and other dots remain literal.
 
+### Opt-in native metadata
+
+`fields=["metadata"]` or `fields=["installed_package.metadata"]` selects `InstalledPackage.metadata`. Description remains independently selected. Ordinary inventory does not allocate or emit this message, and selecting metadata does not change row IDs, native versions, architecture presence, or weak provider revisions. A selected message may still be absent when no usable native evidence exists.
+
+| Optional metadata field | Installed evidence and applicability |
+| --- | --- |
+| `homepage` | Dpkg `Homepage`, or `homepage` in the selected structured installed cask JSON. Formula homepages are unavailable. |
+| `source_name` | Explicit dpkg `Source` name, never inferred from the binary package name. |
+| `source_version` | Explicit parenthesized dpkg `Source` version, never inferred from the binary version. |
+| `maintainer` | Dpkg `Maintainer`. |
+| `section` | Dpkg `Section`. |
+| `installed_size_bytes` | Dpkg `Installed-Size` KiB estimate multiplied by 1024 with checked unsigned overflow. It is not measured disk usage. Explicit zero remains present. |
+| `installed_on_request` | Boolean recorded in an installed Homebrew receipt. False remains present; missing or null stays absent. |
+| `installed_as_dependency` | Boolean recorded in an installed Homebrew receipt, with the same presence rules. |
+| `installed_at_unix_seconds` | Integral, signed 64-bit JSON number recorded as receipt `time`; zero remains present. No timestamp is inferred from paths or file times. |
+| `source_tap` | Receipt `source.tap`, or `tap` in structured installed cask JSON. Contradictory installed sources do not select a winner. |
+| `package_manager_version` | Installed receipt `homebrew_version`, not the current Homebrew binary version. |
+
+Dpkg `Source` accepts a native source name and an optional parenthesized scalar version. `Source: example` supplies no source version, even when the binary has a version. Malformed selected `Source`, empty selected scalar fields, noninteger `Installed-Size`, or overflowing KiB conversion returns `DATA_GAP`; malformed evidence never becomes an invented value. Unselected metadata stays subject to the existing input, field, and paragraph bounds without being buffered as enrichment.
+
+Homebrew metadata comes only from the same installed receipts and selected installed cask JSON already read for inventory. The collector does not read formula definitions, extra metadata sidecars, or current catalogues. In particular, receipt `source.versions.stable` is not the installed keg version. Structured cask metadata can supply a homepage and tap without a receipt; legacy Ruby markers supply neither. Invalid optional facts are omitted with explicit partial limitations while independent installation evidence remains available. A cask receipt whose explicit version differs from the newest installed definition supplies no receipt facts.
+
+Metadata strings are never silently truncated or coerced. A selected string must fit 4096 bytes and preserve valid Unicode without control bytes; malformed UTF-16 escapes do not become replacement characters. Strings are native data, not approved URLs, executable text, repository advice, or permission to act.
+
+
 ### Darwin Homebrew metadata
 
 Prefix discovery checks `/opt/homebrew`, `/usr/local`, an absolute `HOMEBREW_PREFIX`, and absolute PATH entries containing a regular executable `brew`. Discovery resolves prefix/PATH symlinks and deduplicates canonical prefixes; it never executes the discovered file. Empty or relative PATH entries do not select the working directory. Metadata traversal then opens children relative to held directories and rejects symlinks and special files.
@@ -62,7 +89,7 @@ Formula records require `Cellar/<name>/<version>/INSTALL_RECEIPT.json`. Every re
 
 ## Requests and selectors
 
-The probe descriptor advertises `LIST`, `GET`, and `WATCH`. `WATCH` polls snapshots; it is not a native package event feed. There is no package `EXECUTE` or `HISTORY` operation in this probe contract.
+The probe descriptor revision is `2`, an additive selector-capability revision independent of the v1 wire version. Its descriptor and capabilities advertise description and metadata selection. The probe supports `LIST`, `GET`, and `WATCH`. `WATCH` polls snapshots; it is not a native package event feed. There is no package `EXECUTE` or `HISTORY` operation in this probe contract.
 
 | Request | Selectors and behavior |
 | --- | --- |
@@ -70,8 +97,9 @@ The probe descriptor advertises `LIST`, `GET`, and `WATCH`. `WATCH` polls snapsh
 | `GET` | `probe="packages"`, `id=<returned Record.id>`; returns one current database entry or `NOT_FOUND`. It does not inspect package payloads or repositories. |
 | `WATCH` | `probe="packages"`; optional `interval_ms` requests polling cadence. Use the SDK subscription API. |
 | Description enrichment | `fields=["description"]` or `fields=["installed_package.description"]` on the request. |
+| Native metadata enrichment | `fields=["metadata"]` or `fields=["installed_package.metadata"]` on the request. |
 
-Description is omitted by default. Selecting it does not trigger another native provider or a package-manager command. The ordinary bounded fields are always collected when present; selecting `provider`, `scope`, `native_id`, `name`, `version`, `architecture`, `state`, `desired_state`, `error_state`, or `provider_revision` does not turn `fields` into a projection. Other field names are rejected. At most 16 field selectors are accepted; generic runtime limits also cap each selector at 64 bytes.
+Description and native metadata are omitted by default and selected independently. Selecting either does not trigger another native provider or a package-manager command. The ordinary bounded fields are always collected when present; selecting `provider`, `scope`, `native_id`, `name`, `version`, `architecture`, `state`, `desired_state`, `error_state`, `provider_revision`, or `native_kind` does not turn `fields` into a projection. Metadata selection selects the aggregate message, not individual subfields. Other field names are rejected. At most 16 field selectors are accepted; generic runtime limits also cap each selector at 64 bytes.
 
 Package filters are not supported: nonempty PID, port, protocol, address, state, or namespace filters are rejected. Apply package-name or state display filtering in the consumer. Action, filesystem, and service-control payloads are incompatible with package collection. There is no selector for a database path, refresh, download, repair, update, install, removal, or elevation.
 
@@ -82,6 +110,8 @@ Polling defaults to one second, with a default server minimum of 250 ms. A nonze
 ## SDK use
 
 `(*client.Client).Packages(ctx)` sends one `packages` `LIST` request with no enrichment. It returns one bounded `*v1.Batch`, not an assembled inventory. It does not probe capabilities, retry, or discover another provider. An old broker's `NOT_FOUND` with message `unknown probe` is mapped to structured `UNSUPPORTED`. Other errors remain distinct. The helper checks the result domain, required package identities, record count, and encoded size.
+
+`(*client.Client).InspectPackage(ctx, recordID)` sends one `packages` `GET` with exactly `fields=["description","metadata"]`. Pass a returned record ID, not reconstructed display text. It shares the inventory helper's result-domain, required-identity, record-count, and 8 MiB encoded-size validation, then requires one matching record without a continuation cursor. Empty IDs are rejected before RPC. Unknown native kinds and optional metadata are preserved without treating them as authority. It does not retry, discover providers, assemble results, or fall back when an older broker rejects selectors; that rejection remains an explicit error.
 
 The following function uses an already connected client. It passes each page, including metadata and continuation information, to its consumer. It does not claim an atomic combined snapshot:
 
@@ -116,18 +146,15 @@ func ReadPages(ctx context.Context, c *client.Client, accept func(*v1.Batch) err
 
 Keep the returned `InstalledPackage` values intact rather than reducing them to names and booleans. For example, a consumer can use `record.GetInstalledPackage()` and test `entry.Version != nil` before reading `*entry.Version`. Preserve the batch metadata alongside displayed rows.
 
-Use `Call` for explicit enrichment or `GET`:
+Use `InspectPackage` only for the selected row, not a per-row enrichment scan:
 
 ```go
-func GetWithDescription(ctx context.Context, c *client.Client, recordID string) (*v1.Batch, error) {
-    return c.Call(ctx, &v1.Request{
-        Probe:     "packages",
-        Operation: v1.Operation_GET,
-        Id:        recordID,
-        Fields:    []string{"description"},
-    })
+func InspectSelected(ctx context.Context, c *client.Client, recordID string) (*v1.Batch, error) {
+    return c.InspectPackage(ctx, recordID)
 }
 ```
+
+Use `Call` with `fields=["description"]` when only description is wanted, or with `fields=["metadata"]` when only native metadata is wanted. Those selectors remain independent.
 
 Use `Watch` and `Recv` for polling. The `apply` callback below must process event kinds and snapshot boundaries, not replace inventory with every individual frame:
 
@@ -193,16 +220,20 @@ Dpkg collection enforces these limits before publishing an inventory:
 | Version | 4096 bytes |
 | Three-part status | 128 bytes |
 | Returned description | 16 KiB per entry, truncated at a UTF-8 boundary |
+| Selected metadata string | 4096 bytes; oversized strings are rejected or omitted explicitly, never truncated |
+| Selected dpkg `Source` wrapper | 4354 bytes, including a 255-byte name and 4096-byte version |
 | Concurrent collections per probe instance | One admitted collection |
 | Collection budget | Five seconds, including admission wait, or the earlier parent deadline |
 
-An over-limit input, native field, entry count, or encoded inventory returns `RESOURCE_EXHAUSTED`; it is not a silently truncated record list. Opt-in description truncation is the exception: it returns bounded text with partial metadata and a limitation, without declaring enumeration incomplete solely for that reason. Description omission by default is also documented in limitations.
+An over-limit input, native field, entry count, or encoded inventory returns `RESOURCE_EXHAUSTED`; it is not a silently truncated record list. Selected metadata contributes to the same encoded-output budget. Opt-in description truncation is the exception: it returns bounded text with partial metadata and a limitation, without declaring enumeration incomplete solely for that reason. Description and metadata omission by default are documented in limitations.
 
 Input must be valid UTF-8 without invalid control bytes. Malformed deb822 headers, duplicate fields, invalid native names or states, missing required `Package` or three-part `Status`, and duplicate provider-qualified package identities return `DATA_GAP`. Version and architecture remain optional. The database must be a regular file, not a directory, symlink, or device. Native file opens and subsequent checks also guard against substituted special files.
 
 The provider checks context cancellation while waiting for its single collection slot, between bounded reads, and around native metadata inspection. It owns no persistent file, subprocess, cache, or goroutine after collection. Cancellation cannot preempt a blocking native filesystem call. Shared runtime collections also have independent bounded scheduling, snapshot, subscription, and retention budgets; the provider caps do not disable them.
 
 Homebrew shares the five-second context/admission budget, 65,536-record cap, 64 MiB total input cap, less-than-8-MiB encoded output cap, and 16 KiB description cap. Additional limits are 1 MiB per JSON metadata file, 131,072 traversed directory entries, 16 discovered prefixes, 128 PATH entries, 64 KiB of PATH text, and 4,096 bytes per discovered path. Formula versions retain the 4,096-byte native version bound; receipt architectures retain the 255-byte bound.
+
+Selected Homebrew enrichment additionally allows at most 32 nested JSON levels, 256 total object fields, and 128 bytes per field name. Unknown fields are ignored, but duplicate keys anywhere in selected evidence omit that file's enrichment with a partial limitation. This avoids last-key-wins fabrication without changing cheap default decoding. Receipt times use at most 128 numeric bytes and an exponent magnitude at most 128; integral decimal or exponent notation is checked exactly without float rounding. Fractional, nonnumeric, or out-of-int64 values remain absent with a partial limitation. Invalid metadata facts and contradictory taps do not by themselves make installation membership incomplete.
 
 Homebrew resource bounds and malformed or unreadable metadata can yield an explicitly partial inventory with incomplete enumeration, rather than silently claiming complete coverage. Discovery and per-entry limitations remain visible even when some records succeed. Description-only omissions or truncation need not make membership incomplete. Native filesystem calls remain non-preemptible; no timeout wrapper creates an unbounded background scan.
 
@@ -230,6 +261,8 @@ Capability reporting performs a real bounded collection rather than asserting av
 Current package support does not execute commands, use a network package source, refresh indexes, download artifacts, calculate updates, repair installations, perform transactions, change taps, or elevate privileges. Reading installation metadata must not make a UI offer an operational install or remove button.
 
 Any future install, upgrade, or removal feature needs a separate typed API with explicit approval and policy, native authorization, transaction identity, and honest submission/outcome reporting. It must not overload this inventory probe, reinterpret package IDs as commands, or treat `provider_revision` as transaction approval. The existing [package-management research](research/package-management.md) records broader future design questions, not current provider availability or implemented transaction APIs.
+
+This milestone adds native package classification, selected installed-evidence detail, and the single-record SDK inspection helper. Broader package-management plan phases remain undelivered: repository catalogues, update-candidate comparison, dependency or ownership graphs, refresh, install/upgrade/remove, transaction execution, and authorization changes are not implemented.
 
 ## Recorded native acceptance
 

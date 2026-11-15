@@ -13,7 +13,26 @@ import (
 func CollectHomebrewForTest(ctx context.Context, prefixes []string, description bool) (*v1.Batch, error) {
 	bounded, cancel := context.WithTimeout(ctx, collectionTimeout)
 	defer cancel()
-	return newHomebrewInventory(bounded, description, time.Now()).collectPrefixes(prefixes)
+	return newHomebrewInventory(
+		bounded,
+		packageEnrichment{description: description},
+		time.Now(),
+	).collectPrefixes(prefixes)
+}
+
+// CollectHomebrewMetadataForTest selects native metadata from isolated test prefixes.
+func CollectHomebrewMetadataForTest(
+	ctx context.Context,
+	prefixes []string,
+	description bool,
+) (*v1.Batch, error) {
+	bounded, cancel := context.WithTimeout(ctx, collectionTimeout)
+	defer cancel()
+	return newHomebrewInventory(
+		bounded,
+		packageEnrichment{description: description, metadata: true},
+		time.Now(),
+	).collectPrefixes(prefixes)
 }
 
 // DiscoverHomebrewPrefixesForTest exercises discovery without running Homebrew.

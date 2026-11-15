@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "collection_utc": "2026-11-15T04:11:56Z",
+  "status": "passed_after_harness_correction",
+  "scope": "Aggregate native read-only runtime evidence; no private installation identities, filenames, paths, arguments, or metadata values.",
+  "acceptance": {
+    "linux_three_successful_runs": true,
+    "darwin_three_successful_runs": true,
+    "exact_unique_fixture_names_asserted": true,
+    "entry_count_only": false
+  },
+  "harness_limits": {
+    "fixture_empty_files": 10000,
+    "selected_page_limit": 17,
+    "operation_context_seconds": 60,
+    "outer_command_timeout_seconds": 100,
+    "timing_resolution_microseconds": 1,
+    "first_page_timing_scope": "First SDK Next call only; excludes fixture creation, broker startup, and directory construction.",
+    "inventory_timing_scope": "Initial cheap inventory request through all inventory continuation pages.",
+    "inspection_timing_scope": "One explicit selected-identity inspection per observed native kind.",
+    "cache_state": "Uncontrolled; no cache reset or package refresh.",
+    "interpretation": "Three local observations are not a universal SLA, comparative benchmark, or synthetic speedup.",
+    "cpu_rss_sampled": false,
+    "order_independently_asserted": false,
+    "original_harness_limitation": "Initial supplied proof checked delivered entry count, not exact names or uniqueness. Corrected proof verifies each expected name exactly once; earlier attempts remain separate."
+  },
+  "initial_darwin_invalid_assumption": {
+    "platform": {
+      "os": "darwin",
+      "architecture": "arm64",
+      "kernel_release": "27.0.0",
+      "product_version": "27.0.1"
+    },
+    "attempts": [
+      {
+        "repetition": 1,
+        "started_at_utc": "2026-11-15T04:03:58Z",
+        "exit_code": 1,
+        "result": "harness_assumption_failure",
+        "error": "selected cask package omitted requested metadata",
+        "observed_native_kind": "cask",
+        "selected_metadata_object_present": false,
+        "fixture_entries_remaining": 0,
+        "aggregate_stdout_emitted": false
+      }
+    ],
+    "failure_classification": "Parent confirmed absent cask metadata is legitimate for legacy or unknown installed evidence. Original proof incorrectly required metadata for every selected kind. This is not recorded as a native provider defect.",
+    "repeated_after_failure": false,
+    "successful_timing_samples": [],
+    "private_fixture_parent_removed": true
+  },
+  "initial_linux_count_only": {
+    "platform": {
+      "os": "linux",
+      "architecture": "aarch64",
+      "kernel_release": "7.0.14-linuxkit",
+      "distribution": "Debian GNU/Linux 13 (trixie)",
+      "distribution_full_version": "13.7",
+      "cached_image_tag": "debian:trixie-slim",
+      "image_id": "sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+      "image_repository_digest": "debian@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+      "image_architecture": "arm64",
+      "emulation_requested": false
+    },
+    "isolation": {
+      "network": "none",
+      "root_filesystem_read_only": true,
+      "executable_bind_mount_read_only": true,
+      "capabilities_dropped": "ALL",
+      "no_new_privileges": true,
+      "uid": 65534,
+      "gid": 65534,
+      "writable_tmpfs": {
+        "limit_bytes": 134217728,
+        "mode_octal": "1777",
+        "nosuid": true,
+        "nodev": true,
+        "noexec": true
+      },
+      "memory_limit_bytes": 536870912,
+      "cpu_limit": 2,
+      "pid_limit": 128,
+      "automatic_container_removal": true,
+      "image_refresh_requested": false,
+      "package_install_or_refresh_requested": false
+    },
+    "successful_runs": 3,
+    "common_observations": {
+      "directory_entries": 10000,
+      "page_limit": 17,
+      "pages": 589,
+      "constructor_native_list_calls": 0,
+      "first_page_entries": 17,
+      "first_page_end_of_directory": false,
+      "maximum_page_entries": 17,
+      "post_eof_rpc": false,
+      "post_eof_result": "io.EOF",
+      "abandon_then_close_succeeded": true,
+      "repeated_close_succeeded": true,
+      "fixture_roots_remaining": 0,
+      "default_metadata_present": false,
+      "all_inventory_records_have_native_kind": true,
+      "package_counts": { "deb": 78 },
+      "selected_inspection_identity_matches": true,
+      "file_contents_read": false,
+      "broker_host_mutations_requested": false
+    },
+    "selected_metadata_presence": {
+      "deb": {
+        "metadata_object": true,
+        "homepage": false,
+        "installed_as_dependency": false,
+        "installed_at": false,
+        "installed_on_request": false,
+        "installed_size_estimate": true,
+        "maintainer": true,
+        "package_manager_version": false,
+        "section": true,
+        "source_name": false,
+        "source_tap": false,
+        "source_version": false
+      }
+    },
+    "samples": [
+      {
+        "repetition": 1,
+        "started_at_utc": "2026-11-15T04:03:58Z",
+        "exit_code": 0,
+        "first_page_ms": 0.213,
+        "inventory_ms": 7.748,
+        "selected_inspect_ms": { "deb": 25.381 }
+      },
+      {
+        "repetition": 2,
+        "started_at_utc": "2026-11-15T04:04:28Z",
+        "exit_code": 0,
+        "first_page_ms": 0.177,
+        "inventory_ms": 6.379,
+        "selected_inspect_ms": { "deb": 28.599 }
+      },
+      {
+        "repetition": 3,
+        "started_at_utc": "2026-11-15T04:04:28Z",
+        "exit_code": 0,
+        "first_page_ms": 0.183,
+        "inventory_ms": 10.493,
+        "selected_inspect_ms": { "deb": 21.859 }
+      }
+    ],
+    "timing_summary_ms": {
+      "first_page": { "minimum": 0.177, "median": 0.183, "maximum": 0.213 },
+      "inventory": { "minimum": 6.379, "median": 7.748, "maximum": 10.493 },
+      "selected_inspection": {
+        "deb": { "minimum": 21.859, "median": 25.381, "maximum": 28.599 }
+      }
+    }
+  },
+  "corrected_proof": {
+    "timing_summary_population": "Only the three corrected-proof runs per platform below; no initial attempts are pooled.",
+    "checksum_provenance": {
+      "algorithm": "sha256",
+      "recorded_at_utc": "2026-11-15T04:10:50Z",
+      "darwin": {
+        "proof": "05245a6b1dddedf5c2d05bc7ccbaf594de4670fc1b483ec0d5867873c0096253",
+        "broker": "c669f4b86dce9dde3be4232b655fa4368f44b57dd0b603571af702642cdb67b4"
+      },
+      "linux": {
+        "proof": "3284bcd3d59ba04ab84671d4cd1296f43543853f87cbce86ba3c3cfbaff424d3",
+        "broker": "7a88333fd019f2dbc279f9d0d42cd60bccc4c7864a20a624775ce403ef7327ef"
+      }
+    },
+    "common_observations_all_six_runs": {
+      "directory_entries": 10000,
+      "exact_unique_names_verified": true,
+      "page_limit": 17,
+      "pages": 589,
+      "constructor_native_list_calls": 0,
+      "first_page_entries": 17,
+      "first_page_end_of_directory": false,
+      "maximum_page_entries": 17,
+      "post_eof_rpc": false,
+      "post_eof_result": "io.EOF",
+      "abandon_then_close_succeeded": true,
+      "repeated_close_succeeded": true,
+      "owned_fixture_entries_remaining": 0,
+      "default_metadata_present": false,
+      "all_inventory_records_have_native_kind": true,
+      "selected_inspection_identity_matches": true,
+      "at_least_one_selected_metadata_object_present": true,
+      "file_contents_read": false,
+      "broker_host_mutations_requested": false
+    },
+    "darwin": {
+      "platform": {
+        "os": "darwin",
+        "architecture": "arm64",
+        "kernel_release": "27.0.0",
+        "product_version": "27.0.1"
+      },
+      "successful_runs": 3,
+      "package_counts_each_run": { "cask": 13, "formula": 426 },
+      "selected_metadata_presence_each_run": {
+        "cask": { "available": false },
+        "formula": {
+          "available": true,
+          "homepage": false,
+          "installed_as_dependency": false,
+          "installed_at": true,
+          "installed_on_request": true,
+          "installed_size_estimate": false,
+          "maintainer": false,
+          "package_manager_version": true,
+          "section": false,
+          "source_name": false,
+          "source_tap": true,
+          "source_version": false
+        }
+      },
+      "optional_absence_interpretation": "Selected cask identity has no metadata object. No absent fields or values were manufactured. Formula identity has real installed metadata.",
+      "samples": [
+        {
+          "repetition": 1,
+          "started_at_utc": "2026-11-15T04:11:26Z",
+          "exit_code": 0,
+          "first_page_ms": 0.214,
+          "inventory_ms": 73.833,
+          "selected_inspect_ms": { "cask": 74.828, "formula": 0.156 },
+          "fixture_entries_remaining": 0,
+          "empty_fixture_parent_removal_exit_code": 0
+        },
+        {
+          "repetition": 2,
+          "started_at_utc": "2026-11-15T04:11:28Z",
+          "exit_code": 0,
+          "first_page_ms": 0.263,
+          "inventory_ms": 68.243,
+          "selected_inspect_ms": { "cask": 73.971, "formula": 0.125 },
+          "fixture_entries_remaining": 0,
+          "empty_fixture_parent_removal_exit_code": 0
+        },
+        {
+          "repetition": 3,
+          "started_at_utc": "2026-11-15T04:11:29Z",
+          "exit_code": 0,
+          "first_page_ms": 0.404,
+          "inventory_ms": 71.127,
+          "selected_inspect_ms": { "cask": 74.07, "formula": 0.121 },
+          "fixture_entries_remaining": 0,
+          "empty_fixture_parent_removal_exit_code": 0
+        }
+      ],
+      "timing_summary_ms": {
+        "first_page": { "minimum": 0.214, "median": 0.263, "maximum": 0.404 },
+        "inventory": { "minimum": 68.243, "median": 71.127, "maximum": 73.833 },
+        "selected_inspection": {
+          "cask": { "minimum": 73.971, "median": 74.07, "maximum": 74.828 },
+          "formula": { "minimum": 0.121, "median": 0.125, "maximum": 0.156 }
+        }
+      }
+    },
+    "linux": {
+      "platform": {
+        "os": "linux",
+        "architecture": "aarch64",
+        "kernel_release": "7.0.14-linuxkit",
+        "distribution": "Debian GNU/Linux 13 (trixie)",
+        "distribution_full_version": "13.7",
+        "cached_image_tag": "debian:trixie-slim",
+        "image_id": "sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+        "image_repository_digest": "debian@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad",
+        "image_architecture": "arm64",
+        "emulation_requested": false
+      },
+      "isolation": {
+        "docker_requested": {
+          "network": "none",
+          "root_filesystem_read_only": true,
+          "executable_bind_mount_read_only": true,
+          "capabilities_dropped": "ALL",
+          "no_new_privileges": true,
+          "uid": 65534,
+          "gid": 65534,
+          "writable_tmpfs_limit_bytes": 134217728,
+          "writable_tmpfs_mode_octal": "1777",
+          "writable_tmpfs_nosuid": true,
+          "writable_tmpfs_nodev": true,
+          "writable_tmpfs_noexec": true,
+          "memory_limit_bytes": 536870912,
+          "cpu_limit": 2,
+          "pid_limit": 128,
+          "automatic_container_removal": true
+        },
+        "inside_container_observed_each_run": {
+          "uid": 65534,
+          "gid": 65534,
+          "effective_capability_mask_hex": "0000000000000000",
+          "bounding_capability_mask_hex": "0000000000000000",
+          "no_new_privileges": 1,
+          "root_mount_mode": "ro",
+          "executable_mount_mode": "ro",
+          "temporary_mount_options": "rw,nosuid,nodev,noexec,relatime,size=131072k",
+          "fixture_roots_remaining": 0
+        }
+      },
+      "successful_runs": 3,
+      "package_counts_each_run": { "deb": 78 },
+      "selected_metadata_presence_each_run": {
+        "deb": {
+          "available": true,
+          "homepage": false,
+          "installed_as_dependency": false,
+          "installed_at": false,
+          "installed_on_request": false,
+          "installed_size_estimate": true,
+          "maintainer": true,
+          "package_manager_version": false,
+          "section": true,
+          "source_name": false,
+          "source_tap": false,
+          "source_version": false
+        }
+      },
+      "samples": [
+        {
+          "repetition": 1,
+          "started_at_utc": "2026-11-15T04:11:26Z",
+          "exit_code": 0,
+          "first_page_ms": 0.177,
+          "inventory_ms": 16.289,
+          "selected_inspect_ms": { "deb": 20.439 }
+        },
+        {
+          "repetition": 2,
+          "started_at_utc": "2026-11-15T04:11:27Z",
+          "exit_code": 0,
+          "first_page_ms": 0.342,
+          "inventory_ms": 28.885,
+          "selected_inspect_ms": { "deb": 16.592 }
+        },
+        {
+          "repetition": 3,
+          "started_at_utc": "2026-11-15T04:11:27Z",
+          "exit_code": 0,
+          "first_page_ms": 0.226,
+          "inventory_ms": 24.502,
+          "selected_inspect_ms": { "deb": 23.821 }
+        }
+      ],
+      "timing_summary_ms": {
+        "first_page": { "minimum": 0.177, "median": 0.226, "maximum": 0.342 },
+        "inventory": { "minimum": 16.289, "median": 24.502, "maximum": 28.885 },
+        "selected_inspection": {
+          "deb": { "minimum": 16.592, "median": 20.439, "maximum": 23.821 }
+        }
+      }
+    }
+  },
+  "execution_safety": {
+    "permanent_source_changes": false,
+    "builds_tests_lints_or_formatters_run": false,
+    "elevation_requested": false,
+    "package_or_service_mutations_requested": false,
+    "network_refresh_requested": false,
+    "host_scanner_run": false,
+    "owned_temporary_fixture_cleanup_observed": true,
+    "raw_runtime_logs_retained_privately": true
+  }
+}
