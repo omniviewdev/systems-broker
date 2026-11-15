@@ -414,15 +414,15 @@ func TestCancellationAndAdmissionAreBounded(t *testing.T) {
 	requireCode(t, err, v1.Code_DEADLINE_EXCEEDED)
 }
 
-func TestDefaultProviderIsExplicitlyUnsupportedOffLinux(t *testing.T) {
+func TestDefaultProviderIsExplicitlyUnsupportedOffNativePlatforms(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "linux" {
-		t.Skip("Linux live default provider is exercised by the integration owner")
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		t.Skip("Live default providers are exercised by the integration owner")
 	}
 	p := packages.New(packages.Options{})
 	_, err := p.Collect(t.Context(), nil)
 	requireCode(t, err, v1.Code_UNSUPPORTED)
 	if p.Capability(t.Context()).GetStatus() != v1.CapabilityStatus_UNSUPPORTED_OS {
-		t.Fatal("non-Linux default claimed a package provider")
+		t.Fatal("unsupported platform claimed a package provider")
 	}
 }

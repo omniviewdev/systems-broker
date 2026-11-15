@@ -21,9 +21,15 @@ const (
 	maxRelationshipTotal = 262144
 	maxTextBytes         = 16 << 10
 	collectionTimeout    = 5 * time.Second
+	darwinPlatform       = "darwin"
 )
 
 type probe struct{ gate chan struct{} }
+
+type serviceResult struct {
+	batch *v1.Batch
+	err   error
+}
 
 // New returns the system service-manager probe. The runtime supplies polling
 // watches and common pagination; this probe does not own a subscription.
@@ -40,12 +46,18 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		privilege = "SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, and readable service query permissions"
 		cost = "bounded 256 KiB SCM pages and 8 KiB configuration reads, five-second context budget"
 	}
+	if runtime.GOOS == darwinPlatform {
+		facility = "public ServiceManagement and CoreFoundation launchd observation APIs (deprecated)"
+		dependency = "local launchd and the public SMCopyAllJobDictionaries symbol"
+		privilege = "caller-accessible system and caller-UID bootstrap contexts; no elevation"
+		cost = "up to two full native array reads, 4096 converted jobs and 4 MiB labels; five-second caller budget, one worker per probe"
+	}
 	return &v1.Descriptor{
 		Id:             "services",
 		Version:        "1",
 		Description:    "Native local service-manager state, process IDs and direct dependencies",
 		Domain:         "services",
-		Platforms:      []string{"linux", "windows"},
+		Platforms:      []string{darwinPlatform, "linux", "windows"},
 		Operations:     []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
 		Mode:           "snapshot",
 		Facilities:     []string{facility},
@@ -106,8 +118,32 @@ func (p *probe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
 	case <-bounded.Done():
 		return nil, nativeError(bounded.Err(), "service collection concurrency limit")
 	}
+	if runtime.GOOS == darwinPlatform {
+		return p.collectUncancellable(bounded, ctx)
+	}
 	defer func() { <-p.gate }()
 	return collectServices(bounded, ctx)
+}
+
+// ServiceManagement cannot interrupt a native job-list call. The runtime owns
+// one persistent service probe, whose admission stays charged until native
+// cleanup completes, even when the requesting caller has already returned.
+func (p *probe) collectUncancellable(ctx, caller context.Context) (*v1.Batch, error) {
+	done := make(chan serviceResult, 1)
+	go func() {
+		defer func() { <-p.gate }()
+		batch, err := collectServices(ctx, caller)
+		done <- serviceResult{batch: batch, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, nativeError(ctx.Err(), launchdCollectionOperation)
+	case result := <-done:
+		if err := ctx.Err(); err != nil {
+			return nil, nativeError(err, launchdCollectionOperation)
+		}
+		return result.batch, result.err
+	}
 }
 
 func relationships(value any) ([]string, bool, error) {

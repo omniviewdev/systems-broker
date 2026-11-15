@@ -101,7 +101,14 @@ func echoHandler(_ context.Context, r *v1.Request, emit func(*v1.Batch) error) e
 
 func TestConcurrentUnaryPartialIO(t *testing.T) {
 	t.Parallel()
-	client := testPair(t, Options{}, Options{InstanceID: "fixture-instance"}, echoHandler, true)
+	// Sixteen callers share the connection's bounded receive-window budget.
+	client := testPair(
+		t,
+		Options{InitialWindow: 128 << 10},
+		Options{InstanceID: "fixture-instance"},
+		echoHandler,
+		true,
+	)
 	if client.InstanceID() != "fixture-instance" {
 		t.Fatal(client.InstanceID())
 	}
@@ -380,7 +387,7 @@ func TestServerStreamQuota(t *testing.T) {
 	}
 }
 
-func TestSlowConsumerIsExplicitAndBounded(t *testing.T) {
+func TestSlowConsumerIsBackpressuredAndBounded(t *testing.T) {
 	t.Parallel()
 	client := testPair(
 		t,
@@ -403,19 +410,28 @@ func TestSlowConsumerIsExplicitAndBounded(t *testing.T) {
 	if watchErr != nil {
 		t.Fatal(watchErr)
 	}
-	waitState(t, client.session, func() bool { return stream.state.cancelled })
+	waitState(t, client.session, func() bool {
+		return stream.state.cancelled || stream.state.inCount == maxQueuedFrames
+	})
 	client.session.mu.Lock()
-	if stream.state.inCount > maxQueuedFrames || client.session.pending > maxDataPending {
-		t.Error("receive bounds exceeded")
-	}
+	cancelled := stream.state.cancelled
+	bounded := stream.state.inCount <= maxQueuedFrames &&
+		stream.state.inBytes <= stream.state.receiveReservation && client.session.pending <= maxDataPending
 	client.session.mu.Unlock()
-	if _, err := stream.Recv(testContext(t)); err == nil {
-		t.Fatal("silent receive loss")
-	} else {
-		requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	if cancelled || !bounded {
+		t.Fatalf("slow receiver lost its bounded stream: cancelled=%t bounded=%t", cancelled, bounded)
 	}
 	if _, err := client.Call(testContext(t), &v1.Request{Id: "other-stream"}); err != nil {
 		t.Fatal(err)
+	}
+	for sequence := uint64(1); sequence <= 1000; sequence++ {
+		batch, err := stream.Recv(testContext(t))
+		if err != nil || batch.GetSequence() != sequence {
+			t.Fatalf("ordered batch %d: got %v, error %v", sequence, batch, err)
+		}
+	}
+	if _, err := stream.Recv(testContext(t)); !errors.Is(err, io.EOF) {
+		t.Fatalf("finite slow stream did not end: %v", err)
 	}
 }
 
@@ -621,7 +637,8 @@ func TestPendingByteQuota(t *testing.T) {
 	)
 	defer c.shutdown(ErrClosed)
 	request := &v1.Request{Probe: strings.Repeat("x", int(DefaultMaxFrame)), Operation: v1.Operation_WATCH}
-	for range 7 {
+	capacity := maxDataPending / (proto.Size(request) + int(o.InitialWindow))
+	for range capacity {
 		if _, err := c.open(testContext(t), request); err != nil {
 			t.Fatal(err)
 		}
@@ -633,7 +650,7 @@ func TestPendingByteQuota(t *testing.T) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pending > maxDataPending || len(c.streams) != 7 {
+	if c.pending > maxDataPending || len(c.streams) != capacity {
 		t.Fatalf("pending=%d streams=%d", c.pending, len(c.streams))
 	}
 }
@@ -741,5 +758,95 @@ func TestOptionValidation(t *testing.T) {
 		if _, err := normalize(Options{MaxFrame: n}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestEmptyBatchesAcknowledgeAndDrain(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{InitialWindow: 64}, Options{InitialWindow: 64},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			for range 40 {
+				if err := emit(&v1.Batch{}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, false)
+	stream, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, client.session, func() bool { return stream.state.inCount == maxQueuedFrames })
+	received := 0
+	for {
+		batches, recvErr := stream.RecvBatch(testContext(t))
+		if errors.Is(recvErr, io.EOF) {
+			break
+		}
+		if recvErr != nil || len(batches) == 0 || len(batches) > maxQueuedFrames {
+			t.Fatalf("empty batch drain: count=%d error=%v", len(batches), recvErr)
+		}
+		for _, batch := range batches {
+			if !proto.Equal(batch, &v1.Batch{}) {
+				t.Fatalf("empty batch normalization changed its typed value: %v", batch)
+			}
+		}
+		received += len(batches)
+	}
+	if received != 40 {
+		t.Fatalf("received %d empty batches, want 40", received)
+	}
+}
+
+func TestRecvBatchPreservesQueuedDataBeforeError(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			for sequence := uint64(1); sequence <= 4; sequence++ {
+				if err := emit(&v1.Batch{Sequence: sequence}); err != nil {
+					return err
+				}
+			}
+			return status(v1.Code_PERMISSION_DENIED, "denied after data")
+		}, false)
+	stream, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, client.session, func() bool { return stream.state.peerEnded })
+	batches, err := stream.RecvBatch(testContext(t))
+	if err != nil || len(batches) != 4 {
+		t.Fatalf("queued batches lost before error: count=%d error=%v", len(batches), err)
+	}
+	for index, batch := range batches {
+		if batch.GetSequence() != uint64(index+1) {
+			t.Fatalf("drain changed order at %d: %v", index, batch)
+		}
+	}
+	if _, err = stream.RecvBatch(testContext(t)); err == nil {
+		t.Fatal("drain concealed terminal status")
+	} else {
+		requireCode(t, err, v1.Code_PERMISSION_DENIED)
+	}
+}
+
+func TestRecvBatchWaitsOnlyForFirstBatch(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{},
+		func(ctx context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			if err := emit(&v1.Batch{Sequence: 1}); err != nil {
+				return err
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}, false)
+	stream, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	batches, err := stream.RecvBatch(testContext(t))
+	if err != nil || len(batches) != 1 || batches[0].GetSequence() != 1 {
+		t.Fatalf("drain waited beyond its first batch: count=%d error=%v", len(batches), err)
 	}
 }

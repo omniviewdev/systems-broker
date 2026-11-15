@@ -1,5 +1,5 @@
-// Package packages observes a bounded native dpkg status database. It does not
-// inventory every software provider or perform package transactions.
+// Package packages observes bounded native dpkg status and Homebrew installation
+// metadata. It does not inventory every software provider or perform transactions.
 package packages
 
 import (
@@ -17,6 +17,7 @@ import (
 
 const (
 	probeID                 = "packages"
+	darwinPlatform          = "darwin"
 	defaultDatabasePath     = "/var/lib/dpkg/status"
 	maxInputBytes           = 64 << 20
 	maxSnapshotBytes        = 8 << 20
@@ -31,11 +32,11 @@ const (
 type Options struct {
 	// DatabasePath selects an explicit offline dpkg status file on a platform
 	// with a supported native regular-file backend.
-	// An empty path selects the Linux system dpkg database, when available.
+	// An empty path selects native Linux dpkg or Darwin Homebrew inventory.
 	DatabasePath string
 }
 
-// Probe reads one explicitly scoped dpkg database. It owns no persistent files,
+// Probe reads native package installation metadata. It owns no persistent files,
 // subprocesses, caches, or goroutines. The runtime supplies paging and polling.
 type Probe struct {
 	path     string
@@ -63,6 +64,10 @@ func New(options Options) *Probe {
 			p.scope = databaseScope(p.path)
 		}
 	}
+	if p.homebrewDefault() {
+		p.scope = "homebrew:discovered-prefixes"
+		p.source = "darwin:homebrew-installed-metadata"
+	}
 	return p
 }
 
@@ -70,20 +75,23 @@ func (p *Probe) Descriptor() *v1.Descriptor {
 	return &v1.Descriptor{
 		Id:          probeID,
 		Version:     "1",
-		Description: "Native dpkg status entries, including residual and broken states; not a universal software inventory or SBOM",
+		Description: "Native dpkg status entries or installed Homebrew formulae and casks; not a universal software inventory or SBOM",
 		Domain:      probeID,
-		Platforms:   []string{"linux"},
+		Platforms:   []string{"linux", darwinPlatform},
 		Operations:  []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
 		Mode:        "snapshot",
 		Facilities: []string{
 			"native deb822 dpkg status database; an operator-configured offline file is supported on other platforms",
+			"Darwin installed Homebrew receipts and Caskroom metadata; conventional prefixes, HOMEBREW_PREFIX, and absolute PATH brew locations",
 		},
-		Privileges:     []string{"read access to the configured regular status file; no elevation"},
-		Cost:           "one sequential read, 64 MiB input, bounded lines and fields, 65536 entries, less than 8 MiB encoded output, five-second context budget",
+		Privileges:     []string{"read access to native regular metadata files and directories; no elevation"},
+		Cost:           "64 MiB input, bounded metadata files and fields, 65536 records, less than 8 MiB encoded output, five-second context budget",
 		Sensitivity:    "package names, raw versions, architectures and native states; descriptions only through fields=description",
 		DefaultEnabled: true,
-		Dependencies:   []string{"Linux /var/lib/dpkg/status, or an operator-configured dpkg status file"},
-		Fallback:       "No commands, other package providers, refresh, downloads, repair, or transactions; watches poll weak file revisions",
+		Dependencies: []string{
+			"Linux dpkg status data, installed Darwin Homebrew metadata, or an operator-configured offline dpkg status file",
+		},
+		Fallback: "No commands, Ruby evaluation, other package providers, refresh, downloads, repair, or transactions; watches poll weak metadata revisions",
 	}
 }
 
@@ -96,6 +104,11 @@ func (p *Probe) Capability(ctx context.Context) *v1.Capability {
 			"Readable regular dpkg status file; no other package provider is implied",
 		},
 	}
+	if p.homebrewDefault() {
+		capability.Requirements = []string{
+			"Readable installed Homebrew Cellar/Caskroom metadata; other software providers and application payloads are not inventoried",
+		}
+	}
 	batch, err := p.Collect(ctx, nil)
 	if err != nil {
 		capability.Status = v1.CapabilityStatus_FAILED
@@ -104,6 +117,9 @@ func (p *Probe) Capability(ctx context.Context) *v1.Capability {
 		}
 		capability.Reason = err.Error()
 		capability.Remediation = "Provide readable native dpkg status data through operator configuration; no elevation or alternate provider is attempted"
+		if p.homebrewDefault() {
+			capability.Remediation = "Expose a readable existing Homebrew prefix at /opt/homebrew or /usr/local, set an absolute HOMEBREW_PREFIX, or place its brew executable on an absolute PATH; no install, update, network access, or elevation is attempted"
+		}
 		return capability
 	}
 	if batch.GetMetadata().GetPartial() {
@@ -119,12 +135,12 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		return nil, err
 	}
 	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, databaseError(contextErr, "collection", p.explicit)
+		return nil, p.collectionError(contextErr, "collection")
 	}
-	if !p.explicit && runtime.GOOS != "linux" {
+	if !p.explicit && runtime.GOOS != "linux" && runtime.GOOS != darwinPlatform {
 		return nil, extension.Status(
 			v1.Code_UNSUPPORTED,
-			"default package inventory requires the Linux dpkg status provider; no other package provider is enabled",
+			"default package inventory requires Linux dpkg or Darwin Homebrew; no other package provider is enabled",
 		)
 	}
 	if p.pathErr != nil {
@@ -135,10 +151,13 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	select {
 	case p.gate <- struct{}{}:
 	case <-bounded.Done():
-		return nil, databaseError(bounded.Err(), "collection admission", p.explicit)
+		return nil, p.collectionError(bounded.Err(), "collection admission")
 	}
 	defer func() { <-p.gate }()
 	start := time.Now()
+	if p.homebrewDefault() {
+		return p.collectHomebrew(bounded, description, start)
+	}
 	database, err := p.openDatabase(bounded)
 	if err != nil {
 		return nil, err
@@ -152,6 +171,38 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		return nil, databaseError(closeErr, "close", p.explicit)
 	}
 	return batch, nil
+}
+
+func (p *Probe) homebrewDefault() bool {
+	return !p.explicit && runtime.GOOS == darwinPlatform
+}
+
+func (p *Probe) collectionError(err error, operation string) error {
+	if p.homebrewDefault() {
+		return homebrewError(err, operation)
+	}
+	return databaseError(err, operation, p.explicit)
+}
+
+func homebrewError(err error, operation string) error {
+	if _, ok := errors.AsType[*extension.Error](err); ok {
+		return err
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return extension.Status(v1.Code_CANCELLED, "Homebrew inventory %s canceled", operation)
+	case errors.Is(err, context.DeadlineExceeded):
+		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "Homebrew inventory %s exceeded its deadline", operation)
+	case errors.Is(err, os.ErrPermission):
+		return extension.Status(
+			v1.Code_PERMISSION_DENIED,
+			"Homebrew installed metadata access denied; no elevation is attempted",
+		)
+	case errors.Is(err, os.ErrNotExist):
+		return extension.Status(v1.Code_NOT_FOUND, "Homebrew installed metadata is missing")
+	default:
+		return extension.Status(v1.Code_DATA_GAP, "Homebrew installed metadata %s failed", operation)
+	}
 }
 
 func requestedDescription(request *v1.Request) (bool, error) {

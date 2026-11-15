@@ -490,6 +490,9 @@ message Service {
   repeated string wants = 8;
   // manager identifies the native service manager.
   string manager = 9;
+  // scope identifies the native manager domain, such as system, local, or user/501.
+  // It qualifies name within manager and does not grant control authority.
+  string scope = 10;
 }
 
 // CapabilityStatus reports availability without treating zero as unspecified.

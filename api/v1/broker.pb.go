@@ -2528,7 +2528,10 @@ type Service struct {
 	// wants contains native soft dependencies when the manager supports them.
 	Wants []string `protobuf:"bytes,8,rep,name=wants,proto3" json:"wants,omitempty"`
 	// manager identifies the native service manager.
-	Manager       string `protobuf:"bytes,9,opt,name=manager,proto3" json:"manager,omitempty"`
+	Manager string `protobuf:"bytes,9,opt,name=manager,proto3" json:"manager,omitempty"`
+	// scope identifies the native manager domain, such as system, local, or user/501.
+	// It qualifies name within manager and does not grant control authority.
+	Scope         string `protobuf:"bytes,10,opt,name=scope,proto3" json:"scope,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2622,6 +2625,13 @@ func (x *Service) GetWants() []string {
 func (x *Service) GetManager() string {
 	if x != nil {
 		return x.Manager
+	}
+	return ""
+}
+
+func (x *Service) GetScope() string {
+	if x != nil {
+		return x.Scope
 	}
 	return ""
 }
@@ -3897,7 +3907,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\acurrent\x18\b \x01(\bR\acurrent\x12*\n" +
 	"\x11effective_user_id\x18\t \x01(\tR\x0feffectiveUserId\x12\x16\n" +
 	"\x06source\x18\n" +
-	" \x01(\tR\x06source\"\x85\x02\n" +
+	" \x01(\tR\x06source\"\x9b\x02\n" +
 	"\aService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1d\n" +
@@ -3908,7 +3918,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\bmain_pid\x18\x06 \x01(\rR\amainPid\x12\x1a\n" +
 	"\brequires\x18\a \x03(\tR\brequires\x12\x14\n" +
 	"\x05wants\x18\b \x03(\tR\x05wants\x12\x18\n" +
-	"\amanager\x18\t \x01(\tR\amanager\"\xb7\x03\n" +
+	"\amanager\x18\t \x01(\tR\amanager\x12\x14\n" +
+	"\x05scope\x18\n" +
+	" \x01(\tR\x05scope\"\xb7\x03\n" +
 	"\n" +
 	"Descriptor\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +

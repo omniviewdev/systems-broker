@@ -36,6 +36,14 @@ that does not mean the slow receiver preserved its stream or that every
 backpressure boundary remained unexhausted. The phase includes this expected
 cancellation, not ten seconds of uninterrupted delivery to the held reader.
 
+This is retained evidence for frozen source `0f60c835307004cecef854c57531901280909ef0`,
+not expected behavior of the current local stream fix. Current transport keeps a
+FIFO of at most eight unacknowledged payload frames per stream and reserves each
+client operation's full receive window before admission. A slow reader stalls
+that stream instead of overflowing its inbox through many small frames.
+Admission can still return explicit `RESOURCE_EXHAUSTED`; no larger queues,
+event drops, silent restarts, or retries hide pressure. See [flow control](protocol.md#receiver-driven-flow-control).
+
 Both runs completed every monitored phase with zero unexpected stream or
 collection errors and reaped every fixture child. Raw
 [100-child](evidence/live-linux-100-publication-fixed.ndjson) and
@@ -170,6 +178,47 @@ transport and reconstruction workloads before making that tradeoff.
 
 [Core benchmark output](evidence/core-bench-publication-fixed.txt) also records
 frame encode/decode, protocol round trips, and bounded history append/replay.
+
+## Current local profiling method
+
+Current-source measurements must remain separate from the frozen workloads
+above. Record source revision and dirty state, executable hash, Go version,
+native OS/architecture, hardware, privileges, selected probes, interval,
+record count, phase duration, errors, and cleanup. Compare identical workloads;
+race-instrumented correctness runs are not performance measurements.
+
+The opt-in SDK fixture
+[`TestLocalProcessWatchProfile`](../pkg/client/local_profile_test.go)
+requires `BROKER_PROFILE_BINARY` to name an existing native broker executable.
+It launches the real local broker, records diagnostics before collection,
+reconstructs an initial process snapshot, and drains ten seconds of subsequent
+one-second process polling. `Subscription.RecvBatch` waits only for its first
+batch and drains at most eight queued batches; the consumer applies every
+batch in order. Drains are scheduling units, not merged semantic events.
+
+The fixture logs batch/record counts, sequence and source generation, sync
+state, missing lifetime counts, view-apply time, immutable-view snapshot time,
+receiver allocations/heap/goroutines, and native broker CPU/RSS/heap/allocation
+counters. CPU and heap profiles collected from that Go test describe the SDK
+consumer process, not the child broker. Broker diagnostic endpoint counters
+are separate evidence; endpoint RSS is not peak RSS, and heap is not RSS.
+Diagnostic reads occur outside timed watch phases, after the diagnostic reuse
+interval. Do not attribute process lifetime CPU or cumulative allocations to
+one phase without taking the corresponding counter delta and elapsed time.
+
+Console work must be measured separately on the real local session. Apply all
+ordered batches before rebuilding the process forest once per drain. Separate
+native collection, encoding/transport, SDK reconstruction, tree rebuild, and
+rendering costs rather than treating one end-to-end delay as a native scan.
+Retain snapshot boundaries, errors, and gaps; a canceled unread tail is not
+lossless delivery. An SDK-only run does not establish interactive TUI latency.
+
+The Darwin arm64 native smoke observations returned 1,033 launchd jobs in about
+10 ms and 439 Homebrew records in about 171 ms on one local fixture. These are
+single collection observations, not benchmarks, confidence intervals,
+end-to-end UI timings, or guarantees for other hosts. They establish neither
+an improvement ratio nor a new CPU, memory, or latency target. No current-source
+transport or console speedup number is inferred from the historical tables.
 
 ## Interpretation and limits
 

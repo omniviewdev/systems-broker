@@ -1,18 +1,18 @@
 # Package inventory
 
-The `packages` probe reads native dpkg status entries for a package view in a console or TUI. It returns typed observations, including residual configuration and broken states, without running package-manager commands.
+The `packages` probe reads native Linux dpkg status entries or Darwin Homebrew installation metadata for a console or TUI. It returns typed observations without running package-manager commands. Dpkg retains residual configuration and broken states; Homebrew reports installed formula kegs and casks from local metadata.
 
-This is a view of one installation database, not a whole-host software inventory, SBOM, repository search, vulnerability assessment, payload-integrity check, or package transaction API. This page describes the source contract and consumer behavior; the examples are not claims of observed runtime acceptance.
+This is a scoped installation-metadata view, not a whole-host software inventory, SBOM, repository search, vulnerability assessment, payload-integrity check, or package transaction API. Contract examples below are separate from the recorded native observations at the end of this page.
 
 ## Provider and scope
 
-The default provider is Linux dpkg, reading `/var/lib/dpkg/status`. Its provider is `dpkg`, scope is `system`, and metadata source is `linux:dpkg-status`. A Linux host without that database returns `UNSUPPORTED`; the broker does not try another provider. Default collection on non-Linux platforms is also unsupported. There is no native RPM, APK, Homebrew, Windows, or other package-provider claim.
+Linux defaults to dpkg, reading `/var/lib/dpkg/status`. Its provider is `dpkg`, scope is `system`, and metadata source is `linux:dpkg-status`. A Linux host without that database returns `UNSUPPORTED`; the broker does not try another provider. Darwin defaults to direct Homebrew metadata with provider `homebrew` and source `darwin:homebrew-installed-metadata`. Other default platforms are unsupported. There is no native RPM, APK, Windows, or universal package-provider claim.
 
 The implementation also accepts an operator-configured offline dpkg status file through `internal/platform/packages.Options{DatabasePath: ...}`. This is a repository-internal embedding/test option, not an SDK option, request field, filesystem grant, or RPC that lets a client choose a path. A fixture must contain actual deb822 dpkg status data. An explicit file remains dpkg evidence even when inspected on another platform with a supported native regular-file backend; it does not inventory that platform's native packages.
 
 For an explicit file, the implementation resolves an absolute path and uses `database:` followed by the hexadecimal SHA-256 of that path as the scope. Its metadata source is `dpkg:configured-status-file`. This scope identifies a configured database location, not its contents or a transaction. Moving the fixture changes its scope. The path itself is not returned as the scope.
 
-Only the status file is read. Pending dpkg update fragments are not merged. Repositories, containers, other databases, unmanaged software, and installed file contents are outside coverage. Reading requires native permission; the probe never elevates privileges.
+For dpkg, only the status file is read; pending update fragments are not merged. Repositories, containers, unmanaged software, and installed file contents are outside coverage. Reading requires native permission; neither provider elevates privileges.
 
 ## Typed records
 
@@ -20,19 +20,19 @@ Each `Record.installed_package` contains an `InstalledPackage` from [`packages.p
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | Native inventory provider; currently `dpkg`. |
-| `scope` | Database scope, such as `system` or an operator-configured database scope. |
-| `native_id` | Native package key: package name plus `:` and architecture when architecture is present; otherwise the name. |
-| `name` | Native package name, without folding architecture into a display name. |
-| optional `version` | Native version text, preserving epoch and Debian revision when present. |
-| optional `architecture` | Native architecture label, such as `amd64`, `arm64`, or `all`. |
-| `state` | Third dpkg `Status` component: installation state. |
-| `desired_state` | First dpkg `Status` component: requested selection state. |
-| `error_state` | Second dpkg `Status` component: native error flag. |
-| optional `description` | Bounded, opt-in deb822 description enrichment. |
-| `provider_revision` | Opaque weak database-observation bytes, shared by records from that collection. |
+| `provider` | Native inventory provider: `dpkg` or `homebrew`. |
+| `scope` | Native database scope: `system`, a configured dpkg database scope, or `prefix:<absolute-prefix>`. |
+| `native_id` | Dpkg name plus `:` and architecture when present; Homebrew `formula/<name>/<keg-version>` or `cask/<token>`. |
+| `name` | Native package name; Homebrew may retain a receipt-qualified tap name. |
+| optional `version` | Raw native version, including Debian epoch/revision or Homebrew keg revision and cask `latest`. |
+| optional `architecture` | Raw native architecture label; Homebrew only supplies receipt evidence, never host-derived substitution. |
+| `state` | Dpkg installation state, or Homebrew `installed` metadata state. |
+| `desired_state` | Dpkg requested selection state; unset for Homebrew. |
+| `error_state` | Dpkg native error flag; unset for Homebrew. |
+| optional `description` | Bounded, opt-in deb822 or already-structured installed cask enrichment. |
+| `provider_revision` | Opaque weak observation bytes; not a transaction token or content digest. |
 
-`Record.id` is `dpkg/<scope>/<native_id>`. For example, `dpkg/system/libexample:amd64` and `dpkg/system/libexample:arm64` are distinct records. Use the returned ID for `GET` and row identity, and keep host identity separate when combining hosts. Version and revision are not part of row identity, so an observed version change updates the same row. Do not reconstruct an ID from a display label.
+`Record.id` is `<provider>/<scope>/<native_id>`. For example, `dpkg/system/libexample:amd64` and `dpkg/system/libexample:arm64` are distinct records. Dpkg version changes update the same row. Homebrew preserves every formula keg version/revision as a distinct row; a cask's current installed metadata keeps `cask/<token>` identity while its separate version may change. Prefixes remain distinct scopes. Use the returned ID for `GET` and row identity, keep host identity separate, and never reconstruct an ID from display text.
 
 Optional presence matters. A missing version, architecture, or description is not an empty native value. In Go, inspect the optional pointer when presence matters; a generated `GetVersion()` alone collapses absence to an empty string. The schema name `InstalledPackage` does not mean every returned entry has installed payload.
 
@@ -51,6 +51,14 @@ The parser requires exactly three native `Status` components:
 For example, `install ok installed` becomes `desired_state=install`, `error_state=ok`, and `state=installed`. `deinstall ok config-files` is a residual-configuration entry, not installed payload. `install reinstreq half-installed` preserves both the error flag and broken installation state. Do not flatten these examples into one boolean or silently discard non-`installed` rows. A TUI may offer an installed-only display filter, but must label that filter and retain the full observation model.
 
 Deb822 continuation lines are parsed as native fields, not terminal output. Description continuations retain line structure; a continuation consisting of a single dot represents a blank description line. Extra indentation and other dots remain literal.
+
+### Darwin Homebrew metadata
+
+Prefix discovery checks `/opt/homebrew`, `/usr/local`, an absolute `HOMEBREW_PREFIX`, and absolute PATH entries containing a regular executable `brew`. Discovery resolves prefix/PATH symlinks and deduplicates canonical prefixes; it never executes the discovered file. Empty or relative PATH entries do not select the working directory. Metadata traversal then opens children relative to held directories and rejects symlinks and special files.
+
+Formula records require `Cellar/<name>/<version>/INSTALL_RECEIPT.json`. Every readable installed keg remains distinct, including revision suffixes; the collector does not collapse to the newest or linked keg. Casks use the newest timestamped installed definition under `Caskroom/<token>/.metadata`, not a fallback to an older definition when newest metadata is incomplete. Installed JSON can be minimal; a legacy Ruby definition is only a regular-file installation marker and is never read as executable code or evaluated. Optional cask receipts can supply architecture and tap facts; mismatched receipt versions make those facts unavailable.
+
+`state=installed` proves installation metadata is present, not that payload files still exist, launch, or work. Receipt architecture describes installation evidence, not inspected binaries. Descriptions are opt-in and come only from already-structured installed cask metadata; formula Ruby and legacy cask Ruby are not parsed for enrichment. No Ruby, subprocess, network request, update check, tap change, repair, or elevation occurs.
 
 ## Requests and selectors
 
@@ -150,11 +158,11 @@ The SDK can connect locally with `client.Local(ctx, brokerPath, client.LocalOpti
 
 ## Revisions, races, and safe UI updates
 
-`provider_revision` is currently a 32-byte hash of before/after held-file and pathname metadata evidence. It is not a content digest, lock, generation token for mutation, or proof of an immutable snapshot. A matching revision does not prove unchanged contents, and polling cannot report every transition.
+For dpkg, `provider_revision` is a 32-byte hash of before/after held-file and pathname metadata evidence. Homebrew uses a 32-byte hash of observed native metadata evidence per prefix. Neither is a content digest, lock, generation token for mutation, or proof of an immutable snapshot. A matching revision does not prove unchanged contents, and polling cannot report every transition.
 
-Collection holds an open file and compares native identity, size, time, and other available metadata before and after reading. It also checks the pathname before and after reading. A changed, replaced, or unavailable pathname; changed or unavailable held-file evidence; or a byte-count mismatch marks records partial, sets `sync_state=PARTIAL`, and sets `metadata.enumeration_complete=false`. Parseable held-file records remain evidence, not a complete replacement. A malformed read instead returns an error; it does not publish a successfully empty inventory.
+Dpkg collection holds an open file and compares native identity, size, time, and other available metadata before and after reading. It also checks the pathname before and after reading. Changed or unavailable evidence, replacement, or a byte-count mismatch marks records partial, sets `sync_state=PARTIAL`, and sets `metadata.enumeration_complete=false`. Parseable held-file records remain evidence, not a complete replacement. A malformed dpkg read returns an error rather than a successfully empty inventory.
 
-An empty file or file with no complete package entries returns `DATA_GAP`. Missing, unreadable, malformed, oversized, canceled, or raced data must never become a false “no packages installed” view. A later missing database is also an error, not proof that all rows disappeared.
+An empty dpkg file or file with no complete package entries returns `DATA_GAP`. Missing, unreadable, malformed, oversized, canceled, or raced data must never become a false “no packages installed” view. A later missing database is an error, not proof that all rows disappeared. Homebrew compares held-file metadata, traversed paths, and the prefix pathname; unavailable or changed membership evidence marks enumeration incomplete. Damaged or unreadable entries can be omitted only with explicit partial limitations. A found, genuinely empty Homebrew tree differs from a missing provider, which returns `NOT_FOUND`.
 
 For a TUI:
 
@@ -169,7 +177,7 @@ Complete enumeration proves coverage of this database observation only. Even a v
 
 ## Bounds and cancellation
 
-Collection enforces these limits before publishing an inventory:
+Dpkg collection enforces these limits before publishing an inventory:
 
 | Resource | Bound |
 | --- | --- |
@@ -194,31 +202,39 @@ Input must be valid UTF-8 without invalid control bytes. Malformed deb822 header
 
 The provider checks context cancellation while waiting for its single collection slot, between bounded reads, and around native metadata inspection. It owns no persistent file, subprocess, cache, or goroutine after collection. Cancellation cannot preempt a blocking native filesystem call. Shared runtime collections also have independent bounded scheduling, snapshot, subscription, and retention budgets; the provider caps do not disable them.
 
+Homebrew shares the five-second context/admission budget, 65,536-record cap, 64 MiB total input cap, less-than-8-MiB encoded output cap, and 16 KiB description cap. Additional limits are 1 MiB per JSON metadata file, 131,072 traversed directory entries, 16 discovered prefixes, 128 PATH entries, 64 KiB of PATH text, and 4,096 bytes per discovered path. Formula versions retain the 4,096-byte native version bound; receipt architectures retain the 255-byte bound.
+
+Homebrew resource bounds and malformed or unreadable metadata can yield an explicitly partial inventory with incomplete enumeration, rather than silently claiming complete coverage. Discovery and per-entry limitations remain visible even when some records succeed. Description-only omissions or truncation need not make membership incomplete. Native filesystem calls remain non-preemptible; no timeout wrapper creates an unbounded background scan.
+
 ## Errors and capability reporting
 
 | Condition | Status |
 | --- | --- |
-| Default provider on non-Linux, or missing default Linux dpkg database | `UNSUPPORTED` |
+| Default provider outside Linux/Darwin, or missing default Linux dpkg database | `UNSUPPORTED` |
+| No discovered Homebrew installation | `NOT_FOUND`; no installation is attempted |
 | Unsupported native regular-file backend for an offline file | `UNSUPPORTED` |
 | Missing explicitly configured offline database | `NOT_FOUND` |
 | Native access denial | `PERMISSION_DENIED`; no elevation is attempted |
 | Invalid selector or non-regular database path | `INVALID_ARGUMENT` |
-| Malformed, truncated, or empty database | `DATA_GAP` |
-| Input, parsing, entry, or output bound exceeded | `RESOURCE_EXHAUSTED` |
+| Malformed, truncated, or empty dpkg database | `DATA_GAP` |
+| Dpkg input, parsing, entry, or output bound exceeded | `RESOURCE_EXHAUSTED` |
+| Homebrew damaged/unreadable entries or resource limit with retained evidence | Explicit partial limitations and incomplete enumeration where membership is uncertain |
 | Context cancellation / deadline | `CANCELLED` / `DEADLINE_EXCEEDED` |
 
 Do not present unsupported coverage as a permission problem, or access denial as an empty inventory. Other native I/O failures can return `INTERNAL` without exposing the configured path. `GET` can independently return `NOT_FOUND` when a requested record is absent.
 
-Capability reporting performs a real bounded collection rather than asserting availability from the operating-system name alone. It maps unsupported coverage to capability `UNSUPPORTED_OS`, access denial to `CAP_PERMISSION_DENIED`, resource exhaustion to `RESOURCE_LIMIT`, and other collection failures to `FAILED`. A successful partial collection is `DEGRADED`. Read the capability reason and collection limitations, not just its descriptor's Linux platform label.
+Capability reporting performs a real bounded collection rather than asserting availability from the operating-system name alone. It maps unsupported coverage to capability `UNSUPPORTED_OS`, access denial to `CAP_PERMISSION_DENIED`, resource exhaustion to `RESOURCE_LIMIT`, and other collection failures to `FAILED`. A successful partial collection is `DEGRADED`. Read capability reasons, the Linux/Darwin descriptor, and collection limitations together.
 
 ## No package mutation
 
-Current package support does not execute commands, use a network package source, refresh indexes, download artifacts, calculate updates, repair installations, perform transactions, or elevate privileges. Reading a local status file must not make a UI offer an operational install or remove button.
+Current package support does not execute commands, use a network package source, refresh indexes, download artifacts, calculate updates, repair installations, perform transactions, change taps, or elevate privileges. Reading installation metadata must not make a UI offer an operational install or remove button.
 
-Any future install, upgrade, or removal feature needs a separate typed API with explicit approval and policy, native authorization, transaction identity, and honest submission/outcome reporting. It must not overload this inventory probe, reinterpret package IDs as commands, or treat `provider_revision` as transaction approval. None of those transaction APIs are part of the current feature.
+Any future install, upgrade, or removal feature needs a separate typed API with explicit approval and policy, native authorization, transaction identity, and honest submission/outcome reporting. It must not overload this inventory probe, reinterpret package IDs as commands, or treat `provider_revision` as transaction approval. The existing [package-management research](research/package-management.md) records broader future design questions, not current provider availability or implemented transaction APIs.
 
 ## Recorded native acceptance
 
 The reviewed Linux arm64 working tree read **663 actual installed-package records across three LIST pages** through strict-trust non-root SSH. The fixture's installed `dpkg` version was `1.22.6ubuntu6.6`, architecture `arm64`; every page retained complete native enumeration evidence and the final cursor was empty. The same scenario exercised independent systemd authority and successful owned-session cleanup. See [recorded management acceptance](evidence/console-management-native-arm64.json).
+
+The newer Darwin arm64 working tree directly read **426 installed formula kegs and 13 casks: 439 records**, without invoking Homebrew or Ruby. This real local fixture establishes installed-metadata collection only, not payload integrity, every prefix, other architectures, native Windows behavior, or mutations. Its one observed collection time is not a benchmark; see [performance methodology](performance.md#current-local-profiling-method).
 
 The SDK's `Packages` convenience method returns one page, not an assembled inventory. Follow `NextCursor` using the same LIST selectors before describing the loaded rows as the complete response. This one Ubuntu fixture does not establish other package providers, architectures, distributions, native Windows behavior, or package mutation support.

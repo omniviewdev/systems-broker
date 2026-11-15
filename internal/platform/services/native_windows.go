@@ -184,7 +184,9 @@ func decodeSCMPage(buffer scmBuffer, count uint32) ([]*v1.Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		service := &v1.Service{Name: name, Description: display, LoadState: "registered", Manager: "scm"}
+		service := &v1.Service{
+			Name: name, Description: display, LoadState: "registered", Manager: "scm", Scope: "local",
+		}
 		applyWindowsStatus(service, entry.ServiceStatusProcess.CurrentState, entry.ServiceStatusProcess.ProcessId)
 		services = append(services, service)
 	}

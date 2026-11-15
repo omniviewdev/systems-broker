@@ -51,6 +51,10 @@ A scan accepts at most 65,536 account records, 16 MiB per local source, and 64 K
 
 ## Services
 
+`Service.scope` (field 10) qualifies `name` within `manager`: Linux systemd uses `system`, Windows SCM uses `local`, and Darwin launchd uses `system` or `user/<uid>`. Preserve this typed scope rather than deriving it from a display label or PID. A PID is an observed process association, not a stable process identity or proof of control authority. An absent scope from an older peer remains unknown.
+
+### Linux systemd
+
 Linux service collection uses `github.com/godbus/dbus/v5` against `/run/dbus/system_bus_socket`. It does not honor environment-selected D-Bus addresses, autolaunch a bus, activate systemd, or execute `systemctl`. Authentication uses the effective Unix identity. Every private connection is closed when collection ends, including on cancellation or authentication failure.
 
 `org.freedesktop.systemd1.Manager.ListUnits` supplies unit name, description, load state, active state, substate, and object path. Only loaded `.service` units are returned. This includes loaded inactive and transient services, but not every installed inactive unit file or per-user service manager. Each record ID is its unit name, and `manager` is exactly `systemd`.
@@ -61,13 +65,23 @@ A service can disappear or change state between the list and property reads. Pro
 
 Linux services have one concurrent collection, four property workers, a five-second collection context, a 300-millisecond per-property deadline, and a 65,536-unit native scan cap. The D-Bus transport validates fixed frame headers before the library can allocate a declared body. Frames are capped at eight MiB, collection reads at 32 MiB, writes at eight MiB, and authentication input at 64 KiB. Relationships are capped at 4,096 per property and 262,144 retained names per collection. Reaching a bound returns RESOURCE_EXHAUSTED or explicit partial metadata; it never silently claims a complete service view.
 
-System-bus denial returns PERMISSION_DENIED. An absent or refused system-bus socket, or an unowned systemd bus name, returns UNSUPPORTED with a reason. Vanished units return RESOURCE_GONE internally and preserve the enumerated unit state with partial metadata. Platforms other than Linux and Windows return UNSUPPORTED. In particular, no stable public launchd service-inspection backend is supplied, and launchd is not presented as systemd.
+System-bus denial returns PERMISSION_DENIED. An absent or refused system-bus socket, or an unowned systemd bus name, returns UNSUPPORTED with a reason. Vanished units return RESOURCE_GONE internally and preserve the enumerated unit state with partial metadata. Unsupported operating systems return UNSUPPORTED; Darwin has the separate limited launchd observer below, not a systemd substitute.
 
 WATCH uses runtime polling and snapshot diffs. It reports sampled state changes, not every intermediate transition. This backend does not advertise `EventProbe` or keep a native subscription alive. Structured log ingestion is not exposed by these identity and service probes, and service descriptions are not log records.
 
+### macOS launchd
+
+Darwin collection calls public `SMCopyAllJobDictionaries` through purego and CoreFoundation. It uses no private XPC, shell, `launchctl`, elevation, or service controls. `manager` is `launchd`; record IDs are `<scope>/<label>`. The system bootstrap context is scoped `system`; the caller-UID context is scoped `user/<uid>`. The latter does not establish GUI/login-domain coverage, and the collector never infers `gui/<uid>`.
+
+This public API has been deprecated since macOS 10.10, and its returned dictionary fields are not stable across macOS releases. Coverage excludes exhaustive inspection of other users, GUI/login contexts, XPC services, and configured but unloaded plist files. Successful collections remain partial with `enumeration_complete=false`; polling reports sampled loaded jobs, not every transition.
+
+Only a valid positive native PID sets `active_state=running` and `main_pid`. Missing or zero PID leaves activity `unknown`, not stopped. A valid last-exit value becomes `sub_state=last-exit-status:<value>`: historical evidence, not current failure. Dependencies are unavailable. A NULL native result does not distinguish denied access from unavailable scope or another error; if no domain yields a usable array, collection returns DATA_GAP.
+
+Conversion accepts at most 4,096 jobs across both contexts, 1,024 UTF-8 bytes per label, and 4 MiB of retained labels. CoreFoundation allocates each full native array before these conversion bounds apply. Owned arrays, created keys, and library handles are released after collection. Neither the five-second caller context nor cancellation can preempt an in-progress native call. One native worker per persistent probe remains admitted until native cleanup finishes, even if the caller has already returned; repeated timeouts cannot admit additional workers on that probe.
+
 ### Windows Service Control Manager
 
-Windows collection opens the local Service Control Manager with only `SC_MANAGER_CONNECT` and `SC_MANAGER_ENUMERATE_SERVICE`. It pages `EnumServicesStatusEx` for Win32 services, excluding drivers, and returns native service names, display labels, states, and valid process IDs. `manager` is exactly `scm`; `load_state` is `registered`, not an assertion that the executable is loaded. `description` contains the native SCM display name.
+Windows collection opens the local Service Control Manager with only `SC_MANAGER_CONNECT` and `SC_MANAGER_ENUMERATE_SERVICE`. It pages `EnumServicesStatusEx` for Win32 services, excluding drivers, and returns native service names, display labels, states, and valid process IDs. `manager` is exactly `scm` and `scope` is `local`; `load_state` is `registered`, not an assertion that the executable is loaded. `description` contains the native SCM display name.
 
 Services are opened with `SERVICE_QUERY_STATUS` and `SERVICE_QUERY_CONFIG`, or status-only access when configuration is denied. The safe query and cleanup methods in `windows/svc/mgr` operate on these read-only handles. The collector does not use `mgr.Connect` or `mgr.OpenService`, which request all-access handles, or unbounded list/configuration helpers. It never starts, stops, installs, changes, or deletes services.
 
@@ -81,4 +95,4 @@ Deterministic tests cover structured account parsing, canonical IDs, malformed a
 
 The optional Linux integration test runs with `SYSTEMS_BROKER_SYSTEMD_INTEGRATION=1` on a host exposing systemd's system-bus API. It requires real loaded services and validates typed unit records and canonical relationships. `SYSTEMS_BROKER_WINDOWS_SERVICE_INTEGRATION=1` enables real native SCM enumeration and requires a running user-mode service PID. `SYSTEMS_BROKER_IDENTITY_INTEGRATION=1` enables native local-directory and current-identity checks. Normal unit tests do not silently substitute a fake service manager when a native manager is absent.
 
-These implementations require runtime validation on each claimed OS. Cross-compilation alone does not establish support. The implementation worker did not run formatting, compilation, tests, fuzzing, benchmarks, or platform integration; integration ownership remains with the main agent. macOS local directory enumeration uses public system frameworks in both cgo and non-cgo artifacts. Windows NetAPI, local SID lookup, effective-token behavior, and SCM inspection need a native Windows test run. No new module dependency is required beyond the pinned godbus, `golang.org/x/sys`, and purego dependencies.
+Cross-compilation alone does not establish support. The newer Darwin arm64 working tree has a real local launchd smoke observation: 1,033 jobs, comprising 465 system jobs and 568 `user/501` jobs, with 574 positive PIDs. This establishes that fixture's public native enumeration, not exhaustive visibility, GUI-domain identity, controls, other Darwin architectures, or a new hosted-CI matrix. See [platform support](platform-support.md) for the separate historical `v0.1.0` acceptance and Windows native evidence. macOS account enumeration uses public system frameworks in both cgo and non-cgo artifacts; native platform behavior still requires platform-specific validation.

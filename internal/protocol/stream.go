@@ -72,8 +72,17 @@ func (c *session) reserveRequest(ctx context.Context, request *v1.Request, n int
 		}
 		return nil, err
 	}
-	if len(c.streams) >= c.options.MaxStreams || c.pending+n > maxDataPending {
-		return nil, status(v1.Code_RESOURCE_EXHAUSTED, "connection stream or pending-byte limit reached")
+	window := c.window
+	if window > uint64(maxDataPending) {
+		return nil, status(v1.Code_RESOURCE_EXHAUSTED, "receive window exceeds connection capacity")
+	}
+	receiveReservation := int(window)
+	if len(c.streams) >= c.options.MaxStreams || n > maxDataPending-c.pending ||
+		receiveReservation > maxDataPending-c.pending-n {
+		return nil, status(
+			v1.Code_RESOURCE_EXHAUSTED,
+			"connection stream, request, or receive-window capacity exhausted",
+		)
 	}
 	if c.nextID == 0 {
 		return nil, status(v1.Code_RESOURCE_EXHAUSTED, "stream identifiers exhausted; reconnect")
@@ -92,7 +101,8 @@ func (c *session) reserveRequest(ctx context.Context, request *v1.Request, n int
 		request.GetOperation() == v1.Operation_WATCH || request.GetOperation() == v1.Operation_HISTORY,
 	)
 	s.reserved = 1
-	c.pending += n
+	s.receiveReservation = receiveReservation
+	c.pending += n + s.receiveReservation
 	s.stopContext = context.AfterFunc(ctx, func() {
 		c.mu.Lock()
 		c.cancelClientLocked(s, ctx.Err())
@@ -169,6 +179,22 @@ func (s *Stream) Close() error {
 // Recv returns one immutable typed batch, a terminal remote status, or [io.EOF].
 // Successfully received batches precede a later remote error or transport disconnect.
 func (s *Stream) Recv(ctx context.Context) (*v1.Batch, error) {
+	var slot [1]*v1.Batch
+	batches, err := s.recv(ctx, slot[:0], false)
+	if err != nil {
+		return nil, err
+	}
+	return batches[0], nil
+}
+
+// RecvBatch waits for one batch, then drains at most eight already queued batches.
+// It preserves every batch in wire order and never waits to fill the returned slice.
+// A later terminal status is returned only after all received batches have been drained.
+func (s *Stream) RecvBatch(ctx context.Context) ([]*v1.Batch, error) {
+	return s.recv(ctx, nil, true)
+}
+
+func (s *Stream) recv(ctx context.Context, batches []*v1.Batch, drain bool) ([]*v1.Batch, error) {
 	select {
 	case s.state.recvGate <- struct{}{}:
 		defer func() { <-s.state.recvGate }()
@@ -183,13 +209,22 @@ func (s *Stream) Recv(ctx context.Context) (*v1.Batch, error) {
 	defer stop()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.recvLocked(ctx, state, batches, drain)
+}
+
+func (c *session) recvLocked(
+	ctx context.Context,
+	state *streamState,
+	batches []*v1.Batch,
+	drain bool,
+) ([]*v1.Batch, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			c.cancelClientLocked(state, err)
 			return nil, err
 		}
 		if state.inCount > 0 {
-			return c.popReceivedLocked(state)
+			return c.drainReceivedLocked(state, batches, drain)
 		}
 		if state.err != nil {
 			return nil, state.err
@@ -204,6 +239,28 @@ func (s *Stream) Recv(ctx context.Context) (*v1.Batch, error) {
 	}
 }
 
+func (c *session) drainReceivedLocked(
+	state *streamState,
+	batches []*v1.Batch,
+	drain bool,
+) ([]*v1.Batch, error) {
+	count := 1
+	if drain {
+		count = state.inCount
+	}
+	if cap(batches) < count {
+		batches = make([]*v1.Batch, 0, count)
+	}
+	for range count {
+		batch, err := c.popReceivedLocked(state)
+		if err != nil {
+			return nil, err
+		}
+		batches = append(batches, batch)
+	}
+	return batches, nil
+}
+
 func (c *session) popReceivedLocked(state *streamState) (*v1.Batch, error) {
 	r := state.in[state.inHead]
 	charge := r.charge
@@ -213,9 +270,7 @@ func (c *session) popReceivedLocked(state *streamState) (*v1.Batch, error) {
 	state.in[state.inHead] = received{}
 	state.inHead = (state.inHead + 1) % maxQueuedFrames
 	state.inCount--
-	if !c.closed {
-		c.pending -= charge
-	}
+	state.inBytes -= charge
 	if !state.cancelled && !state.peerEnded && !c.closed {
 		state.pendingWindow += uint64(charge)
 	}

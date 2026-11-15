@@ -165,6 +165,7 @@ func appendUnitRecords(batch *v1.Batch, selected []*unitEntry, results []details
 			Requires:    detail.requires,
 			Wants:       detail.wants,
 			Manager:     "systemd",
+			Scope:       "system",
 		}))
 	}
 	if failed > 0 {

@@ -32,6 +32,8 @@ const (
 var ErrClosed = errors.New("broker protocol connection closed")
 
 // Options bounds one connection. Zero values select documented defaults.
+// Client operations reserve their complete InitialWindow until terminal delivery and drain.
+// The connection byte budget can therefore admit fewer operations than MaxStreams.
 type Options struct {
 	MaxFrame          uint32
 	MaxStreams        int

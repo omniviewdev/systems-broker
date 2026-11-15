@@ -599,3 +599,142 @@ func TestMutationReservationAccountsForConcurrentEncodings(t *testing.T) {
 	}
 	waitState(t, c, func() bool { return c.pending == 0 && c.requestPending == 0 })
 }
+
+func TestPartialAndCoalescedAcknowledgmentsRetainFrameSlots(t *testing.T) {
+	t.Parallel()
+	c := isolatedSession(t, echoHandler)
+	c.mu.Lock()
+	s := addTestStream(c, 1)
+	s.sentCount = maxQueuedFrames
+	s.sendCredit -= 4 * maxQueuedFrames
+	for index := range s.sent {
+		s.sent[index] = 4
+	}
+	for index := range 3 {
+		s.out[index] = outbound{frame: frame{
+			stream: s.id, typ: frameData, payload: []byte{0x28, byte(index + 1)},
+		}}
+	}
+	s.outCount = 3
+	_, sentWithoutSlot := c.takeDataLocked()
+	c.mu.Unlock()
+	if sentWithoutSlot {
+		t.Fatal("sender exceeded eight outstanding response frames")
+	}
+	if err := c.handleWindow(frame{stream: s.id, typ: frameWindowUpdate, payload: word(1)}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	_, sentAfterPartial := c.takeDataLocked()
+	slots := s.sentCount
+	controlQueued := c.queueControlLocked(frame{typ: framePong, payload: word(7)})
+	control, controlProgress := c.takeControlLocked()
+	c.mu.Unlock()
+	if sentAfterPartial || slots != maxQueuedFrames {
+		t.Fatal("partial byte acknowledgment freed an entire frame slot")
+	}
+	if !controlQueued || !controlProgress || control.frame.typ != framePong {
+		t.Fatal("frame admission stall blocked connection controls")
+	}
+	// Finish the first frame, acknowledge the second, and partly acknowledge the third.
+	if err := c.handleWindow(frame{stream: s.id, typ: frameWindowUpdate, payload: word(8)}); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	first, firstOK := c.takeDataLocked()
+	second, secondOK := c.takeDataLocked()
+	_, thirdOK := c.takeDataLocked()
+	correct := s.sentCount == maxQueuedFrames && s.sent[s.sentHead] == 3 &&
+		s.sendCredit == c.window-27
+	c.mu.Unlock()
+	if !firstOK || !secondOK || thirdOK || !correct ||
+		first.frame.payload[1] != 1 || second.frame.payload[1] != 2 {
+		t.Fatal("coalesced byte acknowledgment changed frame admission or FIFO order")
+	}
+}
+
+func TestReceiveReservationSurvivesCancelUntilTerminal(t *testing.T) {
+	t.Parallel()
+	peer, client := startRawClient(t, Options{})
+	stream, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := readWire(t, peer); f.typ != frameRequest {
+		t.Fatal(f.typ)
+	}
+	if err = writeFrame(peer, frame{stream: 1, typ: frameResponse, payload: []byte{0x28, 1}},
+		DefaultMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, client.session, func() bool { return stream.state.inCount == 1 })
+	if err = stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if f := readWire(t, peer); f.typ != frameCancel {
+		t.Fatalf("cancel did not bypass unread data: %v", f.typ)
+	}
+	client.session.mu.Lock()
+	reserved := stream.state.receiveReservation
+	retained := client.session.pending
+	client.session.mu.Unlock()
+	if reserved != int(DefaultMaxFrame) || retained != reserved {
+		t.Fatal("cancel released capacity before in-flight peer data ended")
+	}
+	// A frame already in flight may arrive after CANCEL and before END.
+	if err = writeFrame(peer, frame{stream: 1, typ: frameData, payload: []byte{0x28, 2}},
+		DefaultMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	if err = writeFrame(peer, frame{stream: 1, typ: frameEnd}, DefaultMaxFrame); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, client.session, func() bool {
+		return client.session.pending == 0 && len(client.session.streams) == 0 &&
+			stream.state.receiveReservation == 0 && stream.state.inBytes == 0
+	})
+}
+
+func TestTerminalKeepsReceiveReservationUntilDrain(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{}, echoHandler, false)
+	stream, err := client.Watch(testContext(t), &v1.Request{Operation: v1.Operation_WATCH})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, client.session, func() bool {
+		return stream.state.peerEnded && client.session.pending == int(client.session.window)
+	})
+	client.session.mu.Lock()
+	retained := client.session.pending
+	client.session.mu.Unlock()
+	if retained != int(DefaultMaxFrame) {
+		t.Fatalf("unread terminal stream retained %d bytes, want its receive window", retained)
+	}
+	if batches, recvErr := stream.RecvBatch(testContext(t)); recvErr != nil || len(batches) != 1 {
+		t.Fatalf("terminal drain: count=%d error=%v", len(batches), recvErr)
+	}
+	waitState(t, client.session, func() bool {
+		return client.session.pending == 0 && stream.state.receiveReservation == 0
+	})
+}
+
+func TestFailedRequestEncodingReleasesReceiveReservation(t *testing.T) {
+	t.Parallel()
+	c := isolatedSession(t, nil)
+	request := &v1.Request{Operation: v1.Operation_WATCH}
+	n := proto.Size(request)
+	s, err := c.reserveRequest(testContext(t), request, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.queueRequest(s, nil, n, context.Canceled); err == nil {
+		t.Fatal("encoding failure was accepted")
+	}
+	c.mu.Lock()
+	released := c.pending == 0 && len(c.streams) == 0 && s.receiveReservation == 0
+	c.mu.Unlock()
+	if !released {
+		t.Fatal("failed request encoding leaked its future receive capacity")
+	}
+}

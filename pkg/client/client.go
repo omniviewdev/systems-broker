@@ -56,6 +56,13 @@ func (c *Client) InstanceID() string                                { return c.w
 func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) { return s.stream.Recv(ctx) }
 func (s *Subscription) Close() error                                { return s.stream.Close() }
 
+// RecvBatch waits for one batch and drains at most eight already queued batches.
+// Batches remain ordered and immutable. A later error or EOF follows the returned batches.
+// Recv and RecvBatch share one serialized receiver; context cancellation closes the watch.
+func (s *Subscription) RecvBatch(ctx context.Context) ([]*v1.Batch, error) {
+	return s.stream.RecvBatch(ctx)
+}
+
 // Remote authenticates, deploys an ephemeral broker, and negotiates its API.
 func Remote(ctx context.Context, options *bootstrap.Options) (*Client, error) {
 	stream, err := bootstrap.Connect(ctx, options)

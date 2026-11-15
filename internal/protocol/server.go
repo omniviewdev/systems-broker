@@ -11,6 +11,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+// Batch.sequence is protobuf field 5 with the varint wire type.
+const batchSequenceFieldTag byte = 5 << 3
+
 func (c *session) rejectRequestLocked(id uint32, err error) error {
 	if !c.queueControlLocked(frame{stream: id, typ: frameError, payload: c.statusPayload(err)}) {
 		return invalid("cannot queue request rejection")
@@ -159,6 +162,12 @@ func (c *session) emit(s *streamState, batch *v1.Batch) error {
 		return err
 	}
 	n := proto.Size(batch)
+	empty := n == 0
+	if empty {
+		// An explicit default for Batch.sequence preserves the typed value while
+		// making even an empty batch acknowledgeable by byte-based flow control.
+		n = 2
+	}
 	if !c.batchFits(n) {
 		err := status(
 			v1.Code_RESOURCE_EXHAUSTED,
@@ -174,6 +183,9 @@ func (c *session) emit(s *streamState, batch *v1.Batch) error {
 		return err
 	}
 	p, err := (proto.MarshalOptions{}).MarshalAppend(make([]byte, 0, n), batch)
+	if err == nil && empty {
+		p = append(p, batchSequenceFieldTag, 0)
+	}
 	return c.queueBatch(s, p, n, err)
 }
 

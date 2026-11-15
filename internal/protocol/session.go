@@ -44,10 +44,19 @@ type streamState struct {
 	in           [maxQueuedFrames]received
 	inHead       int
 	inCount      int
+	inBytes      int
 	requestBytes int
+
+	// A WINDOW_UPDATE acknowledges payload bytes, including partial frames.
+	sent      [maxQueuedFrames]uint64
+	sentHead  int
+	sentCount int
 
 	// A mutation holds one future output slot and its complete response budget.
 	responseReservation int
+
+	// The client reserves the complete receive window before sending its request.
+	receiveReservation int
 
 	sendCredit     uint64
 	recvCredit     uint64
@@ -143,6 +152,10 @@ func (c *session) removeLocked(s *streamState) {
 		return
 	}
 	delete(c.streams, s.id)
+	if !c.closed {
+		c.pending -= s.receiveReservation
+	}
+	s.receiveReservation = 0
 	for i, id := range c.order {
 		if id == s.id {
 			copy(c.order[i:], c.order[i+1:])
@@ -173,13 +186,11 @@ func (c *session) discardOutboundLocked(s *streamState) {
 func (c *session) discardInboundLocked(s *streamState) {
 	for s.inCount > 0 {
 		r := &s.in[s.inHead]
-		if !c.closed {
-			c.pending -= r.charge
-		}
 		*r = received{}
 		s.inHead = (s.inHead + 1) % maxQueuedFrames
 		s.inCount--
 	}
+	s.inBytes = 0
 	s.pendingWindow = 0
 }
 
@@ -207,6 +218,7 @@ func (c *session) shutdown(err error) {
 			s.err = err
 		}
 		s.stopped = true
+		s.receiveReservation = 0
 		if s.stopContext != nil {
 			s.stopContext()
 		}
@@ -371,7 +383,7 @@ func (c *session) takeDataLocked() (writeWork, bool) {
 			continue
 		}
 		o := s.out[s.outHead]
-		if o.frame.typ != frameRequest && uint64(len(o.frame.payload)) > s.sendCredit {
+		if s.sentCount == maxQueuedFrames || uint64(len(o.frame.payload)) > s.sendCredit {
 			continue
 		}
 		return c.popDataLocked(s), true
@@ -385,6 +397,9 @@ func (c *session) popDataLocked(s *streamState) writeWork {
 		s.requestSent = true
 	} else {
 		s.sendCredit -= uint64(len(o.frame.payload))
+		i := (s.sentHead + s.sentCount) % maxQueuedFrames
+		s.sent[i] = uint64(len(o.frame.payload))
+		s.sentCount++
 	}
 	s.out[s.outHead] = outbound{}
 	s.outHead = (s.outHead + 1) % maxQueuedFrames
@@ -625,6 +640,19 @@ func (c *session) handleWindow(f frame) error {
 	if delta > c.window-s.sendCredit {
 		return invalid("WINDOW_UPDATE exceeds outstanding payload bytes")
 	}
+	for remaining := delta; remaining > 0; {
+		if s.sentCount == 0 {
+			return invalid("WINDOW_UPDATE exceeds outstanding response frames")
+		}
+		charge := &s.sent[s.sentHead]
+		consumed := min(remaining, *charge)
+		*charge -= consumed
+		remaining -= consumed
+		if *charge == 0 {
+			s.sentHead = (s.sentHead + 1) % maxQueuedFrames
+			s.sentCount--
+		}
+	}
 	s.sendCredit += delta
 	c.cond.Broadcast()
 	return nil
@@ -677,7 +705,7 @@ func (c *session) handleBatch(f frame) error {
 	if s.cancelled {
 		return nil
 	}
-	if s.inCount == maxQueuedFrames || c.pending+len(f.payload) > maxDataPending {
+	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(
 			s,
 			status(
@@ -690,7 +718,7 @@ func (c *session) handleBatch(f frame) error {
 	i := (s.inHead + s.inCount) % maxQueuedFrames
 	s.in[i] = received{batch: &batch, charge: len(f.payload)}
 	s.inCount++
-	c.pending += len(f.payload)
+	s.inBytes += len(f.payload)
 	c.cond.Broadcast()
 	return nil
 }
