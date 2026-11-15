@@ -2,11 +2,11 @@
 
 ## Decision and status
 
-Keep package support out of the current core-hardening implementation. Preserve the read-only default, native-data rule, bounded runtime, and transient SSH bootstrap. Add no package descriptor, schema placeholder, generic command field, package dependency, or privileged helper now. This document is the architectural enrichment: it records the boundaries a later package feature must meet without implying that any provider works today.
+This is the pre-implementation research snapshot, not current delivery status. Typed installed inventory has since shipped for Linux dpkg and Darwin Homebrew, with explicit provider, scope and partial coverage. See [current package support](../packages.md). Ownership, dependency enrichment, catalogues, updates, repository changes and transactions below remain proposals. The remaining sections preserve the original research baseline rather than describe the current generated schema.
 
 The useful first feature is **offline installed inventory**, followed by scoped ownership and dependency inspection. Cached update advice is a separate feature. Repository refresh, downloads, repository changes, and package changes require separate authorization. Installation is execution of provider-controlled code, not merely a broader read permission.
 
-The existing `Probe`, `EventProbe`, and independently authorized `ActionProbe` split is suitable. Existing requests and records do not contain package types: `Action` currently describes process control. Do not put package commands into those fields or opaque strings. A future accepted feature should add generated typed contracts and migrate its SDK callers in one change. No transport or bootstrap redesign is needed for inventory. Mutation requires an explicit operation-lifetime decision before implementation.
+At that research snapshot, the `Probe`, `EventProbe`, and independently authorized `ActionProbe` split was suitable, but requests and records did not yet contain package types. Typed inventory now uses its own domain; package management must not reuse process-control fields or opaque command strings. Future accepted features should add generated typed contracts and migrate SDK callers in one change. No transport or bootstrap redesign is needed for inventory. Mutation requires an explicit operation-lifetime decision before implementation.
 
 This is source research, not runtime proof. Sources were inspected on 2026-11-14. No package commands, network-refresh experiments, native-provider tests, builds, or benchmarks were run. The Apple-supplied `pkgutil(1)` manual was read locally; its linked copy below reproduces that primary manual. API availability and deployed versions require native tests.
 

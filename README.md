@@ -178,6 +178,7 @@ Keep this page for the big picture. Take the details where they belong:
 | See what remains before acceptance | [Implementation plan](docs/implementation-plan.md) |
 | Explore filesystem, command, and package workflows | [Investigation and remediation roadmap](docs/investigation-roadmap.md) |
 | Understand Broker, SDK, Console, IDE and fleet ownership | [Server-management architecture](docs/server-management-architecture.md) |
+| Explore sourced administration and software-management improvements | [Webmin, Cockpit, packages, SBOM and agent catalogue](docs/research/README.md) |
 
 ---
 

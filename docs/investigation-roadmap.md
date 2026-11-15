@@ -9,7 +9,7 @@ The shared model remains cohesive: one authenticated SSH connection abstraction,
 ## Active investigation cycle
 
 1. Diagnose with typed host, process, network, service, identity, capability, and history observations.
-2. Inspect explicitly authorized root-scoped files and, when implemented, provider-scoped package inventory.
+2. Inspect explicitly authorized root-scoped files and supported provider-scoped installed-package metadata.
 3. Plan a concrete operation with target identity, preconditions, resource limits, expected effects, and verification.
 4. Authorize that exact operation under the application's approval policy and the remote server's independent policy.
 5. Apply through a typed domain action where available, or a separately authorized external SSH tool.
@@ -53,12 +53,12 @@ Only add a separate versioned broker executor when native argv, enforceable remo
 
 ## Package-management implementation sequence
 
-1. Implement local-only installed inventory with explicit provider and scope. No repository refresh, analytics, cache download, repair, or elevation during ordinary collection.
+1. **Implemented:** local-only installed inventory with explicit provider and scope: Linux dpkg and Darwin Homebrew. No repository refresh, analytics, cache download, repair, or elevation occurs during ordinary collection.
 2. Add requested ownership/dependency inspection and provider-revision invalidation. Inventory is not a complete device SBOM or vulnerability assessment.
 3. Add cached update/advisory views with metadata age and coverage. Authorize network refresh separately.
 4. Add planning, then separately authorized provider transactions. Mutation must report irreversible phases, lock contention, cancellation limits, partial application, required reboot, and post-apply verification.
 
-Prefer tested PackageKit or distribution-native structured services where present; do not install them through bootstrap. MSI and registry inventory are different Windows evidence sources. Do not query `Win32_Product`, which can repair installations. Homebrew and Apple Installer expose documented structured command interfaces rather than universally suitable public native libraries; any future fixed-argv adapter needs an explicit policy decision, not a hidden fallback to terminal scraping.
+Prefer tested PackageKit or distribution-native structured services where present; do not install them through bootstrap. MSI and registry inventory are different Windows evidence sources. Do not query `Win32_Product`, which can repair installations. Current Homebrew inventory reads installed metadata directly. Future Homebrew management and Apple Installer inspection may need documented structured command interfaces rather than a universally suitable public native library; fixed-argv adapters require an explicit policy decision, never a hidden fallback to terminal scraping.
 
 Package transactions cannot inherit the broker's transient lifetime mechanically. Killing an installer on disconnect can corrupt package state. Before mutation, select a truthful provider-owned or explicitly supervised recovery contract; do not pretend cancellation undoes an already applying transaction.
 

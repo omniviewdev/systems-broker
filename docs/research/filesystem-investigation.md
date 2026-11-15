@@ -2,7 +2,7 @@
 
 ## Decision and status
 
-Defer filesystem implementation until the current broker hardening and Linux SSH acceptance gates finish. Preserve the architectural constraints now; do not add dormant probes, schema placeholders, dependencies, or a permissive path selector to existing telemetry.
+This is the pre-implementation research snapshot, not current delivery status. The typed read-only filesystem baseline has since shipped: named roots, native metadata, lazy directory pages, bounded file ranges and cursor close. See [current scope and acceptance](../filesystem.md). Watches, edits and the additional transaction contracts below remain proposals. The following sections preserve their original design context; they do not supersede current APIs or imply implicit SDK roots. Console's later `--local` Home default is frontend policy, not a change to Broker authorization.
 
 A future root-scoped filesystem domain fits the standalone native broker and its existing authenticated byte stream. It should provide lazy directory browsing, bounded metadata and file ranges, and reconciled change subscriptions. Optional writes are a separate, disabled-by-default capability with their own authorization and platform acceptance. They are not an enrichment field of `host.filesystems`, a process action, or an arbitrary-command escape hatch.
 

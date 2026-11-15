@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "record_schema": "feature-record.schema.json",
+  "record_semantics": "Source capability and proposed improvement records; overlap is intentional. These are not unique product features or implemented Broker capabilities.",
+  "operation_count_semantics": "Count of view/observe/configure/mutate descriptions, including proposals and overlapping reference workflows.",
+  "priority_semantics": "Domain-relative research recommendations, not a global severity ranking, delivery date or implementation promise.",
+  "record_count": 1462,
+  "unique_record_ids": 1462,
+  "operation_count": 4874,
+  "unique_source_urls": 2441,
+  "priorities": {"P0": 331, "P1": 672, "P2": 459},
+  "shards": [
+    {
+      "name": "webmin-system-network",
+      "document": "webmin-system-network.md",
+      "records": "webmin-system-network.jsonl",
+      "count": 274,
+      "operations": 637,
+      "priorities": {"P0": 21, "P1": 114, "P2": 139},
+      "sha256": "bd5e7252f8ddca04d6296059ab58ab80c33cc350cbff87313ca52c2549d3104d"
+    },
+    {
+      "name": "webmin-server-applications",
+      "document": "webmin-server-applications.md",
+      "records": "webmin-server-applications.jsonl",
+      "count": 353,
+      "operations": 1733,
+      "priorities": {"P0": 41, "P1": 234, "P2": 78},
+      "sha256": "0b368c2d402a8ba7ec517cf17beb7af8df1d700e581ae830bb093aed8b72dc0c"
+    },
+    {
+      "name": "cockpit-system",
+      "document": "cockpit-system.md",
+      "records": "cockpit-system.jsonl",
+      "count": 178,
+      "operations": 461,
+      "priorities": {"P0": 49, "P1": 102, "P2": 27},
+      "sha256": "05dd700374cad15a7cc2c8ee368f312a8efc660a79b4d0a286f79c397e19b53d"
+    },
+    {
+      "name": "cockpit-storage-workloads",
+      "document": "cockpit-storage-workloads.md",
+      "records": "cockpit-storage-workloads.jsonl",
+      "count": 164,
+      "operations": 1017,
+      "priorities": {"P0": 38, "P1": 45, "P2": 81},
+      "sha256": "391fd0eaee9fd15da4270975aa59bb803e83a42d26c8f9329163f4790bd321dd"
+    },
+    {
+      "name": "native-package-management",
+      "document": "native-package-management.md",
+      "records": "native-package-management.jsonl",
+      "count": 136,
+      "operations": 441,
+      "priorities": {"P0": 21, "P1": 57, "P2": 58},
+      "sha256": "ccb5e7d50be1a8b42bcced2b4ea0b8076f1b69e3ffeb5f724dc64dc0359c867f"
+    },
+    {
+      "name": "homebrew-administration-ux",
+      "document": "homebrew-administration-ux.md",
+      "records": "homebrew-administration-ux.jsonl",
+      "count": 100,
+      "operations": 178,
+      "priorities": {"P0": 32, "P1": 37, "P2": 31},
+      "sha256": "12f19ac4ab7ca16c27579c5e3e088ea095043135aa8cd045a50fb61f2fc2937e"
+    },
+    {
+      "name": "sbom-vulnerability-integration",
+      "document": "sbom-vulnerability-integration.md",
+      "records": "sbom-vulnerability-integration.jsonl",
+      "count": 123,
+      "operations": 156,
+      "priorities": {"P0": 47, "P1": 47, "P2": 29},
+      "sha256": "f3921ec2d70fcb5b9927145c7ddf123466391f7f14cb7a89a5a8b7e4ff9ef5ed"
+    },
+    {
+      "name": "agent-investigation-remediation",
+      "document": "agent-investigation-remediation.md",
+      "records": "agent-investigation-remediation.jsonl",
+      "count": 134,
+      "operations": 251,
+      "priorities": {"P0": 82, "P1": 36, "P2": 16},
+      "sha256": "4c108f3deb2b131f2fcf3323e2e80f8646021424238bc090428c7c9998b015a3"
+    }
+  ]
+}
