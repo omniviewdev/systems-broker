@@ -4,7 +4,7 @@
 
 Use `prometheus/node_exporter` as a source map for **native host facts**, not as a Broker runtime, protocol, dependency, or server. Keep Broker's typed snapshots, shared polling, scoped authority, bounded work, and SDK reconstruction. Do not add an HTTP metrics endpoint, scrape Prometheus exposition, install an exporter, or copy upstream implementation or assets.
 
-This is read-only source research inspected on **2026-11-15**. Private checkouts live under `.research/node-exporter/` in the workspace. No exporter, collector, build, test, formatter, linter, native probe, privileged action, or host configuration change was run. Cloning and reading source are the only upstream execution-independent activities. Proposed slices and budgets below are design recommendations, not measured performance or advertised capabilities.
+This is read-only source research inspected on **2026-11-15**. Temporary private checkouts under `.research/node-exporter/` were removed after the report was published. No exporter, collector, build, test, formatter, linter, native probe, privileged action, or host configuration change was run during this research. Cloning and reading source were the only upstream execution-independent activities. Proposed slices and budgets below are design recommendations, not measured performance or advertised capabilities.
 
 The most useful findings are:
 
