@@ -5,6 +5,7 @@ package portable
 import (
 	"context"
 	"errors"
+	"math"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -75,7 +76,7 @@ func (api *darwinAPI) timeFrequency(ctx context.Context) (uint64, error) {
 	if err != nil {
 		return 0, darwinFailure("hw.tbfrequency", err)
 	}
-	if size != unsafe.Sizeof(frequency) || frequency == 0 {
+	if size != unsafe.Sizeof(frequency) || frequency == 0 || frequency > math.MaxInt64 {
 		return 0, extension.Status(v1.Code_INTERNAL, "native hardware timebase frequency unavailable")
 	}
 	return frequency, nil
@@ -86,16 +87,18 @@ func (api *darwinAPI) processes(
 	identity nativeIdentity,
 	request *v1.Request,
 	notes *limitations,
+	sampling *processSampling,
 ) ([]*v1.Record, error) {
 	table, err := api.processTable(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// Kernel proc_taskinfo counters use hardware ticks. hw.tbfrequency remains
-	// correct under Rosetta, unlike the translated process's mach_timebase_info.
-	frequency, err := api.timeFrequency(ctx)
-	if err != nil {
-		return nil, err
+	// XNU fill_taskprocinfo exports raw Mach timebase counters. The public
+	// 64-bit hw.tbfrequency is the kernel hardware scale, including when this
+	// collector runs translated. Do not truncate a numer/denom ratio first.
+	frequency, frequencyErr := api.timeFrequency(ctx)
+	if frequencyErr != nil {
+		notes.add("Darwin native CPU timebase frequency unavailable; CPU counters and rates are unknown")
 	}
 	records := make([]*v1.Record, 0, len(table))
 	var gaps darwinProcessGaps
@@ -122,10 +125,12 @@ func (api *darwinAPI) processes(
 		if !api.processMetrics(info.Proc.P_pid, entry, frequency, notes) {
 			gaps.noMetrics++
 		}
+		sampledAt := sampling.now()
 		api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, request, &gaps)
 		if !api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps) {
 			continue
 		}
+		sampling.capture(entry, sampledAt)
 		enrichmentBytes += processEnrichmentBytes(entry)
 		if enrichmentBytes > maxNativeBytes {
 			return nil, extension.Status(
@@ -197,7 +202,7 @@ func (api *darwinAPI) processMetrics(pid int32, entry *v1.Process, frequency uin
 		entry.CpuSystemNs = &values.system
 	}
 	if !userOK || !systemOK {
-		notes.add("native CPU counter conversion exceeded its bound")
+		notes.add("native CPU timebase or counter conversion unavailable; affected CPU counters are unknown")
 	}
 	entry.RssBytes, entry.VirtualBytes = &values.resident, &values.virtual
 	if metrics.threadCount >= 0 {

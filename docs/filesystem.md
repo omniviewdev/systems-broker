@@ -66,6 +66,19 @@ Call `Abandon()` synchronously on navigation to prevent further admission; it pe
 
 Keep pane-wide RPC admission outside this owner when coordinating directory pages, previews, and cleanup. Do not reacquire that external gate inside an admitted `Next` cleanup. Keep the session context live until ownership ends: session termination can prevent recovery or explicit disposal, leaving broker session teardown or cursor expiry responsible for native release. Native calls have no universal interruption guarantee. Do not independently resume or close a cursor returned by this managed owner.
 
+### Bounded global name order
+
+`client.NewFilesystemSortedDirectory(sessionCtx, api, request, client.FilesystemSortBounds{})` provides an optional derived name index over **one immediate directory**. Its first `Next(ctx)` consumes the complete native iterator through `FilesystemDirectory` before returning any sorted names. Known directories come first; names use precomputed Unicode simple-folded natural comparison keys, so `item2` precedes `item10`. Exact native bytes break case, numeric-spelling, or display collisions; repeated identical native observations retain their enumeration order. Valid native Unicode names determine comparison keys; names that cannot be decoded losslessly use the broker's escaped display text. Display names never become lookup paths. Sorting performs no per-entry stat or content read and does not expand root or content grants.
+
+The SDK returns `FilesystemSortedPage`, **not** `FilesystemListResult`: `First`, `Total`, `IndexBytes`, and `EndOfIndex` describe the derived index, without a fabricated broker continuation. Derived pages contain independently cloned entries, respect the requested entry limit, and retain the native 64 KiB encoded-entry page budget. Empty directories return one empty final derived page, then `io.EOF`. Completing enumeration is not an atomic snapshot: concurrent changes may still produce repeated, missing, or stale observations.
+
+Hard limits are 65,536 observations, an 8 MiB conservatively charged retained index, and 10 seconds of index-construction work. `FilesystemSortBounds` may lower but never raise these limits; zero fields select the defaults. The byte charge includes reserved record capacity, cloned entry overhead and payload, and comparison keys. The byte limit can therefore stop an index before the entry limit. One separately bounded in-flight native page, temporary name conversion, and caller-owned derived pages remain additional overhead; these limits are not a process-RSS guarantee. Sorting uses in-place heapsort without a second index or comparator allocations. Deadline checks cover enumeration, key construction boundaries, and sorting. An already admitted native RPC still must drain before its latest token can be recovered and released.
+
+Cancellation, native errors, or any index limit abandon the index, discard partial names, and join cleanup using the live session context. Limit failures report `RESOURCE_EXHAUSTED` and explicitly suggest native order; they never return a sorted prefix or silently fall back. Use `Abandon` and `Close` as for the native owner. `NewFilesystemDirectory` remains the streaming native-order API and does not allocate this index.
+
+Console Files defaults to **Name** order. `S` explicitly toggles **Name / Native** and restarts only the current immediate directory. The header separates loaded-window coverage from total indexed observations; index limits visibly offer `S Native`. Native mode streams real native pages without completing an index first. Console still retains at most four pages / 512 rows / 1 MiB of presentation rows, 64 native-target history entries, and one bounded explicit file preview, independently of the optional SDK name index. Filters match only currently loaded rows. Selection and history use exact raw names, not display or sort keys.
+
+
 
 ## Recorded acceptance
 

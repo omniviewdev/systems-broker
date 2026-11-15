@@ -29,7 +29,11 @@ const (
 	neighborProbe     = "network.neighbors"
 )
 
-type probe struct{ id string }
+type probe struct {
+	id     string
+	native nativeCollector
+	cpu    processCPUHistory
+}
 
 type nativeIdentity struct {
 	host        string
@@ -134,7 +138,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		return nil, contextStatus(err)
 	}
 	started := time.Now().UnixNano()
-	identity, records, notes, err := nativeCollect(ctx, p.id, request)
+	identity, records, notes, err := p.snapshot(ctx, request)
 	if err != nil {
 		return nil, contextStatus(err)
 	}

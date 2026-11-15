@@ -26,6 +26,12 @@ func TestDarwinPublicNativeABILayouts(t *testing.T) {
 	if got := unsafe.Sizeof(darwinTaskInfo{}); got != taskInfoBytes {
 		t.Fatalf("proc_taskinfo size: got %d, want %d", got, taskInfoBytes)
 	}
+	if got := unsafe.Offsetof(darwinTaskInfo{}.totalUser); got != 16 {
+		t.Fatalf("proc_taskinfo total-user offset: got %d, want 16", got)
+	}
+	if got := unsafe.Offsetof(darwinTaskInfo{}.threadCount); got != 84 {
+		t.Fatalf("proc_taskinfo thread-count offset: got %d, want 84", got)
+	}
 	if got := unsafe.Sizeof(darwinSocketInfo{}); got != socketInfoBytes {
 		t.Fatalf("socket_info size: got %d, want %d", got, socketInfoBytes)
 	}
@@ -211,6 +217,12 @@ func TestDarwinCPUFrequencyConversion(t *testing.T) {
 	if !converted || value != nanoseconds {
 		t.Fatalf("Mach conversion: %d, %v", value, converted)
 	}
+	if fraction, ok := darwinNanoseconds(3, hardwareFrequency); !ok || fraction != 125 {
+		t.Fatalf("fractional Mach timebase was truncated before multiplication: %d, %v", fraction, ok)
+	}
+	if maximum, ok := darwinNanoseconds(^uint64(0), nanoseconds); !ok || maximum != ^uint64(0) {
+		t.Fatalf("representable maximum counter was lost: %d, %v", maximum, ok)
+	}
 	if _, zeroConverted := darwinNanoseconds(100, 0); zeroConverted {
 		t.Fatal("zero hardware frequency accepted")
 	}
@@ -292,6 +304,74 @@ func TestDarwinProcessMetricAvailability(t *testing.T) {
 				t.Fatalf("native task read available: got %v, want %v", available, test.available)
 			}
 			assertNativeProcessMetricJSON(t, entry, test.want)
+		})
+	}
+}
+
+func TestDarwinProcessMemorySurvivesUnavailableCPUTimebase(t *testing.T) {
+	t.Parallel()
+	const taskInfoBytes = int32(unsafe.Sizeof(darwinTaskInfo{}))
+	var errno int32
+	api := &darwinAPI{
+		errno: func() *int32 { return &errno },
+		pidinfo: func(_ int32, flavor int32, _ uint64, buffer unsafe.Pointer, size int32) int32 {
+			if flavor != darwinPIDTaskInfo || size != taskInfoBytes {
+				t.Fatal("unexpected native task-info flavor or buffer size")
+			}
+			*(*darwinTaskInfo)(buffer) = darwinTaskInfo{
+				totalUser: 24000000, totalSystem: 12000000,
+				residentSize: 4096, virtualSize: 8192, threadCount: 9,
+			}
+			return size
+		},
+	}
+	entry := &v1.Process{}
+	var notes limitations
+	if !api.processMetrics(42, entry, 0, &notes) {
+		t.Fatal("unavailable CPU frequency suppressed an otherwise successful native task read")
+	}
+	assertNativeProcessMetricJSON(t, entry, map[string]string{
+		"rssBytes": `"4096"`, "virtualBytes": `"8192"`, "threads": "9",
+	})
+	if len(notes.values) == 0 {
+		t.Fatal("unavailable CPU timebase lacks a limitation")
+	}
+}
+
+func TestDarwinTimeFrequencyValidatesPublicQuadABI(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name      string
+		frequency uint64
+		size      uintptr
+		errno     int32
+		result    int32
+		valid     bool
+	}{
+		{name: "native quad", frequency: 24000000, size: 8, valid: true},
+		{name: "native quad with stale errno", frequency: 24000000, size: 8, errno: int32(unix.EACCES), valid: true},
+		{name: "compat integer", frequency: 24000000, size: 4},
+		{name: "zero", size: 8},
+		{name: "negative", frequency: ^uint64(0), size: 8},
+		{name: "unavailable", size: 8, errno: int32(unix.ENOENT), result: -1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var errno int32
+			api := &darwinAPI{
+				errno: func() *int32 { return &errno },
+				sysctlbyname: func(name string, output unsafe.Pointer, size *uintptr, _ unsafe.Pointer, _ uintptr) int32 {
+					if name != "hw.tbfrequency" || *size != unsafe.Sizeof(uint64(0)) {
+						t.Fatal("hardware timebase query did not use the public quad ABI")
+					}
+					*(*uint64)(output), *size, errno = test.frequency, test.size, test.errno
+					return test.result
+				},
+			}
+			frequency, err := api.timeFrequency(t.Context())
+			if (err == nil) != test.valid || (test.valid && frequency != test.frequency) {
+				t.Fatalf("hardware timebase: got %d, %v; valid=%v", frequency, err, test.valid)
+			}
 		})
 	}
 }

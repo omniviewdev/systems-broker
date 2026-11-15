@@ -35,13 +35,29 @@ This completes the directory-cursor component of filesystem plan **phase 1**. It
 
 Native observations are scoped evidence, not full software inventory, payload integrity, a vulnerability assessment or proof that an application works. Timing samples are not universal latency guarantees, historical-source speedups or Console frame-rate measurements. Cross-builds do not establish additional native platform acceptance.
 
+## Second milestone: process resources and usable directory order
+
+The portable process provider now derives explicitly requested `cpu_cores` from native cumulative CPU counters and monotonic timestamps captured around the native reads. One logical core is `1.0`; concurrent work can exceed that value. First samples, missing counters, resets, reused lifetimes, source changes, stale gaps, and invalid timing do not become measured zero. Probe-owned admission and two bounded, reused lifetime maps prevent overlapping native collections and unbounded retained rate state. Consumer filters do not redefine the sampling baseline.
+
+Darwin task information retains the public 96-byte ABI and overflow-safe hardware-timebase conversion. A failed timebase query no longer hides independently available RSS, virtual size, or thread counts. Same-user/MAC restrictions still apply; this work does not elevate privileges, bypass protected-process visibility, or equate RSS with physical footprint. [Metric semantics and pinned native sources](metrics.md) explain those limits.
+
+`NewFilesystemSortedDirectory` composes the existing native directory owner into an SDK-owned, globally name-ordered view of one immediate directory. It completes bounded enumeration before returning any derived page. Known directories come first; natural Unicode-simple-folded names and exact raw-name ties preserve human ordering and lookup identity. The native wire remains native order, and derived pages never invent native continuation tokens.
+
+Index construction caps observations at 65,536, conservatively charged retained storage at 8 MiB, and elapsed work at 10 seconds. Sorting checks cancellation in place without a second index. Bounds or native errors discard the partial index and retain cleanup ownership; callers can explicitly choose native streaming instead. This is not a recursive scan, an atomic snapshot, a filesystem watch, or new content/edit authority.
+
+[Controlled native Darwin evidence](evidence/resource-ux-native.json) records an owned CPU workload, touched-memory workload, and idle comparator through the real SDK watch. Targeted race suites cover native rate boundaries and sorted-index lifetime, bounds, raw names, cancellation, and cleanup. Console resource ranking, visual inspectors, full-width Files, service focus, and help consume these shared facts; their actual terminal acceptance remains recorded by the Console ledger.
+
+### Remaining delivery order
+
+This milestone closes reported usability gaps; it does **not** complete the ten management plans. The next useful read-only slices are provider/field capability records and APK evidence, remaining selected-file ownership, filesystem metadata observation with gap/reconciliation semantics, and structured service/log evidence. Common approval/job/receipt ownership must precede new package transactions or filesystem mutations. Storage, network, workload, identity/configuration, and security work retain their separate acceptance gates below.
+
 ## Workstream ledger
 
 | Plan | Code status | Remaining next boundary |
 | --- | --- | --- |
 | [Package evidence/catalogues](plans/package-evidence-catalogues.md) | Started: implemented-provider native kind and selected installed metadata; SDK and Console consumers | P01 provider/field capability model; remaining W1 APK/receipt evidence; then exact dependency/ownership evidence |
-| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: reusable SDK directory cursor owner and clean Console cutover | Remaining selected read/preview ownership; separately granted native metadata observation and gap/reconciliation contracts |
-| [Host diagnostics/services/logs](plans/host-diagnostics-services-logs.md) | Proposed additions not started; existing observations/actions retained | H0 contracts, qualified evidence and dedicated structured-log domain |
+| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: SDK native cursor owner, bounded global name index, and clean Console cutover | Remaining selected read/preview ownership; separately granted native metadata observation and gap/reconciliation contracts |
+| [Host diagnostics/services/logs](plans/host-diagnostics-services-logs.md) | Existing observations/actions retained; portable process CPU rates and independent memory availability improved | H0 qualified-evidence contracts, broader native resource facts, and dedicated structured-log domain |
 | [Agent jobs/evidence](plans/agent-jobs-evidence.md) | Proposed common lifecycle not started | Approval authority, exact target/revision bindings, admission, receipts and truthful durability/unknown outcomes |
 | [Native package transactions](plans/native-package-transactions.md) | Not enabled | Accepted native adapters/execution policy, common operation ownership, native planning/fencing and provider-specific recovery |
 | [Storage topology/operations](plans/storage-topology-operations.md) | Proposed topology/actions not started | Qualified resource identities and nonactivating native read graph before destructive actions |

@@ -241,6 +241,7 @@ func nativeCollect(
 	ctx context.Context,
 	id string,
 	request *v1.Request,
+	sampling *processSampling,
 ) (nativeIdentity, []*v1.Record, limitations, error) {
 	var notes limitations
 	api, err := loadDarwin()
@@ -258,7 +259,7 @@ func nativeCollect(
 	var records []*v1.Record
 	switch id {
 	case processProbe:
-		records, err = api.processes(ctx, identity, request, &notes)
+		records, err = api.processes(ctx, identity, request, &notes, sampling)
 	case interfaceProbe:
 		var counters map[uint32]interfaceCounters
 		counters, err = api.interfaceCounters(ctx)

@@ -5,9 +5,15 @@ package portable
 
 import (
 	"errors"
+	"math"
+	"os"
+	"runtime"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 func TestDarwinCallReturnConventions(t *testing.T) {
@@ -143,4 +149,89 @@ func TestDarwinStatusCallNativeSuccessAndFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDarwinNativeProcessCPUAndRSS(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("BROKER_NATIVE_CONFORMANCE") != "1" {
+		t.Skip("set BROKER_NATIVE_CONFORMANCE=1 on the actual Darwin host")
+	}
+	const (
+		workTime    = 250 * time.Millisecond
+		memoryBytes = 32 << 20
+		pageStride  = 4096
+	)
+	api, err := loadDarwin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	frequency, err := api.timeFrequency(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	collector := Processes()
+	request := &v1.Request{Fields: []string{"cpu_cores"}, Filter: &v1.Filter{Pid: uint32(os.Getpid())}}
+	first, err := collector.Collect(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.GetRecords()) != 1 || first.GetRecords()[0].GetProcess().CpuCores != nil {
+		t.Fatal("first native process CPU sample must expose an unknown baseline")
+	}
+	var usageBefore, usageAfter unix.Rusage
+	if err = unix.Getrusage(unix.RUSAGE_SELF, &usageBefore); err != nil {
+		t.Fatal(err)
+	}
+	before := darwinNativeSelfMetrics(t, api, frequency)
+	memory := make([]byte, memoryBytes)
+	for index := 0; index < len(memory); index += pageStride {
+		memory[index] = byte(index/pageStride + 1)
+	}
+	var work uint64 = 1
+	for until := time.Now().Add(workTime); time.Now().Before(until); {
+		work = work*6364136223846793005 + 1
+	}
+	runtime.KeepAlive(work)
+	after := darwinNativeSelfMetrics(t, api, frequency)
+	if err = unix.Getrusage(unix.RUSAGE_SELF, &usageAfter); err != nil {
+		t.Fatal(err)
+	}
+	// getrusage has a public timeval ABI. Compare against native task counters
+	// around the same work, not against a desired CPU percentage or wall time.
+	taskCPU := float64(after.GetCpuUserNs()-before.GetCpuUserNs()) +
+		float64(after.GetCpuSystemNs()-before.GetCpuSystemNs())
+	rusageCPU := float64(darwinRusageCPU(&usageAfter) - darwinRusageCPU(&usageBefore))
+	const tolerance = 25 * time.Millisecond
+	if rusageCPU <= 0 || math.Abs(taskCPU-rusageCPU) > rusageCPU/4+float64(tolerance) {
+		t.Fatalf("task CPU units differ from getrusage: task=%.0fns, rusage=%.0fns", taskCPU, rusageCPU)
+	}
+	second, err := collector.Collect(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.KeepAlive(memory)
+	if len(second.GetRecords()) != 1 {
+		t.Fatal("native CPU fixture lost its process lifetime")
+	}
+	entry := second.GetRecords()[0].GetProcess()
+	if entry.CpuCores == nil || entry.GetCpuCores() <= 0 || math.IsInf(entry.GetCpuCores(), 0) ||
+		math.IsNaN(entry.GetCpuCores()) || entry.RssBytes == nil || entry.GetRssBytes() == 0 {
+		t.Fatal("native controlled CPU/memory work did not expose a useful CPU rate and known RSS")
+	}
+}
+
+func darwinNativeSelfMetrics(t *testing.T, api *darwinAPI, frequency uint64) *v1.Process {
+	t.Helper()
+	entry := &v1.Process{}
+	var notes limitations
+	if !api.processMetrics(int32(os.Getpid()), entry, frequency, &notes) ||
+		entry.CpuUserNs == nil || entry.CpuSystemNs == nil || entry.RssBytes == nil {
+		t.Fatal("native same-user task CPU or RSS unavailable")
+	}
+	return entry
+}
+
+func darwinRusageCPU(usage *unix.Rusage) int64 {
+	return (usage.Utime.Sec+usage.Stime.Sec)*int64(time.Second) +
+		(int64(usage.Utime.Usec)+int64(usage.Stime.Usec))*int64(time.Microsecond)
 }

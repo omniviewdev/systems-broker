@@ -1,4 +1,4 @@
-# Native host metrics
+# Native host and process metrics
 
 `internal/platform/host.New()` returns three `extension.Probe` values: `host.metrics`, `host.filesystems`, and `host.disks`. Each produces a typed, immutable snapshot. The runtime owns GET selection, pagination, shared sampling, and watch differences. These probes neither execute commands nor provide mutations, history storage, or native event subscriptions.
 
@@ -65,3 +65,57 @@ The shared worker gates are the only mutable host-collector coordination state. 
 Deterministic tests cover nanosecond and byte conversions, invalid/overflowing native values, sparse CPU indices, aggregate/guest semantics, Mach counter order, mount escaping, covered mounts and remote ancestors, read-only option semantics, Linux disk-sector units, Windows pagefile chains, cumulative PDH raw values and disk identities, malformed native names, field-versus-enumeration completeness, cancellation, descriptor isolation, and shared gate limits. Fuzz targets cover CPU names/ticks, mount records, disk records, and Windows pagefile offsets. Benchmarks cover CPU conversion and native record parsing.
 
 Set `SYSTEMS_BROKER_HOST_INTEGRATION=1` to opt into `TestHostIntegration`, which reads real facilities on the current host. It checks native metadata, identities, typed records, resource caps, and partial-result reporting. It allows empty disk snapshots on diskless or restricted systems. Run native Windows parser/layout tests on Windows; cross-compiling does not execute them. Integration and benchmark execution remain the integration owner's responsibility.
+
+## Portable process CPU and memory
+
+The Darwin and Windows `processes` probe exposes optional cumulative `cpu_user_ns` and `cpu_system_ns`, byte-valued `rss_bytes` and `virtual_bytes`, and a thread count when the native API supplies them. Unknown values remain absent; an actual native zero remains present. These process fields are separate from the host CPU counters described above.
+
+Select `cpu_cores` (or `process.cpu_cores`) to request a sampled rate. The broker divides the sum of the separate cumulative user/system deltas by monotonic elapsed nanoseconds. `1.0` means one logical CPU fully occupied; consumers display `100 * cpu_cores` percent. Multithreaded processes may exceed `1.0`; the broker neither divides by host CPU count nor clamps to one core. User/system counters are subtracted separately before floating conversion, so summing two `uint64` counters cannot wrap.
+
+### Sampling identity, time, and bounds
+
+Rate state belongs to one probe instance, not a package global or a client-side collector. Every baseline is qualified by native source, host ID, boot ID, namespace, PID, and native creation token. Incomplete or inconsistent lifetime identity cannot produce a rate. Darwin records the monotonic instant immediately after each task-metric read, before optional arguments/path work; Windows records one instant after its native system-process accounting query. These are native read-completion timestamps, not exact scheduler event times. Wall-clock metadata and process start wall time never supply the rate denominator.
+
+The first sample has no rate. Missing counters, an omitted process, PID reuse, a changed identity/source, counter decreases, failed/cancelled collection, nonadvancing or reversed clocks, and intervals longer than 30 seconds cannot produce an interpolated rate. A discontinuity requires a new usable baseline. Unchanged known counters over a valid interval produce known `0.0`, not unknown. A process scan without `cpu_cores` clears rate history; selecting the field again starts a new baseline.
+
+Native sampling precedes request ID/PID/state/namespace filtering, so changing a consumer filter cannot accidentally compare only previously displayed rows. Only the latest and scratch sample maps are retained, each capped at 65,536 process lifetimes and reused between scans. Missing lifetimes are pruned even when enumeration is partial; conservative loss of a baseline is preferable to bridging a visibility gap. Returned CPU values use one owned backing array per batch, not pointers into mutable retained history. The native collector's fixed source identity is part of each key.
+
+One process collection is admitted per probe instance. Overlapping callers receive `RESOURCE_EXHAUSTED`, rather than queuing or racing histories. Admission remains held until the native call actually returns, even if its context has already expired. A native process snapshot has the existing ten-second collection budget and earlier caller deadlines; an in-progress kernel call may not be interruptible. This gate is probe-owned, not a machine-wide lock across separately constructed probes.
+
+### Darwin units, ABI, and visibility
+
+The public [`proc_taskinfo` ABI](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/sys/proc_info.h) is 96 bytes on amd64/arm64: six `uint64_t` fields followed by twelve `int32_t` fields. Total-user time starts at byte 16; thread count starts at byte 84. The existing binding uses this layout. The total counters include terminated-thread CPU; the separate `pti_threads_*` counters cover existing threads only and are not added again.
+
+XNU [`fill_taskprocinfo`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/bsd_kern.c#L1105-L1114) copies `recount_times_mach` into `pti_total_user`/`pti_total_system`; [`recount.h`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/recount.h#L135-L137) explicitly calls these Mach timebase units, not universally nanoseconds. The broker preserves overflow-checked 128-bit multiply/divide conversion through the kernel's hardware frequency: `ticks * 1_000_000_000 / hw.tbfrequency`. [`kern_mib.c`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_mib.c) exposes that name as a 64-bit quad directly from `gPEClockFrequencyInfo.timebase_frequency_hz`; the old numeric compatibility sysctl is a different, integer ABI. [`arm/rtclock.c`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/arm/rtclock.c) derives the corresponding rational Mach timebase. For example, three 24 MHz ticks become 125 ns, not 123 ns from a prematurely truncated ratio.
+
+The kernel hardware scale is intentionally not replaced with a translated caller's `mach_timebase_info`, whose clock view need not describe native task-accounting counters. Native arm64, native Intel, and an amd64 broker executing under an already-available Rosetta translator require separate runtime evidence. The implementation and deterministic ABI/unit tests alone do not claim all three have run.
+
+The inspected [btop OSX collector, revision `5d03929a45e0720a4c8e2d189360ff1eb9ce1731`](https://github.com/aristocratos/btop/blob/5d03929a45e0720a4c8e2d189360ff1eb9ce1731/src/osx/btop_collect.cpp), also uses `PROC_PIDTASKINFO`, `pti_resident_size`, and total user/system deltas. It stores `mach_timebase_info.numer / denom` before applying the multiplier and uses host CPU tick differences for its rate denominator. Neither that integer truncation, its default timing scale after failure, nor resetting unreadable memory to zero is copied here.
+
+Task-metric access is narrower than process enumeration. XNU [`proc_info.c`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/proc_info.c) keeps `PROC_PIDTASKINFO`/`PROC_PIDTASKALLINFO` behind its same-user check plus MAC policy. Different-UID access needs a native privilege the broker does not acquire; protected processes and disappearing tasks can remain inaccessible even when their list rows are visible. An unreadable task keeps its qualified process row with absent CPU/RSS/thread values and an explicit limitation. No elevation, shell fallback, task-port entitlement, or protected-process coverage is promised.
+
+An unavailable CPU timebase no longer discards an otherwise available process snapshot: successful native task reads still expose RSS, virtual size, and thread count, while CPU counters/rates remain absent with a limitation. `pti_resident_size` is resident memory in bytes, not virtual size, peak RSS, or Activity Monitor's physical-footprint accounting. Public [`rusage_info_v0` and later](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/sys/resource.h) distinguish `ri_resident_size` from `ri_phys_footprint`; [`fill_task_rusage`](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/osfmk/kern/bsd_kern.c#L1246-L1274) reads resident size from the same `phys_mem` ledger as task info. `proc_pid_rusage` also uses the same-user/MAC gate, so substituting it does not bypass unavailable RSS. No new footprint field or privilege fallback is introduced.
+
+### Windows scope
+
+Windows native cumulative units remain unchanged: `SystemProcessInformation` user/kernel counters are 100-nanosecond units converted with the existing signed/overflow checks. Working-set bytes remain the native RSS-like quantity; optional CPU/memory presence is preserved. The common rate sampler now consumes those counters without altering them. Deterministic provider tests cover that common path, but this change claims no new native Windows runtime acceptance.
+
+### Process regression and native fixture instructions
+
+Deterministic provider fixtures exercise the actual `Collect` path with a controlled monotonic clock, native-read versus enrichment timing, first/idle/multicore samples, independent user/system resets, missing counters, all lifetime identity dimensions, source changes, repeated/reversed clocks, stale gaps, cancellation with overlapping admission, filtering, pruning, immutable snapshots, and the 65,536-entry bound. Counter-sum overflow, the Darwin quad ABI, fractional timebase conversion, and memory availability without CPU frequency have direct regressions.
+
+The integration owner can run the focused process regressions:
+
+```sh
+go test ./internal/platform/portable -run 'Test(PortableProcessCPU|DarwinPublicNativeABILayouts|DarwinCPUFrequencyConversion|DarwinProcessMetricAvailability|DarwinProcessMemorySurvivesUnavailableCPUTimebase|DarwinTimeFrequencyValidatesPublicQuadABI)' -count=1
+```
+
+On the actual Darwin host, opt into the native fixture:
+
+```sh
+BROKER_NATIVE_CONFORMANCE=1 go test ./internal/platform/portable -run 'Test(DarwinNativeProcessCPUAndRSS|NativeProcessConformance)$' -count=1
+```
+
+`TestDarwinNativeProcessCPUAndRSS` uses the actual provider for its own lifetime, requests `cpu_cores`, verifies the first rate is absent, touches a 32 MiB allocation, and runs a CPU-bound loop for 250 ms. It compares converted task CPU deltas with public `getrusage(RUSAGE_SELF)` timeval CPU accounting, then requires a positive finite provider rate and known nonzero RSS. The comparison allows bounded call overhead and does not require an unrealistically exact scheduler percentage. It does not inspect or mutate another process.
+
+For sustained console proof, keep a disposable same-user fixture alive with one CPU-bound thread, then two CPU-bound threads, and a retained/touched allocation. Watch the same process lifetime at a fixed cadence for at least three samples. Expect the initial CPU gap, then useful CPU values; on a host with execution capacity, two busy threads may exceed 100%. Pause the workload and check that CPU falls toward idle without turning missing readings into zero. Grow the touched allocation and check known RSS rather than demanding equality with Activity Monitor's Memory figure. Stop/restart the fixture and confirm a fresh lifetime starts with unknown CPU. Record architecture, native/translated execution, sampling interval, and permission limitations separately. Keep native process names, IDs, and screenshots/logs private; this document records methodology, not new runtime acceptance.

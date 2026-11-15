@@ -1,0 +1,20 @@
+{
+  "cpu_known_samples": 16,
+  "cpu_mean_cores": 0.9887741250236962,
+  "elapsed_seconds": 9.80199225,
+  "grants": "read-only process observation; no control, root or content grants",
+  "idle_known_samples": 16,
+  "idle_mean_cores": 0.000027358763996978784,
+  "memory_peak_observed_rss_bytes": 113098752,
+  "platform": "darwin/arm64",
+  "same_user_owned_workloads": true,
+  "scope": "controlled same-user native observations, not protected-process coverage or a general benchmark",
+  "first_sample_cpu_unknown": true,
+  "protected_process_metrics": "Not asserted; same-user public API proof only.",
+  "checks": [
+    "go test -mod=readonly -race -count=1 ./internal/platform/portable ./pkg/client",
+    "BROKER_NATIVE_CONFORMANCE=1 go test -mod=readonly ./internal/platform/portable -run Test(DarwinNativeProcessCPUAndRSS|NativeProcessConformance)$ -count=1",
+    "golden golangci-lint: 0 issues",
+    "pinned protobuf fmt-check and lint"
+  ]
+}

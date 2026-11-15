@@ -244,6 +244,7 @@ func nativeCollect(
 	ctx context.Context,
 	id string,
 	request *v1.Request,
+	sampling *processSampling,
 ) (nativeIdentity, []*v1.Record, limitations, error) {
 	var notes limitations
 	// A Windows network compartment belongs to the native thread. Keep collection
@@ -269,7 +270,7 @@ func nativeCollect(
 	var records []*v1.Record
 	switch id {
 	case processProbe:
-		records, err = windowsProcesses(ctx, identity, request, &notes)
+		records, err = windowsProcesses(ctx, identity, request, &notes, sampling)
 	case interfaceProbe:
 		var counters map[uint32]interfaceCounters
 		counters, err = windowsInterfaceCounters(ctx)

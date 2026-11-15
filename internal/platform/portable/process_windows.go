@@ -72,11 +72,15 @@ func windowsProcesses(
 	identity nativeIdentity,
 	request *v1.Request,
 	notes *limitations,
+	sampling *processSampling,
 ) ([]*v1.Record, error) {
 	buffer, err := windowsQuerySystem(ctx, windows.SystemProcessInformation)
 	if err != nil {
 		return nil, err
 	}
+	// SystemProcessInformation returns one native accounting snapshot. Use one
+	// monotonic instant for every row, before optional per-process enrichment.
+	sampledAt := sampling.now()
 	var records []*v1.Record
 	enrichmentBytes, count := 0, 0
 	complete := true
@@ -110,6 +114,7 @@ func windowsProcesses(
 		if entry.CpuUserNs == nil || entry.CpuSystemNs == nil {
 			notes.add("native process CPU counter conversion exceeded its bound; affected CPU fields are unknown")
 		}
+		sampling.capture(entry, sampledAt)
 		windowsEnrichProcess(ctx, entry, request, notes)
 		enrichmentBytes += processEnrichmentBytes(entry)
 		if enrichmentBytes > maxNativeBytes {
