@@ -53,12 +53,24 @@ The [sustained native SDK profile](evidence/resource-ux-profile.json) separately
 
 This milestone closes reported usability gaps; it does **not** complete the ten management plans. The next useful read-only slices are provider/field capability records and APK evidence, remaining selected-file ownership, filesystem metadata observation with gap/reconciliation semantics, and structured service/log evidence. Common approval/job/receipt ownership must precede new package transactions or filesystem mutations. Storage, network, workload, identity/configuration, and security work retain their separate acceptance gates below.
 
+## Third milestone: provider evidence, APK, and shared previews
+
+`packages.providers` now returns typed provider-instance support, native read status, field support/selectors, installed-format contract and bounds without scanning installed packages. Current engine versions stay absent unless directly established. Homebrew provider scopes are opaque per-prefix hashes; installed Homebrew row/native IDs and legacy scopes remain unchanged. `InstalledPackage.provider_instance_id` supplies the exact join. Inventory output accounting includes those joins. Generic capability checks use this bounded discovery rather than a full enriched inventory scan.
+
+The Linux installed reader selects dpkg when its database exists, or APK root-layer installed text only when dpkg is absent. Denial, malformed input and unexpected object types never trigger a fallback. Explicit offline files retain dpkg meaning unless the operator selects APK. The [APK format contract](packages-apk.md) preserves native version/architecture absence, recorded license/origin/build/commit/size, broken flags, held-file revision evidence and strict input/output limits. It adds no world solver, catalogue, comparator, repository query or package execution.
+
+`NewFilesystemPreview` moves pending read-result ownership into SDK. An admitted unary range drains with live session ownership; abandonment wipes pending/late bytes; `Take` transfers content once without copying it; the consumer closes transferred content explicitly. Console no longer owns a duplicate preview lifecycle. Existing grants, per-pane admission, 32 KiB explicit ranges and epochs remain intact. Stat stays a bounded primitive rather than a fictional persistent file handle. Watch, read-stream, edit and snapshot guarantees are not added.
+
+[Native acceptance](evidence/read-only-wave3-native.json) joins two actual Darwin Homebrew provider instances to 439 installed records and one non-root Alpine provider to 16 APK entries. Both verify an exact 32 KiB fixture range, one-time transfer, independent owner close and consumer byte wiping. Selected missing metadata remains unknown. These are scoped samples; actual Console interaction and staged standalone pins are recorded in its acceptance ledger.
+
+This delivers the initial P01 provider/field evidence boundary, another P02 installed-evidence adapter, and shared selected-preview ownership. It does not complete all provider root/lifetime provenance, Homebrew receipt/link/pin facts, package relationships, metadata observation, jobs or transactions.
+
 ## Workstream ledger
 
 | Plan | Code status | Remaining next boundary |
 | --- | --- | --- |
-| [Package evidence/catalogues](plans/package-evidence-catalogues.md) | Started: implemented-provider native kind and selected installed metadata; SDK and Console consumers | P01 provider/field capability model; remaining W1 APK/receipt evidence; then exact dependency/ownership evidence |
-| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: SDK native cursor owner, bounded global name index, and clean Console cutover | Remaining selected read/preview ownership; separately granted native metadata observation and gap/reconciliation contracts |
+| [Package evidence/catalogues](plans/package-evidence-catalogues.md) | Started: typed provider/field evidence, dpkg/APK/Homebrew inventory and selected metadata, shared SDK/Console consumers | Stronger root/lifetime/provider provenance; remaining Homebrew receipt/link/pin evidence; exact dependency/ownership evidence before catalogues |
+| [Filesystem convergence/edits](plans/filesystem-convergence-edits.md) | Started: SDK native cursor, bounded global name index and selected-preview owners; clean Console cutover | Separately granted native metadata observation, gap/reconciliation contracts and later conditional edits |
 | [Host diagnostics/services/logs](plans/host-diagnostics-services-logs.md) | Existing observations/actions retained; portable process CPU rates and independent memory availability improved | H0 qualified-evidence contracts, broader native resource facts, and dedicated structured-log domain |
 | [Agent jobs/evidence](plans/agent-jobs-evidence.md) | Proposed common lifecycle not started | Approval authority, exact target/revision bindings, admission, receipts and truthful durability/unknown outcomes |
 | [Native package transactions](plans/native-package-transactions.md) | Not enabled | Accepted native adapters/execution policy, common operation ownership, native planning/fencing and provider-specific recovery |

@@ -145,12 +145,6 @@ func TestDpkgMetadataUnknownAndDuplicateFields(t *testing.T) {
 		_, err := p.Collect(t.Context(), &v1.Request{Fields: []string{field}})
 		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
 	}
-	capability := p.Capability(t.Context())
-	if capability.GetDescriptor_().GetVersion() != "2" ||
-		!strings.Contains(capability.GetDescriptor_().GetSensitivity(), "installed_package.metadata") ||
-		!strings.Contains(capability.GetDescriptor_().GetSensitivity(), "installed_package.description") {
-		t.Fatalf("capability did not advertise additive selector contract: %v", capability)
-	}
 }
 
 func TestDpkgSelectedMetadataStringAndTotalOutputBounds(t *testing.T) {

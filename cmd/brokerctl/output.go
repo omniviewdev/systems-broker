@@ -175,6 +175,10 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 		neighbor := record.GetNeighbor()
 		_, err = fmt.Fprintf(w, "%s\t%s\tif=%d\t%s\n", neighbor.GetAddress(),
 			neighbor.GetHardwareAddress(), neighbor.GetInterfaceIndex(), neighbor.GetState())
+	case *v1.Record_PackageProvider:
+		provider := record.GetPackageProvider()
+		_, err = fmt.Fprintf(w, "%s\t%s\t%s/%s\t%s\n", provider.GetProviderFamily(),
+			provider.GetScope(), provider.GetSupport(), provider.GetReadStatus(), provider.GetInstalledFormat())
 	case *v1.Record_Filesystem:
 		filesystem := record.GetFilesystem()
 		_, err = fmt.Fprintf(w, "%s\t%s\t%s\t%d/%d B available\n", filesystem.GetMount(),

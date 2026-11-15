@@ -1,0 +1,29 @@
+C:Q1AAAAAAAAAAAAAAAAAAAAAAAAAAA=
+P:Lib_sample+native
+V:1.2.3_rc1-r7
+A:x86_64
+S:96
+I:4097
+T:Native v2 sample
+U:https://example.invalid/v2
+L:MIT OR BSD-2-Clause
+o:sample-source
+m:Package Maintainer <maintainer@example.invalid>
+t:1735689600
+c:0123456789abcdef0123456789abcdef01234567
+D:so:libc.musl-x86_64.so.1
+p:cmd:native-sample=1.2.3_rc1-r7
+i:sample-source=1.2.3_rc1-r7 docs
+r:old-sample
+q:1
+s:community
+f:fsx
+F:usr
+M:0:0:755
+R:sample-data
+a:0:0:644
+Z:Q1AAAAAAAAAAAAAAAAAAAAAAAAAAA=
+F:usr/bin
+R:native-sample
+Z:Q1AAAAAAAAAAAAAAAAAAAAAAAAAAA=
+

@@ -235,7 +235,7 @@ func (d *homebrewDiscovery) executable(directory string) {
 
 func (t *homebrewTree) collect() (bool, error) {
 	present := false
-	for _, provider := range []string{"Cellar", "Caskroom"} {
+	for _, provider := range []string{homebrewCellarDirectory, "Caskroom"} {
 		info, err := t.root.Lstat(provider)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -301,7 +301,7 @@ func (t *homebrewTree) collectProvider(directory *os.File, provider string) erro
 			continue
 		}
 		var collectErr error
-		if provider == "Cellar" {
+		if provider == homebrewCellarDirectory {
 			collectErr = t.formula(child, path, entry.Name())
 		} else {
 			collectErr = t.cask(child, path, entry.Name())

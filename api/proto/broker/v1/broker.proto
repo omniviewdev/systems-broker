@@ -673,6 +673,8 @@ message Record {
     Trace trace = 14;
     // installed_package describes one provider-qualified offline package observation.
     InstalledPackage installed_package = 15;
+    // package_provider describes one native installed-metadata provider scope and field contract.
+    PackageProvider package_provider = 16;
   }
 }
 

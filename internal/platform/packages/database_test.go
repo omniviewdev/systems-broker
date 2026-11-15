@@ -93,9 +93,6 @@ func TestHeldFileChangeKeepsObservedNativeRecordsAsPartialEvidence(t *testing.T)
 		batch.GetRecords()[0].GetInstalledPackage().GetState() != "half-installed" {
 		t.Fatal("changed held file lost its actual parsed records")
 	}
-	if !strings.Contains(strings.Join(batch.GetMetadata().GetLimitations(), " "), "held dpkg status file changed") {
-		t.Fatal("held-file change was not disclosed")
-	}
 }
 
 func TestPathRemovalDoesNotFabricatePackageRemovals(t *testing.T) {

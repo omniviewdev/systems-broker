@@ -1,18 +1,18 @@
 # Package inventory
 
-The `packages` probe reads native Linux dpkg status entries or Darwin Homebrew installation metadata for a console or TUI. It returns typed observations without running package-manager commands. Dpkg retains residual configuration and broken states; Homebrew reports installed formula kegs and casks from local metadata.
+The `packages` probe reads native Linux dpkg/APK installed entries or Darwin Homebrew installation metadata for SDK, IDE, agent, and TUI consumers. It returns typed observations without running package-manager commands. Dpkg retains residual configuration and broken states; APK preserves native installed/broken evidence; Homebrew reports installed formula kegs and casks.
 
 This is a scoped installation-metadata view, not a whole-host software inventory, SBOM, repository search, vulnerability assessment, payload-integrity check, or package transaction API. Contract examples below are separate from the recorded native observations at the end of this page.
 
 ## Provider and scope
 
-Linux defaults to dpkg, reading `/var/lib/dpkg/status`. Its provider is `dpkg`, scope is `system`, and metadata source is `linux:dpkg-status`. A Linux host without that database returns `UNSUPPORTED`; the broker does not try another provider. Darwin defaults to direct Homebrew metadata with provider `homebrew` and source `darwin:homebrew-installed-metadata`. Other default platforms are unsupported. There is no native RPM, APK, Windows, or universal package-provider claim.
+Linux selects dpkg at `/var/lib/dpkg/status` when that path exists. Only its absence permits selection of the APK root-layer installed database at `/lib/apk/db/installed`; denial, malformed input, symlinks, unexpected type, or other errors never trigger an alternate-provider fallback. Dpkg uses provider `dpkg`, scope `system`, and source `linux:dpkg-status`. APK uses provider `apk`, scope `system:layer:0`, and source `linux:apk-installed`. Other APK layers are not enumerated. Darwin defaults to direct Homebrew metadata with provider `homebrew` and source `darwin:homebrew-installed-metadata`. Other default platforms remain unsupported. RPM and Windows package inventory are not enabled.
 
-The implementation also accepts an operator-configured offline dpkg status file through `internal/platform/packages.Options{DatabasePath: ...}`. This is a repository-internal embedding/test option, not an SDK option, request field, filesystem grant, or RPC that lets a client choose a path. A fixture must contain actual deb822 dpkg status data. An explicit file remains dpkg evidence even when inspected on another platform with a supported native regular-file backend; it does not inventory that platform's native packages.
+Operator-only `internal/platform/packages.Options{DatabasePath: ...}` selects a supported offline installed database. An empty `Provider` preserves the explicit file's dpkg interpretation; `Provider: "apk"` selects APK text explicitly, and `"dpkg"` selects dpkg explicitly. Other values fail before collection. This is an internal embedding/test option, not an SDK option, request field, filesystem grant, or client-controlled path RPC. An explicit file never enables format guessing or fallback and does not inventory its observer platform's native packages.
 
-For an explicit file, the implementation resolves an absolute path and uses `database:` followed by the hexadecimal SHA-256 of that path as the scope. Its metadata source is `dpkg:configured-status-file`. This scope identifies a configured database location, not its contents or a transaction. Moving the fixture changes its scope. The path itself is not returned as the scope.
+An explicit file uses `database:` followed by the hexadecimal SHA-256 of its absolute configured path as scope. Metadata source is `dpkg:configured-status-file` or `apk:configured-installed-file`. The scope identifies a configured database location, not its contents or a transaction. Moving the fixture changes its scope; the path itself is not returned as that scope.
 
-For dpkg, only the status file is read; pending update fragments are not merged. Repositories, containers, unmanaged software, and installed file contents are outside coverage. Reading requires native permission; neither provider elevates privileges.
+Dpkg reads only its status file, without merging pending update fragments. APK reads only the selected installed database, without solving world constraints, loading repositories, or enumerating another layer. Containers, unmanaged software, and installed payload contents remain outside coverage. Native permission is required; no provider elevates privileges.
 
 ## Typed records
 
@@ -20,21 +20,22 @@ Each `Record.installed_package` contains an `InstalledPackage` from [`packages.p
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | Native inventory provider: `dpkg` or `homebrew`. |
-| `scope` | Native database scope: `system`, a configured dpkg database scope, or `prefix:<absolute-prefix>`. |
-| `native_id` | Dpkg name plus `:` and architecture when present; Homebrew `formula/<name>/<keg-version>` or `cask/<token>`. |
+| `provider` | Native inventory provider: `dpkg`, `apk`, or `homebrew`. |
+| `scope` | Selected database/layer scope or the unchanged legacy Homebrew `prefix:<absolute-prefix>` scope. |
+| `native_id` | Dpkg name plus architecture; APK installed name; Homebrew `formula/<name>/<keg-version>` or `cask/<token>`. |
 | `name` | Native package name; Homebrew may retain a receipt-qualified tap name. |
 | optional `version` | Raw native version, including Debian epoch/revision or Homebrew keg revision and cask `latest`. |
 | optional `architecture` | Raw native architecture label; Homebrew only supplies receipt evidence, never host-derived substitution. |
-| `state` | Dpkg installation state, or Homebrew `installed` metadata state. |
-| `desired_state` | Dpkg requested selection state; unset for Homebrew. |
-| `error_state` | Dpkg native error flag; unset for Homebrew. |
+| `state` | Native dpkg installation state, APK installed/broken evidence, or Homebrew installed-metadata state. |
+| `desired_state` | Dpkg requested selection state; unavailable for APK and Homebrew. |
+| `error_state` | Native dpkg/APK error evidence where supplied; unavailable for Homebrew. |
 | optional `description` | Bounded, opt-in deb822 or already-structured installed cask enrichment. |
 | `provider_revision` | Opaque weak observation bytes; not a transaction token or content digest. |
-| `native_kind` | Cheap native classification: `deb` for dpkg, `formula` or `cask` for Homebrew; empty means unavailable. |
+| `native_kind` | Cheap native classification: `deb`, `apk`, `formula`, or `cask`; empty means unavailable. |
 | optional `metadata` | Bounded installed-native evidence, collected only when selected. |
+| `provider_instance_id` | Opaque exact join to `Record.package_provider`; not a path, grant, or package identity replacement. |
 
-`Record.id` is `<provider>/<scope>/<native_id>`. For example, `dpkg/system/libexample:amd64` and `dpkg/system/libexample:arm64` are distinct records. Dpkg version changes update the same row. Homebrew preserves every formula keg version/revision as a distinct row; a cask's current installed metadata keeps `cask/<token>` identity while its separate version may change. Prefixes remain distinct scopes. Use the returned ID for `GET` and row identity, keep host identity separate, and never reconstruct an ID from display text.
+`Record.id` is `<provider>/<scope>/<native_id>`. Dpkg multiarch rows remain distinct. APK uses the installed name within its selected root/layer; replacing a version updates that installation row rather than inventing another slot. Homebrew preserves every formula keg and the existing cask identity. Prefixes remain distinct scopes. Provider joins add no changes to these existing record IDs, native IDs, or legacy scopes. Use returned IDs rather than reconstructing them from display text, and retain host identity separately.
 
 Optional presence matters. A missing version, architecture, description, or metadata fact is not an empty native value. In Go, inspect the optional pointer when presence matters; a generated getter alone collapses absence to an empty string, false, or zero. The schema name `InstalledPackage` does not mean every returned entry has installed payload. Preserve unknown future `native_kind` values; neither classification nor metadata grants authority.
 
@@ -60,23 +61,29 @@ Deb822 continuation lines are parsed as native fields, not terminal output. Desc
 
 | Optional metadata field | Installed evidence and applicability |
 | --- | --- |
-| `homepage` | Dpkg `Homepage`, or `homepage` in the selected structured installed cask JSON. Formula homepages are unavailable. |
-| `source_name` | Explicit dpkg `Source` name, never inferred from the binary package name. |
+| `homepage` | Dpkg `Homepage`, APK `U`, or selected structured installed cask JSON. Formula homepages are unavailable. |
+| `source_name` | Explicit dpkg `Source` or APK `o` origin/source-package name, never inferred from the binary name or a repository mirror. |
 | `source_version` | Explicit parenthesized dpkg `Source` version, never inferred from the binary version. |
-| `maintainer` | Dpkg `Maintainer`. |
+| `maintainer` | Dpkg `Maintainer` or APK `m`. |
 | `section` | Dpkg `Section`. |
-| `installed_size_bytes` | Dpkg `Installed-Size` KiB estimate multiplied by 1024 with checked unsigned overflow. It is not measured disk usage. Explicit zero remains present. |
+| `installed_size_bytes` | Checked dpkg `Installed-Size` KiB conversion, or APK `I` bytes. Both are database estimates, not measured disk usage; explicit zero remains present. |
 | `installed_on_request` | Boolean recorded in an installed Homebrew receipt. False remains present; missing or null stays absent. |
 | `installed_as_dependency` | Boolean recorded in an installed Homebrew receipt, with the same presence rules. |
 | `installed_at_unix_seconds` | Integral, signed 64-bit JSON number recorded as receipt `time`; zero remains present. No timestamp is inferred from paths or file times. |
 | `source_tap` | Receipt `source.tap`, or `tap` in structured installed cask JSON. Contradictory installed sources do not select a winner. |
 | `package_manager_version` | Installed receipt `homebrew_version`, not the current Homebrew binary version. |
+| `license` | Native APK `L` declaration; not verified licensing or a normalized SPDX conclusion. |
+| `build_at_unix_seconds` | Recorded APK `t`; distinct from installation or observation time. |
+| `source_commit` | Recorded APK `c`, not an observed current repository revision. |
+| `broken_files`, `broken_scripts`, `broken_xattrs` | APK installed-state flags under the supported native format; explicit false and absent evidence retain distinct meaning. |
 
 Dpkg `Source` accepts a native source name and an optional parenthesized scalar version. `Source: example` supplies no source version, even when the binary has a version. Malformed selected `Source`, empty selected scalar fields, noninteger `Installed-Size`, or overflowing KiB conversion returns `DATA_GAP`; malformed evidence never becomes an invented value. Unselected metadata stays subject to the existing input, field, and paragraph bounds without being buffered as enrichment.
 
 Homebrew metadata comes only from the same installed receipts and selected installed cask JSON already read for inventory. The collector does not read formula definitions, extra metadata sidecars, or current catalogues. In particular, receipt `source.versions.stable` is not the installed keg version. Structured cask metadata can supply a homepage and tap without a receipt; legacy Ruby markers supply neither. Invalid optional facts are omitted with explicit partial limitations while independent installation evidence remains available. A cask receipt whose explicit version differs from the newest installed definition supplies no receipt facts.
 
 Metadata strings are never silently truncated or coerced. A selected string must fit 4096 bytes and preserve valid Unicode without control bytes; malformed UTF-16 escapes do not become replacement characters. Strings are native data, not approved URLs, executable text, repository advice, or permission to act.
+
+The [APK installed-format contract](packages-apk.md) records exact field/framing support, root-layer coverage, broken-flag semantics, checksum evidence, unsupported formats and pinned APK 2.x/3.x sources. Tool, installed database, package, index, and ABI versions are separate facts. The reader advertises no native comparison, satisfier, candidate or transaction support.
 
 
 ### Darwin Homebrew metadata
@@ -89,7 +96,7 @@ Formula records require `Cellar/<name>/<version>/INSTALL_RECEIPT.json`. Every re
 
 ## Requests and selectors
 
-The probe descriptor revision is `2`, an additive selector-capability revision independent of the v1 wire version. Its descriptor and capabilities advertise description and metadata selection. The probe supports `LIST`, `GET`, and `WATCH`. `WATCH` polls snapshots; it is not a native package event feed. There is no package `EXECUTE` or `HISTORY` operation in this probe contract.
+The inventory descriptor revision is `3`, independent of wire version. `LIST`, `GET`, and polling `WATCH` remain unchanged; there is no inventory `EXECUTE` or `HISTORY`. Generic capability checks now use bounded provider discovery, not a full installed/enriched inventory scan. The separate `packages.providers` probe exposes provider-instance and field-support evidence.
 
 | Request | Selectors and behavior |
 | --- | --- |
@@ -99,7 +106,7 @@ The probe descriptor revision is `2`, an additive selector-capability revision i
 | Description enrichment | `fields=["description"]` or `fields=["installed_package.description"]` on the request. |
 | Native metadata enrichment | `fields=["metadata"]` or `fields=["installed_package.metadata"]` on the request. |
 
-Description and native metadata are omitted by default and selected independently. Selecting either does not trigger another native provider or a package-manager command. The ordinary bounded fields are always collected when present; selecting `provider`, `scope`, `native_id`, `name`, `version`, `architecture`, `state`, `desired_state`, `error_state`, `provider_revision`, or `native_kind` does not turn `fields` into a projection. Metadata selection selects the aggregate message, not individual subfields. Other field names are rejected. At most 16 field selectors are accepted; generic runtime limits also cap each selector at 64 bytes.
+Description and metadata remain independently opt-in. Base selectors include `provider`, `scope`, `native_id`, `name`, `version`, `architecture`, `state`, `desired_state`, `error_state`, `provider_revision`, `native_kind`, and `provider_instance_id`; they do not turn `fields` into a projection. Metadata selects its aggregate message, not arbitrary subfields. Other selectors fail. At most 16 field selectors are accepted, with the runtime's 64-byte selector bound.
 
 Package filters are not supported: nonempty PID, port, protocol, address, state, or namespace filters are rejected. Apply package-name or state display filtering in the consumer. Action, filesystem, and service-control payloads are incompatible with package collection. There is no selector for a database path, refresh, download, repair, update, install, removal, or elevation.
 
@@ -112,6 +119,8 @@ Polling defaults to one second, with a default server minimum of 250 ms. A nonze
 `(*client.Client).Packages(ctx)` sends one `packages` `LIST` request with no enrichment. It returns one bounded `*v1.Batch`, not an assembled inventory. It does not probe capabilities, retry, or discover another provider. An old broker's `NOT_FOUND` with message `unknown probe` is mapped to structured `UNSUPPORTED`. Other errors remain distinct. The helper checks the result domain, required package identities, record count, and encoded size.
 
 `(*client.Client).InspectPackage(ctx, recordID)` sends one `packages` `GET` with exactly `fields=["description","metadata"]`. Pass a returned record ID, not reconstructed display text. It shares the inventory helper's result-domain, required-identity, record-count, and 8 MiB encoded-size validation, then requires one matching record without a continuation cursor. Empty IDs are rejected before RPC. Unknown native kinds and optional metadata are preserved without treating them as authority. It does not retry, discover providers, assemble results, or fall back when an older broker rejects selectors; that rejection remains an explicit error.
+
+`(*client.Client).PackageProviders(ctx)` makes one explicit, bounded `packages.providers` LIST, preserving typed provider records and status. It does not assemble inventory or retry native discovery. Provider support, read status, field support, accepted selectors, format contract, unknown engine version, and limits remain separate. Discovery reads bounded native prefixes/headers instead of traversing installed packages. Homebrew provider records use opaque hashed prefix scopes, while installed records retain legacy scopes and join through `provider_instance_id`. No engine version is inferred from a receipt, package version, or file path.
 
 The following function uses an already connected client. It passes each page, including metadata and continuation information, to its consumer. It does not claim an atomic combined snapshot:
 

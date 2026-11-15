@@ -3231,6 +3231,7 @@ type Record struct {
 	//	*Record_Diagnostics
 	//	*Record_Trace
 	//	*Record_InstalledPackage
+	//	*Record_PackageProvider
 	Value         isRecord_Value `protobuf_oneof:"value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3406,6 +3407,15 @@ func (x *Record) GetInstalledPackage() *InstalledPackage {
 	return nil
 }
 
+func (x *Record) GetPackageProvider() *PackageProvider {
+	if x != nil {
+		if x, ok := x.Value.(*Record_PackageProvider); ok {
+			return x.PackageProvider
+		}
+	}
+	return nil
+}
+
 type isRecord_Value interface {
 	isRecord_Value()
 }
@@ -3480,6 +3490,11 @@ type Record_InstalledPackage struct {
 	InstalledPackage *InstalledPackage `protobuf:"bytes,15,opt,name=installed_package,json=installedPackage,proto3,oneof"`
 }
 
+type Record_PackageProvider struct {
+	// package_provider describes one native installed-metadata provider scope and field contract.
+	PackageProvider *PackageProvider `protobuf:"bytes,16,opt,name=package_provider,json=packageProvider,proto3,oneof"`
+}
+
 func (*Record_Process) isRecord_Value() {}
 
 func (*Record_Host) isRecord_Value() {}
@@ -3507,6 +3522,8 @@ func (*Record_Diagnostics) isRecord_Value() {}
 func (*Record_Trace) isRecord_Value() {}
 
 func (*Record_InstalledPackage) isRecord_Value() {}
+
+func (*Record_PackageProvider) isRecord_Value() {}
 
 // Batch carries bounded records and their collection and stream context.
 // Snapshot boundaries and chunks share an instance and sequence; install only at end.
@@ -3994,7 +4011,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"remotePort\x12\x16\n" +
 	"\x06result\x18\n" +
 	" \x01(\x05R\x06result\x12\x12\n" +
-	"\x04lost\x18\v \x01(\x04R\x04lost\"\xe6\x05\n" +
+	"\x04lost\x18\v \x01(\x04R\x04lost\"\xaf\x06\n" +
 	"\x06Record\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\aprocess\x18\x02 \x01(\v2\x12.broker.v1.ProcessH\x00R\aprocess\x12%\n" +
@@ -4015,7 +4032,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"capability\x12:\n" +
 	"\vdiagnostics\x18\r \x01(\v2\x16.broker.v1.DiagnosticsH\x00R\vdiagnostics\x12(\n" +
 	"\x05trace\x18\x0e \x01(\v2\x10.broker.v1.TraceH\x00R\x05trace\x12J\n" +
-	"\x11installed_package\x18\x0f \x01(\v2\x1b.broker.v1.InstalledPackageH\x00R\x10installedPackageB\a\n" +
+	"\x11installed_package\x18\x0f \x01(\v2\x1b.broker.v1.InstalledPackageH\x00R\x10installedPackage\x12G\n" +
+	"\x10package_provider\x18\x10 \x01(\v2\x1a.broker.v1.PackageProviderH\x00R\x0fpackageProviderB\a\n" +
 	"\x05value\"\xa2\x05\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
@@ -4145,8 +4163,9 @@ var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(*FilesystemRequest)(nil),     // 30: broker.v1.FilesystemRequest
 	(*ServiceControlRequest)(nil), // 31: broker.v1.ServiceControlRequest
 	(*InstalledPackage)(nil),      // 32: broker.v1.InstalledPackage
-	(*FilesystemResult)(nil),      // 33: broker.v1.FilesystemResult
-	(*ServiceControlResult)(nil),  // 34: broker.v1.ServiceControlResult
+	(*PackageProvider)(nil),       // 33: broker.v1.PackageProvider
+	(*FilesystemResult)(nil),      // 34: broker.v1.FilesystemResult
+	(*ServiceControlResult)(nil),  // 35: broker.v1.ServiceControlResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,  // 0: broker.v1.Error.code:type_name -> broker.v1.Code
@@ -4177,17 +4196,18 @@ var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	26, // 25: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
 	27, // 26: broker.v1.Record.trace:type_name -> broker.v1.Trace
 	32, // 27: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
-	11, // 28: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	28, // 29: broker.v1.Batch.records:type_name -> broker.v1.Record
-	3,  // 30: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	4,  // 31: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	33, // 32: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
-	34, // 33: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	33, // 28: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
+	11, // 29: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	28, // 30: broker.v1.Batch.records:type_name -> broker.v1.Record
+	3,  // 31: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	4,  // 32: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	34, // 33: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	35, // 34: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -4217,6 +4237,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 		(*Record_Diagnostics)(nil),
 		(*Record_Trace)(nil),
 		(*Record_InstalledPackage)(nil),
+		(*Record_PackageProvider)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

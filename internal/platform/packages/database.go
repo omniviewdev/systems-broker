@@ -66,7 +66,7 @@ func (p *Probe) openDatabase(ctx context.Context) (*openedDatabase, error) {
 	if !pathBefore.Mode().IsRegular() {
 		return nil, extension.Status(
 			v1.Code_INVALID_ARGUMENT,
-			"dpkg status database must be a regular file, not a directory, symlink, or device",
+			"installed package database must be a regular file, not a directory, symlink, or device",
 		)
 	}
 	file, err := openNative(p.path)
@@ -80,11 +80,17 @@ func (p *Probe) openDatabase(ctx context.Context) (*openedDatabase, error) {
 	}
 	if !fileBefore.Mode().IsRegular() {
 		_ = file.Close()
-		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "opened dpkg status database is not a regular file")
+		return nil, extension.Status(
+			v1.Code_INVALID_ARGUMENT,
+			"opened installed package database is not a regular file",
+		)
 	}
 	if fileBefore.Size() > maxInputBytes {
 		_ = file.Close()
-		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "dpkg status database exceeds the 64 MiB input bound")
+		return nil, extension.Status(
+			v1.Code_RESOURCE_EXHAUSTED,
+			"installed package database exceeds the 64 MiB input bound",
+		)
 	}
 	return &openedDatabase{file: file, fileBefore: fileBefore, pathBefore: pathBefore}, nil
 }
@@ -102,32 +108,9 @@ func (p *Probe) collectDatabase(
 	if readErr != nil {
 		return nil, databaseError(readErr, "read", p.explicit)
 	}
-	evidence, evidenceErr := p.inspectEvidence(ctx, database)
-	if evidenceErr != nil {
-		return nil, evidenceErr
-	}
-	batch := p.newBatch(records, start, time.Now())
-	if !enrichment.description {
-		batch.GetMetadata().Limitations = append(
-			batch.GetMetadata().GetLimitations(),
-			"Descriptions are omitted unless selected with fields=description",
-		)
-	}
-	if !enrichment.metadata {
-		batch.GetMetadata().Limitations = append(
-			batch.GetMetadata().GetLimitations(),
-			"Package metadata is omitted unless selected with fields=metadata",
-		)
-	}
-	if decoder.descriptionTruncated {
-		markPartial(batch, "One or more descriptions were truncated at the 16 KiB enrichment bound", false)
-	}
-	evidence.reconcile(batch, readBytes)
-	providerRevision := evidence.providerRevision()
-	for _, record := range records {
-		record.GetInstalledPackage().ProviderRevision = providerRevision[:]
-	}
-	return batch, nil
+	return p.completeInstalledDatabase(ctx, database, installedDatabaseRead{
+		records: records, bytes: readBytes, descriptionTruncated: decoder.descriptionTruncated,
+	}, enrichment, start)
 }
 
 func (p *Probe) newBatch(records []*v1.Record, start, observed time.Time) *v1.Batch {
@@ -141,12 +124,12 @@ func (p *Probe) newBatch(records []*v1.Record, start, observed time.Time) *v1.Ba
 				"Native desired, error, and installation states include residual and broken entries; database presence does not prove installed payload",
 				"Only the status file is read; pending dpkg update fragments are not merged",
 				"File metadata revisions are weak evidence, not a transactionally locked snapshot; polling cannot report every transition",
-				"Cancellation is checked between bounded reads and native metadata calls; a blocking filesystem call cannot be preempted",
+				nativeCancellationLimitation,
 			},
 		},
 		Kind: v1.EventKind_SNAPSHOT, SyncState: v1.SyncState_SYNCHRONIZED,
 		CollectionStartUnixNano: start.UnixNano(), CollectionEndUnixNano: observed.UnixNano(),
-		SourceType: "native-snapshot",
+		SourceType: nativeSnapshotSource,
 	}
 }
 
@@ -177,7 +160,7 @@ func (p *Probe) inspectEvidence(ctx context.Context, database *openedDatabase) (
 func (e *databaseEvidence) reconcile(batch *v1.Batch, readBytes int64) {
 	if !sameRevision(e.beforeFile, e.beforePath, e.beforeFileRevision, e.beforePathRevision) {
 		markPartial(batch, fmt.Sprintf(
-			"The dpkg status pathname and held file differed before reading (held=%x, pathname=%x); enumeration is not proven complete",
+			"The package database pathname and held file differed before reading (held=%x, pathname=%x); enumeration is not proven complete",
 			e.beforeFileRevision,
 			e.beforePathRevision,
 		), true)
@@ -186,7 +169,7 @@ func (e *databaseEvidence) reconcile(batch *v1.Batch, readBytes int64) {
 	e.pathnameChanges(batch)
 	if readBytes != e.beforeFile.Size() || (e.fileErr == nil && readBytes != e.afterFile.Size()) {
 		markPartial(batch,
-			"Bytes read differ from the held dpkg status file size evidence; enumeration is not proven complete",
+			"Bytes read differ from the held package database file size evidence; enumeration is not proven complete",
 			true,
 		)
 	}
@@ -194,15 +177,16 @@ func (e *databaseEvidence) reconcile(batch *v1.Batch, readBytes int64) {
 
 func (e *databaseEvidence) heldFileChanges(batch *v1.Batch) {
 	if e.fileErr != nil {
-		markPartial(batch,
-			"The held dpkg status file revision became unavailable after reading; enumeration is not proven complete",
+		markPartial(
+			batch,
+			"The held package database file revision became unavailable after reading; enumeration is not proven complete",
 			true,
 		)
 		return
 	}
 	if !sameRevision(e.beforeFile, e.afterFile, e.beforeFileRevision, e.afterFileRevision) {
 		markPartial(batch, fmt.Sprintf(
-			"The held dpkg status file changed during reading (before=%x, after=%x); records are partial evidence, not a complete replacement",
+			"The held package database file changed during reading (before=%x, after=%x); records are partial evidence, not a complete replacement",
 			e.beforeFileRevision,
 			e.afterFileRevision,
 		), true)
@@ -213,7 +197,7 @@ func (e *databaseEvidence) pathnameChanges(batch *v1.Batch) {
 	if e.pathErr != nil {
 		markPartial(
 			batch,
-			"The dpkg status pathname became unavailable after reading; held-file records are partial evidence, not a complete replacement",
+			"The package database pathname became unavailable after reading; held-file records are partial evidence, not a complete replacement",
 			true,
 		)
 		return
@@ -222,7 +206,7 @@ func (e *databaseEvidence) pathnameChanges(batch *v1.Batch) {
 		!sameRevision(e.beforePath, e.afterPath, e.beforePathRevision, e.afterPathRevision) ||
 		!sameRevision(e.afterFile, e.afterPath, e.afterFileRevision, e.afterPathRevision) {
 		markPartial(batch, fmt.Sprintf(
-			"The dpkg status pathname changed during reading (before=%x, after=%x); held-file records are partial evidence, not a complete replacement",
+			"The package database pathname changed during reading (before=%x, after=%x); held-file records are partial evidence, not a complete replacement",
 			e.beforePathRevision,
 			e.afterPathRevision,
 		), true)

@@ -1,0 +1,63 @@
+{
+  "source": "Current read-only wave3 source, generated with pinned protoc33.0/protoc-gen-go1.36.11, Go1.27.4",
+  "darwin": {
+    "base_inventory_no_enrichment": true,
+    "consumer_close_wipes_content": true,
+    "exact_provider_joins": true,
+    "installed_records": 439,
+    "inventory_all_pages_ns": 198419709,
+    "owner_close_repeatable": true,
+    "platform": "darwin/arm64",
+    "preview_bytes_verified": 32768,
+    "provider_discovery_ns": 27268667,
+    "provider_family": "homebrew",
+    "provider_instances": 2,
+    "scope": "Controlled native SDK scenario; timings are individual samples, not general performance guarantees. No package commands, refresh, mutations, process/service control or host file-content reads.",
+    "selected_metadata_presence": {},
+    "take_exactly_once": true,
+    "transfer_survives_owner_close": true
+  },
+  "alpine": {
+    "base_inventory_no_enrichment": true,
+    "consumer_close_wipes_content": true,
+    "exact_provider_joins": true,
+    "installed_records": 16,
+    "inventory_all_pages_ns": 24290917,
+    "owner_close_repeatable": true,
+    "platform": "linux/arm64",
+    "preview_bytes_verified": 32768,
+    "provider_discovery_ns": 27235833,
+    "provider_family": "apk",
+    "provider_instances": 1,
+    "scope": "Controlled native SDK scenario; timings are individual samples, not general performance guarantees. No package commands, refresh, mutations, process/service control or host file-content reads.",
+    "selected_metadata_presence": {
+      "broken_files": true,
+      "broken_scripts": true,
+      "broken_xattrs": true,
+      "build_time": true,
+      "homepage": true,
+      "license": true,
+      "maintainer": true,
+      "source_commit": true,
+      "source_name": true
+    },
+    "take_exactly_once": true,
+    "transfer_survives_owner_close": true
+  },
+  "container": {
+    "image": "alpine:3.22",
+    "cached": true,
+    "user": "65534:65534",
+    "read_only_root": true,
+    "network": "none",
+    "capabilities": "all dropped",
+    "no_new_privileges": true,
+    "identity": "Owned disposable machine-id fixture; native proc namespace unchanged."
+  },
+  "checks": [
+    "Affected package/client race suites passed; runtime/protocol/CLI suites passed",
+    "Broker golden lint0",
+    "Pinned protobuf format/lint/generation passed"
+  ],
+  "scope": "Native observations do not prove fullP01, engineversions, repositorycatalogues, packageactions, filewatch/edit or nativeWindows support. One selected Homebrew metadata message was absent and remained unknown, not fabricated."
+}

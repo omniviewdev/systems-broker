@@ -1,0 +1,21 @@
+C:Q1AQEBAQEBAQEBAQEBAQEBAQEBAQE=
+P:vendor-docs
+V:2.0_git20261101~abcdef-r12
+A:noarch
+S:128
+I:8193
+T:Native v3 vendor metadata
+U:https://example.invalid/v3
+L:BSD-3-Clause
+o:vendor
+m:Vendor Maintainer <maintainer@example.invalid>
+t:1793491200
+c:89abcdef0123456789abcdef0123456789abcdef
+D:vendor=2.0_git20261101~abcdef-r12
+g:vendor:documentation vendor:format=v3
+f:S
+F:usr/share/doc/vendor
+M:0:0:755
+R:README
+Z:Q1AQEBAQEBAQEBAQEBAQEBAQEBAQE=
+

@@ -23,6 +23,186 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// PackageProviderSupport describes the compiled inventory contract, not access or authority.
+type PackageProviderSupport int32
+
+const (
+	// PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED means support is unknown; no contract was established.
+	PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED PackageProviderSupport = 0
+	// PACKAGE_PROVIDER_SUPPORT_SUPPORTED means this collector implements installed-state reads.
+	PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_SUPPORTED PackageProviderSupport = 1
+	// PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED means this backend or platform is not implemented.
+	PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED PackageProviderSupport = 2
+)
+
+// Enum value maps for PackageProviderSupport.
+var (
+	PackageProviderSupport_name = map[int32]string{
+		0: "PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED",
+		1: "PACKAGE_PROVIDER_SUPPORT_SUPPORTED",
+		2: "PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED",
+	}
+	PackageProviderSupport_value = map[string]int32{
+		"PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED": 0,
+		"PACKAGE_PROVIDER_SUPPORT_SUPPORTED":   1,
+		"PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED": 2,
+	}
+)
+
+func (x PackageProviderSupport) Enum() *PackageProviderSupport {
+	p := new(PackageProviderSupport)
+	*p = x
+	return p
+}
+
+func (x PackageProviderSupport) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PackageProviderSupport) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_packages_proto_enumTypes[0].Descriptor()
+}
+
+func (PackageProviderSupport) Type() protoreflect.EnumType {
+	return &file_broker_v1_packages_proto_enumTypes[0]
+}
+
+func (x PackageProviderSupport) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PackageProviderSupport.Descriptor instead.
+func (PackageProviderSupport) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{0}
+}
+
+// PackageProviderReadStatus describes a cheap native access observation, not a policy grant.
+// READABLE does not prove every installed entry is valid or that a later read will succeed.
+type PackageProviderReadStatus int32
+
+const (
+	// PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED means readability is unknown; native access was not established.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED PackageProviderReadStatus = 0
+	// PACKAGE_PROVIDER_READ_STATUS_READABLE means the bounded native discovery read succeeded.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_READABLE PackageProviderReadStatus = 1
+	// PACKAGE_PROVIDER_READ_STATUS_MISSING means the selected installed metadata was absent.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_MISSING PackageProviderReadStatus = 2
+	// PACKAGE_PROVIDER_READ_STATUS_DENIED means current native permissions prevented discovery.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_DENIED PackageProviderReadStatus = 3
+	// PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED means the native backend or format is unsupported.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED PackageProviderReadStatus = 4
+	// PACKAGE_PROVIDER_READ_STATUS_MALFORMED means discovery found unsafe or malformed metadata.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_MALFORMED PackageProviderReadStatus = 5
+	// PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT means a declared bound prevented discovery.
+	PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT PackageProviderReadStatus = 6
+)
+
+// Enum value maps for PackageProviderReadStatus.
+var (
+	PackageProviderReadStatus_name = map[int32]string{
+		0: "PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED",
+		1: "PACKAGE_PROVIDER_READ_STATUS_READABLE",
+		2: "PACKAGE_PROVIDER_READ_STATUS_MISSING",
+		3: "PACKAGE_PROVIDER_READ_STATUS_DENIED",
+		4: "PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED",
+		5: "PACKAGE_PROVIDER_READ_STATUS_MALFORMED",
+		6: "PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT",
+	}
+	PackageProviderReadStatus_value = map[string]int32{
+		"PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED":    0,
+		"PACKAGE_PROVIDER_READ_STATUS_READABLE":       1,
+		"PACKAGE_PROVIDER_READ_STATUS_MISSING":        2,
+		"PACKAGE_PROVIDER_READ_STATUS_DENIED":         3,
+		"PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED":    4,
+		"PACKAGE_PROVIDER_READ_STATUS_MALFORMED":      5,
+		"PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT": 6,
+	}
+)
+
+func (x PackageProviderReadStatus) Enum() *PackageProviderReadStatus {
+	p := new(PackageProviderReadStatus)
+	*p = x
+	return p
+}
+
+func (x PackageProviderReadStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PackageProviderReadStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_packages_proto_enumTypes[1].Descriptor()
+}
+
+func (PackageProviderReadStatus) Type() protoreflect.EnumType {
+	return &file_broker_v1_packages_proto_enumTypes[1]
+}
+
+func (x PackageProviderReadStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PackageProviderReadStatus.Descriptor instead.
+func (PackageProviderReadStatus) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{1}
+}
+
+// PackageFieldSupport distinguishes implemented fields from facts recorded only conditionally.
+type PackageFieldSupport int32
+
+const (
+	// PACKAGE_FIELD_SUPPORT_UNSPECIFIED means support is unknown; no field contract was established.
+	PackageFieldSupport_PACKAGE_FIELD_SUPPORT_UNSPECIFIED PackageFieldSupport = 0
+	// PACKAGE_FIELD_SUPPORT_SUPPORTED means this collector supplies this identity or native field.
+	PackageFieldSupport_PACKAGE_FIELD_SUPPORT_SUPPORTED PackageFieldSupport = 1
+	// PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED means native metadata may omit the field.
+	PackageFieldSupport_PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED PackageFieldSupport = 2
+	// PACKAGE_FIELD_SUPPORT_UNSUPPORTED means this collector does not supply the field.
+	PackageFieldSupport_PACKAGE_FIELD_SUPPORT_UNSUPPORTED PackageFieldSupport = 3
+)
+
+// Enum value maps for PackageFieldSupport.
+var (
+	PackageFieldSupport_name = map[int32]string{
+		0: "PACKAGE_FIELD_SUPPORT_UNSPECIFIED",
+		1: "PACKAGE_FIELD_SUPPORT_SUPPORTED",
+		2: "PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED",
+		3: "PACKAGE_FIELD_SUPPORT_UNSUPPORTED",
+	}
+	PackageFieldSupport_value = map[string]int32{
+		"PACKAGE_FIELD_SUPPORT_UNSPECIFIED":            0,
+		"PACKAGE_FIELD_SUPPORT_SUPPORTED":              1,
+		"PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED": 2,
+		"PACKAGE_FIELD_SUPPORT_UNSUPPORTED":            3,
+	}
+)
+
+func (x PackageFieldSupport) Enum() *PackageFieldSupport {
+	p := new(PackageFieldSupport)
+	*p = x
+	return p
+}
+
+func (x PackageFieldSupport) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PackageFieldSupport) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_packages_proto_enumTypes[2].Descriptor()
+}
+
+func (PackageFieldSupport) Type() protoreflect.EnumType {
+	return &file_broker_v1_packages_proto_enumTypes[2]
+}
+
+func (x PackageFieldSupport) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PackageFieldSupport.Descriptor instead.
+func (PackageFieldSupport) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{2}
+}
+
 // InstalledPackage describes one provider-qualified package database entry.
 // It is installed-state evidence, not repository advice or a transaction plan.
 type InstalledPackage struct {
@@ -49,13 +229,16 @@ type InstalledPackage struct {
 	Description *string `protobuf:"bytes,10,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	// provider_revision is weak database observation evidence, not an immutable snapshot.
 	ProviderRevision []byte `protobuf:"bytes,11,opt,name=provider_revision,json=providerRevision,proto3" json:"provider_revision,omitempty"`
-	// native_kind is deb for dpkg, or formula/cask for Homebrew; empty means unavailable.
+	// native_kind is deb for dpkg, apk for APK, or formula/cask for Homebrew; empty means unavailable.
 	// It is native classification evidence, not a command or authorization.
 	NativeKind string `protobuf:"bytes,12,opt,name=native_kind,json=nativeKind,proto3" json:"native_kind,omitempty"`
 	// metadata is absent unless fields selects metadata or installed_package.metadata.
-	Metadata      *PackageMetadata `protobuf:"bytes,13,opt,name=metadata,proto3" json:"metadata,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Metadata *PackageMetadata `protobuf:"bytes,13,opt,name=metadata,proto3" json:"metadata,omitempty"`
+	// provider_instance_id joins this installation to opaque packages.providers evidence.
+	// Legacy display scopes and installation IDs need not equal the opaque provider scope.
+	ProviderInstanceId string `protobuf:"bytes,14,opt,name=provider_instance_id,json=providerInstanceId,proto3" json:"provider_instance_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *InstalledPackage) Reset() {
@@ -179,22 +362,29 @@ func (x *InstalledPackage) GetMetadata() *PackageMetadata {
 	return nil
 }
 
+func (x *InstalledPackage) GetProviderInstanceId() string {
+	if x != nil {
+		return x.ProviderInstanceId
+	}
+	return ""
+}
+
 // PackageMetadata contains bounded, opt-in facts from installed native metadata.
 // Optional presence distinguishes unavailable evidence from false or zero values.
 // These facts do not grant authority or describe repository upgrade candidates.
 type PackageMetadata struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// homepage comes from dpkg Homepage or structured installed Homebrew cask JSON.
+	// homepage comes from dpkg Homepage, APK installed U, or structured installed Homebrew cask JSON.
 	Homepage *string `protobuf:"bytes,1,opt,name=homepage,proto3,oneof" json:"homepage,omitempty"`
-	// source_name is the explicitly recorded dpkg Source package name.
+	// source_name is the explicitly recorded dpkg Source package name or APK origin.
 	SourceName *string `protobuf:"bytes,2,opt,name=source_name,json=sourceName,proto3,oneof" json:"source_name,omitempty"`
 	// source_version is the explicit parenthesized dpkg Source version, never inferred.
 	SourceVersion *string `protobuf:"bytes,3,opt,name=source_version,json=sourceVersion,proto3,oneof" json:"source_version,omitempty"`
-	// maintainer preserves the dpkg Maintainer field.
+	// maintainer preserves the dpkg Maintainer or APK installed maintainer field.
 	Maintainer *string `protobuf:"bytes,4,opt,name=maintainer,proto3,oneof" json:"maintainer,omitempty"`
 	// section preserves the dpkg Section field.
 	Section *string `protobuf:"bytes,5,opt,name=section,proto3,oneof" json:"section,omitempty"`
-	// installed_size_bytes converts dpkg Installed-Size KiB with overflow validation.
+	// installed_size_bytes validates dpkg Installed-Size KiB or APK installed I bytes.
 	// It is a native estimate, not measured disk usage.
 	InstalledSizeBytes *uint64 `protobuf:"varint,6,opt,name=installed_size_bytes,json=installedSizeBytes,proto3,oneof" json:"installed_size_bytes,omitempty"`
 	// installed_on_request preserves an installed Homebrew receipt boolean.
@@ -208,8 +398,20 @@ type PackageMetadata struct {
 	// package_manager_version is the Homebrew version recorded by the installed receipt,
 	// not the currently available package-manager version.
 	PackageManagerVersion *string `protobuf:"bytes,11,opt,name=package_manager_version,json=packageManagerVersion,proto3,oneof" json:"package_manager_version,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// license preserves the license expression recorded in APK installed metadata.
+	License *string `protobuf:"bytes,12,opt,name=license,proto3,oneof" json:"license,omitempty"`
+	// build_at_unix_seconds is the integral build time recorded in APK installed metadata.
+	BuildAtUnixSeconds *int64 `protobuf:"varint,13,opt,name=build_at_unix_seconds,json=buildAtUnixSeconds,proto3,oneof" json:"build_at_unix_seconds,omitempty"`
+	// source_commit preserves the source commit recorded in APK installed metadata.
+	SourceCommit *string `protobuf:"bytes,14,opt,name=source_commit,json=sourceCommit,proto3,oneof" json:"source_commit,omitempty"`
+	// broken_files reports the native APK broken-files bit; false is not a payload integrity check.
+	BrokenFiles *bool `protobuf:"varint,15,opt,name=broken_files,json=brokenFiles,proto3,oneof" json:"broken_files,omitempty"`
+	// broken_scripts reports the native APK broken-scripts bit; false means no recorded bit.
+	BrokenScripts *bool `protobuf:"varint,16,opt,name=broken_scripts,json=brokenScripts,proto3,oneof" json:"broken_scripts,omitempty"`
+	// broken_xattrs reports the native APK broken-extended-attributes bit; false means no recorded bit.
+	BrokenXattrs  *bool `protobuf:"varint,17,opt,name=broken_xattrs,json=brokenXattrs,proto3,oneof" json:"broken_xattrs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PackageMetadata) Reset() {
@@ -319,11 +521,366 @@ func (x *PackageMetadata) GetPackageManagerVersion() string {
 	return ""
 }
 
+func (x *PackageMetadata) GetLicense() string {
+	if x != nil && x.License != nil {
+		return *x.License
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetBuildAtUnixSeconds() int64 {
+	if x != nil && x.BuildAtUnixSeconds != nil {
+		return *x.BuildAtUnixSeconds
+	}
+	return 0
+}
+
+func (x *PackageMetadata) GetSourceCommit() string {
+	if x != nil && x.SourceCommit != nil {
+		return *x.SourceCommit
+	}
+	return ""
+}
+
+func (x *PackageMetadata) GetBrokenFiles() bool {
+	if x != nil && x.BrokenFiles != nil {
+		return *x.BrokenFiles
+	}
+	return false
+}
+
+func (x *PackageMetadata) GetBrokenScripts() bool {
+	if x != nil && x.BrokenScripts != nil {
+		return *x.BrokenScripts
+	}
+	return false
+}
+
+func (x *PackageMetadata) GetBrokenXattrs() bool {
+	if x != nil && x.BrokenXattrs != nil {
+		return *x.BrokenXattrs
+	}
+	return false
+}
+
+// PackageFieldCapability describes one InstalledPackage field independently of current access.
+type PackageFieldCapability struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// field is a canonical InstalledPackage path, such as version or metadata.homepage.
+	Field string `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	// support describes the implemented native evidence contract, never a per-record value.
+	Support PackageFieldSupport `protobuf:"varint,2,opt,name=support,proto3,enum=broker.v1.PackageFieldSupport" json:"support,omitempty"`
+	// selectors lists accepted request.fields values needed to opt into this field.
+	// Empty selectors means no enrichment selector is required, not that every record has a value.
+	Selectors []string `protobuf:"bytes,3,rep,name=selectors,proto3" json:"selectors,omitempty"`
+	// limitation explains provider-specific presence or scope without disclosing native paths.
+	Limitation    string `protobuf:"bytes,4,opt,name=limitation,proto3" json:"limitation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PackageFieldCapability) Reset() {
+	*x = PackageFieldCapability{}
+	mi := &file_broker_v1_packages_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageFieldCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageFieldCapability) ProtoMessage() {}
+
+func (x *PackageFieldCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_packages_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageFieldCapability.ProtoReflect.Descriptor instead.
+func (*PackageFieldCapability) Descriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PackageFieldCapability) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *PackageFieldCapability) GetSupport() PackageFieldSupport {
+	if x != nil {
+		return x.Support
+	}
+	return PackageFieldSupport_PACKAGE_FIELD_SUPPORT_UNSPECIFIED
+}
+
+func (x *PackageFieldCapability) GetSelectors() []string {
+	if x != nil {
+		return x.Selectors
+	}
+	return nil
+}
+
+func (x *PackageFieldCapability) GetLimitation() string {
+	if x != nil {
+		return x.Limitation
+	}
+	return ""
+}
+
+// PackageProviderLimits separates cheap discovery bounds from installed-inventory bounds.
+type PackageProviderLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// discovery_read_bytes bounds bytes inspected from any selected database during discovery.
+	DiscoveryReadBytes uint64 `protobuf:"varint,1,opt,name=discovery_read_bytes,json=discoveryReadBytes,proto3" json:"discovery_read_bytes,omitempty"`
+	// max_provider_instances bounds discovered provider records in one native snapshot.
+	MaxProviderInstances uint32 `protobuf:"varint,2,opt,name=max_provider_instances,json=maxProviderInstances,proto3" json:"max_provider_instances,omitempty"`
+	// inventory_input_bytes bounds a separate installed-inventory collection.
+	InventoryInputBytes uint64 `protobuf:"varint,3,opt,name=inventory_input_bytes,json=inventoryInputBytes,proto3" json:"inventory_input_bytes,omitempty"`
+	// inventory_records bounds records from a separate installed-inventory collection.
+	InventoryRecords uint32 `protobuf:"varint,4,opt,name=inventory_records,json=inventoryRecords,proto3" json:"inventory_records,omitempty"`
+	// inventory_result_bytes bounds encoded installed-inventory records below the transport limit.
+	InventoryResultBytes uint64 `protobuf:"varint,5,opt,name=inventory_result_bytes,json=inventoryResultBytes,proto3" json:"inventory_result_bytes,omitempty"`
+	// collection_timeout_ms bounds discovery and each separate installed-inventory collection.
+	CollectionTimeoutMs uint32 `protobuf:"varint,6,opt,name=collection_timeout_ms,json=collectionTimeoutMs,proto3" json:"collection_timeout_ms,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *PackageProviderLimits) Reset() {
+	*x = PackageProviderLimits{}
+	mi := &file_broker_v1_packages_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageProviderLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageProviderLimits) ProtoMessage() {}
+
+func (x *PackageProviderLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_packages_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageProviderLimits.ProtoReflect.Descriptor instead.
+func (*PackageProviderLimits) Descriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PackageProviderLimits) GetDiscoveryReadBytes() uint64 {
+	if x != nil {
+		return x.DiscoveryReadBytes
+	}
+	return 0
+}
+
+func (x *PackageProviderLimits) GetMaxProviderInstances() uint32 {
+	if x != nil {
+		return x.MaxProviderInstances
+	}
+	return 0
+}
+
+func (x *PackageProviderLimits) GetInventoryInputBytes() uint64 {
+	if x != nil {
+		return x.InventoryInputBytes
+	}
+	return 0
+}
+
+func (x *PackageProviderLimits) GetInventoryRecords() uint32 {
+	if x != nil {
+		return x.InventoryRecords
+	}
+	return 0
+}
+
+func (x *PackageProviderLimits) GetInventoryResultBytes() uint64 {
+	if x != nil {
+		return x.InventoryResultBytes
+	}
+	return 0
+}
+
+func (x *PackageProviderLimits) GetCollectionTimeoutMs() uint32 {
+	if x != nil {
+		return x.CollectionTimeoutMs
+	}
+	return 0
+}
+
+// PackageProvider describes one selected native installed-metadata scope, not executable authority.
+// Discovery never executes a provider, scans installed entries, or grants management operations.
+type PackageProvider struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// provider_instance_id is an opaque stable identity derived from provider family and scope.
+	ProviderInstanceId string `protobuf:"bytes,1,opt,name=provider_instance_id,json=providerInstanceId,proto3" json:"provider_instance_id,omitempty"`
+	// provider_family is dpkg, apk, or homebrew; it is not an engine version.
+	ProviderFamily string `protobuf:"bytes,2,opt,name=provider_family,json=providerFamily,proto3" json:"provider_family,omitempty"`
+	// scope is an opaque database or prefix context shared with installed-package observations.
+	Scope string `protobuf:"bytes,3,opt,name=scope,proto3" json:"scope,omitempty"`
+	// inventory_backend identifies the implemented native installed-metadata reader.
+	InventoryBackend string `protobuf:"bytes,4,opt,name=inventory_backend,json=inventoryBackend,proto3" json:"inventory_backend,omitempty"`
+	// installed_format names the backend's supported installed format, not a native engine or ABI.
+	// A readable prefix does not establish complete file validity or a format generation.
+	InstalledFormat string `protobuf:"bytes,5,opt,name=installed_format,json=installedFormat,proto3" json:"installed_format,omitempty"`
+	// engine_version is absent unless the current native engine version was directly observed.
+	// Receipt package_manager_version, package versions, and adapter versions are not substitutes.
+	EngineVersion *string `protobuf:"bytes,6,opt,name=engine_version,json=engineVersion,proto3,oneof" json:"engine_version,omitempty"`
+	// engine_version_source identifies direct version evidence; empty when engine_version is absent.
+	EngineVersionSource string `protobuf:"bytes,7,opt,name=engine_version_source,json=engineVersionSource,proto3" json:"engine_version_source,omitempty"`
+	// support describes implementation independently of current native access.
+	Support PackageProviderSupport `protobuf:"varint,8,opt,name=support,proto3,enum=broker.v1.PackageProviderSupport" json:"support,omitempty"`
+	// read_status describes bounded native readability, not broker policy or mutation permission.
+	ReadStatus PackageProviderReadStatus `protobuf:"varint,9,opt,name=read_status,json=readStatus,proto3,enum=broker.v1.PackageProviderReadStatus" json:"read_status,omitempty"`
+	// field_capabilities describes supported native fields, including conditional presence.
+	FieldCapabilities []*PackageFieldCapability `protobuf:"bytes,10,rep,name=field_capabilities,json=fieldCapabilities,proto3" json:"field_capabilities,omitempty"`
+	// limits states discovery and separate installed-inventory collection bounds.
+	Limits *PackageProviderLimits `protobuf:"bytes,11,opt,name=limits,proto3" json:"limits,omitempty"`
+	// limitations states coverage, freshness, version, and authority limits without exposing paths.
+	Limitations   []string `protobuf:"bytes,12,rep,name=limitations,proto3" json:"limitations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PackageProvider) Reset() {
+	*x = PackageProvider{}
+	mi := &file_broker_v1_packages_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PackageProvider) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PackageProvider) ProtoMessage() {}
+
+func (x *PackageProvider) ProtoReflect() protoreflect.Message {
+	mi := &file_broker_v1_packages_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PackageProvider.ProtoReflect.Descriptor instead.
+func (*PackageProvider) Descriptor() ([]byte, []int) {
+	return file_broker_v1_packages_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PackageProvider) GetProviderInstanceId() string {
+	if x != nil {
+		return x.ProviderInstanceId
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetProviderFamily() string {
+	if x != nil {
+		return x.ProviderFamily
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetScope() string {
+	if x != nil {
+		return x.Scope
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetInventoryBackend() string {
+	if x != nil {
+		return x.InventoryBackend
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetInstalledFormat() string {
+	if x != nil {
+		return x.InstalledFormat
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetEngineVersion() string {
+	if x != nil && x.EngineVersion != nil {
+		return *x.EngineVersion
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetEngineVersionSource() string {
+	if x != nil {
+		return x.EngineVersionSource
+	}
+	return ""
+}
+
+func (x *PackageProvider) GetSupport() PackageProviderSupport {
+	if x != nil {
+		return x.Support
+	}
+	return PackageProviderSupport_PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED
+}
+
+func (x *PackageProvider) GetReadStatus() PackageProviderReadStatus {
+	if x != nil {
+		return x.ReadStatus
+	}
+	return PackageProviderReadStatus_PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED
+}
+
+func (x *PackageProvider) GetFieldCapabilities() []*PackageFieldCapability {
+	if x != nil {
+		return x.FieldCapabilities
+	}
+	return nil
+}
+
+func (x *PackageProvider) GetLimits() *PackageProviderLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *PackageProvider) GetLimitations() []string {
+	if x != nil {
+		return x.Limitations
+	}
+	return nil
+}
+
 var File_broker_v1_packages_proto protoreflect.FileDescriptor
 
 const file_broker_v1_packages_proto_rawDesc = "" +
 	"\n" +
-	"\x18broker/v1/packages.proto\x12\tbroker.v1\"\xf3\x03\n" +
+	"\x18broker/v1/packages.proto\x12\tbroker.v1\"\xa5\x04\n" +
 	"\x10InstalledPackage\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x1b\n" +
@@ -340,11 +897,12 @@ const file_broker_v1_packages_proto_rawDesc = "" +
 	"\x11provider_revision\x18\v \x01(\fR\x10providerRevision\x12\x1f\n" +
 	"\vnative_kind\x18\f \x01(\tR\n" +
 	"nativeKind\x126\n" +
-	"\bmetadata\x18\r \x01(\v2\x1a.broker.v1.PackageMetadataR\bmetadataB\n" +
+	"\bmetadata\x18\r \x01(\v2\x1a.broker.v1.PackageMetadataR\bmetadata\x120\n" +
+	"\x14provider_instance_id\x18\x0e \x01(\tR\x12providerInstanceIdB\n" +
 	"\n" +
 	"\b_versionB\x0f\n" +
 	"\r_architectureB\x0e\n" +
-	"\f_description\"\xf6\x05\n" +
+	"\f_description\"\xe3\b\n" +
 	"\x0fPackageMetadata\x12\x1f\n" +
 	"\bhomepage\x18\x01 \x01(\tH\x00R\bhomepage\x88\x01\x01\x12$\n" +
 	"\vsource_name\x18\x02 \x01(\tH\x01R\n" +
@@ -362,7 +920,13 @@ const file_broker_v1_packages_proto_rawDesc = "" +
 	"source_tap\x18\n" +
 	" \x01(\tH\tR\tsourceTap\x88\x01\x01\x12;\n" +
 	"\x17package_manager_version\x18\v \x01(\tH\n" +
-	"R\x15packageManagerVersion\x88\x01\x01B\v\n" +
+	"R\x15packageManagerVersion\x88\x01\x01\x12\x1d\n" +
+	"\alicense\x18\f \x01(\tH\vR\alicense\x88\x01\x01\x126\n" +
+	"\x15build_at_unix_seconds\x18\r \x01(\x03H\fR\x12buildAtUnixSeconds\x88\x01\x01\x12(\n" +
+	"\rsource_commit\x18\x0e \x01(\tH\rR\fsourceCommit\x88\x01\x01\x12&\n" +
+	"\fbroken_files\x18\x0f \x01(\bH\x0eR\vbrokenFiles\x88\x01\x01\x12*\n" +
+	"\x0ebroken_scripts\x18\x10 \x01(\bH\x0fR\rbrokenScripts\x88\x01\x01\x12(\n" +
+	"\rbroken_xattrs\x18\x11 \x01(\bH\x10R\fbrokenXattrs\x88\x01\x01B\v\n" +
 	"\t_homepageB\x0e\n" +
 	"\f_source_nameB\x11\n" +
 	"\x0f_source_versionB\r\n" +
@@ -374,7 +938,61 @@ const file_broker_v1_packages_proto_rawDesc = "" +
 	"\x18_installed_as_dependencyB\x1c\n" +
 	"\x1a_installed_at_unix_secondsB\r\n" +
 	"\v_source_tapB\x1a\n" +
-	"\x18_package_manager_versionB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
+	"\x18_package_manager_versionB\n" +
+	"\n" +
+	"\b_licenseB\x18\n" +
+	"\x16_build_at_unix_secondsB\x10\n" +
+	"\x0e_source_commitB\x0f\n" +
+	"\r_broken_filesB\x11\n" +
+	"\x0f_broken_scriptsB\x10\n" +
+	"\x0e_broken_xattrs\"\xa6\x01\n" +
+	"\x16PackageFieldCapability\x12\x14\n" +
+	"\x05field\x18\x01 \x01(\tR\x05field\x128\n" +
+	"\asupport\x18\x02 \x01(\x0e2\x1e.broker.v1.PackageFieldSupportR\asupport\x12\x1c\n" +
+	"\tselectors\x18\x03 \x03(\tR\tselectors\x12\x1e\n" +
+	"\n" +
+	"limitation\x18\x04 \x01(\tR\n" +
+	"limitation\"\xca\x02\n" +
+	"\x15PackageProviderLimits\x120\n" +
+	"\x14discovery_read_bytes\x18\x01 \x01(\x04R\x12discoveryReadBytes\x124\n" +
+	"\x16max_provider_instances\x18\x02 \x01(\rR\x14maxProviderInstances\x122\n" +
+	"\x15inventory_input_bytes\x18\x03 \x01(\x04R\x13inventoryInputBytes\x12+\n" +
+	"\x11inventory_records\x18\x04 \x01(\rR\x10inventoryRecords\x124\n" +
+	"\x16inventory_result_bytes\x18\x05 \x01(\x04R\x14inventoryResultBytes\x122\n" +
+	"\x15collection_timeout_ms\x18\x06 \x01(\rR\x13collectionTimeoutMs\"\xff\x04\n" +
+	"\x0fPackageProvider\x120\n" +
+	"\x14provider_instance_id\x18\x01 \x01(\tR\x12providerInstanceId\x12'\n" +
+	"\x0fprovider_family\x18\x02 \x01(\tR\x0eproviderFamily\x12\x14\n" +
+	"\x05scope\x18\x03 \x01(\tR\x05scope\x12+\n" +
+	"\x11inventory_backend\x18\x04 \x01(\tR\x10inventoryBackend\x12)\n" +
+	"\x10installed_format\x18\x05 \x01(\tR\x0finstalledFormat\x12*\n" +
+	"\x0eengine_version\x18\x06 \x01(\tH\x00R\rengineVersion\x88\x01\x01\x122\n" +
+	"\x15engine_version_source\x18\a \x01(\tR\x13engineVersionSource\x12;\n" +
+	"\asupport\x18\b \x01(\x0e2!.broker.v1.PackageProviderSupportR\asupport\x12E\n" +
+	"\vread_status\x18\t \x01(\x0e2$.broker.v1.PackageProviderReadStatusR\n" +
+	"readStatus\x12P\n" +
+	"\x12field_capabilities\x18\n" +
+	" \x03(\v2!.broker.v1.PackageFieldCapabilityR\x11fieldCapabilities\x128\n" +
+	"\x06limits\x18\v \x01(\v2 .broker.v1.PackageProviderLimitsR\x06limits\x12 \n" +
+	"\vlimitations\x18\f \x03(\tR\vlimitationsB\x11\n" +
+	"\x0f_engine_version*\x94\x01\n" +
+	"\x16PackageProviderSupport\x12(\n" +
+	"$PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"PACKAGE_PROVIDER_SUPPORT_SUPPORTED\x10\x01\x12(\n" +
+	"$PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED\x10\x02*\xd2\x02\n" +
+	"\x19PackageProviderReadStatus\x12,\n" +
+	"(PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED\x10\x00\x12)\n" +
+	"%PACKAGE_PROVIDER_READ_STATUS_READABLE\x10\x01\x12(\n" +
+	"$PACKAGE_PROVIDER_READ_STATUS_MISSING\x10\x02\x12'\n" +
+	"#PACKAGE_PROVIDER_READ_STATUS_DENIED\x10\x03\x12,\n" +
+	"(PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED\x10\x04\x12*\n" +
+	"&PACKAGE_PROVIDER_READ_STATUS_MALFORMED\x10\x05\x12/\n" +
+	"+PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT\x10\x06*\xba\x01\n" +
+	"\x13PackageFieldSupport\x12%\n" +
+	"!PACKAGE_FIELD_SUPPORT_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fPACKAGE_FIELD_SUPPORT_SUPPORTED\x10\x01\x120\n" +
+	",PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED\x10\x02\x12%\n" +
+	"!PACKAGE_FIELD_SUPPORT_UNSUPPORTED\x10\x03B1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
 
 var (
 	file_broker_v1_packages_proto_rawDescOnce sync.Once
@@ -388,18 +1006,30 @@ func file_broker_v1_packages_proto_rawDescGZIP() []byte {
 	return file_broker_v1_packages_proto_rawDescData
 }
 
-var file_broker_v1_packages_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_broker_v1_packages_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_broker_v1_packages_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_broker_v1_packages_proto_goTypes = []any{
-	(*InstalledPackage)(nil), // 0: broker.v1.InstalledPackage
-	(*PackageMetadata)(nil),  // 1: broker.v1.PackageMetadata
+	(PackageProviderSupport)(0),    // 0: broker.v1.PackageProviderSupport
+	(PackageProviderReadStatus)(0), // 1: broker.v1.PackageProviderReadStatus
+	(PackageFieldSupport)(0),       // 2: broker.v1.PackageFieldSupport
+	(*InstalledPackage)(nil),       // 3: broker.v1.InstalledPackage
+	(*PackageMetadata)(nil),        // 4: broker.v1.PackageMetadata
+	(*PackageFieldCapability)(nil), // 5: broker.v1.PackageFieldCapability
+	(*PackageProviderLimits)(nil),  // 6: broker.v1.PackageProviderLimits
+	(*PackageProvider)(nil),        // 7: broker.v1.PackageProvider
 }
 var file_broker_v1_packages_proto_depIdxs = []int32{
-	1, // 0: broker.v1.InstalledPackage.metadata:type_name -> broker.v1.PackageMetadata
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	4, // 0: broker.v1.InstalledPackage.metadata:type_name -> broker.v1.PackageMetadata
+	2, // 1: broker.v1.PackageFieldCapability.support:type_name -> broker.v1.PackageFieldSupport
+	0, // 2: broker.v1.PackageProvider.support:type_name -> broker.v1.PackageProviderSupport
+	1, // 3: broker.v1.PackageProvider.read_status:type_name -> broker.v1.PackageProviderReadStatus
+	5, // 4: broker.v1.PackageProvider.field_capabilities:type_name -> broker.v1.PackageFieldCapability
+	6, // 5: broker.v1.PackageProvider.limits:type_name -> broker.v1.PackageProviderLimits
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_broker_v1_packages_proto_init() }
@@ -409,18 +1039,20 @@ func file_broker_v1_packages_proto_init() {
 	}
 	file_broker_v1_packages_proto_msgTypes[0].OneofWrappers = []any{}
 	file_broker_v1_packages_proto_msgTypes[1].OneofWrappers = []any{}
+	file_broker_v1_packages_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_broker_v1_packages_proto_rawDesc), len(file_broker_v1_packages_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   2,
+			NumEnums:      3,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_broker_v1_packages_proto_goTypes,
 		DependencyIndexes: file_broker_v1_packages_proto_depIdxs,
+		EnumInfos:         file_broker_v1_packages_proto_enumTypes,
 		MessageInfos:      file_broker_v1_packages_proto_msgTypes,
 	}.Build()
 	File_broker_v1_packages_proto = out.File

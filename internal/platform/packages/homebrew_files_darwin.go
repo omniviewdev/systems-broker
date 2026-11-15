@@ -97,11 +97,11 @@ func newHomebrewInventory(ctx context.Context, enrichment packageEnrichment, sta
 					"Descriptions are available only from selected structured installed cask metadata; Ruby definitions are never evaluated",
 					"Native package metadata is opt-in with fields=metadata; absent receipt facts and formula homepages are not inferred",
 					"Metadata revisions are weak evidence, not a transactionally locked snapshot; polling cannot report every transition",
-					"Cancellation is checked between bounded reads and native metadata calls; a blocking filesystem call cannot be preempted",
+					nativeCancellationLimitation,
 				},
 			},
 			Kind: v1.EventKind_SNAPSHOT, SyncState: v1.SyncState_SYNCHRONIZED,
-			CollectionStartUnixNano: start.UnixNano(), SourceType: "native-snapshot",
+			CollectionStartUnixNano: start.UnixNano(), SourceType: nativeSnapshotSource,
 		},
 	}
 }
@@ -329,7 +329,7 @@ func (t *homebrewTree) add(kind, nativeID, name, version string, receipt *homebr
 	}
 	native := &v1.InstalledPackage{
 		Provider: "homebrew", Scope: t.scope, NativeId: nativeID, Name: name,
-		Version: new(version), State: "installed", NativeKind: kind,
+		Version: new(version), State: nativeInstalledState, NativeKind: kind,
 	}
 	if i.wantMetadata && receipt != nil {
 		native.Metadata = receipt.metadata

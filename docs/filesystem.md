@@ -80,6 +80,18 @@ Console Files defaults to **Name** order. `S` explicitly toggles **Name / Native
 
 
 
+### SDK selected preview ownership
+
+`client.NewFilesystemPreview(sessionCtx, api, request)` validates and clones one exact bounded range request before work. It grants no access, performs no implicit stat, and opens no persistent native file. Each owner covers one unary read; separate ranges retain their existing independent-handle and weak revision semantics.
+
+`Fetch(ctx)` admits one call using the live session context. Concurrent calls fail rather than queue. Cancellation before admission issues no read and permits another attempt; after admission, the call must drain its actual terminal result before ownership ends. Caller cancellation or abandonment wipes eventual content instead of delivering it to a later selection. Completion retains bytes even while the application's completion message remains undelivered.
+
+`Take()` transfers retained content exactly once, without copying the range. The returned `FilesystemPreviewContent` owns its result until `content.Close()`, which wipes bytes and invalidates previously borrowed result pointers. `content.Result()` is a read-only borrowed view, not a clone: consumers must serialize it with `Close` and must not retain or use it after closing. Closing the original preview after transfer does not invalidate the transferred content.
+
+`Abandon()` immediately prevents admission/transfer and wipes pending content; it starts no work and does not cancel an admitted native call. `Close(ctx)` abandons and joins actual admitted completion. A canceled joining caller may stop waiting, but the original work retains ownership until completion; another close can join later. Native/caller errors belong to `Fetch`; close reports an interrupted join. No cleanup goroutine is detached.
+
+Console delegates undelivered preview bytes and one-time transfer to this SDK owner. Its pane-wide RPC gate, selection/session/request epochs, content-grant checks, explicit 32 KiB ranges, text/hex presentation and delivered-content cleanup remain consumer concerns. Selection stat remains the existing bounded unary primitive: it gains no persistent handle or fictional ownership layer.
+
 ## Recorded acceptance
 
 - Native Linux arm64 and Darwin arm64 filesystem regression tests pass with the race detector.

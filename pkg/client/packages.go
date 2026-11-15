@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	packagesMaxResultBytes = 8 << 20
-	packagesMaxRecords     = 65536
+	packagesMaxResultBytes  = 8 << 20
+	packagesMaxRecords      = 65536
+	packageDescriptionField = "description"
 )
 
 // Packages reads one bounded page from the broker's native package database.
@@ -30,7 +31,7 @@ func (c *Client) InspectPackage(ctx context.Context, recordID string) (*v1.Batch
 	}
 	batch, err := c.packageBatch(ctx, &v1.Request{
 		Probe: "packages", Operation: v1.Operation_GET, Id: recordID,
-		Fields: []string{"description", "metadata"},
+		Fields: []string{packageDescriptionField, "metadata"},
 	})
 	if err != nil {
 		return nil, err

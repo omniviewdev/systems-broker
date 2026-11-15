@@ -356,7 +356,7 @@ func validErrorState(state string) bool {
 func validInstallationState(state string) bool {
 	switch state {
 	case "not-installed", "config-files", "half-installed", "unpacked",
-		"half-configured", "triggers-awaited", "triggers-pending", "installed":
+		"half-configured", "triggers-awaited", "triggers-pending", nativeInstalledState:
 		return true
 	}
 	return false

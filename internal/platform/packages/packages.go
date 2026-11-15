@@ -1,4 +1,4 @@
-// Package packages observes bounded native dpkg status and Homebrew installation
+// Package packages observes bounded native dpkg, APK, and Homebrew installation
 // metadata. It does not inventory every software provider or perform transactions.
 package packages
 
@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -19,6 +18,9 @@ const (
 	probeID                 = "packages"
 	darwinPlatform          = "darwin"
 	defaultDatabasePath     = "/var/lib/dpkg/status"
+	dpkgProvider            = "dpkg"
+	apkProvider             = "apk"
+	defaultAPKDatabasePath  = "/lib/apk/db/installed"
 	maxInputBytes           = 64 << 20
 	maxSnapshotBytes        = 8 << 20
 	responseEnvelopeReserve = 4096
@@ -30,10 +32,13 @@ const (
 
 // Options contains operator configuration, never a request-controlled path.
 type Options struct {
-	// DatabasePath selects an explicit offline dpkg status file on a platform
-	// with a supported native regular-file backend.
-	// An empty path selects native Linux dpkg or Darwin Homebrew inventory.
+	// DatabasePath selects an explicit offline installed database on a platform
+	// with a supported native regular-file backend. Its default format is dpkg.
 	DatabasePath string
+	// Provider selects dpkg or apk. Empty selects Linux dpkg, or APK only when
+	// the dpkg database is absent; Darwin defaults to installed Homebrew metadata.
+	// An explicitly configured path never enables provider fallback.
+	Provider string
 }
 
 type packageEnrichment struct {
@@ -47,8 +52,10 @@ type Probe struct {
 	path     string
 	scope    string
 	source   string
+	provider string
 	explicit bool
 	pathErr  error
+	auto     bool
 	gate     chan struct{}
 }
 
@@ -58,15 +65,32 @@ var _ extension.Probe = (*Probe)(nil)
 // operator paths remain explicit collection and capability failures.
 func New(options Options) *Probe {
 	p := &Probe{
-		path: defaultDatabasePath, scope: "system", source: "linux:dpkg-status",
+		path: defaultDatabasePath, scope: "system", source: "linux:dpkg-status", provider: dpkgProvider,
 		gate: make(chan struct{}, 1),
+	}
+	switch options.Provider {
+	case "", dpkgProvider:
+	case apkProvider:
+		p.provider, p.path, p.source = apkProvider, defaultAPKDatabasePath, "linux:apk-installed"
+		p.scope = "system:layer:0"
+	default:
+		p.pathErr = extension.Status(v1.Code_INVALID_ARGUMENT, "unsupported configured package inventory provider")
+	}
+	p.auto = options.Provider == "" && options.DatabasePath == "" && runtime.GOOS == linuxPlatform
+	if options.Provider == "" && options.DatabasePath == "" && runtime.GOOS == darwinPlatform {
+		p.provider = ""
 	}
 	if options.DatabasePath != "" {
 		p.explicit = true
 		p.source = "dpkg:configured-status-file"
-		p.path, p.pathErr = filepath.Abs(options.DatabasePath)
+		if p.provider == apkProvider {
+			p.source = "apk:configured-installed-file"
+		}
 		if p.pathErr == nil {
-			p.scope = databaseScope(p.path)
+			p.path, p.pathErr = filepath.Abs(options.DatabasePath)
+			if p.pathErr == nil {
+				p.scope = databaseScope(p.path)
+			}
 		}
 	}
 	if p.homebrewDefault() {
@@ -79,14 +103,15 @@ func New(options Options) *Probe {
 func (p *Probe) Descriptor() *v1.Descriptor {
 	return &v1.Descriptor{
 		Id:          probeID,
-		Version:     "2",
-		Description: "Native dpkg status entries or installed Homebrew formulae and casks; not a universal software inventory or SBOM",
+		Version:     "3",
+		Description: "Native dpkg/APK installed database entries or Homebrew formulae and casks; not a universal software inventory or SBOM",
 		Domain:      probeID,
-		Platforms:   []string{"linux", darwinPlatform},
+		Platforms:   []string{linuxPlatform, darwinPlatform},
 		Operations:  []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
 		Mode:        "snapshot",
 		Facilities: []string{
 			"native deb822 dpkg status database; an operator-configured offline file is supported on other platforms",
+			"native APK installed text database, including separately selected offline files; not repository indexes or native package solving",
 			"Darwin installed Homebrew receipts and Caskroom metadata; conventional prefixes, HOMEBREW_PREFIX, and absolute PATH brew locations",
 		},
 		Privileges:     []string{"read access to native regular metadata files and directories; no elevation"},
@@ -94,43 +119,15 @@ func (p *Probe) Descriptor() *v1.Descriptor {
 		Sensitivity:    "package names, raw versions, architectures and native states; opt-in fields=description or installed_package.description, fields=metadata or installed_package.metadata",
 		DefaultEnabled: true,
 		Dependencies: []string{
-			"Linux dpkg status data, installed Darwin Homebrew metadata, or an operator-configured offline dpkg status file",
+			"Linux dpkg or APK installed data, installed Darwin Homebrew metadata, or an operator-configured offline installed database",
 		},
-		Fallback: "No commands, Ruby evaluation, other package providers, refresh, downloads, repair, or transactions; watches poll weak metadata revisions",
+		Fallback: "Default Linux selects APK only when dpkg is absent; no commands, Ruby evaluation, refresh, downloads, repair, or transactions; watches poll weak metadata revisions",
 	}
 }
 
 func (p *Probe) Capability(ctx context.Context) *v1.Capability {
-	capability := &v1.Capability{
-		Descriptor_: p.Descriptor(),
-		Status:      v1.CapabilityStatus_AVAILABLE,
-		Source:      p.source,
-		Requirements: []string{
-			"Readable regular dpkg status file; no other package provider is implied",
-		},
-	}
-	if p.homebrewDefault() {
-		capability.Requirements = []string{
-			"Readable installed Homebrew Cellar/Caskroom metadata; other software providers and application payloads are not inventoried",
-		}
-	}
-	batch, err := p.Collect(ctx, nil)
-	if err != nil {
-		capability.Status = v1.CapabilityStatus_FAILED
-		if native, ok := errors.AsType[*extension.Error](err); ok {
-			capability.Status = errorCapability(native.Code)
-		}
-		capability.Reason = err.Error()
-		capability.Remediation = "Provide readable native dpkg status data through operator configuration; no elevation or alternate provider is attempted"
-		if p.homebrewDefault() {
-			capability.Remediation = "Expose a readable existing Homebrew prefix at /opt/homebrew or /usr/local, set an absolute HOMEBREW_PREFIX, or place its brew executable on an absolute PATH; no install, update, network access, or elevation is attempted"
-		}
-		return capability
-	}
-	if batch.GetMetadata().GetPartial() {
-		capability.Status = v1.CapabilityStatus_DEGRADED
-	}
-	capability.Reason = strings.Join(batch.GetMetadata().GetLimitations(), "; ")
+	capability := NewProviderProbe(p).Capability(ctx)
+	capability.Descriptor_ = p.Descriptor()
 	return capability
 }
 
@@ -142,14 +139,14 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, p.collectionError(contextErr, "collection")
 	}
-	if !p.explicit && runtime.GOOS != "linux" && runtime.GOOS != darwinPlatform {
+	if !p.explicit && runtime.GOOS != linuxPlatform && !p.homebrewDefault() {
 		return nil, extension.Status(
 			v1.Code_UNSUPPORTED,
-			"default package inventory requires Linux dpkg or Darwin Homebrew; no other package provider is enabled",
+			"default package inventory requires native Linux installed data or Darwin Homebrew; configure an offline database for another platform",
 		)
 	}
 	if p.pathErr != nil {
-		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "configured dpkg status path cannot be resolved")
+		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "invalid configured package provider or database path")
 	}
 	bounded, cancel := context.WithTimeout(ctx, collectionTimeout)
 	defer cancel()
@@ -161,25 +158,33 @@ func (p *Probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	defer func() { <-p.gate }()
 	start := time.Now()
 	if p.homebrewDefault() {
-		return p.collectHomebrew(bounded, enrichment, start)
+		batch, collectErr := p.collectHomebrew(bounded, enrichment, start)
+		if collectErr != nil {
+			return nil, collectErr
+		}
+		return qualifyPackageProviders(batch)
 	}
-	database, err := p.openDatabase(bounded)
+	selected, err := p.resolveDatabase(bounded)
+	if err != nil {
+		return nil, databaseError(err, "selection", p.explicit)
+	}
+	database, err := selected.openDatabase(bounded)
 	if err != nil {
 		return nil, err
 	}
-	batch, collectErr := p.collectDatabase(bounded, database, enrichment, start)
+	batch, collectErr := selected.collectInstalled(bounded, database, enrichment, start)
 	closeErr := database.file.Close()
 	if collectErr != nil {
 		return nil, collectErr
 	}
 	if closeErr != nil {
-		return nil, databaseError(closeErr, "close", p.explicit)
+		return nil, databaseError(closeErr, "close", selected.explicit)
 	}
 	return batch, nil
 }
 
 func (p *Probe) homebrewDefault() bool {
-	return !p.explicit && runtime.GOOS == darwinPlatform
+	return !p.explicit && p.provider == "" && runtime.GOOS == darwinPlatform
 }
 
 func (p *Probe) collectionError(err error, operation string) error {
@@ -245,8 +250,8 @@ func requestedEnrichment(request *v1.Request) (packageEnrichment, error) {
 			enrichment.description = true
 		case "metadata", "installed_package.metadata":
 			enrichment.metadata = true
-		case "provider", "scope", "native_id", "name", fieldVersion, fieldArchitecture,
-			"state", "desired_state", "error_state", "provider_revision", "native_kind":
+		case fieldProvider, fieldScope, fieldNativeID, fieldName, fieldVersion, fieldArchitecture,
+			fieldState, fieldDesiredState, fieldErrorState, fieldProviderRevision, fieldNativeKind, fieldProviderInstanceID:
 			// These bounded native fields are always collected when present.
 		default:
 			return enrichment, extension.Status(v1.Code_INVALID_ARGUMENT, "unsupported package field selector")
@@ -290,23 +295,23 @@ func databaseError(err error, operation string, explicit bool) error {
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
-		return extension.Status(v1.Code_CANCELLED, "dpkg status %s canceled", operation)
+		return extension.Status(v1.Code_CANCELLED, "package database %s canceled", operation)
 	case errors.Is(err, context.DeadlineExceeded):
-		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "dpkg status %s exceeded its deadline", operation)
+		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "package database %s exceeded its deadline", operation)
 	case errors.Is(err, os.ErrPermission):
 		return extension.Status(
 			v1.Code_PERMISSION_DENIED,
-			"dpkg status database access denied; no elevation is attempted",
+			"package database access denied; no elevation is attempted",
 		)
 	case errors.Is(err, os.ErrNotExist):
 		if !explicit {
 			return extension.Status(
 				v1.Code_UNSUPPORTED,
-				"Linux dpkg status provider is unavailable; no other package provider is enabled",
+				"selected native installed package database is unavailable",
 			)
 		}
-		return extension.Status(v1.Code_NOT_FOUND, "configured dpkg status database is missing")
+		return extension.Status(v1.Code_NOT_FOUND, "configured installed package database is missing")
 	default:
-		return extension.Status(v1.Code_INTERNAL, "dpkg status %s failed", operation)
+		return extension.Status(v1.Code_INTERNAL, "package database %s failed", operation)
 	}
 }

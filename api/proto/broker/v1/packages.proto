@@ -30,28 +30,31 @@ message InstalledPackage {
   optional string description = 10;
   // provider_revision is weak database observation evidence, not an immutable snapshot.
   bytes provider_revision = 11;
-  // native_kind is deb for dpkg, or formula/cask for Homebrew; empty means unavailable.
+  // native_kind is deb for dpkg, apk for APK, or formula/cask for Homebrew; empty means unavailable.
   // It is native classification evidence, not a command or authorization.
   string native_kind = 12;
   // metadata is absent unless fields selects metadata or installed_package.metadata.
   PackageMetadata metadata = 13;
+  // provider_instance_id joins this installation to opaque packages.providers evidence.
+  // Legacy display scopes and installation IDs need not equal the opaque provider scope.
+  string provider_instance_id = 14;
 }
 
 // PackageMetadata contains bounded, opt-in facts from installed native metadata.
 // Optional presence distinguishes unavailable evidence from false or zero values.
 // These facts do not grant authority or describe repository upgrade candidates.
 message PackageMetadata {
-  // homepage comes from dpkg Homepage or structured installed Homebrew cask JSON.
+  // homepage comes from dpkg Homepage, APK installed U, or structured installed Homebrew cask JSON.
   optional string homepage = 1;
-  // source_name is the explicitly recorded dpkg Source package name.
+  // source_name is the explicitly recorded dpkg Source package name or APK origin.
   optional string source_name = 2;
   // source_version is the explicit parenthesized dpkg Source version, never inferred.
   optional string source_version = 3;
-  // maintainer preserves the dpkg Maintainer field.
+  // maintainer preserves the dpkg Maintainer or APK installed maintainer field.
   optional string maintainer = 4;
   // section preserves the dpkg Section field.
   optional string section = 5;
-  // installed_size_bytes converts dpkg Installed-Size KiB with overflow validation.
+  // installed_size_bytes validates dpkg Installed-Size KiB or APK installed I bytes.
   // It is a native estimate, not measured disk usage.
   optional uint64 installed_size_bytes = 6;
   // installed_on_request preserves an installed Homebrew receipt boolean.
@@ -65,4 +68,117 @@ message PackageMetadata {
   // package_manager_version is the Homebrew version recorded by the installed receipt,
   // not the currently available package-manager version.
   optional string package_manager_version = 11;
+  // license preserves the license expression recorded in APK installed metadata.
+  optional string license = 12;
+  // build_at_unix_seconds is the integral build time recorded in APK installed metadata.
+  optional int64 build_at_unix_seconds = 13;
+  // source_commit preserves the source commit recorded in APK installed metadata.
+  optional string source_commit = 14;
+  // broken_files reports the native APK broken-files bit; false is not a payload integrity check.
+  optional bool broken_files = 15;
+  // broken_scripts reports the native APK broken-scripts bit; false means no recorded bit.
+  optional bool broken_scripts = 16;
+  // broken_xattrs reports the native APK broken-extended-attributes bit; false means no recorded bit.
+  optional bool broken_xattrs = 17;
+}
+
+// PackageProviderSupport describes the compiled inventory contract, not access or authority.
+enum PackageProviderSupport {
+  // PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED means support is unknown; no contract was established.
+  PACKAGE_PROVIDER_SUPPORT_UNSPECIFIED = 0;
+  // PACKAGE_PROVIDER_SUPPORT_SUPPORTED means this collector implements installed-state reads.
+  PACKAGE_PROVIDER_SUPPORT_SUPPORTED = 1;
+  // PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED means this backend or platform is not implemented.
+  PACKAGE_PROVIDER_SUPPORT_UNSUPPORTED = 2;
+}
+
+// PackageProviderReadStatus describes a cheap native access observation, not a policy grant.
+// READABLE does not prove every installed entry is valid or that a later read will succeed.
+enum PackageProviderReadStatus {
+  // PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED means readability is unknown; native access was not established.
+  PACKAGE_PROVIDER_READ_STATUS_UNSPECIFIED = 0;
+  // PACKAGE_PROVIDER_READ_STATUS_READABLE means the bounded native discovery read succeeded.
+  PACKAGE_PROVIDER_READ_STATUS_READABLE = 1;
+  // PACKAGE_PROVIDER_READ_STATUS_MISSING means the selected installed metadata was absent.
+  PACKAGE_PROVIDER_READ_STATUS_MISSING = 2;
+  // PACKAGE_PROVIDER_READ_STATUS_DENIED means current native permissions prevented discovery.
+  PACKAGE_PROVIDER_READ_STATUS_DENIED = 3;
+  // PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED means the native backend or format is unsupported.
+  PACKAGE_PROVIDER_READ_STATUS_UNSUPPORTED = 4;
+  // PACKAGE_PROVIDER_READ_STATUS_MALFORMED means discovery found unsafe or malformed metadata.
+  PACKAGE_PROVIDER_READ_STATUS_MALFORMED = 5;
+  // PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT means a declared bound prevented discovery.
+  PACKAGE_PROVIDER_READ_STATUS_RESOURCE_LIMIT = 6;
+}
+
+// PackageFieldSupport distinguishes implemented fields from facts recorded only conditionally.
+enum PackageFieldSupport {
+  // PACKAGE_FIELD_SUPPORT_UNSPECIFIED means support is unknown; no field contract was established.
+  PACKAGE_FIELD_SUPPORT_UNSPECIFIED = 0;
+  // PACKAGE_FIELD_SUPPORT_SUPPORTED means this collector supplies this identity or native field.
+  PACKAGE_FIELD_SUPPORT_SUPPORTED = 1;
+  // PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED means native metadata may omit the field.
+  PACKAGE_FIELD_SUPPORT_CONDITIONALLY_RECORDED = 2;
+  // PACKAGE_FIELD_SUPPORT_UNSUPPORTED means this collector does not supply the field.
+  PACKAGE_FIELD_SUPPORT_UNSUPPORTED = 3;
+}
+
+// PackageFieldCapability describes one InstalledPackage field independently of current access.
+message PackageFieldCapability {
+  // field is a canonical InstalledPackage path, such as version or metadata.homepage.
+  string field = 1;
+  // support describes the implemented native evidence contract, never a per-record value.
+  PackageFieldSupport support = 2;
+  // selectors lists accepted request.fields values needed to opt into this field.
+  // Empty selectors means no enrichment selector is required, not that every record has a value.
+  repeated string selectors = 3;
+  // limitation explains provider-specific presence or scope without disclosing native paths.
+  string limitation = 4;
+}
+
+// PackageProviderLimits separates cheap discovery bounds from installed-inventory bounds.
+message PackageProviderLimits {
+  // discovery_read_bytes bounds bytes inspected from any selected database during discovery.
+  uint64 discovery_read_bytes = 1;
+  // max_provider_instances bounds discovered provider records in one native snapshot.
+  uint32 max_provider_instances = 2;
+  // inventory_input_bytes bounds a separate installed-inventory collection.
+  uint64 inventory_input_bytes = 3;
+  // inventory_records bounds records from a separate installed-inventory collection.
+  uint32 inventory_records = 4;
+  // inventory_result_bytes bounds encoded installed-inventory records below the transport limit.
+  uint64 inventory_result_bytes = 5;
+  // collection_timeout_ms bounds discovery and each separate installed-inventory collection.
+  uint32 collection_timeout_ms = 6;
+}
+
+// PackageProvider describes one selected native installed-metadata scope, not executable authority.
+// Discovery never executes a provider, scans installed entries, or grants management operations.
+message PackageProvider {
+  // provider_instance_id is an opaque stable identity derived from provider family and scope.
+  string provider_instance_id = 1;
+  // provider_family is dpkg, apk, or homebrew; it is not an engine version.
+  string provider_family = 2;
+  // scope is an opaque database or prefix context shared with installed-package observations.
+  string scope = 3;
+  // inventory_backend identifies the implemented native installed-metadata reader.
+  string inventory_backend = 4;
+  // installed_format names the backend's supported installed format, not a native engine or ABI.
+  // A readable prefix does not establish complete file validity or a format generation.
+  string installed_format = 5;
+  // engine_version is absent unless the current native engine version was directly observed.
+  // Receipt package_manager_version, package versions, and adapter versions are not substitutes.
+  optional string engine_version = 6;
+  // engine_version_source identifies direct version evidence; empty when engine_version is absent.
+  string engine_version_source = 7;
+  // support describes implementation independently of current native access.
+  PackageProviderSupport support = 8;
+  // read_status describes bounded native readability, not broker policy or mutation permission.
+  PackageProviderReadStatus read_status = 9;
+  // field_capabilities describes supported native fields, including conditional presence.
+  repeated PackageFieldCapability field_capabilities = 10;
+  // limits states discovery and separate installed-inventory collection bounds.
+  PackageProviderLimits limits = 11;
+  // limitations states coverage, freshness, version, and authority limits without exposing paths.
+  repeated string limitations = 12;
 }
