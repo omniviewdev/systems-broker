@@ -158,7 +158,9 @@ See the [acceptance ledger](docs/implementation-plan.md), [platform support](doc
 
 The new read-only filesystem slice has its own acceptance gates. The `v0.1.0` native results above do **not** establish filesystem support; see [filesystem delivery status](docs/filesystem.md#scope-and-acceptance).
 
-Offline Linux dpkg inventory and opt-in systemd control are newer than that protected draft. Their native non-root SSH evidence and limits live in [package inventory](docs/packages.md) and [service control](docs/service-control.md). The separate [Systems Console](https://github.com/omniviewdev/systems-console) project consumes this SDK for interactive terminal navigation.
+Native Linux dpkg inventory, opt-in systemd control, and Darwin launchd/Homebrew observation are newer than that protected draft. Launchd exposes typed manager scopes and caller-visible jobs; Homebrew reads installed metadata without invoking Ruby or a package command. Coverage remains explicit and partial where native APIs cannot prove more. See [package inventory](docs/packages.md), [platform support](docs/platform-support.md), and [service control](docs/service-control.md).
+
+The separate [Systems Console](https://github.com/omniviewdev/systems-console) consumes this SDK for interactive terminal navigation. Its local mode grants read-only Home browsing; Broker and SDK defaults do not acquire that frontend-specific authority. The shared transport now bounds outstanding frame delivery as well as bytes; [local profiling evidence](docs/evidence/local-darwin-performance.json) separates native collection, SDK reconstruction and synthetic drain comparisons.
 
 ## Go deeper
 
@@ -175,6 +177,7 @@ Keep this page for the big picture. Take the details where they belong:
 | Work on the project | [Development](docs/development.md) · [Strict lint policy](docs/linting.md) |
 | See what remains before acceptance | [Implementation plan](docs/implementation-plan.md) |
 | Explore filesystem, command, and package workflows | [Investigation and remediation roadmap](docs/investigation-roadmap.md) |
+| Understand Broker, SDK, Console, IDE and fleet ownership | [Server-management architecture](docs/server-management-architecture.md) |
 
 ---
 

@@ -220,6 +220,40 @@ end-to-end UI timings, or guarantees for other hosts. They establish neither
 an improvement ratio nor a new CPU, memory, or latency target. No current-source
 transport or console speedup number is inferred from the historical tables.
 
+### Measured local watch and ordered-drain comparison
+
+The [current local Darwin evidence](evidence/local-darwin-performance.json)
+records an unprofiled native watch of **1,226 processes**: the initial snapshot
+committed in **57.104709 ms**, with zero unknown lifetime references. Ten seconds
+of subsequent observation completed without receive-queue exhaustion. The
+reported pre-fix failure had no committed snapshot; it is not a numeric latency
+baseline.
+
+The following medians compare drain sizes in the **same current-code synthetic
+publication benchmark**, with three two-second repetitions per case. They are
+not historical-source comparisons, native collector timings, or Console FPS.
+
+| Records | Drain bound | Median ms/op | Bytes/op | Allocs/op |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 1 | 3.034553 | 4,507,469 | 45,048 |
+| 1,000 | 8 | 0.636839 | 1,033,724 | 10,027 |
+| 10,000 | 1 | 289.435146 | 397,389,498 | 4,000,475 |
+| 10,000 | 8 | 40.401440 | 55,013,033 | 550,267 |
+
+Those fixture medians differ by approximately **4.77×** and **7.16×**.
+Complete-view protobuf cloning under `View.Snapshot` accounted for **63.33%**
+of cumulative SDK allocations in the separately instrumented local run.
+Allocation profiling itself consumed substantial sampled CPU, so its timings
+must not replace the unprofiled baseline. The profile covers the SDK process,
+not the Broker child's stacks or the Console renderer.
+
+The unprofiled Broker diagnostic endpoints show about **3.72% of one core**
+over their measured steady interval and **20,381,696 bytes** ending RSS.
+These are sampled endpoint/delta observations, not peak memory or a whole-program
+resource guarantee. Raw profiles remain private; the aggregate evidence records
+commands, exact binary hashes, dirty-build provenance, measurement limits, and
+the distinction between active-watch memory and post-cleanup retained heap.
+
 ## Interpretation and limits
 
 Full-record updates remain the public delta contract. Changed-field strategies

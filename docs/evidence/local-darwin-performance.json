@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "scope": "Actual local Darwin workstation; current development broker and SDK consumer, not the Linux fixture or Console rendering.",
+  "capture_started_utc": "2026-11-15T01:53:17Z",
+  "platform": {
+    "os": "darwin",
+    "kernel_release": "27.0.0",
+    "macos_version": "27.0.1",
+    "macos_build": "26A434",
+    "architecture": "arm64",
+    "cpu": "Apple M5 Max",
+    "logical_cpus": 18,
+    "physical_memory_bytes": 137438953472,
+    "go_version": "go1.27.4",
+    "benchmark_go_ps": 18,
+    "elevation": false
+  },
+  "build": {
+    "broker_rebuilt_for_this_measurement": false,
+    "broker_sha256": "24082967d4fd09ae04b96c26f084c18c1230404ffc8055f925a0593a84422e00",
+    "broker_embedded_vcs_revision": "11519425242a505e0d76264793d189cfadf2672b",
+    "broker_embedded_vcs_time": "2026-11-14T21:27:35Z",
+    "broker_embedded_vcs_modified": true,
+    "broker_module_version": "v0.1.1-0.20261114212735-8e8c2407d5c0+dirty",
+    "broker_flags": {"CGO_ENABLED": "0", "GOOS": "darwin", "GOARCH": "arm64", "GOARM64": "v8.0", "trimpath": true},
+    "sdk_profile_test_binary_sha256": "2e8d87038b0b9b3721a728f24c5bbaa1fade319e2bf4c980f460e675af5435cf",
+    "sdk_test_flags": {"GOWORK": "off", "CGO_ENABLED": "0", "GOOS": "darwin", "GOARCH": "arm64", "GOARM64": "v8.0"},
+    "profile_harness_sha256_observed_before_invocation": "4330cdda96789f3e4566a833abd40f62c11442ac139e2dc58ed5c2e78d0c2f77",
+    "provenance_limit": "Embedded broker revision is its dirty development base, not an exact clean-source or release attestation. SDK test binary is retained for exact profile symbolization. Concurrent golden cleanup changed harness source formatting; recorded file hash is explicitly pre-invocation."
+  },
+  "workload": {
+    "harness": "pkg/client.TestLocalProcessWatchProfile",
+    "native_inventory": "Actual visible local processes, without synthetic process children or substituted frames.",
+    "probe": "processes",
+    "operation": "WATCH",
+    "requested_fields": ["cpu_cores"],
+    "poll_interval_ms": 1000,
+    "steady_target_seconds": 10,
+    "harness_context_timeout_seconds": 45,
+    "go_test_timeout_seconds": 60,
+    "profile_run_count": 1,
+    "profile_flags": {"cpuprofile": true, "memprofile": true, "memprofilerate": 1, "go_test_count": 1, "verbose": true},
+    "broker_binary_supplied_by_absolute_environment_path": true,
+    "transport": "Local stdio with default wire options on both ends.",
+    "filesystem_grants": 0,
+    "service_control_grants": 0,
+    "process_control_authority": false,
+    "diagnostic_delay_ms": 300,
+    "diagnostic_reuse_interval_ms": 250,
+    "limits_from_default_source_configuration": {
+      "wire_version": 1,
+      "frame_length_limit_bytes": 1048576,
+      "hard_frame_length_limit_bytes": 8388608,
+      "frame_header_bytes_excluding_length_prefix": 6,
+      "frame_length_prefix_bytes": 4,
+      "maximum_payload_at_default_frame_limit_bytes": 1048570,
+      "initial_receive_window_payload_bytes": 1048576,
+      "sender_unacknowledged_payload_frames_per_stream": 8,
+      "sender_outbound_queue_frames_per_stream": 8,
+      "receiver_inbox_frames_per_stream": 8,
+      "sdk_max_batches_per_drain": 8,
+      "connection_pending_bytes": 8388608,
+      "connection_control_reserve_bytes": 65536,
+      "connection_data_pending_bytes": 8323072,
+      "maximum_streams_per_connection": 32,
+      "runtime_batch_bytes": 524288,
+      "runtime_chunk_records": 128,
+      "admission_reserves_full_operation_receive_window": true
+    }
+  },
+  "unprofiled_observation": {
+    "source": "Previously recorded native SDK watch, reused without rerunning it.",
+    "raw_log_sha256": "4647bc034ca12ee56365bc5a3d86d0c9d08f467a4abc1e494cf305479c874077",
+    "observations": 1,
+    "result": "PASS",
+    "initial_snapshot": {
+      "watch_to_committed_snapshot_ns": 57104709,
+      "process_count": 1226,
+      "unknown_lifetime_refs": 0,
+      "drains": 12,
+      "batches": 12,
+      "record_deliveries": 1226,
+      "apply_total_ns": 1449833,
+      "view_snapshot_total_ns": 527084,
+      "sequence": 10,
+      "source_generation": "2",
+      "sync_state": "PARTIAL",
+      "sdk_allocation_interval_bytes": 3642064,
+      "sdk_allocation_interval_count": 46749
+    },
+    "steady": {
+      "elapsed_ns": 10002086750,
+      "ending_process_count": 1219,
+      "unknown_lifetime_refs": 0,
+      "drains": 15,
+      "batches": 29,
+      "record_deliveries": 1361,
+      "apply_total_ns": 832751,
+      "view_snapshot_total_ns": 11508710,
+      "sequence": 39,
+      "source_generation": "2",
+      "sync_state": "PARTIAL",
+      "sdk_allocation_interval_bytes": 13810576,
+      "sdk_allocation_interval_count": 197861
+    },
+    "endpoint_gauges": [
+      {"phase": "before", "sdk_heap_bytes": 657896, "sdk_goroutines": 8, "broker_rss_bytes": 10829824, "broker_heap_bytes": 723864, "broker_goroutines": 10},
+      {"phase": "snapshot", "sdk_heap_bytes": 3079280, "sdk_goroutines": 8, "broker_rss_bytes": 18284544, "broker_heap_bytes": 5237264, "broker_goroutines": 11},
+      {"phase": "steady", "sdk_heap_bytes": 2760536, "sdk_goroutines": 8, "broker_rss_bytes": 20381696, "broker_heap_bytes": 6314880, "broker_goroutines": 10}
+    ],
+    "broker_lifetime_counter_endpoints": [
+      {"phase": "before", "cpu_ns": 9689541, "allocated_bytes": 723864},
+      {"phase": "snapshot", "cpu_ns": 103500875, "allocated_bytes": 13504112},
+      {"phase": "steady", "cpu_ns": 488275500, "allocated_bytes": 50222432}
+    ],
+    "broker_counter_deltas": [
+      {"endpoints": "before_to_snapshot", "diagnostic_elapsed_ns": 402198000, "cpu_delta_ns": 93811334, "allocated_delta_bytes": 12780248, "one_core_cpu_percent": 23.324664},
+      {"endpoints": "snapshot_to_steady", "diagnostic_elapsed_ns": 10349218000, "cpu_delta_ns": 384774625, "allocated_delta_bytes": 36718320, "one_core_cpu_percent": 3.717910}
+    ],
+    "interpretation": "57.104709 ms is one end-to-end SDK watch-to-snapshot observation, not native scan duration or a latency distribution. CPU percentages use diagnostic endpoint elapsed time, not the shorter timed watch phase."
+  },
+  "profiled_observation_not_a_latency_baseline": {
+    "result": "PASS",
+    "raw_log_sha256": "85e1395919e33e17374b14e037fa519f91eb18936d9961ed6ee850b20300c0b0",
+    "initial_snapshot": {"elapsed_ns": 74775167, "process_count": 1226, "unknown_lifetime_refs": 0, "drains": 12, "batches": 12, "record_deliveries": 1226, "apply_total_ns": 16103668, "view_snapshot_total_ns": 11494666, "sequence": 10, "sync_state": "PARTIAL"},
+    "steady": {"elapsed_ns": 10001842167, "ending_process_count": 1226, "unknown_lifetime_refs": 0, "drains": 18, "batches": 21, "record_deliveries": 1402, "apply_total_ns": 23492374, "view_snapshot_total_ns": 268517792, "sequence": 31, "sync_state": "PARTIAL"},
+    "sdk_allocation_intervals": [
+      {"phase": "snapshot", "allocated_bytes": 3651264, "allocations": 46734},
+      {"phase": "steady", "allocated_bytes": 16148504, "allocations": 230646}
+    ],
+    "endpoint_gauges": [
+      {"phase": "before", "sdk_heap_bytes": 1837032, "sdk_goroutines": 9, "broker_rss_bytes": 10452992, "broker_heap_bytes": 722200, "broker_goroutines": 10},
+      {"phase": "snapshot", "sdk_heap_bytes": 4819104, "sdk_goroutines": 9, "broker_rss_bytes": 17907712, "broker_heap_bytes": 5335976, "broker_goroutines": 11},
+      {"phase": "steady", "sdk_heap_bytes": 6474848, "sdk_goroutines": 9, "broker_rss_bytes": 19906560, "broker_heap_bytes": 6368824, "broker_goroutines": 10}
+    ],
+    "broker_lifetime_counter_endpoints": [
+      {"phase": "before", "cpu_ns": 13369583, "allocated_bytes": 722200},
+      {"phase": "snapshot", "cpu_ns": 110583791, "allocated_bytes": 13492048},
+      {"phase": "steady", "cpu_ns": 512105666, "allocated_bytes": 50342376}
+    ],
+    "broker_counter_deltas": [
+      {"endpoints": "before_to_snapshot", "diagnostic_elapsed_ns": 408491000, "cpu_delta_ns": 97214208, "allocated_delta_bytes": 12769848, "one_core_cpu_percent": 23.798372},
+      {"endpoints": "snapshot_to_steady", "diagnostic_elapsed_ns": 10358613000, "cpu_delta_ns": 401521875, "allocated_delta_bytes": 36850328, "one_core_cpu_percent": 3.876213}
+    ],
+    "warning": "CPU and rate-one allocation profiling distort SDK timing. This run is attribution evidence only; differences from the unprofiled run are not improvement or regression estimates."
+  },
+  "sdk_process_profiles": {
+    "scope": "Go SDK test process, including test/runtime/profiler/setup/teardown work. Child broker stacks and Console are not profiled.",
+    "cpu_profile_sha256": "612398324813c20600f26a8409e2621301be409f6e8931ca81adbd93ea1b6a73",
+    "heap_profile_sha256": "443f8bff9fc7eb0dfdf03dbb784ac6a5c89868d9c2a8aaa7365f2c1cfb8a9418",
+    "pprof_reports": ["cpu flat and cumulative top", "alloc_space flat and cumulative top", "inuse_space flat and cumulative top", "View.Snapshot caller/callee detail"],
+    "cpu": {
+      "pprof_displayed_duration_seconds": 11.17,
+      "total_sample_ns": 400000000,
+      "dominant_cumulative_paths": [
+        {"path": "applyProfileBatches -> View.Snapshot -> proto.CloneOf", "sample_ns": 190000000, "percent": 47.5},
+        {"path": "proto.Clone across snapshot and application callers", "sample_ns": 200000000, "percent": 50.0},
+        {"path": "runtime.profilealloc -> runtime.mProf_Malloc", "sample_ns": 180000000, "percent": 45.0}
+      ],
+      "dominant_flat_symbols": [
+        {"symbol": "runtime.madvise", "sample_ns": 80000000, "percent": 20.0},
+        {"symbol": "runtime.pthread_cond_signal", "sample_ns": 40000000, "percent": 10.0},
+        {"symbol": "runtime.pcvalue", "sample_ns": 30000000, "percent": 7.5},
+        {"symbol": "runtime.setprofilebucket", "sample_ns": 30000000, "percent": 7.5}
+      ],
+      "limit": "Only 400 ms of sampled SDK CPU; cumulative paths overlap. Allocation-profiler work is prominent, so percentages are not uninstrumented CPU shares."
+    },
+    "alloc_space": {
+      "total_bytes": 22211192,
+      "dominant_cumulative_paths": [
+        {"path": "applyProfileBatches -> View.Snapshot", "bytes": 14067368, "percent": 63.33, "clone_callee_bytes": 13871744},
+        {"path": "proto.Clone across all callers", "bytes": 15541008, "percent": 69.97},
+        {"path": "protocol.session.readLoop", "bytes": 3683504, "percent": 16.58},
+        {"path": "protocol.session.handleBatch -> protobuf unmarshal", "bytes": 2664920, "percent": 12.0}
+      ],
+      "dominant_flat_symbols": [
+        {"symbol": "reflect.unsafe_New", "bytes": 16206504, "percent": 72.97},
+        {"symbol": "runtime/pprof.StartCPUProfile", "bytes": 1179960, "percent": 5.31},
+        {"symbol": "protocol.readFrame", "bytes": 1008640, "percent": 4.54}
+      ],
+      "limit": "Cumulative allocated bytes, including profiler overhead; not live heap, RSS, or allocations solely inside the timed watch phases. Overlapping call paths must not be summed."
+    },
+    "inuse_space": {
+      "total_bytes": 425304,
+      "dominant_cumulative_path": {"path": "protobuf MessageInfo.initOnce", "bytes": 294144, "percent": 69.16},
+      "dominant_flat_symbols": [
+        {"symbol": "protobuf filedesc.Message.unmarshalFull", "bytes": 123392, "percent": 29.01},
+        {"symbol": "runtime.mallocgc", "bytes": 86336, "percent": 20.30},
+        {"symbol": "protobuf impl.fieldInfoForScalar", "bytes": 35872, "percent": 8.43}
+      ],
+      "limit": "Go testing forces GC before its end-of-test allocation profile, after harness cleanup. This retained metadata is not active-watch heap, peak memory, or broker memory."
+    }
+  },
+  "publication_drain_benchmark": {
+    "benchmark": "pkg/client.BenchmarkProcessPublicationDrain",
+    "flags": ["-run=^$", "-bench=^BenchmarkProcessPublicationDrain$", "-benchmem", "-benchtime=2s", "-count=3", "-timeout=180s"],
+    "raw_log_sha256": "8c9b3f913589f3fad2ba07fd89ab7584d6c85a4bac25d084cc18298c6f4075a0",
+    "result": "PASS",
+    "exact_work": "Setup commits a deterministic process table outside b.Loop timing. Each measured operation applies a full-table UPDATE publication in chunks of at most 128 records. Every record has a lifetime reference and a two-element argument list. View.Apply owns cloned input. After each drain-sized chunk group, View.Snapshot clones and sorts the entire table. Subsequent iterations reuse the same changed records and still apply every UPDATE.",
+    "not_measured": "No native collection, process creation, encoding, transport, receiver blocking, real RecvBatch scheduling, Console forest rebuild, rendering, interaction latency, or FPS.",
+    "cases": [
+      {
+        "records": 1000, "drain_chunks": 1, "updates_per_operation": 8, "view_snapshots_per_operation": 8,
+        "observations": [
+          {"iterations": 783, "ns_per_op": 3034553, "bytes_per_op": 4507520, "allocs_per_op": 45048},
+          {"iterations": 740, "ns_per_op": 3035659, "bytes_per_op": 4507469, "allocs_per_op": 45048},
+          {"iterations": 805, "ns_per_op": 3001369, "bytes_per_op": 4507468, "allocs_per_op": 45048}
+        ],
+        "median": {"ns_per_op": 3034553, "bytes_per_op": 4507469, "allocs_per_op": 45048},
+        "range": {"ns_per_op": [3001369, 3035659], "bytes_per_op": [4507468, 4507520], "allocs_per_op": [45048, 45048]},
+        "ns_range_percent_of_median": 1.129985
+      },
+      {
+        "records": 1000, "drain_chunks": 8, "updates_per_operation": 8, "view_snapshots_per_operation": 1,
+        "observations": [
+          {"iterations": 3740, "ns_per_op": 636731, "bytes_per_op": 1033724, "allocs_per_op": 10027},
+          {"iterations": 3748, "ns_per_op": 654148, "bytes_per_op": 1033723, "allocs_per_op": 10027},
+          {"iterations": 3782, "ns_per_op": 636839, "bytes_per_op": 1033724, "allocs_per_op": 10027}
+        ],
+        "median": {"ns_per_op": 636839, "bytes_per_op": 1033724, "allocs_per_op": 10027},
+        "range": {"ns_per_op": [636731, 654148], "bytes_per_op": [1033723, 1033724], "allocs_per_op": [10027, 10027]},
+        "ns_range_percent_of_median": 2.734914
+      },
+      {
+        "records": 10000, "drain_chunks": 1, "updates_per_operation": 79, "view_snapshots_per_operation": 79,
+        "observations": [
+          {"iterations": 8, "ns_per_op": 285861120, "bytes_per_op": 397392230, "allocs_per_op": 4000478},
+          {"iterations": 7, "ns_per_op": 289799726, "bytes_per_op": 397389408, "allocs_per_op": 4000474},
+          {"iterations": 8, "ns_per_op": 289435146, "bytes_per_op": 397389498, "allocs_per_op": 4000475}
+        ],
+        "median": {"ns_per_op": 289435146, "bytes_per_op": 397389498, "allocs_per_op": 4000475},
+        "range": {"ns_per_op": [285861120, 289799726], "bytes_per_op": [397389408, 397392230], "allocs_per_op": [4000474, 4000478]},
+        "ns_range_percent_of_median": 1.360791
+      },
+      {
+        "records": 10000, "drain_chunks": 8, "updates_per_operation": 79, "view_snapshots_per_operation": 10,
+        "observations": [
+          {"iterations": 58, "ns_per_op": 40916166, "bytes_per_op": 55013115, "allocs_per_op": 550267},
+          {"iterations": 60, "ns_per_op": 39625781, "bytes_per_op": 55013033, "allocs_per_op": 550267},
+          {"iterations": 56, "ns_per_op": 40401440, "bytes_per_op": 55013024, "allocs_per_op": 550267}
+        ],
+        "median": {"ns_per_op": 40401440, "bytes_per_op": 55013033, "allocs_per_op": 550267},
+        "range": {"ns_per_op": [39625781, 40916166], "bytes_per_op": [55013024, 55013115], "allocs_per_op": [550267, 550267]},
+        "ns_range_percent_of_median": 3.193908
+      }
+    ],
+    "same_code_fixture_comparisons_drain_1_to_8": [
+      {"records": 1000, "median_time_ratio": 4.765024, "median_time_reduction_percent": 79.013746, "median_allocated_bytes_reduction_percent": 77.066420, "median_allocation_count_reduction_percent": 77.741520},
+      {"records": 10000, "median_time_ratio": 7.163981, "median_time_reduction_percent": 86.041281, "median_allocated_bytes_reduction_percent": 86.156395, "median_allocation_count_reduction_percent": 86.244958}
+    ],
+    "comparison_limit": "Three sequential observations per case; ranges are descriptive, not confidence intervals. These compare materialization schedules on the same implementation, not pre-fix versus post-fix software or an end-to-end Console speedup."
+  },
+  "measured_hotspot": {
+    "finding": "Repeated full-view owned protobuf clones dominate SDK allocation attribution. View.Snapshot accounts for 14067368 allocated bytes, including 13871744 beneath CloneOf.",
+    "action": "Keep full-view materialization once per available bounded drain rather than once per chunk. If further optimization is needed, target ownership-safe snapshot construction and measure it separately; do not remove immutable input/output ownership.",
+    "evidence": "Actual SDK allocation profile and the same-code drain-1/drain-8 fixture agree on repeated materialization cost. The profile does not establish a native collector or Console rendering hotspot."
+  },
+  "boundaries": {
+    "prior_failure_evidence": "User reported RESOURCE_EXHAUSTED before the initial process snapshot. No numerical pre-fix performance baseline exists here.",
+    "observed_queue_resource_exhausted": false,
+    "observed_harness_continuity_failure": false,
+    "known_loss_nonzero_seen_by_harness": false,
+    "stream_coverage": "Only initial snapshot and the observed ten-second steady window. Expected timeout cancels the subscription; an unread canceled tail and events between polls are not proven lossless.",
+    "sync_state": "PARTIAL remains explicit; successful delivery does not imply all optional native fields or permissions are available.",
+    "sdk_allocation_interval_boundary": "Each SDK allocation delta spans consecutive pre-diagnostic MemStats reads, including the preceding 300 ms diagnostic wait/read and logging; it is not restricted to the timed watch phase.",
+    "broker_counter_boundary": "Broker CPU and allocated bytes are lifetime counters. Reported deltas use consecutive diagnostic collection endpoints, which include diagnostic gaps and differ from watch elapsed time.",
+    "memory_boundary": "SDK heap, broker heap and broker RSS are separate endpoint gauges. None is peak RSS. Cumulative allocation bytes are not retained memory.",
+    "native_collection_latency_ns": null,
+    "whole_program_combined_cpu_ns": null,
+    "whole_program_combined_rss_bytes": null,
+    "peak_rss_bytes": null,
+    "broker_pprof_collected": false,
+    "console_render_or_interaction_profile_collected": false,
+    "privacy": "Public evidence contains aggregates and code symbols only. Raw profiles, binaries and logs remain private; no native labels, process arguments, credentials or private filesystem paths are published."
+  }
+}
