@@ -44,6 +44,23 @@
     "take_exactly_once": true,
     "transfer_survives_owner_close": true
   },
+  "debian": {
+    "image": "debian:trixie-slim",
+    "platform": "linux/arm64",
+    "provider_family": "dpkg",
+    "provider_instances": 1,
+    "installed_records": 78,
+    "provider_discovery_ns": 26325042,
+    "inventory_all_pages_ns": 25606166,
+    "base_inventory_no_enrichment": true,
+    "exact_provider_joins": true,
+    "preview_bytes_verified": 32768,
+    "take_exactly_once": true,
+    "transfer_survives_owner_close": true,
+    "consumer_close_wipes_content": true,
+    "owner_close_repeatable": true,
+    "isolation": "Same non-root, read-only, no-network, all-capabilities-dropped container policy as Alpine."
+  },
   "container": {
     "image": "alpine:3.22",
     "cached": true,
