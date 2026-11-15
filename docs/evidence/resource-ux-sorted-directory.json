@@ -1,0 +1,183 @@
+{
+  "schema": "native-sorted-directory-proof-v1",
+  "pass": true,
+  "platform": "darwin/arm64",
+  "go_version": "go1.27.4",
+  "authority": {
+    "content_read_allowed": false,
+    "content_read_calls": 0,
+    "discovered_roots": 1,
+    "encoding": "FILESYSTEM_NAME_ENCODING_POSIX_BYTES",
+    "exact_selected_root": true,
+    "native_source": "darwin/openat-nonblock-fstat",
+    "process_control_enabled": false,
+    "recursive_calls": 0,
+    "service_grants": 0,
+    "stat_calls": 0
+  },
+  "fixture": {
+    "directories": 12,
+    "empty_files": true,
+    "entries": 200,
+    "immediate_only": true,
+    "mixed_case": true,
+    "posix_byte_name": {
+      "escaped_display_differs_from_raw": true,
+      "invalid_utf8_attempted": true,
+      "invalid_utf8_create_failure": "illegal byte sequence",
+      "invalid_utf8_created": false,
+      "lossless_exact_name_verified": true
+    },
+    "regular_files": 188,
+    "reverse_created": true
+  },
+  "sorted": {
+    "all_exact_raw_names_once": true,
+    "bounds": {
+      "max_bytes": 262144,
+      "max_elapsed_ns": 5000000000,
+      "max_entries": 256
+    },
+    "build_native_list_calls": 29,
+    "constructor_native_calls": 0,
+    "directories_first": true,
+    "end_of_index_valid": true,
+    "entries": 200,
+    "eof_extra_native_calls": 0,
+    "eof_probes": 3,
+    "file10_zero_based_page": 4,
+    "file2_before_file10": true,
+    "file2_zero_based_page": 2,
+    "first_offsets_valid": true,
+    "global_natural_order": true,
+    "hard_bounds": {
+      "max_bytes": 8388608,
+      "max_elapsed_ns": 10000000000,
+      "max_entries": 65536
+    },
+    "index_bytes": 133918,
+    "index_bytes_stable": true,
+    "mixed_case_and_zero_padded_raw_ties": true,
+    "page_limit": 7,
+    "pages": 29,
+    "repeat_close_calls": 3,
+    "repeat_close_extra_native_calls": 0,
+    "timings_ns": {
+      "constructor": 14625,
+      "first_next_index_build_and_first_page": 2459333,
+      "native_list_calls_within_build": 2314456,
+      "remaining_derived_page_calls": 26835
+    },
+    "total_stable": true,
+    "traversal_native_calls": 0
+  },
+  "lowered_bounds": [
+    {
+      "bound": "entry",
+      "bounds": {
+        "max_bytes": 8388608,
+        "max_elapsed_ns": 10000000000,
+        "max_entries": 9
+      },
+      "cleanup_close_calls": 1,
+      "code": "RESOURCE_EXHAUSTED",
+      "independent_native_fallback": {
+        "all_exact_raw_names_once": true,
+        "entries": 200,
+        "eof_extra_native_calls": 0,
+        "native_list_calls": 29,
+        "pages": 29,
+        "repeat_close_extra_native_calls": 0
+      },
+      "message": "filesystem name index entry limit reached (9); select native order",
+      "native_list_calls": 2,
+      "next_call_ns": 285917,
+      "observed_live_cursors_after_failure": 0,
+      "owner_terminal": true,
+      "repeat_close_calls": 3,
+      "repeat_close_extra_native_calls": 0,
+      "returned_page": false,
+      "returned_prefix_entries": 0
+    },
+    {
+      "bound": "byte",
+      "bounds": {
+        "max_bytes": 1200,
+        "max_elapsed_ns": 10000000000,
+        "max_entries": 65536
+      },
+      "cleanup_close_calls": 1,
+      "code": "RESOURCE_EXHAUSTED",
+      "independent_native_fallback": {
+        "all_exact_raw_names_once": true,
+        "entries": 200,
+        "eof_extra_native_calls": 0,
+        "native_list_calls": 29,
+        "pages": 29,
+        "repeat_close_extra_native_calls": 0
+      },
+      "message": "filesystem name index byte limit reached (1200); select native order",
+      "native_list_calls": 1,
+      "next_call_ns": 176791,
+      "observed_live_cursors_after_failure": 0,
+      "owner_terminal": true,
+      "repeat_close_calls": 3,
+      "repeat_close_extra_native_calls": 0,
+      "returned_page": false,
+      "returned_prefix_entries": 0
+    },
+    {
+      "bound": "elapsed",
+      "bounds": {
+        "max_bytes": 8388608,
+        "max_elapsed_ns": 1,
+        "max_entries": 65536
+      },
+      "cleanup_close_calls": 0,
+      "code": "RESOURCE_EXHAUSTED",
+      "independent_native_fallback": {
+        "all_exact_raw_names_once": true,
+        "entries": 200,
+        "eof_extra_native_calls": 0,
+        "native_list_calls": 29,
+        "pages": 29,
+        "repeat_close_extra_native_calls": 0
+      },
+      "message": "filesystem name index elapsed limit reached (1ns); select native order",
+      "native_list_calls": 0,
+      "next_call_ns": 8875,
+      "observed_live_cursors_after_failure": 0,
+      "owner_terminal": true,
+      "repeat_close_calls": 3,
+      "repeat_close_extra_native_calls": 0,
+      "returned_page": false,
+      "returned_prefix_entries": 0
+    }
+  ],
+  "native_calls": {
+    "close": 2,
+    "list": 119,
+    "max_page_entries": 7,
+    "unchanged_immediate_metadata_query": true
+  },
+  "cleanup": {
+    "broker_close_joined": true,
+    "fixture_removed": true,
+    "proof_executable_removed": true,
+    "observed_live_cursors": 0,
+    "owners_closed": true
+  },
+  "assumptions": [
+    "Accepted prebuilt broker supplied by integration owner; this proof does not establish executable provenance.",
+    "Fixture remains unchanged throughout enumeration; live native observations are not atomic snapshots.",
+    "Public first Next timing includes complete index construction, sorting, and first derived-page cloning.",
+    "Remaining-page timing sums SDK Next calls only; validation and EOF probes are excluded.",
+    "Native-work counters cover typed FilesystemList and FilesystemClose calls, not internal syscalls.",
+    "Live cursor count tracks observed rotating tokens, not kernel handle inventory.",
+    "Client.Close waits for its owned broker child; no process inventory is collected.",
+    "Single local samples are scoped runtime observations, not general benchmarks or UI evidence."
+  ],
+  "initial_harness_error": "Close was interleaved with EOF probes; corrected the harness ordering. Initial failed evidence remains private.",
+  "build_command": "GOWORK=off GOTOOLCHAIN=local /opt/homebrew/bin/go build -trimpath -o .test/resource-ux/sorted-proof/runner ./.test/resource-ux/sorted-proof",
+  "run_command": ".test/resource-ux/sorted-proof/runner .test/resource-ux/broker > .test/resource-ux/sorted-proof/result.json"
+}

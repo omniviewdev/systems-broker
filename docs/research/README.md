@@ -19,6 +19,8 @@ These are **not 1,462 unique product features or delivered capabilities**. Refer
 
 Each report includes primary-source links, inspected revisions and licenses, coverage boundaries, current-versus-proposed behavior, native facilities, privilege, continuity, cancellation, resource limits and implementation recommendations. The [architecture decision](../server-management-architecture.md) fixes Broker/SDK/Console/IDE/fleet ownership across the reports.
 
+The later [node_exporter collector study](node-exporter-collectors.md) maps host counters, native APIs, availability, rates, memory categories, pressure, disk/network detail and optional sensors to the same plans. It is a separate source report, not another shard in the counts above. It recommends reusing existing Broker facts and adding qualified missing fields, not installing or scraping an exporter.
+
 ## Coverage, not marketing lists
 
 - **Webmin:** the system report checks all **79 assigned category manifests** plus five associated contexts. The application report records **54 module dispositions** and **55 monitor handlers**. Eight daemon/category boundaries overlap intentionally. Do not add these figures and call them distinct supported Broker modules. First-party, third-party, commercial, helper-only and obsolete boundaries remain explicit.

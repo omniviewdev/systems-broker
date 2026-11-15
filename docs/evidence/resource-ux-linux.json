@@ -1,0 +1,67 @@
+{
+  "status": "pass",
+  "platform": "linux/arm64",
+  "kernel": "7.0.14-linuxkit",
+  "toolchain": "go1.27.4",
+  "cgo_enabled": false,
+  "image": {
+    "tag": "alpine:3.22",
+    "id": "sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8",
+    "cached": true,
+    "pull": "never"
+  },
+  "runtime": {
+    "uid": 65534,
+    "gid": 65534,
+    "network": "none",
+    "read_only_root": true,
+    "capabilities": "all dropped",
+    "no_new_privileges": true,
+    "cpu_limit_cores": 2,
+    "memory_limit_bytes": 536870912,
+    "pid_limit": 64,
+    "watch_interval_ms": 1000,
+    "elapsed_seconds": 9.526366297
+  },
+  "observations": {
+    "same_user_owned_workloads": true,
+    "cpu_worker_threads": 1,
+    "memory_worker_touched_bytes": 100663296,
+    "samples_per_workload": 10,
+    "initial_cpu_missing_each_workload": true,
+    "subsequent_cpu_known_samples_each_workload": 9,
+    "cpu_mean_cores": 1.0009107714219756,
+    "idle_mean_cores": 0,
+    "busy_greater_than_idle": true,
+    "memory_peak_observed_rss_bytes": 106307584,
+    "watch_receive_errors": 0,
+    "watch_reported_lost_batches": 0,
+    "watch_queue_exhaustion_observed": false
+  },
+  "container_initialization": {
+    "first_attempt": "RESOURCE_GONE: Cannot obtain stable host, boot and PID namespace identity",
+    "observed_cause": "Cached Alpine image had neither /etc/machine-id nor /var/lib/dbus/machine-id; native boot and PID namespace files were readable.",
+    "resolution": "Mounted owned disposable container machine identity at /etc/machine-id read-only. Native /proc remained unchanged.",
+    "identity_fixture": ".test/resource-ux/linux-proof/machine-id",
+    "identity_fixture_format": "32 lowercase hexadecimal digits followed by newline",
+    "identity_fixture_created_with": "functions.write"
+  },
+  "cleanup": {
+    "owned_container_removed": true,
+    "workload_pid_namespace_removed": true,
+    "identity_fixture_removed": true
+  },
+  "commands_working_directory": "systems-broker",
+  "commands": [
+    "GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go version",
+    "mkdir -p .test/resource-ux/linux-proof",
+    "export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64",
+    "go build -trimpath -o .test/resource-ux/linux-proof/broker ./cmd/broker",
+    "go build -trimpath -o .test/resource-ux/linux-proof/resource-proof ./.test/resource-ux/proof/main.go",
+    "container=\"systems-broker-linux-resource-proof-${RANDOM}-$$\"",
+    "trap 'docker rm -f \"$container\" >/dev/null 2>&1 || true; rm -f .test/resource-ux/linux-proof/machine-id' EXIT",
+    "docker run --name \"$container\" --pull=never --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --pids-limit 64 --memory 512m --cpus 2 --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount \"type=bind,src=$PWD/.test/resource-ux/linux-proof,dst=/proof,readonly\" --mount \"type=bind,src=$PWD/.test/resource-ux/linux-proof/machine-id,dst=/etc/machine-id,readonly\" alpine:3.22 /bin/sh -ceu 'uid=$(id -u); test \"$uid\" -ne 0; printf \"{\\\"kernel\\\":\\\"%s\\\",\\\"platform\\\":\\\"linux/arm64\\\",\\\"uid\\\":%s,\\\"gid\\\":%s,\\\"machine_id_source\\\":\\\"owned disposable container identity\\\"}\\n\" \"$(uname -r)\" \"$uid\" \"$(id -g)\"; exec /proof/resource-proof /proof/broker'",
+    "if docker container inspect \"$container\" >/dev/null 2>&1; then printf '%s\\n' 'owned container remains after run' >&2; exit 1; fi"
+  ],
+  "scope": "Focused real native Linux process watch through typed Go SDK in Docker Desktop Linux VM. Three owned same-user children only. No telemetry shell scraping, package installs, network, privilege escalation, package/service mutations, lint, or test suites. No general benchmark, protected-process coverage, host inventory, portable Windows/Darwin, or native GUI acceptance claims. Parent helper and Darwin broker were not changed."
+}
