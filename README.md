@@ -180,6 +180,7 @@ Keep this page for the big picture. Take the details where they belong:
 | Understand Broker, SDK, Console, IDE and fleet ownership | [Server-management architecture](docs/server-management-architecture.md) |
 | Explore sourced administration and software-management improvements | [Webmin, Cockpit, packages, SBOM and agent catalogue](docs/research/README.md) |
 | Plan native host-management expansion without frontend collectors | [Prioritized roadmap](docs/management-roadmap.md) · [Bounded implementation plans](docs/plans/README.md) |
+| See which management-plan slices have shipped | [Implementation progress and acceptance](docs/implementation-progress.md) |
 
 ---
 

@@ -1,6 +1,6 @@
 # Filesystem convergence, lazy browsing, and conditional edits
 
-Status: implementation plan, not implemented functionality. The read-only filesystem baseline is already delivered. This plan extends that baseline without reopening the ownership decisions in [Native server-management architecture](../server-management-architecture.md). It adds no code, dependencies, grants, scans, services, or host changes.
+Status: implementation plan with an initial delivered directory-ownership milestone. The read-only filesystem baseline and reusable SDK directory owner are implemented; [implementation progress](../implementation-progress.md) records their exact scope and acceptance. Watches, reconciliation/history, selected content streams and edits below remain proposed. Ownership follows [Native server-management architecture](../server-management-architecture.md).
 
 The source baseline is `73bb8dc57233fa9911252942aeff5bc6414cd0b8`. The inspected Console consumes `v0.1.1-0.20261115015627-a3c18a2aef0d`. Proposed type and method names below are design labels, not generated messages, assigned operation numbers, exported SDK methods, or advertised capabilities.
 

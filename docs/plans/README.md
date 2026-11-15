@@ -2,6 +2,8 @@
 
 These are **implementation plans, not implemented APIs or enabled capabilities**. The delivered baseline is recorded in [platform support](../platform-support.md) and [local evidence](../evidence/local-darwin-performance.json). Broader work follows the [management roadmap](../management-roadmap.md), the fixed [ownership decision](../server-management-architecture.md) and the [source catalogue](../research/README.md).
 
+Implementation has started. The [delivery ledger](../implementation-progress.md) separates accepted read-only milestones from remaining plan work; the table below describes full workstream scope, not a claim that every proposed API is already available.
+
 Sol subagents planned separate resource domains. Each plan specifies current cut points, proposed typed contracts, native platform/version boundaries, identity, authority, bounded work, failure semantics, SDK/frontend consequences, implementation phases, feature-ID traceability and future native acceptance. No plan performed package changes, host scans, service actions or privileged operations.
 
 ## Choose a bounded workstream
