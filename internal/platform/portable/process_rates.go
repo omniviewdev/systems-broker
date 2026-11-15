@@ -70,7 +70,9 @@ func (p *probe) snapshot(
 	started := sampling.now()
 	identity, records, notes, err := collect(ctx, p.id, request, sampling)
 	if err != nil || ctx.Err() != nil {
-		p.cpu.reset()
+		if sampling != nil {
+			p.cpu.reset()
+		}
 		return identity, records, notes, err
 	}
 	if sampling != nil {
@@ -81,7 +83,6 @@ func (p *probe) snapshot(
 
 func (h *processCPUHistory) begin(requested bool, source string) *processSampling {
 	if !requested {
-		h.reset()
 		return nil
 	}
 	if h.sampling.epoch.IsZero() {

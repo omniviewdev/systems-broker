@@ -334,15 +334,46 @@ func TestPortableProcessCPURequiresSelectionAndSurvivesFilters(t *testing.T) {
 	if len(byID.GetRecords()) != 1 || processCPUFixtureEntry(t, byID, 43).CpuCores == nil {
 		t.Fatal("GET identity, state, and namespace filters must preserve CPU sampling")
 	}
-	fixture.when += time.Second
-	unselected := collectProcessCPUFixture(t, p, &v1.Request{})
-	if processCPUFixtureEntry(t, unselected, 43).CpuCores != nil || len(p.cpu.previous) != 0 {
-		t.Fatal("unrequested CPU rates must not be emitted or retain an unrelated baseline")
+}
+
+func TestPortableProcessCPUInspectionDoesNotResetWatchBaseline(t *testing.T) {
+	t.Parallel()
+	for _, failed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(failed), func(t *testing.T) {
+			t.Parallel()
+			testProcessCPUInspectionContinuity(t, failed)
+		})
 	}
+}
+
+func testProcessCPUInspectionContinuity(t *testing.T, failed bool) {
+	t.Helper()
+	p, fixture := newProcessCPUFixture()
+	request := &v1.Request{Fields: []string{"cpu_cores"}}
+	collectProcessCPUFixture(t, p, request)
 	fixture.when += time.Second
-	fresh := collectProcessCPUFixture(t, p, &v1.Request{Fields: []string{"cpu_cores"}})
-	if processCPUFixtureEntry(t, fresh, 43).CpuCores != nil {
-		t.Fatal("CPU selection resumed without a new baseline")
+	*fixture.entries[0].CpuUserNs = uint64(time.Second)
+	collectProcessCPUFixture(t, p, request)
+	fixture.when += time.Second / 4
+	*fixture.entries[0].CpuUserNs += uint64(time.Second / 4)
+	if failed {
+		fixture.failure = errors.New("selected detail unavailable")
+	}
+	detail, err := p.Collect(t.Context(), &v1.Request{
+		Operation: v1.Operation_GET, Filter: &v1.Filter{Pid: 42}, Fields: []string{"arguments"},
+	})
+	if !errors.Is(err, fixture.failure) {
+		t.Fatalf("detail error = %v, want %v", err, fixture.failure)
+	}
+	if !failed && processCPUFixtureEntry(t, detail, 42).CpuCores != nil {
+		t.Fatal("unrequested detail must not emit CPU rates")
+	}
+	fixture.failure = nil
+	fixture.when += 3 * time.Second / 4
+	*fixture.entries[0].CpuUserNs += uint64(3 * time.Second / 4)
+	resumed := processCPUFixtureEntry(t, collectProcessCPUFixture(t, p, request), 42)
+	if resumed.CpuCores == nil || resumed.GetCpuCores() != 1 {
+		t.Fatal("selected detail erased the watch's compatible CPU baseline")
 	}
 }
 
