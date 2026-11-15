@@ -1583,7 +1583,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S095]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/apache/stop.cgi
 [S096]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/apache/backup_config.pl
 [S097]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/apache/mod_php7.pl
-[S098]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/named.conf and zone files including chroot paths; named -v; named-checkzone/named-checkconf; rndc/ndc; DNSSEC tools; optional Webmin peer RPC.md
+[S098]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/bind-dns-server.md
 [S099]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/bind8-lib.pl
 [S100]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/index.cgi
 [S101]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/create_master.cgi
@@ -1623,7 +1623,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S135]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/find_free.cgi
 [S136]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/whois.cgi
 [S137]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bind8/backup_config.pl
-[S138]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ISC dhcpd config/include and lease files; dhcpd version command; PID/service control.md
+[S138]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/dhcp-server.md
 [S139]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/index.cgi
 [S140]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/dhcpd-lib.pl
 [S141]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/save_subnet.cgi
@@ -1643,7 +1643,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S155]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/stop.cgi
 [S156]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/restart.cgi
 [S157]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dhcpd/backup_config.pl
-[S158]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Dovecot configuration/includes; dovecot --version; PID/init service; network, authentication, mail and SSL forms.md
+[S158]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/dovecot-imap-pop3-server.md
 [S159]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/index.cgi
 [S160]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/dovecot-lib.pl
 [S161]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/save_net.cgi
@@ -1655,7 +1655,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S167]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/start.cgi
 [S168]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/stop.cgi
 [S169]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/dovecot/backup_config.pl
-[S170]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Per-user/global fetchmailrc; fetchmail --version; check/run daemon, PID and cron operations.md
+[S170]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/fetchmail-mail-retrieval.md
 [S171]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/fetchmail/index.cgi
 [S172]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/fetchmail/fetchmail-lib.pl
 [S173]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/fetchmail/save_poll.cgi
@@ -1669,7 +1669,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S181]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htpasswd-file/index.cgi
 [S182]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htpasswd-file/save.cgi
 [S183]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htpasswd-file/save_sync.cgi
-[S184]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Kea DHCPv4/DHCPv6/D2/Control Agent JSON files and includes; memfile CSV leases; PID/systemd state; journalctl logs; daemon -t validator.md
+[S184]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/kea-dhcp-server.md
 [S185]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/index.cgi
 [S186]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/kea-dhcp-lib.pl
 [S187]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/edit_options.cgi
@@ -1685,7 +1685,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S197]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/start.cgi
 [S198]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/stop.cgi
 [S199]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/kea-dhcp/backup_config.pl
-[S200]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/OpenLDAP slapd.conf/slapd.d and schema files; Net::LDAP operations and LDIF; slapd version; init/PID; certificate generation.md
+[S200]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ldap-server.md
 [S201]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/index.cgi
 [S202]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/ldap-server-lib.pl
 [S203]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/edit_browser.cgi
@@ -1706,7 +1706,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S218]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/apply.cgi
 [S219]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/bootup.cgi
 [S220]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/ldap-server/backup_config.pl
-[S221]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/mbox/Maildir readers, mail composition and attachment handlers; mailboxes ACL.md
+[S221]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/read-user-mail.md
 [S222]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mailboxes/list_mail.cgi
 [S223]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mailboxes/mail_search.cgi
 [S224]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mailboxes/view_mail.cgi
@@ -1735,7 +1735,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S247]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/minecraft/download.cgi
 [S248]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/minecraft/add_version.cgi
 [S249]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/minecraft/change_version.cgi
-[S250]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/DBI with DBD::mysql/DBD::MariaDB or CLI fallback; SQL metadata; mysql -V versus SELECT version(); mysqldump/import; my.cnf and service control.md
+[S250]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/mysql-database-server.md
 [S251]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/mysql-lib.pl
 [S252]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/index.cgi
 [S253]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/list_dbs.cgi
@@ -1778,7 +1778,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S290]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/stop.cgi
 [S291]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/restart.cgi
 [S292]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/mysql/backup_config.pl
-[S293]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/nginx.conf and includes; nginx -v/-V/-t; PID/service commands and enable-link directory.md
+[S293]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/nginx-webserver.md
 [S294]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nginx/nginx-lib.pl
 [S295]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nginx/index.cgi
 [S296]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nginx/save_server.cgi
@@ -1816,7 +1816,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S328]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/openslp/save_log.cgi
 [S329]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/openslp/start.cgi
 [S330]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/openslp/stop.cgi
-[S331]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/main.cf/master.cf and map files; postconf/postmap/postalias; postqueue and postcat; postsuper queue controls; postfix check/reload.md
+[S331]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/postfix-mail-server.md
 [S332]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/index.cgi
 [S333]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/postfix-lib.pl
 [S334]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/general.cgi
@@ -1850,7 +1850,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S362]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/start.cgi
 [S363]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/stop.cgi
 [S364]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postfix/backup_config.pl
-[S365]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/DBI DBD::Pg or psql fallback; SELECT version() or psql -V; pg_hba.conf; SQL roles/schema; pg_dump/pg_restore; pg_ctl/init.md
+[S365]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/postgresql-database-server.md
 [S366]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/postgresql-lib.pl
 [S367]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/index.cgi
 [S368]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/newdb.cgi
@@ -1888,7 +1888,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S400]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/stop.cgi
 [S401]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/save_manual.cgi
 [S402]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/postgresql/backup_config.pl
-[S403]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Global /etc/procmailrc recipes, environment assignments and includes.md
+[S403]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/procmail-mail-filter.md
 [S404]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/save_recipe.cgi
 [S405]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/delete_recipes.cgi
 [S406]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/up.cgi
@@ -1896,7 +1896,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S408]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/save_env.cgi
 [S409]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/save_inc.cgi
 [S410]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/procmail/manual_save.cgi
-[S411]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ProFTPD conf/includes and .ftpaccess; version -v; syntax test -t; PID/init and standalone versus inetd mode.md
+[S411]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/proftpd-server.md
 [S412]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/proftpd/index.cgi
 [S413]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/proftpd/proftpd-lib.pl
 [S414]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/proftpd/create_virt.cgi
@@ -1934,7 +1934,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S446]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/qmailadmin/start.cgi
 [S447]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/qmailadmin/stop.cgi
 [S448]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/qmailadmin/backup_config.pl
-[S449]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/smb.conf and password/group synchronization; smbstatus/smbpasswd/pdbedit/net helpers; smbd/nmbd and winbind service controls.md
+[S449]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/samba-windows-file-sharing.md
 [S450]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/samba/index.cgi
 [S451]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/samba/samba-lib.pl
 [S452]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/samba/save_fshare.cgi
@@ -1975,7 +1975,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S487]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sarg/generate.cgi
 [S488]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sarg/view.cgi
 [S489]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sarg/save_sched.cgi
-[S490]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/sendmail.cf/sendmail.mc M4 sources, aliases/access/virtuser/mailertable/generic maps, queue and sendmail commands.md
+[S490]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/sendmail-mail-server.md
 [S491]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/index.cgi
 [S492]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/save_cws.cgi
 [S493]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/save_masq.cgi
@@ -2004,7 +2004,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S516]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/start.cgi
 [S517]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/stop.cgi
 [S518]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sendmail/backup_config.pl
-[S519]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/SpamAssassin local/user prefs and DB/LDAP backends; spamassassin -V, spamd/Amavis apply and Procmail integration.md
+[S519]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/spamassassin-mail-filter.md
 [S520]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/spam/index.cgi
 [S521]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/spam/spam-lib.pl
 [S522]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/spam/save_white.cgi
@@ -2034,7 +2034,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S546]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sqlite/drop_column.cgi
 [S547]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sqlite/drop_table.cgi
 [S548]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sqlite/exec.cgi
-[S549]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/squid.conf/includes, ACL/auth helper/password files, PID/service, cache manager, cache purge/init and log reports.md
+[S549]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/squid-proxy-server.md
 [S550]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/index.cgi
 [S551]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/squid-lib.pl
 [S552]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/save_ports.cgi
@@ -2068,7 +2068,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S580]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/stop.cgi
 [S581]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/restart.cgi
 [S582]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/squid/backup_config.pl
-[S583]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/sshd_config/ssh_config and Match/Host scopes; sshd -h version parsing; authorized keys and ssh-keygen; socket-unit/PID/HUP lifecycle.md
+[S583]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ssh-server.md
 [S584]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/index.cgi
 [S585]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/sshd-lib.pl
 [S586]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/save_users.cgi
@@ -2083,7 +2083,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S595]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/start.cgi
 [S596]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/stop.cgi
 [S597]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/sshd/backup_config.pl
-[S598]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Global/per-log Webalizer configuration, generated report files, Webalizer command and cron.md
+[S598]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/webalizer-logfile-analysis.md
 [S599]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/index.cgi
 [S600]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/save_log.cgi
 [S601]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/save_global.cgi
@@ -2091,7 +2091,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S603]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/view_log.cgi
 [S604]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/webalizer-lib.pl
 [S605]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webalizer/edit_log.cgi
-[S606]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Installed Perl module metadata, CPAN download/build/install/uninstall workflows.md
+[S606]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/perl-modules.md
 [S607]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/index.cgi
 [S608]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/edit_mod.cgi
 [S609]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/download.cgi
@@ -2100,7 +2100,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S612]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/uninstall.cgi
 [S613]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/uninstall_mods.cgi
 [S614]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/cpan/delete_file.cgi
-[S615]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Stored shell command definitions, parameter forms, file editors and SQL commands; local/remote RPC execution.md
+[S615]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/custom-commands.md
 [S616]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/edit_cmd.cgi
 [S617]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/save_cmd.cgi
 [S618]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/run.cgi
@@ -2109,7 +2109,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S621]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/edit_sql.cgi
 [S622]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/save_sql.cgi
 [S623]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/custom/sql.cgi
-[S624]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Filesystem reads and native/helper operations for copy/move/delete, ACLs, attributes, SELinux, archives and transfer.md
+[S624]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/file-manager.md
 [S625]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/index.cgi
 [S626]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/download.cgi
 [S627]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/edit_file.cgi
@@ -2133,12 +2133,12 @@ References resolve to pinned source/official documentation wherever available. C
 [S645]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/http_download.cgi
 [S646]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/bookmark.cgi
 [S647]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/filemin/save_config.cgi
-[S648]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Selected .htaccess files, auth password/group files and useradmin/Apache helpers.md
+[S648]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/protected-web-directories.md
 [S649]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htaccess-htpasswd/save_dir.cgi
 [S650]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htaccess-htpasswd/delete.cgi
 [S651]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htaccess-htpasswd/save_user.cgi
 [S652]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/htaccess-htpasswd/save_group.cgi
-[S653]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/php.ini and PHP-FPM pool files, discovered PHP binaries/versions, extension config and package installation.md
+[S653]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/php-configuration.md
 [S654]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/index.cgi
 [S655]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/list_ini.cgi
 [S656]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/phpini-lib.pl
@@ -2155,9 +2155,9 @@ References resolve to pinned source/official documentation wherever available. C
 [S667]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/list_pkgs.cgi
 [S668]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/delete_pkgs.cgi
 [S669]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/phpini/save_manual.cgi
-[S670]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Non-interactive shell execution and command history.md
+[S670]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/command-shell.md
 [S671]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/shell/index.cgi
-[S672]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/55 monitor handler files; protocol probes, native/CLI module checks, SQL queries, cron history and local/remote commands.md
+[S672]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/system-and-server-status.md
 [S673]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/edit_mon.cgi
 [S674]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/save_mon.cgi
 [S675]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/list_tmpls.cgi
@@ -2224,19 +2224,19 @@ References resolve to pinned source/official documentation wherever available. C
 [S736]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/usermin-monitor.pl
 [S737]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/webmin-monitor.pl
 [S738]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/status/xinetd-monitor.pl
-[S739]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/HTTP relay through Webmin with credentials, URL rewriting and cookies.md
+[S739]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/http-tunnel.md
 [S740]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/tunnel/index.cgi
 [S741]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/tunnel/link.cgi
 [S742]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/tunnel/login.cgi
 [S743]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/tunnel/seturl.cgi
-[S744]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/File upload/download and HTTP/FTP fetch, scheduled/background jobs and cancellation.md
+[S744]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/upload-and-download.md
 [S745]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/updown/upload.cgi
 [S746]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/updown/fetch.cgi
 [S747]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/updown/cancel.cgi
 [S748]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/updown/download.cgi
-[S749]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/WebSocket PTY shell with sudo-only user mode.md
+[S749]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/terminal.md
 [S750]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/xterm/index.cgi
-[S751]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Webmin users/groups, per-module ACLs, Unix auth/sync, SQL/LDAP userdb, certificates, sessions and TOTP/Authy.md
+[S751]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/webmin-users.md
 [S752]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/index.cgi
 [S753]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/acl-lib.pl
 [S754]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/save_user.cgi
@@ -2263,17 +2263,17 @@ References resolve to pinned source/official documentation wherever available. C
 [S775]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/list_sessions.cgi
 [S776]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/delete_session.cgi
 [S777]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/acl/switch.cgi
-[S778]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Module backup_config.pl hooks; tar.gz snapshots to local/SSH/FTP; schedules and restore hooks.md
+[S778]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/backup-configuration-files.md
 [S779]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/index.cgi
 [S780]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/backup-config-lib.pl
 [S781]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/backup.cgi
 [S782]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/save.cgi
 [S783]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/edit.cgi
 [S784]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/backup-config/restore.cgi
-[S785]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/User language/theme preference and optional self-password change.md
+[S785]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/change-language-and-theme.md
 [S786]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/change-user/change.cgi
 [S787]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/change-user/index.cgi
-[S788]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Registered Webmin peers/groups, stored credentials, LAN probes, HTTP tunnel and Perl RPC.md
+[S788]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/webmin-servers-index.md
 [S789]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/save_serv.cgi
 [S790]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/delete_servs.cgi
 [S791]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/servers-lib.pl
@@ -2282,7 +2282,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S794]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/login.cgi
 [S795]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/logout.cgi
 [S796]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/servers/link.cgi
-[S797]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Separate Usermin service configuration, users/module ACLs, sessions, SSL, install/upgrade and start/stop.md
+[S797]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/usermin-configuration.md
 [S798]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/edit_users.cgi
 [S799]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/edit_acl.cgi
 [S800]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/edit_defacl.cgi
@@ -2298,7 +2298,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S810]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/install_mod.cgi
 [S811]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/delete_mod.cgi
 [S812]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/usermin/upgrade.cgi
-[S813]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/miniserv configuration, access/session/auth limits, logging, TLS/certificates/ACME, module installation and own service.md
+[S813]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/webmin-configuration.md
 [S814]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmin/index.cgi
 [S815]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmin/webmin-lib.pl
 [S816]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmin/change_bind.cgi
@@ -2329,7 +2329,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S841]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmin/change_referers.cgi
 [S842]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmin/change_anon.cgi
 [S843]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webmincron/webmincron-lib.pl
-[S844]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/Action log search by actor/module/time/session; file diffs, commands/SQL, annotations/notification and file rollback.md
+[S844]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/webmin-actions-log.md
 [S845]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webminlog/search.cgi
 [S846]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webminlog/view.cgi
 [S847]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/webminlog/webminlog-lib.pl
@@ -2377,7 +2377,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S889]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bacula-backup/restart.cgi
 [S890]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bacula-backup/bootup.cgi
 [S891]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/bacula-backup/backup_config.pl
-[S892]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/netbsd-iscsi target package; /etc/iscsi/targets, /etc/iscsi/auths, PID/init; extent/device/target records.md
+[S892]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/iscsi-server.md
 [S893]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/save_extent.cgi
 [S894]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/delete_extents.cgi
 [S895]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/iscsi-server-lib.pl
@@ -2393,7 +2393,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S905]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/restart.cgi
 [S906]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/atboot.cgi
 [S907]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-server/backup_config.pl
-[S908]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/IET/iscsitarget ietd.conf, targets.allow/initiators.allow, ietadm presence and PID/init controls.md
+[S908]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/iscsi-target.md
 [S909]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-target/save_target.cgi
 [S910]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-target/delete_targets.cgi
 [S911]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-target/iscsi-target-lib.pl
@@ -2416,7 +2416,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S928]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-tgtd/stop.cgi
 [S929]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-tgtd/restart.cgi
 [S930]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/iscsi-tgtd/atboot.cgi
-[S931]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/OS print backends; CUPS lpstat/lpadmin/cancel and printers/classes/config files; spool reads and test-page jobs.md
+[S931]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/printer-administration.md
 [S932]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/index.cgi
 [S933]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/lpadmin-lib.pl
 [S934]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/cups-lib.pl
@@ -2433,7 +2433,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S945]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/cluster.cgi
 [S946]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/cluster_add.cgi
 [S947]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/lpadmin/cluster_delete.cgi
-[S948]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ypserv/ypbind/yppasswdd, source maps, /var/yp Makefile, securenets/ypserv.conf, nsswitch and ypinit/yppush helpers.md
+[S948]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/nis-client-and-server.md
 [S949]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/index.cgi
 [S950]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/save_client.cgi
 [S951]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/save_server.cgi
@@ -2455,7 +2455,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S967]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/build.cgi
 [S968]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/save_security.cgi
 [S969]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/nis/backup_config.pl
-[S970]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/PoPToP pptpd.conf, PPP options/chap-secrets, process/interface/log session reconstruction and service control.md
+[S970]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/pptp-vpn-server.md
 [S971]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/save_conf.cgi
 [S972]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/pptp-server-lib.pl
 [S973]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/save_secret.cgi
@@ -2467,7 +2467,7 @@ References resolve to pinned source/official documentation wherever available. C
 [S979]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/stop.cgi
 [S980]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/apply.cgi
 [S981]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/pptp-server/backup_config.pl
-[S982]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/inetd/xinetd stunnel entries plus stunnel config parsing; version -V/-version; super-server apply.md
+[S982]: https://github.com/webmin/webmin.com/blob/35be3ede414bac92fb5419de2ec41629c290e722/content/docs/Modules/ssl-tunnels.md
 [S983]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/stunnel/save_stunnel.cgi
 [S984]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/stunnel/delete_tunnels.cgi
 [S985]: https://github.com/webmin/webmin/blob/42d340c8210d7db97d44f7d31b607758cead2552/stunnel/stunnel-lib.pl

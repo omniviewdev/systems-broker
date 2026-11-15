@@ -23,7 +23,7 @@
     "sources": {
       "type": "array",
       "minItems": 1,
-      "items": {"type": "string", "format": "uri", "pattern": "^https?://"}
+      "items": {"type": "string", "format": "uri", "pattern": "^https?://\\S+$"}
     },
     "native_facilities": {
       "description": "A nonempty facility list or source-specific structured reference/proposal/platform notes. This research polymorphism does not define a product API.",

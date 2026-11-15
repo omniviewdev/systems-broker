@@ -7,7 +7,7 @@
   "record_count": 1462,
   "unique_record_ids": 1462,
   "operation_count": 4874,
-  "unique_source_urls": 2441,
+  "unique_source_urls": 2419,
   "priorities": {"P0": 331, "P1": 672, "P2": 459},
   "shards": [
     {
@@ -26,7 +26,7 @@
       "count": 353,
       "operations": 1733,
       "priorities": {"P0": 41, "P1": 234, "P2": 78},
-      "sha256": "0b368c2d402a8ba7ec517cf17beb7af8df1d700e581ae830bb093aed8b72dc0c"
+      "sha256": "c06153e8afb325b3156bbbbbb991dab257f05b7fa94ca472c9d28314efd8c216"
     },
     {
       "name": "cockpit-system",

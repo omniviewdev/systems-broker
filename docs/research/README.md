@@ -1,6 +1,6 @@
 # Server-management research catalogue
 
-**1,462 source capability and improvement records**, with **4,874 operation descriptions**, connect administration workflows to native Broker/SDK designs. The records cite **2,441 distinct URLs** across pinned source, official documentation and explicitly labeled product claims.
+**1,462 source capability and improvement records**, with **4,874 operation descriptions**, connect administration workflows to native Broker/SDK designs. The records cite **2,419 distinct URLs** across pinned source, official documentation and explicitly labeled product claims.
 
 These are **not 1,462 unique product features or delivered capabilities**. Reference projects overlap; some records are design proposals, version-gated features or listing-only extensions. Priorities are recommendations within each domain, not a universal security severity or delivery promise. Current delivered behavior lives in [platform support](../platform-support.md), [filesystem support](../filesystem.md), [package inventory](../packages.md) and [service support](../identity-services.md).
 
@@ -72,3 +72,7 @@ The initial [filesystem](filesystem-investigation.md), [command execution](comma
 Sol subagents performed bounded, non-overlapping source research. They inspected public documentation and pinned source without running Webmin, Cockpit, package actions, scanners or third-party application scripts. Research performed no privilege elevation, advisory upload or operational host mutation. Integration validated all record IDs, required fields, source URL shapes, operation shapes, counts and shard hashes.
 
 Source inspection is not runtime proof. Native libraries, manager versions, licenses, feature availability and privileges require validation before implementation. Existing local performance evidence is [separately recorded](../evidence/local-darwin-performance.json); synthetic drain comparisons are not native collector speedups or Console frame-rate measurements.
+
+## From evidence to implementation
+
+The [prioritized native roadmap](../management-roadmap.md) groups these findings into cohesive workstreams. The [ten bounded implementation plans](../plans/README.md) specify proposed contracts, native gates and acceptance before code is enabled. Their source-ID ledgers include ranges and prefix routes; they do not turn research priorities into delivered capabilities.
