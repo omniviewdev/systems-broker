@@ -229,10 +229,11 @@ func requestedEnrichment(request *v1.Request) (packageEnrichment, error) {
 			"package inventory supports only LIST, GET, and polling WATCH",
 		)
 	}
-	if request.GetAction() != nil || request.GetFilesystem() != nil || request.GetServiceControl() != nil {
+	if request.GetAction() != nil || request.GetFilesystem() != nil || request.GetServiceControl() != nil ||
+		request.GetPackageManagement() != nil {
 		return enrichment, extension.Status(
 			v1.Code_INVALID_ARGUMENT,
-			"package inventory does not accept action, filesystem, or service-control selectors",
+			"package inventory does not accept action, filesystem, service-control, or package-management selectors",
 		)
 	}
 	filter := request.GetFilter()
@@ -266,7 +267,7 @@ func inventoryOperation(operation v1.Operation) bool {
 		return true
 	case v1.Operation_EXECUTE, v1.Operation_HISTORY,
 		v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
-		v1.Operation_OPERATION_FILESYSTEM_OBSERVE:
+		v1.Operation_OPERATION_FILESYSTEM_OBSERVE, v1.Operation_OPERATION_PACKAGE_MANAGEMENT:
 		return false
 	}
 	return false

@@ -49,7 +49,7 @@ func TestLocalProcessWatchProfile(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	sdk, err := client.Local(ctx, path, client.LocalOptions{})
+	sdk, err := client.Local(ctx, path, &client.LocalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -94,6 +95,9 @@ type Options struct {
 	// AllowProcessControl enables independent PID-based process actions.
 	// It defaults to false, including when ServiceGrants is nonempty.
 	AllowProcessControl bool
+	// PackageManagement grants only explicitly selected package authority.
+	// Deployment paths never imply grants; bootstrap never starts an owner.
+	PackageManagement packagecontrol.Policy
 	// DialContext supports caller-owned routing, such as a proxy dialer.
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
@@ -114,6 +118,7 @@ type normalizedOptions struct {
 	Cache              CacheOptions
 	FilesystemPolicy   string
 	ServicePolicy      string
+	PackagePolicy      string
 	ProcessControl     bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
@@ -511,6 +516,10 @@ func normalize(options *Options) (*normalizedOptions, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap: invalid service authority: %w", err)
 	}
+	packagePolicy, err := packagecontrol.EncodePolicy(options.PackageManagement)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid package authority: %w", err)
+	}
 	manifest, err := snapshotManifest(options)
 	if err != nil {
 		return nil, err
@@ -524,6 +533,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache, DialContext: options.DialContext,
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
+		PackagePolicy: packagePolicy,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

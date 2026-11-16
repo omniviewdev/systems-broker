@@ -467,7 +467,9 @@ func TestWindowsBrokerStartInfoEnforcesAggregateUTF16Budget(t *testing.T) {
 	if err := process.stdin.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, status := range []string{"BOUNDARY", "ARGUMENT_LIMIT", "REJECTED", "ARGUMENT_LIMIT", "FLAG_REJECTED"} {
+	for _, status := range []string{
+		"BOUNDARY", "ARGUMENT_LIMIT", "REJECTED", "ARGUMENT_LIMIT", "PACKAGE_REJECTED", "ARGUMENT_LIMIT", "FLAG_REJECTED",
+	} {
 		process.requireStatus(t, "SB_BUDGET "+status)
 	}
 	extra, readErr := io.Copy(io.Discard, process.stdout)
@@ -496,6 +498,7 @@ $Out=[BrokerBootstrapStream]::new(-11,$false)
 $Session=[IO.Path]::GetTempPath()
 $FilesystemPolicy=[string]::new([char]97,16384)
 $ServicePolicy=''
+$PackagePolicy=[string]::new([char]99,4096)
 $ProcessControl=$false
 function Status([string]$Value){
     $Bytes=[Text.Encoding]::ASCII.GetBytes("SB_BUDGET $Value"+[char]10)
@@ -504,10 +507,12 @@ function Status([string]$Value){
 function New-BrokerStartInfo` + function + `
 try {
     $Path='C:\a 𝄞\broker.exe'
-    $Prefix='--stdio --filesystem-policy '+$FilesystemPolicy+' --service-control-policy '
+    $Prefix='--stdio --filesystem-policy '+$FilesystemPolicy+' --service-control-policy '+' --package-policy '+$PackagePolicy
     $PolicyUnits=32767-($Path.Length+$Prefix.Length+4)
     $ServicePolicy=[string]::new([char]98,$PolicyUnits)
     $Info=New-BrokerStartInfo $Path
+    $Expected='--stdio --filesystem-policy '+$FilesystemPolicy+' --service-control-policy '+$ServicePolicy+' --package-policy '+$PackagePolicy
+    if($Info.Arguments -cne $Expected){throw 'Exact package launch argv changed'}
     if($Info.FileName -ne $Path -or ($Path.Length+$Info.Arguments.Length+4) -ne 32767){throw 'Exact boundary changed'}
     Status 'BOUNDARY'
     $ServicePolicy+='b'
@@ -519,6 +524,15 @@ try {
         Status 'REJECTED'
     }
     $ServicePolicy=[string]::new([char]98,$PolicyUnits)
+    $PackagePolicy+='c'
+    try{
+        $null=New-BrokerStartInfo $Path
+        throw 'Package policy overflow accepted'
+    }catch [ArgumentException]{
+        if($_.Exception.ParamName -ne 'BrokerCommandLine'){throw}
+        Status 'PACKAGE_REJECTED'
+    }
+    $PackagePolicy=$PackagePolicy.Substring(0,4096)
     $ProcessControl=$true
     try{
         $null=New-BrokerStartInfo $Path

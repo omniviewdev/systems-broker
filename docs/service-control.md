@@ -113,7 +113,7 @@ import (
 )
 
 func OpenDemoClient(ctx context.Context, brokerPath string) (*client.Client, error) {
-    return client.Local(ctx, brokerPath, client.LocalOptions{
+    return client.Local(ctx, brokerPath, &client.LocalOptions{
         ServiceGrants: []servicecontrol.Grant{{
             Manager: "systemd",
             Scope:   "system",

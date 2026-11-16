@@ -1,0 +1,832 @@
+syntax = "proto3";
+
+// Package broker.v1 defines bounded package management outside inventory and history.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// PackageNativeKind classifies native package identities, not installability.
+enum PackageNativeKind {
+  // PACKAGE_NATIVE_KIND_UNSPECIFIED cannot select a native operation.
+  PACKAGE_NATIVE_KIND_UNSPECIFIED = 0;
+  // PACKAGE_NATIVE_KIND_FORMULA identifies a Homebrew formula.
+  PACKAGE_NATIVE_KIND_FORMULA = 1;
+  // PACKAGE_NATIVE_KIND_CASK identifies read-only Homebrew cask information.
+  PACKAGE_NATIVE_KIND_CASK = 2;
+}
+
+// PackageManagementRole describes independently granted provider facilities.
+enum PackageManagementRole {
+  // PACKAGE_MANAGEMENT_ROLE_UNSPECIFIED grants no facility.
+  PACKAGE_MANAGEMENT_ROLE_UNSPECIFIED = 0;
+  // PACKAGE_MANAGEMENT_ROLE_NATIVE_QUERY permits bounded structured native queries.
+  PACKAGE_MANAGEMENT_ROLE_NATIVE_QUERY = 1;
+  // PACKAGE_MANAGEMENT_ROLE_FORMULA_UPGRADE permits reviewed formula proposals and submission.
+  PACKAGE_MANAGEMENT_ROLE_FORMULA_UPGRADE = 2;
+}
+
+// PackagePolicyStatus distinguishes policy from native support and availability.
+enum PackagePolicyStatus {
+  // PACKAGE_POLICY_STATUS_UNSPECIFIED grants no authority.
+  PACKAGE_POLICY_STATUS_UNSPECIFIED = 0;
+  // PACKAGE_POLICY_STATUS_ALLOWED records an explicit intersected policy grant.
+  PACKAGE_POLICY_STATUS_ALLOWED = 1;
+  // PACKAGE_POLICY_STATUS_DENIED records missing or conflicting policy grants.
+  PACKAGE_POLICY_STATUS_DENIED = 2;
+  // PACKAGE_POLICY_STATUS_UNSUPPORTED records an unimplemented native facility.
+  PACKAGE_POLICY_STATUS_UNSUPPORTED = 3;
+  // PACKAGE_POLICY_STATUS_UNAVAILABLE records failed identity or access prerequisites.
+  PACKAGE_POLICY_STATUS_UNAVAILABLE = 4;
+}
+
+// PackagePolicy records one independent grant and its bounded explanation.
+message PackagePolicy {
+  // status never infers authority from installed inventory or local transport.
+  PackagePolicyStatus status = 1;
+  // reason explains denial, unsupported behavior, or explicit policy limits.
+  string reason = 2;
+}
+
+// PackageOwnerAuthentication describes the actual local authentication boundary.
+enum PackageOwnerAuthentication {
+  // PACKAGE_OWNER_AUTHENTICATION_UNSPECIFIED establishes no authenticated owner.
+  PACKAGE_OWNER_AUTHENTICATION_UNSPECIFIED = 0;
+  // PACKAGE_OWNER_AUTHENTICATION_SAME_NATIVE_UID authenticates both Unix socket endpoints.
+  // It does not protect against malicious code already controlling that account.
+  PACKAGE_OWNER_AUTHENTICATION_SAME_NATIVE_UID = 1;
+}
+
+// PackageOwnerIdentity binds durable records to one authenticated owner store.
+message PackageOwnerIdentity {
+  // owner_id persists across listener restarts.
+  string owner_id = 1;
+  // store_epoch changes when the durable store identity is replaced.
+  string store_epoch = 2;
+  // policy_revision binds the effective owner policy revision.
+  string policy_revision = 3;
+  // authentication reports the authenticated boundary, not a caller actor assertion.
+  PackageOwnerAuthentication authentication = 4;
+}
+
+// PackageEngineVersionEvidence prevents receipt metadata from claiming a current engine version.
+enum PackageEngineVersionEvidence {
+  // PACKAGE_ENGINE_VERSION_EVIDENCE_UNSPECIFIED means the current version is unknown.
+  PACKAGE_ENGINE_VERSION_EVIDENCE_UNSPECIFIED = 0;
+  // PACKAGE_ENGINE_VERSION_EVIDENCE_REVIEWED_PROFILE binds structured reviewed execution evidence.
+  PACKAGE_ENGINE_VERSION_EVIDENCE_REVIEWED_PROFILE = 1;
+  // PACKAGE_ENGINE_VERSION_EVIDENCE_DIAGNOSTIC is diagnostic text, not a capability claim.
+  PACKAGE_ENGINE_VERSION_EVIDENCE_DIAGNOSTIC = 2;
+}
+
+// PackageExecutionIdentity binds queries and writes to reviewed native code and configuration.
+message PackageExecutionIdentity {
+  // owner binds durable owner identity, store epoch, and policy revision.
+  PackageOwnerIdentity owner = 1;
+  // provider_instance_id is the exact installed-provider join identity.
+  string provider_instance_id = 2;
+  // engine_kind names the native engine, initially homebrew.
+  string engine_kind = 3;
+  // engine_version is absent unless current native evidence is available.
+  optional string engine_version = 4;
+  // engine_version_evidence states what the optional version actually proves.
+  PackageEngineVersionEvidence engine_version_evidence = 5;
+  // execution_profile_id identifies the reviewed execution-profile contract.
+  string execution_profile_id = 6;
+  // code_digest binds loaded provider Library, vendor Ruby, and reviewed native code.
+  string code_digest = 7;
+  // config_digest binds effective configuration presence, content, and precedence.
+  string config_digest = 8;
+  // context_digest binds the enrolled native query and execution context.
+  string context_digest = 9;
+}
+
+// PackageManagedProvider describes management authority without changing installed inventory.
+message PackageManagedProvider {
+  // provider_instance_id must equal the installed provider's existing opaque identity.
+  string provider_instance_id = 1;
+  // family is the native provider family, initially homebrew.
+  string family = 2;
+  // native_kinds lists supported information kinds; casks do not imply write support.
+  repeated PackageNativeKind native_kinds = 3;
+  // roles lists implemented management facilities, not implicit policy grants.
+  repeated PackageManagementRole roles = 4;
+  // display_scope is a bounded human-readable enrolled scope, not a request path.
+  string display_scope = 5;
+  // identity is actual owner and reviewed engine evidence when available.
+  PackageExecutionIdentity identity = 6;
+  // query_policy independently reports native-query authority.
+  PackagePolicy query_policy = 7;
+  // formula_upgrade_policy independently reports weaker-envelope formula authority.
+  PackagePolicy formula_upgrade_policy = 8;
+}
+
+// PackageCatalogueSource selects a fixed official source; clients cannot supply endpoints.
+enum PackageCatalogueSource {
+  // PACKAGE_CATALOGUE_SOURCE_UNSPECIFIED does not select a source.
+  PACKAGE_CATALOGUE_SOURCE_UNSPECIFIED = 0;
+  // PACKAGE_CATALOGUE_SOURCE_HOMEBREW_FORMULA selects the official formula JSON source.
+  PACKAGE_CATALOGUE_SOURCE_HOMEBREW_FORMULA = 1;
+  // PACKAGE_CATALOGUE_SOURCE_HOMEBREW_CASK selects the official cask JSON source.
+  PACKAGE_CATALOGUE_SOURCE_HOMEBREW_CASK = 2;
+}
+
+// PackageSourceVerification distinguishes authenticated transport from signatures.
+enum PackageSourceVerification {
+  // PACKAGE_SOURCE_VERIFICATION_UNSPECIFIED proves no source origin.
+  PACKAGE_SOURCE_VERIFICATION_UNSPECIFIED = 0;
+  // PACKAGE_SOURCE_VERIFICATION_HTTPS_ORIGIN verifies the fixed official HTTPS origin only.
+  // Content digests are integrity identifiers, not publisher signatures.
+  PACKAGE_SOURCE_VERIFICATION_HTTPS_ORIGIN = 1;
+}
+
+// PackageCatalogueLimits discloses hard decoded-input, projection, query, and response bounds.
+message PackageCatalogueLimits {
+  // max_entries is at most 65536 for one complete source.
+  uint32 max_entries = 1;
+  // max_decoded_bytes is at most 96 MiB after decompression per source.
+  uint64 max_decoded_bytes = 2;
+  // max_projection_bytes is at most 16 MiB conservative retained projection per source.
+  uint64 max_projection_bytes = 3;
+  // max_page_entries is at most 128; a zero request selects 50.
+  uint32 max_page_entries = 4;
+  // max_page_bytes is at most 512 KiB; a lower transport budget wins.
+  uint32 max_page_bytes = 5;
+  // max_query_bytes is at most 256 UTF-8 bytes.
+  uint32 max_query_bytes = 6;
+  // max_query_terms is at most eight literal terms, never a regular expression.
+  uint32 max_query_terms = 7;
+  // max_aggregate_projection_bytes bounds all current and staging source projections.
+  uint64 max_aggregate_projection_bytes = 8;
+}
+
+// PackageCatalogueSnapshot identifies one atomically installed complete source projection.
+// Failed refreshes retain the previous valid generation with stale and error evidence.
+message PackageCatalogueSnapshot {
+  // source selects the fixed official formula or cask source slot.
+  PackageCatalogueSource source = 1;
+  // snapshot_id is opaque and immutable for this source generation.
+  string snapshot_id = 2;
+  // content_digest hashes actual decoded source bytes, not a reconstructed projection.
+  string content_digest = 3;
+  // generation changes whenever a valid replacement is installed.
+  uint64 generation = 4;
+  // verification reports transport origin verification, never a signature.
+  PackageSourceVerification verification = 5;
+  // retrieved_unix_nano records successful retrieval or validated cache revalidation.
+  int64 retrieved_unix_nano = 6;
+  // last_attempt_unix_nano records the most recent explicit refresh attempt.
+  int64 last_attempt_unix_nano = 7;
+  // last_error is a bounded safe refresh failure, not native terminal output.
+  string last_error = 8;
+  // stale reports retained data whose latest explicit refresh failed or aged out.
+  bool stale = 9;
+  // complete is true only after the entire source passed all input and projection bounds.
+  bool complete = 10;
+  // entry_count counts the complete retained source, not a truncated native total.
+  uint32 entry_count = 11;
+  // decoded_bytes counts actual decoded source bytes accepted for this generation.
+  uint64 decoded_bytes = 12;
+  // projection_bytes reports conservative retained projection accounting.
+  uint64 projection_bytes = 13;
+  // limits discloses the effective source and browsing bounds.
+  PackageCatalogueLimits limits = 14;
+}
+
+// PackageCatalogueRef is an exact source-scoped catalogue identity, never upgrade authority.
+message PackageCatalogueRef {
+  // source selects the fixed official source slot.
+  PackageCatalogueSource source = 1;
+  // snapshot_id binds the entry to one immutable source generation.
+  string snapshot_id = 2;
+  // native_kind distinguishes formula and cask records.
+  PackageNativeKind native_kind = 3;
+  // canonical_name is the exact source token, not a shell fragment.
+  string canonical_name = 4;
+}
+
+// PackageCatalogueMetadata is a bounded typed projection, never the full native JSON object.
+message PackageCatalogueMetadata {
+  // aliases preserves at most 32 source-declared aliases of at most 256 bytes each.
+  repeated string aliases = 1;
+  // old_names preserves at most 32 source-declared former names of at most 256 bytes each.
+  repeated string old_names = 2;
+  // tap preserves a source-declared tap label of at most 256 bytes.
+  string tap = 3;
+  // keg_only preserves optional source metadata, not host state.
+  optional bool keg_only = 4;
+  // bottle_available preserves optional source metadata, not installability.
+  optional bool bottle_available = 5;
+  // has_caveats reports source-declared caveats without retaining arbitrary caveat text.
+  optional bool has_caveats = 6;
+}
+
+// PackageCatalogueEntry describes public source metadata, not installation or installability.
+message PackageCatalogueEntry {
+  // ref is the exact source-scoped identity.
+  PackageCatalogueRef ref = 1;
+  // full_name is the source's canonical qualified name, bounded to 512 bytes.
+  string full_name = 2;
+  // native_version preserves the declared native version, bounded to 256 bytes.
+  string native_version = 3;
+  // revision preserves an optional source-declared formula revision.
+  optional uint32 revision = 4;
+  // description is a bounded public description of at most 4096 bytes.
+  string description = 5;
+  // homepage is public metadata of at most 2048 bytes, not a broker fetch target.
+  string homepage = 6;
+  // license is source-declared metadata of at most 1024 bytes.
+  string license = 7;
+  // deprecated preserves optional source-declared deprecation.
+  optional bool deprecated = 8;
+  // disabled preserves optional source-declared disabled status.
+  optional bool disabled = 9;
+  // auto_updates is cask metadata, never native update eligibility.
+  optional bool auto_updates = 10;
+  // metadata contains only the bounded typed projection.
+  PackageCatalogueMetadata metadata = 11;
+}
+
+// PackageUpdateEligibility separates native facts from initial formula-only write eligibility.
+enum PackageUpdateEligibility {
+  // PACKAGE_UPDATE_ELIGIBILITY_UNSPECIFIED establishes no upgrade authority.
+  PACKAGE_UPDATE_ELIGIBILITY_UNSPECIFIED = 0;
+  // PACKAGE_UPDATE_ELIGIBILITY_FORMULA_CANDIDATE may be proposed after owner revalidation.
+  PACKAGE_UPDATE_ELIGIBILITY_FORMULA_CANDIDATE = 1;
+  // PACKAGE_UPDATE_ELIGIBILITY_INELIGIBLE records pins, HEAD, or unsupported native identity.
+  PACKAGE_UPDATE_ELIGIBILITY_INELIGIBLE = 2;
+  // PACKAGE_UPDATE_ELIGIBILITY_INFORMATION_ONLY records cask or other non-executable facts.
+  PACKAGE_UPDATE_ELIGIBILITY_INFORMATION_ONLY = 3;
+}
+
+// PackageUpdateRef binds exact native selection to an owner-collected query snapshot.
+message PackageUpdateRef {
+  // provider_instance_id is the exact enrolled installed-provider identity.
+  string provider_instance_id = 1;
+  // snapshot_id identifies the complete native query snapshot.
+  string snapshot_id = 2;
+  // native_kind must be FORMULA for initial proposal and apply.
+  PackageNativeKind native_kind = 3;
+  // canonical_name is the exact native canonical token, not a catalogue-name match.
+  string canonical_name = 4;
+}
+
+// PackageUpdateEntry preserves structured native outdated evidence without version guessing.
+message PackageUpdateEntry {
+  // ref binds the exact native selection to its query snapshot.
+  PackageUpdateRef ref = 1;
+  // full_name preserves the native qualified name, bounded to 512 bytes.
+  string full_name = 2;
+  // installed_versions preserves raw native installed versions without SemVer ordering.
+  repeated string installed_versions = 3;
+  // current_version preserves the raw native current version from structured outdated data.
+  string current_version = 4;
+  // pinned is present only when structured native evidence supplies the fact.
+  optional bool pinned = 5;
+  // head is present only when structured native evidence supplies the fact.
+  optional bool head = 6;
+  // eligibility is independent of catalogue metadata and display-name matching.
+  PackageUpdateEligibility eligibility = 7;
+  // unsupported_reason explains why an observed record cannot be proposed.
+  string unsupported_reason = 8;
+  // definition_digest binds the native formula definition observed by the query.
+  string definition_digest = 9;
+}
+
+// PackageNativeQueryLimits discloses finite native-query and cached-response bounds.
+message PackageNativeQueryLimits {
+  // max_output_bytes bounds structured native output, not retained terminal text.
+  uint64 max_output_bytes = 1;
+  // max_entries bounds complete native query entries.
+  uint32 max_entries = 2;
+  // max_installed_versions bounds raw installed versions retained per entry.
+  uint32 max_installed_versions = 3;
+  // max_page_entries is at most 128; a zero request selects 50.
+  uint32 max_page_entries = 4;
+  // max_page_bytes is at most 512 KiB; a lower transport budget wins.
+  uint32 max_page_bytes = 5;
+  // deadline_ms is separate from ordinary installed-inventory collection deadlines.
+  uint32 deadline_ms = 6;
+}
+
+// PackageUpdateSnapshot records one bounded, non-atomic full-prefix native query sequence.
+message PackageUpdateSnapshot {
+  // snapshot_id is opaque and binds every returned native update token.
+  string snapshot_id = 1;
+  // identity binds owner, provider, engine, native code, configuration, and context.
+  PackageExecutionIdentity identity = 2;
+  // collection_start_unix_nano starts the native query interval.
+  int64 collection_start_unix_nano = 3;
+  // collection_end_unix_nano ends the native query interval; this is not an atomic snapshot.
+  int64 collection_end_unix_nano = 4;
+  // complete is never true for truncated, malformed, or over-budget native output.
+  bool complete = 5;
+  // entry_count is absent unless the entire structured query completed successfully.
+  optional uint32 entry_count = 6;
+  // stale marks retained native evidence after age or a failed explicit refresh.
+  bool stale = 7;
+  // last_attempt_unix_nano records the latest explicit native refresh attempt.
+  int64 last_attempt_unix_nano = 8;
+  // last_error is a bounded safe diagnostic, never raw native terminal output.
+  string last_error = 9;
+  // limits discloses effective query and cached-response bounds.
+  PackageNativeQueryLimits limits = 10;
+}
+
+// PackageEffectEnvelopeQuality states the admitted effect contract, not solver exactness.
+enum PackageEffectEnvelopeQuality {
+  // PACKAGE_EFFECT_ENVELOPE_QUALITY_UNSPECIFIED cannot be approved for execution.
+  PACKAGE_EFFECT_ENVELOPE_QUALITY_UNSPECIFIED = 0;
+  // PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY approves the exact selected formula
+  // under disclosed native current-policy effects, not an exact frozen solver changeset.
+  PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY = 1;
+}
+
+// PackageEffectControl distinguishes enforced owner limits from weaker native controls.
+enum PackageEffectControl {
+  // PACKAGE_EFFECT_CONTROL_UNSPECIFIED makes no containment claim.
+  PACKAGE_EFFECT_CONTROL_UNSPECIFIED = 0;
+  // PACKAGE_EFFECT_CONTROL_OWNER_ENFORCED describes a limit enforced by the operation owner.
+  PACKAGE_EFFECT_CONTROL_OWNER_ENFORCED = 1;
+  // PACKAGE_EFFECT_CONTROL_PROVIDER_CONTROL describes a native setting, not a sandbox.
+  PACKAGE_EFFECT_CONTROL_PROVIDER_CONTROL = 2;
+  // PACKAGE_EFFECT_CONTROL_NOT_CONTAINED discloses possible native-code effects beyond the owner.
+  PACKAGE_EFFECT_CONTROL_NOT_CONTAINED = 3;
+}
+
+// PackageEffectBoundary contains one explicit bounded effect disclosure.
+message PackageEffectBoundary {
+  // control states the actual strength of the claimed limit.
+  PackageEffectControl control = 1;
+  // disclosure explains limits and unknowns in at most 2048 bytes.
+  string disclosure = 2;
+}
+
+// PackageEffectEnvelope discloses native code effects without claiming an exact changeset.
+message PackageEffectEnvelope {
+  // quality must explicitly identify the weaker native current-policy contract.
+  PackageEffectEnvelopeQuality quality = 1;
+  // code discloses trusted provider, source-build, and repair code execution.
+  PackageEffectBoundary code = 2;
+  // network discloses native download and network effects; no containment is implied.
+  PackageEffectBoundary network = 3;
+  // cache discloses native cache reads, writes, and possible missing-runtime downloads.
+  PackageEffectBoundary cache = 4;
+  // dependencies discloses native dependency and repair effects beyond the selected formula.
+  PackageEffectBoundary dependencies = 5;
+  // scripts discloses provider and package-script effects under the authenticated account.
+  PackageEffectBoundary scripts = 6;
+  // cleanup distinguishes owner exclusions from weaker native cleanup controls.
+  PackageEffectBoundary cleanup = 7;
+  // elevation discloses owner no-elevation/noTTY policy without sandboxing native scripts.
+  PackageEffectBoundary elevation = 8;
+  // external_races discloses native policy and external administrator race limits.
+  PackageEffectBoundary external_races = 9;
+}
+
+// PackageUpgradeProposal binds exact native intent to one authenticated owner attempt token.
+// Proposals are at most 64 KiB, expire by default after five minutes, and do not survive restart.
+message PackageUpgradeProposal {
+  // proposal_id is an opaque owner-issued proposal reference.
+  string proposal_id = 1;
+  // intent_digest is the owner-computed canonical SHA-256 intent digest.
+  string intent_digest = 2;
+  // identity binds owner store epoch, provider, policy, reviewed code, and configuration.
+  PackageExecutionIdentity identity = 3;
+  // selection is the exact native formula selected from the query snapshot.
+  PackageUpdateRef selection = 4;
+  // observed_installed_versions preserves the native versions bound into intent.
+  repeated string observed_installed_versions = 5;
+  // observed_current_version preserves native current-version evidence, not a version pin.
+  string observed_current_version = 6;
+  // definition_digest binds the observed native formula definition.
+  string definition_digest = 7;
+  // created_unix_nano records proposal creation.
+  int64 created_unix_nano = 8;
+  // expires_unix_nano bounds approval and fresh admission.
+  int64 expires_unix_nano = 9;
+  // effect_envelope must be shown before exact phrase approval.
+  PackageEffectEnvelope effect_envelope = 10;
+  // required_confirmation_phrase must match submission approval_phrase exactly.
+  string required_confirmation_phrase = 11;
+  // attempt_token is an opaque authenticated owner-issued idempotency token, at most 2048 bytes.
+  // It binds exact intent, provider, authenticated native actor, store epoch, and expiry.
+  string attempt_token = 12;
+  // attempt_token_expires_unix_nano bounds the promised idempotency lookup window.
+  int64 attempt_token_expires_unix_nano = 13;
+  // authenticated_actor is owner-authenticated native identity, not a client actor label.
+  string authenticated_actor = 14;
+}
+
+// PackageJobRef identifies one durable operation independently of listener lifetime.
+message PackageJobRef {
+  // owner_id is the persistent authenticated owner identity.
+  string owner_id = 1;
+  // store_epoch prevents a different store from reinterpreting a reference.
+  string store_epoch = 2;
+  // job_id is the opaque durable job identity.
+  string job_id = 3;
+}
+
+// PackageJobKey supports read-only reconnect lookup without a client-chosen reusable key.
+message PackageJobKey {
+  // attempt_token is the authenticated owner-issued token returned with the proposal.
+  string attempt_token = 1;
+  // intent_digest must exactly match the intent authenticated by the token.
+  string intent_digest = 2;
+}
+
+// PackageJobPhase reports real durable phases, never a fabricated percentage.
+enum PackageJobPhase {
+  // PACKAGE_JOB_PHASE_UNSPECIFIED establishes no operation state.
+  PACKAGE_JOB_PHASE_UNSPECIFIED = 0;
+  // PACKAGE_JOB_PHASE_ADMITTED records reserved durable capacity and intent.
+  PACKAGE_JOB_PHASE_ADMITTED = 1;
+  // PACKAGE_JOB_PHASE_PREPARING records worker and native submission preparation.
+  PACKAGE_JOB_PHASE_PREPARING = 2;
+  // PACKAGE_JOB_PHASE_APPLYING records native work that may outlive every client or listener.
+  PACKAGE_JOB_PHASE_APPLYING = 3;
+  // PACKAGE_JOB_PHASE_VERIFYING records fresh requested-target verification.
+  PACKAGE_JOB_PHASE_VERIFYING = 4;
+  // PACKAGE_JOB_PHASE_COMPLETED records a known terminal receipt, not necessarily success.
+  PACKAGE_JOB_PHASE_COMPLETED = 5;
+  // PACKAGE_JOB_PHASE_INDETERMINATE retains unresolved ownership or continuing-effect barriers.
+  PACKAGE_JOB_PHASE_INDETERMINATE = 6;
+}
+
+// PackageJobSubmission separates safe non-submission from native fork/exec ambiguity.
+enum PackageJobSubmission {
+  // PACKAGE_JOB_SUBMISSION_UNSPECIFIED cannot prove whether native submission occurred.
+  PACKAGE_JOB_SUBMISSION_UNSPECIFIED = 0;
+  // PACKAGE_JOB_SUBMISSION_NOT_SUBMITTED proves no native submission occurred.
+  PACKAGE_JOB_SUBMISSION_NOT_SUBMITTED = 1;
+  // PACKAGE_JOB_SUBMISSION_SUBMITTED records authenticated observed native launch.
+  PACKAGE_JOB_SUBMISSION_SUBMITTED = 2;
+  // PACKAGE_JOB_SUBMISSION_MAY_HAVE_SUBMITTED retains fork/exec or ownership ambiguity.
+  PACKAGE_JOB_SUBMISSION_MAY_HAVE_SUBMITTED = 3;
+}
+
+// PackageNativeOutcome classifies native execution separately from requested-target verification.
+enum PackageNativeOutcome {
+  // PACKAGE_NATIVE_OUTCOME_UNSPECIFIED means native outcome is unknown.
+  PACKAGE_NATIVE_OUTCOME_UNSPECIFIED = 0;
+  // PACKAGE_NATIVE_OUTCOME_NOT_STARTED records proven non-submission.
+  PACKAGE_NATIVE_OUTCOME_NOT_STARTED = 1;
+  // PACKAGE_NATIVE_OUTCOME_RUNNING records authenticated live native execution.
+  PACKAGE_NATIVE_OUTCOME_RUNNING = 2;
+  // PACKAGE_NATIVE_OUTCOME_SUCCEEDED records a known successful native exit only.
+  PACKAGE_NATIVE_OUTCOME_SUCCEEDED = 3;
+  // PACKAGE_NATIVE_OUTCOME_FAILED records a known unsuccessful native completion.
+  PACKAGE_NATIVE_OUTCOME_FAILED = 4;
+  // PACKAGE_NATIVE_OUTCOME_INDETERMINATE records lost continuity or unknown native completion.
+  PACKAGE_NATIVE_OUTCOME_INDETERMINATE = 5;
+}
+
+// PackageNativeResult preserves native launch, exit, and signal evidence without terminal output.
+message PackageNativeResult {
+  // outcome does not establish requested-target state or application health.
+  PackageNativeOutcome outcome = 1;
+  // started is authenticated observed native launch, not intent to launch.
+  bool started = 2;
+  // exited records observed native completion.
+  bool exited = 3;
+  // exit_code is present only when an actual native exit status is known.
+  optional int32 exit_code = 4;
+  // signal is present only when actual native terminating-signal evidence is known.
+  optional string signal = 5;
+}
+
+// PackageVerificationStatus describes independent requested-target evidence only.
+enum PackageVerificationStatus {
+  // PACKAGE_VERIFICATION_STATUS_UNSPECIFIED means verification evidence is unknown.
+  PACKAGE_VERIFICATION_STATUS_UNSPECIFIED = 0;
+  // PACKAGE_VERIFICATION_STATUS_NOT_RUN records no fresh verification attempt.
+  PACKAGE_VERIFICATION_STATUS_NOT_RUN = 1;
+  // PACKAGE_VERIFICATION_STATUS_VERIFIED records the requested native target state.
+  PACKAGE_VERIFICATION_STATUS_VERIFIED = 2;
+  // PACKAGE_VERIFICATION_STATUS_NOT_VERIFIED records a known target-state mismatch.
+  PACKAGE_VERIFICATION_STATUS_NOT_VERIFIED = 3;
+  // PACKAGE_VERIFICATION_STATUS_UNAVAILABLE records failed or unsupported fresh verification.
+  PACKAGE_VERIFICATION_STATUS_UNAVAILABLE = 4;
+  // PACKAGE_VERIFICATION_STATUS_INDETERMINATE records unresolved target evidence.
+  PACKAGE_VERIFICATION_STATUS_INDETERMINATE = 5;
+}
+
+// PackageTargetVerification preserves before/after native target facts without inventing health.
+message PackageTargetVerification {
+  // status is independent of native exit outcome and continuing-effect uncertainty.
+  PackageVerificationStatus status = 1;
+  // before_installed_versions preserves proposal-bound raw native installed versions.
+  repeated string before_installed_versions = 2;
+  // after_installed_versions preserves fresh raw native installed versions when available.
+  repeated string after_installed_versions = 3;
+  // expected_current_version is the proposal's raw native current-version observation.
+  string expected_current_version = 4;
+  // collection_start_unix_nano records the independent verification query start.
+  int64 collection_start_unix_nano = 5;
+  // collection_end_unix_nano records the independent verification query end.
+  int64 collection_end_unix_nano = 6;
+  // reason is a bounded safe explanation, never native terminal output.
+  string reason = 7;
+}
+
+// PackageJobOutput records bounded output drainage without exposing terminal or provider text.
+message PackageJobOutput {
+  // stdout_bytes counts all native stdout observed, including discarded bytes.
+  uint64 stdout_bytes = 1;
+  // stderr_bytes counts all native stderr observed, including discarded bytes.
+  uint64 stderr_bytes = 2;
+  // retained_bytes counts separately bounded private diagnostics, not response payload text.
+  uint64 retained_bytes = 3;
+  // discarded_bytes counts output drained after retention quota exhaustion.
+  uint64 discarded_bytes = 4;
+  // truncated reports incomplete diagnostic retention.
+  bool truncated = 5;
+  // complete reports whether both native output streams reached observed completion.
+  bool complete = 6;
+}
+
+// PackageCancellationSupport never promises that disconnect terminates native writes.
+enum PackageCancellationSupport {
+  // PACKAGE_CANCELLATION_SUPPORT_UNSPECIFIED establishes no cancellation capability.
+  PACKAGE_CANCELLATION_SUPPORT_UNSPECIFIED = 0;
+  // PACKAGE_CANCELLATION_SUPPORT_UNSUPPORTED records no native-write cancellation API.
+  PACKAGE_CANCELLATION_SUPPORT_UNSUPPORTED = 1;
+  // PACKAGE_CANCELLATION_SUPPORT_TOO_LATE records that native effects may already continue.
+  PACKAGE_CANCELLATION_SUPPORT_TOO_LATE = 2;
+}
+
+// PackageJobReceipt is reconnectable durable evidence, not a telemetry event or retry instruction.
+message PackageJobReceipt {
+  // ref remains stable across Broker and owner listener disconnects and restarts.
+  PackageJobRef ref = 1;
+  // intent_digest binds the authenticated admitted intent, never new approval authority.
+  string intent_digest = 2;
+  // attempt_token_digest binds the authenticated token without returning it as ordinary job text.
+  string attempt_token_digest = 3;
+  // identity preserves authenticated owner/provider bindings and recoverable admitted execution identity.
+  PackageExecutionIdentity identity = 4;
+  // selection is the exact native requested formula when recoverable, never reconstructed from a digest.
+  PackageUpdateRef selection = 5;
+  // sequence increases for each durable receipt transition within this job.
+  uint64 sequence = 6;
+  // created_unix_nano records durable admission.
+  int64 created_unix_nano = 7;
+  // started_unix_nano is absent unless actual native launch is observed.
+  optional int64 started_unix_nano = 8;
+  // ended_unix_nano is absent unless an actual terminal completion is known.
+  optional int64 ended_unix_nano = 9;
+  // phase reports durable owner progress without percentages.
+  PackageJobPhase phase = 10;
+  // submission separately reports proven non-submission or possible native launch.
+  PackageJobSubmission submission = 11;
+  // native_result records actual native exit evidence separately from verification.
+  PackageNativeResult native_result = 12;
+  // verification records independent fresh requested-target evidence.
+  PackageTargetVerification verification = 13;
+  // output contains only byte and truncation counters.
+  PackageJobOutput output = 14;
+  // cancellation reports unsupported or too-late native-write cancellation.
+  PackageCancellationSupport cancellation = 15;
+  // ambiguity_reason explains unresolved launch, worker, or native continuity.
+  string ambiguity_reason = 16;
+  // recovery_reason explains the retained fence and required operator reconciliation.
+  string recovery_reason = 17;
+  // effect_envelope_quality preserves the approved weaker native contract when recoverable.
+  PackageEffectEnvelopeQuality effect_envelope_quality = 18;
+  // attempt_token_expires_unix_nano preserves the promised idempotency retention window.
+  int64 attempt_token_expires_unix_nano = 19;
+  // authenticated_actor is the owner-authenticated native caller identity.
+  string authenticated_actor = 20;
+  // continuing_effects_unknown remains true when native effects or ownership remain unresolved.
+  bool continuing_effects_unknown = 21;
+  // active_barrier reports unresolved per-prefix write exclusion, independent of PID presence.
+  bool active_barrier = 22;
+  // storage_quarantined marks irrecoverable receipt evidence loss, not ordinary partial data.
+  // True requires authenticated ref owner/store/job, identity owner/provider, intent/token digests,
+  // actor and sequence; INDETERMINATE phase, native outcome and verification; MAY_HAVE_SUBMITTED;
+  // active_barrier and continuing_effects_unknown; UNSUPPORTED cancellation; and nonempty
+  // ambiguity/recovery reasons. Unrecoverable selection, code/config and effect details remain absent.
+  // It grants no action or approval authority and never permits replay or barrier release.
+  // False retains the normal complete-receipt validation contract.
+  bool storage_quarantined = 23;
+}
+
+// PackageManagementLimits discloses finite owner admission and retained-state bounds.
+message PackageManagementLimits {
+  // max_admitted_attempts is at most four; unresolved attempts retain admission slots.
+  uint32 max_admitted_attempts = 1;
+  // max_native_workers is at most two, with one write per enrolled prefix and no queue.
+  uint32 max_native_workers = 2;
+  // max_retained_jobs is at most 128, without evicting unresolved or promised records.
+  uint32 max_retained_jobs = 3;
+  // max_pending_proposals is at most 16.
+  uint32 max_pending_proposals = 4;
+  // max_proposal_bytes is at most 64 KiB.
+  uint32 max_proposal_bytes = 5;
+  // max_page_entries is at most 128; a zero request selects 50.
+  uint32 max_page_entries = 6;
+  // max_page_bytes is at most 512 KiB; a lower transport budget wins.
+  uint32 max_page_bytes = 7;
+}
+
+// PackageManagementDiscoverRequest reads policy and identity without native query or owner startup.
+message PackageManagementDiscoverRequest {}
+
+// PackageManagementDiscoverResult reports implemented providers, policy, and existing cache slots.
+message PackageManagementDiscoverResult {
+  // providers preserves exact provider identity without modifying installed inventory.
+  repeated PackageManagedProvider providers = 1;
+  // catalogues lists existing cache snapshots only; discovery never refreshes sources.
+  repeated PackageCatalogueSnapshot catalogues = 2;
+  // public_catalogue_policy is independent of native query and write grants.
+  PackagePolicy public_catalogue_policy = 3;
+  // owner is absent when no authenticated explicitly configured owner is available.
+  PackageOwnerIdentity owner = 4;
+  // limits discloses effective durable-owner bounds.
+  PackageManagementLimits limits = 5;
+}
+
+// PackageCatalogueSearchRequest starts a cache-only literal query in canonical-name order.
+message PackageCatalogueSearchRequest {
+  // source selects one fixed official source slot.
+  PackageCatalogueSource source = 1;
+  // query is at most 256 UTF-8 bytes and eight literal exact/prefix/substring terms.
+  string query = 2;
+  // page_size defaults to 50 and must not exceed 128.
+  uint32 page_size = 3;
+}
+
+// PackageCataloguePageRequest continues only the exact cached source, query, and generation.
+message PackageCataloguePageRequest {
+  // source selects the same fixed official source slot as the initial query.
+  PackageCatalogueSource source = 1;
+  // snapshot_id must match the immutable generation bound by cursor.
+  string snapshot_id = 2;
+  // query must exactly match the initial literal query.
+  string query = 3;
+  // cursor is opaque and binds session, policy, query, generation, offset, and expiry.
+  string cursor = 4;
+  // page_size defaults to 50 and must not exceed 128.
+  uint32 page_size = 5;
+}
+
+// PackageCataloguePage is a bounded cache-only result, never a refresh or installability proof.
+message PackageCataloguePage {
+  // snapshot identifies the exact complete source used for this page.
+  PackageCatalogueSnapshot snapshot = 1;
+  // entries is bounded by page count, projection bounds, and transport budget.
+  repeated PackageCatalogueEntry entries = 2;
+  // next_cursor is empty only when no continuation is supplied.
+  string next_cursor = 3;
+}
+
+// PackageCatalogueRefreshRequest explicitly refreshes one fixed source under separate policy.
+message PackageCatalogueRefreshRequest {
+  // source selects the official formula or cask slot; no client URL is accepted.
+  PackageCatalogueSource source = 1;
+}
+
+// PackageUpdatesRefreshRequest explicitly collects one full-prefix structured native query.
+message PackageUpdatesRefreshRequest {
+  // provider_instance_id selects one explicitly enrolled native provider.
+  string provider_instance_id = 1;
+}
+
+// PackageUpdatesPageRequest reads native query cache only; it never executes a native query.
+message PackageUpdatesPageRequest {
+  // provider_instance_id selects the exact enrolled provider.
+  string provider_instance_id = 1;
+  // snapshot_id is required and binds the complete native query generation.
+  string snapshot_id = 2;
+  // query is at most 256 UTF-8 bytes and eight literal exact/prefix/substring terms.
+  string query = 3;
+  // cursor is empty for the first cached page; later cursors bind the complete query.
+  string cursor = 4;
+  // page_size defaults to 50 and must not exceed 128.
+  uint32 page_size = 5;
+}
+
+// PackageUpdatesPage preserves native update facts and snapshot-bound cache pagination.
+message PackageUpdatesPage {
+  // snapshot identifies the exact native query interval and execution identity.
+  PackageUpdateSnapshot snapshot = 1;
+  // entries contains bounded native observations, not catalogue-derived candidates.
+  repeated PackageUpdateEntry entries = 2;
+  // next_cursor is an opaque cached-query continuation.
+  string next_cursor = 3;
+}
+
+// PackageUpgradeProposeRequest selects an exact native formula observation for revalidation.
+message PackageUpgradeProposeRequest {
+  // selection must identify an eligible canonical formula in an owner-native update snapshot.
+  PackageUpdateRef selection = 1;
+}
+
+// PackageUpgradeSubmitRequest explicitly approves one exact owner-issued authenticated attempt.
+// Identical existing admission returns its receipt before proposal lookup. Mismatch fails.
+// Absent expired attempts never prove safe replay and never launch a replacement operation.
+message PackageUpgradeSubmitRequest {
+  // proposal_id is the opaque proposal returned by propose_upgrade.
+  string proposal_id = 1;
+  // intent_digest must exactly match the owner-computed proposal intent.
+  string intent_digest = 2;
+  // attempt_token is the authenticated owner-issued token, never a client-chosen random key.
+  string attempt_token = 3;
+  // approval_phrase must exactly equal the proposal's required_confirmation_phrase.
+  string approval_phrase = 4;
+}
+
+// PackageJobGetRequest selects one read-only durable lookup, never automatic resubmission.
+message PackageJobGetRequest {
+  // lookup must select exactly one stable reference or authenticated token and intent digest.
+  oneof lookup {
+    // ref identifies an already known durable operation.
+    PackageJobRef ref = 1;
+    // key resolves a possibly submitted operation after a lost submit response.
+    PackageJobKey key = 2;
+  }
+}
+
+// PackageJobsListRequest pages retained owner receipts without native collection or replay.
+message PackageJobsListRequest {
+  // owner_id binds the authenticated persistent owner.
+  string owner_id = 1;
+  // store_epoch prevents continuation against a replacement store.
+  string store_epoch = 2;
+  // provider_instance_id optionally narrows receipts to one exact enrolled provider.
+  string provider_instance_id = 3;
+  // cursor is an opaque owner, epoch, policy, filter, and expiry-bound continuation.
+  string cursor = 4;
+  // page_size defaults to 50 and must not exceed 128.
+  uint32 page_size = 5;
+}
+
+// PackageJobsPage contains bounded durable receipts, not telemetry or automatic retry plans.
+message PackageJobsPage {
+  // owner binds persistent owner identity and store epoch.
+  PackageOwnerIdentity owner = 1;
+  // jobs contains retained receipts with independent submission, native, and verification facets.
+  repeated PackageJobReceipt jobs = 2;
+  // next_cursor is empty when no further retained page is supplied.
+  string next_cursor = 3;
+}
+
+// PackageManagementRequest selects one explicit versioned unary management operation.
+// Version 1 is required. No operation installs or starts the durable owner.
+message PackageManagementRequest {
+  // contract_version must be exactly 1; zero and unknown versions fail closed.
+  uint32 contract_version = 1;
+  // action selects exactly one bounded operation outside inventory and history.
+  oneof action {
+    // discover reads providers, intersected policy, identities, and existing cache status.
+    PackageManagementDiscoverRequest discover = 2;
+    // search_catalogue starts a cache-only literal catalogue query.
+    PackageCatalogueSearchRequest search_catalogue = 3;
+    // page_catalogue continues the same immutable cached catalogue query.
+    PackageCataloguePageRequest page_catalogue = 4;
+    // refresh_catalogue explicitly refreshes one fixed official source.
+    PackageCatalogueRefreshRequest refresh_catalogue = 5;
+    // refresh_updates explicitly runs one bounded full-prefix structured native query.
+    PackageUpdatesRefreshRequest refresh_updates = 6;
+    // page_updates browses only the existing native query snapshot.
+    PackageUpdatesPageRequest page_updates = 7;
+    // propose_upgrade revalidates an exact selected eligible native formula.
+    PackageUpgradeProposeRequest propose_upgrade = 8;
+    // submit_upgrade approves a proposal and its authenticated owner-issued attempt token.
+    PackageUpgradeSubmitRequest submit_upgrade = 9;
+    // get_job reads a durable operation by stable reference or token plus intent digest.
+    PackageJobGetRequest get_job = 10;
+    // list_jobs reads bounded retained durable operation receipts.
+    PackageJobsListRequest list_jobs = 11;
+  }
+}
+
+// PackageManagementResult carries exactly one result matching the request action.
+// Management results never become inventory records, telemetry, or history entries.
+message PackageManagementResult {
+  // contract_version must be exactly 1; zero and unknown versions fail closed.
+  uint32 contract_version = 1;
+  // result selects exactly one matching typed unary result.
+  oneof result {
+    // discover reports providers, policy, identities, limits, and existing cache status.
+    PackageManagementDiscoverResult discover = 2;
+    // search_catalogue returns the initial bounded cached catalogue page.
+    PackageCataloguePage search_catalogue = 3;
+    // page_catalogue returns the next bounded page of the same cached catalogue query.
+    PackageCataloguePage page_catalogue = 4;
+    // refresh_catalogue reports the complete official source generation and refresh evidence.
+    PackageCatalogueSnapshot refresh_catalogue = 5;
+    // refresh_updates reports the complete owner-native query snapshot and identity.
+    PackageUpdateSnapshot refresh_updates = 6;
+    // page_updates returns a bounded cache-only native updates page.
+    PackageUpdatesPage page_updates = 7;
+    // propose_upgrade returns exact intent, disclosures, phrase, and authenticated attempt token.
+    PackageUpgradeProposal propose_upgrade = 8;
+    // submit_upgrade returns a durable receipt, never an implicit native success claim.
+    PackageJobReceipt submit_upgrade = 9;
+    // get_job returns the current durable receipt without resubmission.
+    PackageJobReceipt get_job = 10;
+    // list_jobs returns bounded retained durable receipts.
+    PackageJobsPage list_jobs = 11;
+  }
+}

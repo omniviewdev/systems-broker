@@ -5,6 +5,7 @@ package broker.v1;
 
 import "broker/v1/filesystem.proto";
 import "broker/v1/filesystem_observe.proto";
+import "broker/v1/package_management.proto";
 import "broker/v1/packages.proto";
 import "broker/v1/service_control.proto";
 
@@ -125,6 +126,8 @@ enum Operation {
   OPERATION_SERVICE_CONTROL = 6;
   // OPERATION_FILESYSTEM_OBSERVE streams independently granted directory invalidations.
   OPERATION_FILESYSTEM_OBSERVE = 7;
+  // OPERATION_PACKAGE_MANAGEMENT executes explicitly granted durable package operations outside inventory.
+  OPERATION_PACKAGE_MANAGEMENT = 8;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -161,6 +164,8 @@ message Request {
   ServiceControlRequest service_control = 16;
   // filesystem_observe selects one native directory without enumerating or retaining content.
   FilesystemObserveRequest filesystem_observe = 17;
+  // package_management selects versioned durable package management outside inventory and history.
+  PackageManagementRequest package_management = 18;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -771,4 +776,6 @@ message Batch {
   // filesystem_observation carries native directory invalidation outside telemetry history.
   // instance_id, source_generation and sequence qualify its ordered attachment lifetime.
   FilesystemObservation filesystem_observation = 16;
+  // package_management carries bounded durable management evidence outside telemetry and history.
+  PackageManagementResult package_management = 17;
 }

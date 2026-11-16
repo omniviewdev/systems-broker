@@ -73,7 +73,7 @@ func (c *Client) FilesystemObserve(
 		FilesystemObserve: query,
 	})
 	if err != nil {
-		return nil, err
+		return nil, classifyResponseError(err)
 	}
 	return &FilesystemObservationSubscription{
 		stream: stream, ctx: ctx, target: query.GetTarget(), instance: c.InstanceID(),
@@ -106,7 +106,7 @@ func (subscription *FilesystemObservationSubscription) Recv(ctx context.Context)
 				Code: v1.Code_RESYNC_REQUIRED, Message: "filesystem observation ended without a native terminal status",
 			}
 		}
-		return nil, subscription.terminate(err)
+		return nil, subscription.terminate(classifyResponseError(err))
 	}
 
 	subscription.mu.Lock()
@@ -233,7 +233,7 @@ func validFilesystemObservationBatch(batch *v1.Batch) bool {
 func validFilesystemObservationEnvelope(batch *v1.Batch, version uint32) bool {
 	if batch == nil || batch.GetFilesystemObservation() == nil || batch.GetMetadata() != nil ||
 		len(batch.GetRecords()) != 0 || batch.GetNextCursor() != "" || batch.GetFilesystem() != nil ||
-		batch.GetServiceControl() != nil || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
+		batch.GetServiceControl() != nil || batch.GetPackageManagement() != nil || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
 		batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || batch.GetLost() != 0 ||
 		batch.GetCollectionStartUnixNano() != 0 || batch.GetCollectionEndUnixNano() != 0 ||
 		batch.GetIntervalMs() != 0 || batch.GetSourceType() != "" ||

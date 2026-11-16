@@ -23,10 +23,6 @@ func (c *session) open(ctx context.Context, request *v1.Request) (*Stream, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		return nil, status(v1.Code_INVALID_ARGUMENT, "unknown operation")
-	}
 	if err := validateRequestUnknownFields(request); err != nil {
 		return nil, err
 	}
@@ -35,6 +31,9 @@ func (c *session) open(ctx context.Context, request *v1.Request) (*Stream, error
 		return nil, err
 	}
 	n := proto.Size(request)
+	if err = validateRequestDomain(request, n); err != nil {
+		return nil, err
+	}
 	if n < 0 || n > int(c.maximum)-int(frameHeader) || n > maxDataPending {
 		return nil, status(v1.Code_RESOURCE_EXHAUSTED, "request exceeds connection frame or pending-byte limit")
 	}
@@ -127,6 +126,7 @@ func (c *session) reserveRequest(ctx context.Context, request *v1.Request, n int
 		cancel,
 		streamingOperation(request.GetOperation()),
 	)
+	s.domain = responseDomainForRequest(request)
 	s.reserved = 1
 	s.receiveReservation = receiveReservation
 	c.pending += n + s.receiveReservation

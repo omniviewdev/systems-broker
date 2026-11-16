@@ -12,21 +12,33 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 const (
-	wireVersion              uint32 = 1
-	implementation                  = "systems-broker/wire-1"
-	defaultHeartbeatInterval        = 15 * time.Second
-	heartbeatTimeoutRatio           = 3
-	maxInstanceIDBytes              = 256
-	maxStatusMessageBytes           = 512
-	statusEnvelopeBytes             = 5
-	instanceIDEntropyBytes          = 16
+	wireVersion                uint32 = 1
+	implementation                    = "systems-broker/wire-1"
+	defaultHeartbeatInterval          = 15 * time.Second
+	heartbeatTimeoutRatio             = 3
+	maxInstanceIDBytes                = 256
+	maxStatusMessageBytes             = 512
+	statusEnvelopeBytes               = 5
+	instanceIDEntropyBytes            = 16
+	managementContractVersion  uint32 = 1
+	managementProbe                   = "packages.management"
+	managementMaxRequestBytes         = 64 << 10
+	managementMaxResponseBytes        = 512 << 10
+	strictMessageMaxFields            = 64
+	requestProbeField                 = 1
+	requestOperationField             = 2
+	requestTimeoutField               = 12
+	requestManagementField            = 18
+	batchManagementField              = 17
 )
 
 var ErrClosed = errors.New("broker protocol connection closed")
@@ -347,6 +359,238 @@ func (c *Client) Close() error {
 func streamingOperation(operation v1.Operation) bool {
 	return operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY ||
 		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
+}
+
+// responseDomain keeps only the operation and matching management branch, not request secrets.
+type responseDomain struct {
+	operation        v1.Operation
+	managementAction protoreflect.FieldNumber
+}
+
+func responseDomainForRequest(request *v1.Request) responseDomain {
+	domain := responseDomain{operation: request.GetOperation()}
+	if management := request.GetPackageManagement(); management != nil {
+		domain.managementAction = managementBranch(management.ProtoReflect(), "action")
+	}
+	return domain
+}
+
+func managementBranch(message protoreflect.Message, name protoreflect.Name) protoreflect.FieldNumber {
+	oneof := message.Descriptor().Oneofs().ByName(name)
+	if field := message.WhichOneof(oneof); field != nil {
+		return field.Number()
+	}
+	return 0
+}
+
+func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management bool) bool {
+	count := 0
+	for _, present := range [...]bool{filesystem, serviceControl, observation, management} {
+		if present {
+			count++
+		}
+	}
+	if count > 1 {
+		return false
+	}
+	switch {
+	case filesystem:
+		return operation == v1.Operation_OPERATION_FILESYSTEM
+	case serviceControl:
+		return operation == v1.Operation_OPERATION_SERVICE_CONTROL
+	case observation:
+		return operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
+	case management:
+		return operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+	default:
+		// Older domains retain their existing domain-level missing-payload validation.
+		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+	}
+}
+
+func validateRequestDomain(request *v1.Request, size int) error {
+	if request.GetOperation() < v1.Operation_LIST ||
+		request.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
+		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
+		request.GetPackageManagement() != nil) {
+		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
+	}
+	if request.GetPackageManagement() == nil {
+		return nil
+	}
+	if request.GetProbe() != managementProbe || !managementRequestEnvelope(request.ProtoReflect()) {
+		return status(v1.Code_INVALID_ARGUMENT, "package management forbids telemetry selectors and other domains")
+	}
+	if request.GetPackageManagement().GetContractVersion() != managementContractVersion {
+		return status(v1.Code_INVALID_ARGUMENT, "package management requires contract version 1")
+	}
+	if size > managementMaxRequestBytes {
+		return status(v1.Code_RESOURCE_EXHAUSTED, "package management request exceeds byte limit")
+	}
+	if !strictManagementMessage(request.ProtoReflect()) {
+		return status(v1.Code_INVALID_ARGUMENT, "package management requires known fields and exactly one typed action")
+	}
+	return nil
+}
+
+func managementRequestEnvelope(message protoreflect.Message) bool {
+	fields := message.Descriptor().Fields()
+	for index := range fields.Len() {
+		field := fields.Get(index)
+		if !message.Has(field) {
+			continue
+		}
+		number := field.Number()
+		if number != requestProbeField && number != requestOperationField &&
+			number != requestTimeoutField && number != requestManagementField {
+			return false
+		}
+	}
+	return true
+}
+
+func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
+	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
+		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
+		batch.GetPackageManagement() != nil) {
+		return invalid("response contains a missing or mixed domain payload")
+	}
+	management := batch.GetPackageManagement()
+	if management == nil {
+		return nil
+	}
+	if management.GetContractVersion() != managementContractVersion ||
+		!managementResponseEnvelope(batch.ProtoReflect()) ||
+		!strictManagementMessage(batch.ProtoReflect()) {
+		return invalid("package management response has invalid version, fields, or result union")
+	}
+	if size > managementMaxResponseBytes {
+		return invalid("package management response exceeds byte limit")
+	}
+	if managementBranch(management.ProtoReflect(), "result") != domain.managementAction {
+		return invalid("package management response does not match request action")
+	}
+	return nil
+}
+
+func managementResponseEnvelope(message protoreflect.Message) bool {
+	fields := message.Descriptor().Fields()
+	for index := range fields.Len() {
+		field := fields.Get(index)
+		if field.Number() != batchManagementField && message.Has(field) {
+			return false
+		}
+	}
+	return true
+}
+
+func strictManagementMessage(message protoreflect.Message) bool {
+	if !message.IsValid() || len(message.GetUnknown()) != 0 {
+		return false
+	}
+	descriptor := message.Descriptor()
+	oneofs := descriptor.Oneofs()
+	for index := range oneofs.Len() {
+		oneof := oneofs.Get(index)
+		if !oneof.IsSynthetic() && message.WhichOneof(oneof) == nil {
+			return false
+		}
+	}
+	fields := descriptor.Fields()
+	for index := range fields.Len() {
+		field := fields.Get(index)
+		if message.Has(field) && !strictManagementValue(field, message.Get(field)) {
+			return false
+		}
+	}
+	return true
+}
+
+func strictManagementValue(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+	if field.IsMap() {
+		return false
+	}
+	if !field.IsList() {
+		return strictManagementScalar(field, value)
+	}
+	list := value.List()
+	for index := range list.Len() {
+		if !strictManagementScalar(field, list.Get(index)) {
+			return false
+		}
+	}
+	return true
+}
+
+func strictManagementScalar(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+	switch field.Kind() {
+	case protoreflect.MessageKind, protoreflect.GroupKind:
+		return strictManagementMessage(value.Message())
+	case protoreflect.EnumKind:
+		return field.Enum().Values().ByNumber(value.Enum()) != nil
+	case protoreflect.StringKind:
+		return utf8.ValidString(value.String())
+	case protoreflect.BoolKind, protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Uint32Kind,
+		protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Uint64Kind,
+		protoreflect.Sfixed32Kind, protoreflect.Fixed32Kind, protoreflect.FloatKind,
+		protoreflect.Sfixed64Kind, protoreflect.Fixed64Kind, protoreflect.DoubleKind, protoreflect.BytesKind:
+		return true
+	default:
+		return false
+	}
+}
+
+// strictManagementWire rejects duplicate singular fields and mixed oneofs before
+// protobuf's merge and last-one-wins rules can erase the conflicting evidence.
+func strictManagementWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
+	if descriptor.Fields().Len() > strictMessageMaxFields ||
+		descriptor.Oneofs().Len() > strictMessageMaxFields {
+		return false
+	}
+	var fields, oneofs uint64
+	for len(raw) != 0 {
+		number, wireType, tagBytes := protowire.ConsumeTag(raw)
+		if tagBytes < 0 {
+			return false
+		}
+		valueBytes := protowire.ConsumeFieldValue(number, wireType, raw[tagBytes:])
+		field := descriptor.Fields().ByNumber(number)
+		if valueBytes < 0 || field == nil || !strictManagementField(field, &fields, &oneofs) {
+			return false
+		}
+		if field.Message() != nil {
+			if wireType != protowire.BytesType {
+				return false
+			}
+			nested, consumed := protowire.ConsumeBytes(raw[tagBytes:])
+			if consumed < 0 || !strictManagementWire(nested, field.Message()) {
+				return false
+			}
+		}
+		raw = raw[tagBytes+valueBytes:]
+	}
+	return true
+}
+
+func strictManagementField(field protoreflect.FieldDescriptor, fields, oneofs *uint64) bool {
+	if !field.IsList() {
+		mask := uint64(1) << field.Index()
+		if *fields&mask != 0 {
+			return false
+		}
+		*fields |= mask
+	}
+	if oneof := field.ContainingOneof(); oneof != nil && !oneof.IsSynthetic() {
+		mask := uint64(1) << oneof.Index()
+		if *oneofs&mask != 0 {
+			return false
+		}
+		*oneofs |= mask
+	}
+	return true
 }
 
 // Call executes one unary operation and waits for its terminal status.

@@ -58,6 +58,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("cache_slot", strconv.Itoa(slot))
 	assign("filesystem_policy", o.FilesystemPolicy)
 	assign("service_policy", o.ServicePolicy)
+	assign("package_policy", o.PackagePolicy)
 	assign("process_control", strconv.FormatBool(o.ProcessControl))
 	bases := `/tmp "${HOME:-}"`
 	if len(o.RemoteDirs) != 0 {
@@ -254,6 +255,9 @@ if [ -n "$filesystem_policy" ]; then
 fi
 if [ -n "$service_policy" ]; then
     set -- "$@" --service-control-policy "$service_policy"
+fi
+if [ -n "$package_policy" ]; then
+    set -- "$@" --package-policy "$package_policy"
 fi
 if [ "$process_control" = true ]; then
     set -- "$@" --allow-process-control

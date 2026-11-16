@@ -20,19 +20,33 @@ Windows filesystem code and native/live test executables cross-build for arm64; 
 
 Filesystem watches and edits remain unimplemented. Darwin regular-file checks preserve ordinary APFS compatibility but do not promise atomic regular-only opens under hostile device substitution. Native filesystem providers may block despite request cancellation; worker/descriptor ownership stays charged until actual completion.
 
-## Native management follow-up
+## Installed inventory and systemd control follow-up
 
-New package inventory and service control have a separate [Linux arm64 non-root SSH acceptance record](evidence/console-management-native-arm64.json). That fixture's inventory used the actual local dpkg status database. Linux defaults to dpkg; Darwin now defaults to direct read-only Homebrew metadata. Other default package providers remain unsupported, and an explicitly configured offline dpkg file remains dpkg evidence on any supported file backend. Native service actions use Linux systemd's system D-Bus manager and require independent exact launch grants plus native permission.
+Package inventory and service control have a separate [Linux arm64 non-root SSH acceptance record](evidence/console-management-native-arm64.json). That fixture's inventory used the actual local dpkg status database. Linux now selects dpkg, or APK root-layer installed metadata only when dpkg is absent; denial or malformed data never triggers fallback. Darwin defaults to direct read-only Homebrew metadata. RPM and native Windows package inventory remain unsupported. Explicit offline dpkg/APK files retain their selected format on supported native file backends. Native service actions use Linux systemd's system D-Bus manager and require independent exact launch grants plus native permission.
 
 The exercised fixture read 663 native package records over three pages, correlated an approved demo-unit restart to native `done`, distinguished native permission rejection from broker policy denial, and cleaned the remote session. Darwin and Windows do not gain native systemd control. Whole-module Windows arm64 static analysis passed; that is not new native runtime acceptance. Existing filesystem experimental limits remain unchanged.
 
+The later [provider/installed-evidence record](evidence/read-only-wave3-native.json) covers two Darwin Homebrew provider instances joined to 439 installed records and a non-root Alpine provider joined to 16 APK entries. These inventory records establish no native package execution authority.
+
 ## Current Darwin local inspection
 
-The newer Darwin arm64 working tree has real local native smoke observations: launchd returned 1,033 jobs (465 `system`, 568 `user/501`), including 574 positive PIDs; Homebrew returned 426 installed formula kegs and 13 casks, totaling 439 records. These observations are separate from the source-pinned historical acceptance above. They do not establish a new hosted-CI result, Darwin amd64 execution, Windows acceptance, complete launchd visibility, or verified package payloads.
+The newer Darwin arm64 working tree has real local native smoke observations: launchd returned 1,033 jobs (465 system-scope jobs and 568 caller-visible user-scope jobs), including 574 positive PIDs; Homebrew returned 426 installed formula kegs and 13 casks, totaling 439 records. These observations are separate from the source-pinned historical acceptance above. They do not establish a new hosted-CI result, Darwin amd64 execution, Windows acceptance, complete launchd visibility, or verified package payloads.
 
 Service records now carry typed manager `scope` (field 10): systemd `system`, SCM `local`, and launchd `system` or `user/<uid>`. Caller-UID launchd scope is not an inferred GUI domain. Launchd reports absent/zero PID as unknown, not stopped; last-exit status is historical. Its native arrays can outlive caller cancellation, while one persistent probe retains its worker admission until cleanup. See [native service boundaries](identity-services.md#macos-launchd).
 
-Homebrew reads local receipts and installed cask definitions without Ruby evaluation, subprocesses, network requests, elevation, update checks, or tap changes. It preserves every formula keg version/revision and uses separate prefix scopes. Casks keep token identity with the newest installed definition's raw version. See [package identity and bounds](packages.md). Neither provider supplies launchd control or package mutation. Single-fixture collection timings are not benchmarks; see [local profiling methodology](performance.md#current-local-profiling-method).
+Homebrew inventory reads local receipts and installed cask definitions without Ruby evaluation, subprocesses, network requests, elevation, update checks, or tap changes. It preserves every formula keg version/revision and uses separate prefix scopes. Casks keep token identity with the newest installed definition's raw version. See [package identity and bounds](packages.md). These inventory and launchd providers supply neither package mutation nor launchd control; the separate package-management domain has independent authority. Single-fixture collection timings are not benchmarks; see [local profiling methodology](performance.md#current-local-profiling-method).
+
+## Public catalogs and explicit native Homebrew owner
+
+The [native public-catalog component record](evidence/package-catalogue-native.json) covers real official formula/cask HTTPS downloads, bounded complete paging, and cache-only search on Darwin arm64 with Go 1.27.4. It covers public metadata only—not installability, native outdated queries, Console behavior, or owner execution. HTTPS-origin verification is not a source signature, and catalog refresh uploads no installed inventory.
+
+The implemented native owner is a separately started `package-owner` mode of the same Broker artifact. Native queries and exact formula upgrades require Darwin, explicit non-root prefix enrollment, independent Broker/owner roles, and the reviewed Homebrew core `1cd7b3e1341b257955f5d31106637d7696019129` control profile. Unknown or modified profiles remain inspection-only even with a matching expected code digest. A current engine release is not inferred from installed receipts. See [owner setup and compatibility](package-management.md#owner-setup-and-native-compatibility).
+
+Approval covers a native current-policy effect envelope, not a frozen solver/dependency/version changeset. Trusted code, source builds, dependency repair, scripts, cache/network effects, and external races retain the disclosed limits; provider controls are not a sandbox. Casks remain information-only. Dpkg/APK remain installed/offline evidence providers without accepted native execution adapters; other managers are not enabled.
+
+No native formula-upgrade or recovery acceptance is claimed by this page. Worker survival, listener restart, durable receipts, native completion, and independent target verification are implemented contracts that need their own native evidence. The [package-management guide](package-management.md) defines those contracts; the [delivery ledger](implementation-progress.md) determines current acceptance.
+
+Normal Broker startup remains transient and listener-free. It starts no package executor or owner and installs no service. `--local`, SSH login, filesystem grants, and installed inventory imply no package roles.
 
 ## Portable process sampling follow-up
 

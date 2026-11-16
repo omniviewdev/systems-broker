@@ -16,9 +16,11 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
+	packagepolicy "github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	servicepolicy "github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -28,6 +30,7 @@ type Options struct {
 	AllowProcessControl bool
 	FilesystemRoots     []filesystempolicy.RootGrant
 	ServiceGrants       []servicepolicy.Grant
+	PackageManagement   packagepolicy.Policy
 	MaxGroups           int
 	MaxSubscriptions    int
 	MaxSnapshotBytes    int
@@ -81,30 +84,31 @@ type group struct {
 
 // Runtime owns one scheduler and a bounded worker pool per broker session.
 type Runtime struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	opts             Options
-	instance         string
-	mu               sync.Mutex
-	probes           map[string]extension.Probe
-	health           map[string]*v1.Error
-	groups           map[string]*group
-	subscriptions    int
-	snapshotBytes    int
-	publicationBytes int
-	workers          chan struct{}
-	wg               sync.WaitGroup
-	closed           bool
-	nextGeneration   uint64
-	collections      atomic.Uint64
-	failures         atomic.Uint64
-	duration         atomic.Uint64
-	pressure         atomic.Uint64
-	active           atomic.Int64
-	encoded          atomic.Uint64
-	actions          chan struct{}
-	filesystem       *filesystem.Service
-	serviceControl   *servicecontrol.Service
+	ctx               context.Context
+	cancel            context.CancelFunc
+	opts              Options
+	instance          string
+	mu                sync.Mutex
+	probes            map[string]extension.Probe
+	health            map[string]*v1.Error
+	groups            map[string]*group
+	subscriptions     int
+	snapshotBytes     int
+	publicationBytes  int
+	workers           chan struct{}
+	wg                sync.WaitGroup
+	closed            bool
+	nextGeneration    uint64
+	collections       atomic.Uint64
+	failures          atomic.Uint64
+	duration          atomic.Uint64
+	pressure          atomic.Uint64
+	active            atomic.Int64
+	encoded           atomic.Uint64
+	actions           chan struct{}
+	filesystem        *filesystem.Service
+	serviceControl    *servicecontrol.Service
+	packageManagement *packagecontrol.Service
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -157,6 +161,12 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	r.serviceControl = control
 	r.opts.ServiceGrants = nil
+	management, err := packagecontrol.New(ctx, owned.PackageManagement, r.instance)
+	if err != nil {
+		cancel()
+		return nil, errors.Join(err, control.Close(), files.Close())
+	}
+	r.packageManagement = management
 
 	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
 	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
@@ -176,7 +186,8 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID {
+			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID ||
+			id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -208,6 +219,7 @@ func (r *Runtime) Close() error {
 	r.mu.Unlock()
 	filesystemErr := r.filesystem.Close()
 	serviceControlErr := r.serviceControl.Close()
+	packageManagementErr := r.packageManagement.Close()
 
 	r.wg.Wait()
 	r.mu.Lock()
@@ -220,7 +232,7 @@ func (r *Runtime) Close() error {
 	r.snapshotBytes = 0
 	r.publicationBytes = 0
 
-	return errors.Join(filesystemErr, serviceControlErr)
+	return errors.Join(filesystemErr, serviceControlErr, packageManagementErr)
 }
 
 // Handle implements the protocol handler without depending on transport internals.
@@ -247,6 +259,16 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 
 	output := r.countOutput(ctx, emit)
+	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
+	}
+	domainOutput := output
+	output = func(batch *v1.Batch) error {
+		if hasPackageManagementBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "package management result cannot enter another runtime domain")
+		}
+		return domainOutput(batch)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
 		return r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
 	}

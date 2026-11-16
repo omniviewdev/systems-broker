@@ -70,7 +70,7 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 	if options.host != "" {
 		return remote(ctx, options)
 	}
-	connection, err := client.Local(ctx, options.broker, client.LocalOptions{
+	connection, err := client.Local(ctx, options.broker, &client.LocalOptions{
 		FilesystemRoots: options.filesystemRoots,
 	})
 	if err != nil {

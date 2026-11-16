@@ -1,4 +1,4 @@
-// Command broker serves the native systems API over stdin/stdout only.
+// Command broker serves the native systems API over stdio or runs an explicit package owner.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/omniviewdev/systems-broker/internal/packageowner"
 	"github.com/omniviewdev/systems-broker/internal/platform/host"
 	"github.com/omniviewdev/systems-broker/internal/platform/identity"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork"
@@ -25,6 +26,7 @@ import (
 	brokerruntime "github.com/omniviewdev/systems-broker/internal/runtime"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -39,6 +41,7 @@ type brokerOptions struct {
 	lifetime            time.Duration
 	filesystemRoots     []filesystem.RootGrant
 	serviceGrants       []servicecontrol.Grant
+	packageManagement   packagecontrol.Policy
 }
 
 type stdio struct{}
@@ -65,7 +68,16 @@ func main() {
 }
 
 func run() error {
-	options, err := parseOptions(os.Args[1:], os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runCommand(ctx, os.Args[1:], os.Stdout, os.Stderr)
+}
+
+func runCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) != 0 && args[0] == "package-owner" {
+		return packageowner.Run(ctx, args[1:], stdout, stderr)
+	}
+	options, err := parseOptions(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
@@ -73,11 +85,9 @@ func run() error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, options.lifetime)
 	defer cancel()
-	return serve(ctx, options)
+	return serve(ctx, &options)
 }
 
 func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
@@ -99,6 +109,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		"service-control-policy",
 		"",
 		"Explicit bounded encoded native service control policy (disabled by default)",
+	)
+	packagePolicy := flags.String(
+		"package-policy",
+		"",
+		"Explicit bounded encoded package-management policy (disabled by default; never starts an owner)",
 	)
 	if err := flags.Parse(args); err != nil {
 		return brokerOptions{}, fmt.Errorf("parse broker flags: %w", err)
@@ -122,14 +137,20 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		return brokerOptions{}, fmt.Errorf("parse service control policy: %w", err)
 	}
 	options.serviceGrants = grants
+	policy, err := packagecontrol.DecodePolicy(*packagePolicy)
+	if err != nil {
+		return brokerOptions{}, fmt.Errorf("parse package management policy: %w", err)
+	}
+	options.packageManagement = policy
 	return options, nil
 }
 
-func serve(ctx context.Context, options brokerOptions) error {
+func serve(ctx context.Context, options *brokerOptions) error {
 	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl: options.allowProcessControl,
 		FilesystemRoots:     options.filesystemRoots,
 		ServiceGrants:       options.serviceGrants,
+		PackageManagement:   options.packageManagement,
 	}, nativeProbes(options.tracingEnabled)...)
 	if err != nil {
 		return fmt.Errorf("initialize native runtime: %w", err)

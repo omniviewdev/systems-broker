@@ -1,0 +1,96 @@
+//go:build darwin || linux
+
+package packageowner
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"syscall"
+	"time"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+const workerReadinessTimeout = 5 * time.Second
+
+// launchWorker returns started=true once the worker fork/exec succeeds. A later
+// failure is ambiguous, never evidence that native submission did not occur.
+func (s *service) launchWorker(record *jobRecord, fence *prefixFence) (bool, error) {
+	if record == nil || fence == nil || fence.file() == nil || record.WorkerNonce == "" {
+		return false, extension.Status(
+			v1.Code_INVALID_ARGUMENT,
+			"typed worker requires durable intent, a private bootstrap secret, and an inherited prefix fence",
+		)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return false, ownerError(err, "locate current Broker executable")
+	}
+	bootstrapRead, bootstrapWrite, err := os.Pipe()
+	if err != nil {
+		return false, err
+	}
+	defer bootstrapRead.Close()
+	// The bounded nonce fits in one empty private pipe before fork. No secret is
+	// present in argv, environment, ordinary logs, or the public owner protocol.
+	_, writeErr := bootstrapWrite.WriteString(record.WorkerNonce)
+	closeErr := bootstrapWrite.Close()
+	if err = errors.Join(writeErr, closeErr); err != nil {
+		return false, err
+	}
+	readyRead, readyWrite, err := os.Pipe()
+	if err != nil {
+		return false, err
+	}
+	defer readyRead.Close()
+	defer readyWrite.Close()
+	if err = readyRead.SetReadDeadline(time.Now().Add(workerReadinessTimeout)); err != nil {
+		return false, err
+	}
+	command := typedWorkerCommand(
+		executable,
+		s.store.rootPath(),
+		record.Receipt.GetRef().GetJobId(),
+		bootstrapRead,
+		fence.file(),
+		readyWrite,
+	)
+	if err = command.Start(); err != nil {
+		return false, err
+	}
+	// Never wait synchronously for a native operation, attach a client context,
+	// or signal this detached worker when its listener goes away.
+	go func() { _ = command.Wait() }()
+	_ = bootstrapRead.Close()
+	_ = readyWrite.Close()
+	var ready [1]byte
+	if _, err = io.ReadFull(readyRead, ready[:]); err != nil {
+		return true, extension.Status(
+			v1.Code_DATA_GAP,
+			"typed worker readiness was not established after launch; native submission remains possible",
+		)
+	}
+	if ready[0] != '1' {
+		return true, extension.Status(
+			v1.Code_DATA_GAP,
+			"typed worker readiness evidence was invalid after launch; native submission remains possible",
+		)
+	}
+	return true, nil
+}
+
+func typedWorkerCommand(executable, stateDir, jobID string, bootstrap, fence, readiness *os.File) *exec.Cmd {
+	command := exec.CommandContext(
+		context.Background(), executable, "package-owner", "worker", "--state-dir", stateDir, "--job", jobID,
+	)
+	command.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=C", "LC_ALL=C"}
+	command.ExtraFiles = []*os.File{bootstrap, fence, readiness}
+	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// Nil standard streams become /dev/null. Setsid drops the controlling TTY;
+	// native bootstrap secrets and the fence travel only through FD3/FD4/FD5.
+	return command
+}

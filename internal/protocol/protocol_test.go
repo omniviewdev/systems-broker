@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -1012,4 +1013,457 @@ func TestFilesystemObservationAbortPreservesDeliveredHints(t *testing.T) {
 	waitState(t, client.session, func() bool {
 		return client.session.pending == 0 && stream.state.receiveReservation == 0
 	})
+}
+
+func packageManagementRequest() *v1.Request {
+	return &v1.Request{
+		Probe: managementProbe, Operation: v1.Operation_OPERATION_PACKAGE_MANAGEMENT,
+		PackageManagement: &v1.PackageManagementRequest{
+			ContractVersion: managementContractVersion,
+			Action: &v1.PackageManagementRequest_Discover{
+				Discover: &v1.PackageManagementDiscoverRequest{},
+			},
+		},
+	}
+}
+
+func packageManagementBatch() *v1.Batch {
+	return &v1.Batch{PackageManagement: &v1.PackageManagementResult{
+		ContractVersion: managementContractVersion,
+		Result: &v1.PackageManagementResult_Discover{
+			Discover: &v1.PackageManagementDiscoverResult{},
+		},
+	}}
+}
+
+func TestPackageManagementUsesDedicatedUnaryDomain(t *testing.T) {
+	t.Parallel()
+	want := packageManagementBatch()
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
+			if request.GetPackageManagement().GetDiscover() == nil ||
+				request.GetPackageManagement().GetContractVersion() != managementContractVersion {
+				return extension.Status(v1.Code_INTERNAL, "management request lost its typed domain")
+			}
+			return emit(want)
+		}, true)
+	got, err := client.Call(testContext(t), packageManagementRequest())
+	if err != nil || !proto.Equal(got, want) {
+		t.Fatalf("management unary: batch=%v error=%v", got, err)
+	}
+	_, err = client.Watch(testContext(t), packageManagementRequest())
+	requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+}
+
+func TestPackageManagementRejectsForeignRequestSelectors(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{},
+		func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+			return extension.Status(v1.Code_INTERNAL, "invalid management request reached handler")
+		}, false)
+	tests := []struct {
+		name   string
+		mutate func(*v1.Request)
+	}{
+		{"missing payload", func(r *v1.Request) { r.PackageManagement = nil }},
+		{"wrong operation", func(r *v1.Request) { r.Operation = v1.Operation_LIST }},
+		{"history", func(r *v1.Request) { r.Operation = v1.Operation_HISTORY }},
+		{"wrong probe", func(r *v1.Request) { r.Probe = "packages" }},
+		{"filesystem", func(r *v1.Request) { r.Filesystem = &v1.FilesystemRequest{} }},
+		{"service control", func(r *v1.Request) { r.ServiceControl = &v1.ServiceControlRequest{} }},
+		{"filesystem observation", func(r *v1.Request) { r.FilesystemObserve = &v1.FilesystemObserveRequest{} }},
+		{"id", func(r *v1.Request) { r.Id = "foreign" }},
+		{"limit", func(r *v1.Request) { r.Limit = 1 }},
+		{"cursor", func(r *v1.Request) { r.Cursor = "foreign" }},
+		{"interval", func(r *v1.Request) { r.IntervalMs = 1 }},
+		{"replay", func(r *v1.Request) { r.AfterSequence = 1 }},
+		{"instance", func(r *v1.Request) { r.InstanceId = "foreign" }},
+		{"fields", func(r *v1.Request) { r.Fields = []string{"foreign"} }},
+		{"filter", func(r *v1.Request) { r.Filter = &v1.Filter{} }},
+		{"process action", func(r *v1.Request) { r.Action = &v1.Action{} }},
+		{"source", func(r *v1.Request) { r.SourceGeneration = "foreign" }},
+		{"zero version", func(r *v1.Request) { r.PackageManagement.ContractVersion = 0 }},
+		{"unknown version", func(r *v1.Request) { r.PackageManagement.ContractVersion++ }},
+		{"missing action", func(r *v1.Request) { r.PackageManagement.Action = nil }},
+		{"unknown top field", func(r *v1.Request) { r.ProtoReflect().SetUnknown(managementUnknownWire()) }},
+		{"unknown domain field", func(r *v1.Request) {
+			r.GetPackageManagement().ProtoReflect().SetUnknown(managementUnknownWire())
+		}},
+		{"unknown leaf field", func(r *v1.Request) {
+			r.GetPackageManagement().GetDiscover().ProtoReflect().SetUnknown(managementUnknownWire())
+		}},
+		{"unknown enum", func(r *v1.Request) {
+			r.PackageManagement.Action = &v1.PackageManagementRequest_RefreshCatalogue{
+				RefreshCatalogue: &v1.PackageCatalogueRefreshRequest{Source: -1},
+			}
+		}},
+		{"missing lookup", func(r *v1.Request) {
+			r.PackageManagement.Action = &v1.PackageManagementRequest_GetJob{GetJob: &v1.PackageJobGetRequest{}}
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			request := packageManagementRequest()
+			test.mutate(request)
+			_, err := client.Call(testContext(t), request)
+			requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+		})
+	}
+}
+
+func managementUnknownWire() []byte {
+	const unknownField protowire.Number = 127
+	return protowire.AppendVarint(protowire.AppendTag(nil, unknownField, protowire.VarintType), 1)
+}
+
+func managementMarshal(t *testing.T, message proto.Message) []byte {
+	t.Helper()
+	raw, err := proto.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func managementWireMessage(raw []byte, number protowire.Number, payload []byte) []byte {
+	return protowire.AppendBytes(protowire.AppendTag(raw, number, protowire.BytesType), payload)
+}
+
+func managementRequestWire(t *testing.T, action []byte) []byte {
+	t.Helper()
+	request := packageManagementRequest()
+	request.PackageManagement = nil
+	return managementWireMessage(managementMarshal(t, request), requestManagementField, action)
+}
+
+func managementResultWire(result []byte) []byte {
+	return managementWireMessage(nil, batchManagementField, result)
+}
+
+func TestPackageManagementRejectsMixedRawRequestUnions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		build func(*testing.T) []byte
+	}{
+		{"mixed action last valid", func(t *testing.T) []byte {
+			t.Helper()
+			action := &v1.PackageManagementRequest{ContractVersion: managementContractVersion}
+			fields := action.ProtoReflect().Descriptor().Fields()
+			raw := managementWireMessage(managementMarshal(t, action), fields.ByName("search_catalogue").Number(), nil)
+			raw = managementWireMessage(raw, fields.ByName("discover").Number(), nil)
+			return managementRequestWire(t, raw)
+		}},
+		{"duplicate action", func(t *testing.T) []byte {
+			t.Helper()
+			action := packageManagementRequest().GetPackageManagement()
+			field := action.ProtoReflect().Descriptor().Fields().ByName("discover")
+			raw := managementWireMessage(managementMarshal(t, action), field.Number(), nil)
+			return managementRequestWire(t, raw)
+		}},
+		{"duplicate version", func(t *testing.T) []byte {
+			t.Helper()
+			action := packageManagementRequest().GetPackageManagement()
+			field := action.ProtoReflect().Descriptor().Fields().ByName("contract_version")
+			raw := protowire.AppendTag(managementMarshal(t, action), field.Number(), protowire.VarintType)
+			raw = protowire.AppendVarint(raw, uint64(managementContractVersion))
+			return managementRequestWire(t, raw)
+		}},
+		{"duplicate domain", func(t *testing.T) []byte {
+			t.Helper()
+			action := managementMarshal(t, packageManagementRequest().GetPackageManagement())
+			return managementWireMessage(managementRequestWire(t, action), requestManagementField, action)
+		}},
+		{"mixed nested lookup last valid", func(t *testing.T) []byte {
+			t.Helper()
+			lookup := &v1.PackageJobGetRequest{Lookup: &v1.PackageJobGetRequest_Ref{
+				Ref: &v1.PackageJobRef{OwnerId: "owner", StoreEpoch: "epoch", JobId: "job"},
+			}}
+			keyField := lookup.ProtoReflect().Descriptor().Fields().ByName("key")
+			key := &v1.PackageJobKey{AttemptToken: "authenticated-attempt", IntentDigest: "intent"}
+			raw := managementWireMessage(managementMarshal(t, lookup), keyField.Number(), managementMarshal(t, key))
+			action := &v1.PackageManagementRequest{ContractVersion: managementContractVersion}
+			jobField := action.ProtoReflect().Descriptor().Fields().ByName("get_job")
+			return managementRequestWire(t, managementWireMessage(managementMarshal(t, action), jobField.Number(), raw))
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			peer, _ := startRawServer(t, Options{},
+				func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+					return extension.Status(v1.Code_INTERNAL, "mixed wire request reached handler")
+				})
+			if err := writeFrame(
+				peer,
+				frame{stream: 1, typ: frameRequest, payload: test.build(t)},
+				HardMaxFrame,
+			); err != nil {
+				t.Fatal(err)
+			}
+			response := readWire(t, peer)
+			if response.typ != frameError || response.stream != 1 {
+				t.Fatalf("mixed wire request did not fail closed: %#v", response)
+			}
+			remote, err := decodeStatus(response.payload, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireCode(t, remote, v1.Code_INVALID_ARGUMENT)
+		})
+	}
+}
+
+func TestPackageManagementHandlerRejectsMixedResultDomains(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		mutate func(*v1.Batch)
+	}{
+		{"missing result", func(b *v1.Batch) { b.PackageManagement = nil }},
+		{"telemetry records", func(b *v1.Batch) { b.Records = []*v1.Record{{Id: "foreign"}} }},
+		{"telemetry metadata", func(b *v1.Batch) { b.Metadata = &v1.Metadata{} }},
+		{"telemetry sequence", func(b *v1.Batch) { b.Sequence = 1 }},
+		{"filesystem", func(b *v1.Batch) { b.Filesystem = &v1.FilesystemResult{} }},
+		{"service control", func(b *v1.Batch) { b.ServiceControl = &v1.ServiceControlResult{} }},
+		{"filesystem observation", func(b *v1.Batch) { b.FilesystemObservation = &v1.FilesystemObservation{} }},
+		{"wrong version", func(b *v1.Batch) { b.PackageManagement.ContractVersion++ }},
+		{"missing result union", func(b *v1.Batch) { b.PackageManagement.Result = nil }},
+		{
+			"nil result payload",
+			func(b *v1.Batch) { b.PackageManagement.Result = &v1.PackageManagementResult_Discover{} },
+		},
+		{"wrong result branch", func(b *v1.Batch) {
+			b.PackageManagement.Result = &v1.PackageManagementResult_SubmitUpgrade{
+				SubmitUpgrade: &v1.PackageJobReceipt{},
+			}
+		}},
+		{"unknown nested field", func(b *v1.Batch) {
+			b.GetPackageManagement().GetDiscover().ProtoReflect().SetUnknown(managementUnknownWire())
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			client := testPair(t, Options{}, Options{},
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					batch := packageManagementBatch()
+					test.mutate(batch)
+					return emit(batch)
+				}, false)
+			_, err := client.Call(testContext(t), packageManagementRequest())
+			requireCode(t, err, v1.Code_INTERNAL)
+		})
+	}
+}
+
+func TestPackageManagementRejectsMixedRawResultUnions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		build func(*testing.T) []byte
+	}{
+		{"mixed result last matching", func(t *testing.T) []byte {
+			t.Helper()
+			result := &v1.PackageManagementResult{ContractVersion: managementContractVersion}
+			fields := result.ProtoReflect().Descriptor().Fields()
+			raw := managementWireMessage(managementMarshal(t, result), fields.ByName("search_catalogue").Number(), nil)
+			raw = managementWireMessage(raw, fields.ByName("discover").Number(), nil)
+			return managementResultWire(raw)
+		}},
+		{"duplicate result", func(t *testing.T) []byte {
+			t.Helper()
+			result := packageManagementBatch().GetPackageManagement()
+			field := result.ProtoReflect().Descriptor().Fields().ByName("discover")
+			return managementResultWire(managementWireMessage(managementMarshal(t, result), field.Number(), nil))
+		}},
+		{"duplicate domain", func(t *testing.T) []byte {
+			t.Helper()
+			result := managementMarshal(t, packageManagementBatch().GetPackageManagement())
+			return managementWireMessage(managementResultWire(result), batchManagementField, result)
+		}},
+		{"unknown field", func(t *testing.T) []byte {
+			t.Helper()
+			batch := packageManagementBatch()
+			batch.ProtoReflect().SetUnknown(managementUnknownWire())
+			return managementMarshal(t, batch)
+		}},
+		{"unknown enum", func(t *testing.T) []byte {
+			t.Helper()
+			batch := packageManagementBatch()
+			batch.PackageManagement.GetDiscover().Providers = []*v1.PackageManagedProvider{
+				{NativeKinds: []v1.PackageNativeKind{-1}},
+			}
+			return managementMarshal(t, batch)
+		}},
+		{"telemetry mixed", func(t *testing.T) []byte {
+			t.Helper()
+			batch := packageManagementBatch()
+			batch.Sequence = 1
+			return managementMarshal(t, batch)
+		}},
+		{"wrong result branch", func(t *testing.T) []byte {
+			t.Helper()
+			batch := packageManagementBatch()
+			batch.PackageManagement.Result = &v1.PackageManagementResult_GetJob{GetJob: &v1.PackageJobReceipt{}}
+			return managementMarshal(t, batch)
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			peer, client := startRawClient(t, Options{})
+			done := make(chan error, 1)
+			go func() {
+				_, err := client.Call(testContext(t), packageManagementRequest())
+				done <- err
+			}()
+			if request := readWire(t, peer); request.typ != frameRequest {
+				t.Fatalf("management request missing: %#v", request)
+			}
+			if err := writeFrame(
+				peer,
+				frame{stream: 1, typ: frameResponse, payload: test.build(t)},
+				HardMaxFrame,
+			); err != nil {
+				t.Fatal(err)
+			}
+			var wireError *FrameError
+			if err := <-done; !errors.As(err, &wireError) {
+				t.Fatalf("mixed result was not rejected as a wire error: %v", err)
+			}
+		})
+	}
+}
+
+func TestPackageManagementCannotEnterOtherDomains(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []v1.Operation{
+		v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH, v1.Operation_EXECUTE,
+		v1.Operation_HISTORY, v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
+		v1.Operation_OPERATION_FILESYSTEM_OBSERVE,
+	} {
+		t.Run(operation.String(), func(t *testing.T) {
+			t.Parallel()
+			client := testPair(t, Options{}, Options{},
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					return emit(packageManagementBatch())
+				}, false)
+			request := &v1.Request{Probe: "fixture", Operation: operation}
+			if streamingOperation(operation) {
+				stream, err := client.Watch(testContext(t), request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer stream.Close()
+				_, err = stream.Recv(testContext(t))
+				requireCode(t, err, v1.Code_INTERNAL)
+			} else {
+				_, err := client.Call(testContext(t), request)
+				requireCode(t, err, v1.Code_INTERNAL)
+			}
+		})
+	}
+}
+
+func TestPackageManagementPreservesAuthenticatedAttemptAndIndependentJobFacets(t *testing.T) {
+	t.Parallel()
+	const attempt, digest, phrase = "owner-authenticated-attempt", "canonical-intent", "UPGRADE exact/formula"
+	receipt := &v1.PackageJobReceipt{
+		Ref:                &v1.PackageJobRef{OwnerId: "owner", StoreEpoch: "epoch", JobId: "job"},
+		IntentDigest:       digest,
+		AttemptTokenDigest: "token-digest",
+		Sequence:           1,
+		Phase:              v1.PackageJobPhase_PACKAGE_JOB_PHASE_INDETERMINATE,
+		Submission:         v1.PackageJobSubmission_PACKAGE_JOB_SUBMISSION_MAY_HAVE_SUBMITTED,
+		NativeResult: &v1.PackageNativeResult{
+			Outcome: v1.PackageNativeOutcome_PACKAGE_NATIVE_OUTCOME_INDETERMINATE, Started: true,
+		},
+		Verification: &v1.PackageTargetVerification{
+			Status:                  v1.PackageVerificationStatus_PACKAGE_VERIFICATION_STATUS_VERIFIED,
+			BeforeInstalledVersions: []string{"1_0"}, AfterInstalledVersions: []string{"2_1"},
+			ExpectedCurrentVersion: "2_1",
+		},
+		Output: &v1.PackageJobOutput{
+			StdoutBytes:    10,
+			StderrBytes:    20,
+			RetainedBytes:  5,
+			DiscardedBytes: 25,
+			Truncated:      true,
+		},
+		Cancellation:             v1.PackageCancellationSupport_PACKAGE_CANCELLATION_SUPPORT_TOO_LATE,
+		EffectEnvelopeQuality:    v1.PackageEffectEnvelopeQuality_PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY,
+		ContinuingEffectsUnknown: true,
+		ActiveBarrier:            true,
+	}
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
+			result := &v1.PackageManagementResult{ContractVersion: managementContractVersion}
+			switch action := request.GetPackageManagement().GetAction().(type) {
+			case *v1.PackageManagementRequest_SubmitUpgrade:
+				submit := action.SubmitUpgrade
+				if submit.GetAttemptToken() != attempt || submit.GetIntentDigest() != digest ||
+					submit.GetApprovalPhrase() != phrase {
+					return extension.Status(v1.Code_INTERNAL, "authenticated approval binding changed in transport")
+				}
+				result.Result = &v1.PackageManagementResult_SubmitUpgrade{SubmitUpgrade: receipt}
+			case *v1.PackageManagementRequest_GetJob:
+				key := action.GetJob.GetKey()
+				if key.GetAttemptToken() != attempt || key.GetIntentDigest() != digest {
+					return extension.Status(v1.Code_INTERNAL, "read-only reconnect lookup binding changed in transport")
+				}
+				result.Result = &v1.PackageManagementResult_GetJob{GetJob: receipt}
+			default:
+				return extension.Status(v1.Code_INTERNAL, "unexpected management branch")
+			}
+			return emit(&v1.Batch{PackageManagement: result})
+		}, true)
+	request := packageManagementRequest()
+	request.PackageManagement.Action = &v1.PackageManagementRequest_SubmitUpgrade{
+		SubmitUpgrade: &v1.PackageUpgradeSubmitRequest{
+			ProposalId: "proposal", IntentDigest: digest, AttemptToken: attempt, ApprovalPhrase: phrase,
+		},
+	}
+	batch, err := client.Call(testContext(t), request)
+	if err != nil || !proto.Equal(batch.GetPackageManagement().GetSubmitUpgrade(), receipt) {
+		t.Fatalf("submission facets changed: batch=%v error=%v", batch, err)
+	}
+	request.PackageManagement.Action = &v1.PackageManagementRequest_GetJob{
+		GetJob: &v1.PackageJobGetRequest{Lookup: &v1.PackageJobGetRequest_Key{
+			Key: &v1.PackageJobKey{AttemptToken: attempt, IntentDigest: digest},
+		}},
+	}
+	batch, err = client.Call(testContext(t), request)
+	if err != nil || !proto.Equal(batch.GetPackageManagement().GetGetJob(), receipt) {
+		t.Fatalf("reconnect facets changed: batch=%v error=%v", batch, err)
+	}
+}
+
+func TestPackageManagementBoundsRequestAndProjectionBytes(t *testing.T) {
+	t.Parallel()
+	client := testPair(t, Options{}, Options{},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			return emit(packageManagementBatch())
+		}, false)
+	request := packageManagementRequest()
+	request.PackageManagement.Action = &v1.PackageManagementRequest_SearchCatalogue{
+		SearchCatalogue: &v1.PackageCatalogueSearchRequest{
+			Source: v1.PackageCatalogueSource_PACKAGE_CATALOGUE_SOURCE_HOMEBREW_FORMULA,
+			Query:  strings.Repeat("x", managementMaxRequestBytes),
+		},
+	}
+	_, err := client.Call(testContext(t), request)
+	requireCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
+	batch := packageManagementBatch()
+	batch.PackageManagement.GetDiscover().Providers = []*v1.PackageManagedProvider{{
+		DisplayScope: strings.Repeat("x", managementMaxResponseBytes),
+	}}
+	err = validateResponseDomain(responseDomainForRequest(packageManagementRequest()), batch, proto.Size(batch))
+	if _, ok := errors.AsType[*FrameError](err); !ok {
+		t.Fatalf("unbounded projection accepted: %v", err)
+	}
+	if _, err = client.Call(testContext(t), packageManagementRequest()); err != nil {
+		t.Fatalf("over-budget request poisoned later bounded request: %v", err)
+	}
 }

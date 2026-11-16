@@ -31,7 +31,7 @@ func TestWindowsFilesystemLocalAndSSH(t *testing.T) {
 		broker, openErr := client.Local(
 			ctx,
 			scoped.Broker,
-			client.LocalOptions{FilesystemRoots: []filesystem.RootGrant{grant}},
+			&client.LocalOptions{FilesystemRoots: []filesystem.RootGrant{grant}},
 		)
 		if openErr != nil {
 			t.Fatal(openErr)
@@ -62,7 +62,7 @@ func TestWindowsFilesystemLocalAndSSH(t *testing.T) {
 		broker, openErr := client.Local(
 			ctx,
 			scoped.Broker,
-			client.LocalOptions{FilesystemRoots: []filesystem.RootGrant{grant}},
+			&client.LocalOptions{FilesystemRoots: []filesystem.RootGrant{grant}},
 		)
 		if openErr != nil {
 			t.Fatal(openErr)

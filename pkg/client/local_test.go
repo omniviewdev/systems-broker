@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -34,6 +35,7 @@ func (localPolicyTestStdio) Close() error {
 type localPolicyTestAuthority struct {
 	roots          []filesystem.RootGrant
 	grants         []servicecontrol.Grant
+	packagePolicy  packagecontrol.Policy
 	processControl bool
 }
 
@@ -70,6 +72,13 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 		}
 		args = args[2:]
 	}
+	if len(args) >= 2 && args[0] == "--package-policy" {
+		authority.packagePolicy, err = packagecontrol.DecodePolicy(args[1])
+		if err != nil || authority.packagePolicy == (packagecontrol.Policy{}) {
+			return authority, os.ErrInvalid
+		}
+		args = args[2:]
+	}
 	if len(args) > 0 && args[0] == "--allow-process-control" {
 		authority.processControl = true
 		args = args[1:]
@@ -80,7 +89,7 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 	return authority, nil
 }
 
-func (a localPolicyTestAuthority) handle(
+func (a *localPolicyTestAuthority) handle(
 	_ context.Context,
 	request *v1.Request,
 	emit func(*v1.Batch) error,
@@ -105,12 +114,18 @@ func (a localPolicyTestAuthority) handle(
 			result.Metadata.Limitations = []string{"process-control-enabled"}
 		}
 		return emit(result)
+	case request.GetProbe() == "launch.package-authority":
+		encoded, err := packagecontrol.EncodePolicy(a.packagePolicy)
+		if err != nil {
+			return err
+		}
+		return emit(&v1.Batch{Metadata: &v1.Metadata{Limitations: []string{encoded}}})
 	default:
 		return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "unexpected launch fixture request"}
 	}
 }
 
-func (a localPolicyTestAuthority) inspect(request *v1.ServiceControlInspectRequest) *v1.ServiceControlInspectResult {
+func (a *localPolicyTestAuthority) inspect(request *v1.ServiceControlInspectRequest) *v1.ServiceControlInspectResult {
 	result := &v1.ServiceControlInspectResult{Reference: serviceControlTestRef()}
 	result.Reference.Unit = request.GetUnit()
 	for _, grant := range a.grants {
@@ -132,7 +147,7 @@ func TestLocalFilesystemPolicyUsesOwnedNativeArguments(t *testing.T) {
 	options := client.LocalOptions{FilesystemRoots: []filesystem.RootGrant{{
 		ID: "selected", Path: localPolicyTestPath, ReadContent: true,
 	}}}
-	sdk, err := client.Local(t.Context(), executable, options)
+	sdk, err := client.Local(t.Context(), executable, &options)
 	if err != nil {
 		t.Fatalf("local broker policy argv handshake: %v", err)
 	}
@@ -151,7 +166,7 @@ func TestLocalFilesystemPolicyEmptyMeansNoRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sdk, err := client.Local(t.Context(), executable, client.LocalOptions{})
+	sdk, err := client.Local(t.Context(), executable, &client.LocalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +179,7 @@ func TestLocalFilesystemPolicyEmptyMeansNoRoots(t *testing.T) {
 
 func TestLocalRejectsInvalidPolicyBeforeProcessStart(t *testing.T) {
 	t.Parallel()
-	_, err := client.Local(t.Context(), "/nonexistent-broker", client.LocalOptions{
+	_, err := client.Local(t.Context(), "/nonexistent-broker", &client.LocalOptions{
 		FilesystemRoots: []filesystem.RootGrant{{ID: "../invalid", Path: "/selected"}},
 	})
 	if !errors.Is(err, os.ErrInvalid) {
@@ -191,7 +206,7 @@ func TestLocalServiceAndProcessAuthorityStayIndependent(t *testing.T) {
 				t.Fatal(err)
 			}
 			options := localManagementTestOptions(test.granted, test.process)
-			sdk, err := client.Local(t.Context(), executable, options)
+			sdk, err := client.Local(t.Context(), executable, &options)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,7 +258,7 @@ func requireLocalManagementAuthority(t *testing.T, sdk *client.Client, granted, 
 
 func TestLocalRejectsInvalidServicePolicyBeforeProcessStart(t *testing.T) {
 	t.Parallel()
-	_, err := client.Local(t.Context(), "/nonexistent-broker", client.LocalOptions{
+	_, err := client.Local(t.Context(), "/nonexistent-broker", &client.LocalOptions{
 		ServiceGrants: []servicecontrol.Grant{{Manager: "systemd", Scope: "system", Units: []string{"*.service"}}},
 	})
 	if !errors.Is(err, os.ErrInvalid) {

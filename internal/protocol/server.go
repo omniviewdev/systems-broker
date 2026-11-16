@@ -36,14 +36,23 @@ func (c *session) handleRequest(f frame) error {
 	if decodeErr != nil {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "malformed request protobuf"))
 	}
-	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "unknown operation"))
+	if err := validateRequestDomain(&request, len(f.payload)); err != nil {
+		return c.rejectRequestLocked(f.stream, err)
+	}
+	if request.GetPackageManagement() != nil &&
+		!strictManagementWire(f.payload, request.ProtoReflect().Descriptor()) {
+		return c.rejectRequestLocked(
+			f.stream, status(v1.Code_INVALID_ARGUMENT, "package management contains duplicate or mixed wire fields"),
+		)
 	}
 	budget := c.responseBudget(len(f.payload))
+	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		budget = min(budget, managementMaxResponseBytes)
+	}
 	reservation := 0
 	if request.GetOperation() == v1.Operation_EXECUTE ||
-		request.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
+		request.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL ||
+		request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		if budget <= 0 {
 			return c.rejectRequestLocked(
 				f.stream,
@@ -71,6 +80,7 @@ func (c *session) handleRequest(f frame) error {
 		cancel,
 		streamingOperation(request.GetOperation()),
 	)
+	s.domain = responseDomainForRequest(&request)
 	s.requestBytes = len(f.payload)
 	s.responseReservation = reservation
 	if reservation != 0 {
@@ -164,6 +174,11 @@ func (c *session) emit(s *streamState, batch *v1.Batch) error {
 		return err
 	}
 	n := proto.Size(batch)
+	if err := validateResponseDomain(s.domain, batch, n); err != nil {
+		err = status(v1.Code_INTERNAL, "handler emitted an invalid domain response")
+		c.abortServerStream(s, err)
+		return err
+	}
 	empty := n == 0
 	if empty {
 		// An explicit default for Batch.sequence preserves the typed value while

@@ -20,6 +20,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -28,6 +29,23 @@ type Options = protocol.Options
 
 // Error is a structured server or protocol status.
 type Error = protocol.Error
+
+const unknownOperationMessage = "unknown operation"
+
+// classifyResponseError exposes peer wire violations as a structured SDK status
+// while retaining the original protocol cause for [errors.As] and [errors.Is].
+// Remote operation statuses, transport loss, and cancellation stay unchanged.
+func classifyResponseError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, malformed := errors.AsType[*protocol.FrameError](err); !malformed {
+		return err
+	}
+	return fmt.Errorf("%w: %w", &Error{
+		Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid broker protocol response",
+	}, err)
+}
 
 type Client struct{ wire *protocol.Client }
 type Subscription struct{ stream *protocol.Stream }
@@ -42,6 +60,9 @@ func Dial(ctx context.Context, stream io.ReadWriteCloser, options Options) (*Cli
 	return &Client{wire: wire}, nil
 }
 func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
+	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT || q.GetPackageManagement() != nil {
+		return nil, invalidPackageManagementRequest("package management requires PackageManagement")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
 		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
 	}
@@ -49,15 +70,21 @@ func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if err == nil && batch.GetFilesystemObservation() != nil {
 		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
 	}
-	return batch, err
+	if err == nil && batch.GetPackageManagement() != nil {
+		return nil, invalidPackageManagementResult("package management received outside its dedicated method")
+	}
+	return batch, classifyResponseError(err)
 }
 func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error) {
+	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT || q.GetPackageManagement() != nil {
+		return nil, invalidPackageManagementRequest("package management requires PackageManagement")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
 		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
 	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
-		return nil, err
+		return nil, classifyResponseError(err)
 	}
 	return &Subscription{stream: s}, nil
 }
@@ -69,7 +96,11 @@ func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) {
 		_ = s.stream.Close()
 		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
 	}
-	return batch, err
+	if err == nil && batch.GetPackageManagement() != nil {
+		_ = s.stream.Close()
+		return nil, invalidPackageManagementResult("package management received outside its dedicated method")
+	}
+	return batch, classifyResponseError(err)
 }
 func (s *Subscription) Close() error { return s.stream.Close() }
 
@@ -83,8 +114,12 @@ func (s *Subscription) RecvBatch(ctx context.Context) ([]*v1.Batch, error) {
 			_ = s.stream.Close()
 			return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
 		}
+		if batch.GetPackageManagement() != nil {
+			_ = s.stream.Close()
+			return nil, invalidPackageManagementResult("package management received outside its dedicated method")
+		}
 	}
-	return batches, err
+	return batches, classifyResponseError(err)
 }
 
 // Remote authenticates, deploys an ephemeral broker, and negotiates its API.
@@ -101,18 +136,31 @@ func Remote(ctx context.Context, options *bootstrap.Options) (*Client, error) {
 type LocalOptions struct {
 	FilesystemRoots []filesystem.RootGrant
 	ServiceGrants   []servicecontrol.Grant
+	// PackageManagement supplies independent, default-deny package authority.
+	// An owner endpoint alone never grants native queries or upgrades.
+	PackageManagement packagecontrol.Policy
 	// AllowProcessControl enables independent PID-based process actions.
 	// ServiceGrants never imply process-control authority.
 	AllowProcessControl bool
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
-func Local(ctx context.Context, path string, options LocalOptions) (*Client, error) {
-	policy, err := filesystem.EncodePolicy(options.FilesystemRoots)
+// Options are required and must not be mutated concurrently with Local. The
+// bounded launch arguments are snapshotted before start; no caller options are retained.
+func Local(ctx context.Context, path string, options *LocalOptions) (*Client, error) {
+	if options == nil {
+		return nil, fmt.Errorf("client: LocalOptions is required: %w", os.ErrInvalid)
+	}
+	settings := *options
+	policy, err := filesystem.EncodePolicy(settings.FilesystemRoots)
 	if err != nil {
 		return nil, err
 	}
-	servicePolicy, err := servicecontrol.EncodePolicy(options.ServiceGrants)
+	servicePolicy, err := servicecontrol.EncodePolicy(settings.ServiceGrants)
+	if err != nil {
+		return nil, err
+	}
+	packagePolicy, err := packagecontrol.EncodePolicy(settings.PackageManagement)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +174,10 @@ func Local(ctx context.Context, path string, options LocalOptions) (*Client, err
 	if servicePolicy != "" {
 		args = append(args, "--service-control-policy", servicePolicy)
 	}
-	if options.AllowProcessControl {
+	if packagePolicy != "" {
+		args = append(args, "--package-policy", packagePolicy)
+	}
+	if settings.AllowProcessControl {
 		args = append(args, "--allow-process-control")
 	}
 	stream, err := startProcess(ctx, path, args...)
@@ -316,7 +367,8 @@ func (v *View) applyBatch(batch *v1.Batch) error {
 }
 
 func (v *View) validateBatch(batch *v1.Batch) error {
-	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil {
+	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil ||
+		batch.GetPackageManagement() != nil {
 		return ErrResync
 	}
 	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {

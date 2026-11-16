@@ -21,6 +21,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -270,7 +271,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if empty.ServicePolicy != "" || empty.ProcessControl || empty.FilesystemPolicy != "" {
+	if empty.ServicePolicy != "" || empty.ProcessControl || empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
 		t.Fatal("empty options granted launch authority")
 	}
 	options := testOptions()
@@ -280,6 +281,9 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
 	}}
 	options.AllowProcessControl = true
+	options.PackageManagement = packagecontrol.Policy{
+		OwnerSocket: "/private/package-owner.sock", AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
+	}
 	normalized, err := normalize(options)
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +296,10 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	packagePolicy, err := packagecontrol.EncodePolicy(options.PackageManagement)
+	if err != nil {
+		t.Fatal(err)
+	}
 	options.FilesystemRoots[0].Path = "/changed"
 	options.ServiceGrants[0].Units[0] = "changed.service"
 	options.ServiceGrants[0].Actions[0] = v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP
@@ -300,23 +308,27 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START,
 	)
 	options.AllowProcessControl = false
+	options.PackageManagement = packagecontrol.Policy{OwnerSocket: "/private/changed.sock"}
 	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
-		!normalized.ProcessControl {
+		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl {
 		t.Fatal("caller mutation changed normalized launch authority")
 	}
 	const token = "snapshot"
 	config := windowsConfig(normalized, token)
 	if !strings.Contains(config, "$ServicePolicy="+powershellQuote(servicePolicy)+"\n") ||
 		!strings.Contains(config, "$FilesystemPolicy="+powershellQuote(filesystemPolicy)+"\n") ||
+		!strings.Contains(config, "$PackagePolicy="+powershellQuote(packagePolicy)+"\n") ||
 		!strings.Contains(config, "$ProcessControl=$true\n") ||
 		strings.Contains(config, "changed.service") {
 		t.Fatal("Windows configuration did not retain encoded policy snapshot")
 	}
 	requireRawURLPolicyArgument(t, filesystemPolicy)
 	requireRawURLPolicyArgument(t, servicePolicy)
+	requireRawURLPolicyArgument(t, packagePolicy)
 	for _, fixed := range []string{
 		"$Info.Arguments='--stdio'",
 		"if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}",
+		"if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}",
 		"if($ProcessControl){$Info.Arguments+=' --allow-process-control'}",
 		"$Info.UseShellExecute=$false",
 	} {
@@ -350,6 +362,55 @@ func TestInvalidServiceAuthorityStopsBeforeDial(t *testing.T) {
 	_, err := Connect(t.Context(), options)
 	if !errors.Is(err, os.ErrInvalid) {
 		t.Fatalf("invalid service authority did not fail validation: %v", err)
+	}
+}
+
+func TestInvalidPackageAuthorityStopsBeforeDial(t *testing.T) {
+	t.Parallel()
+	for name, policy := range map[string]packagecontrol.Policy{
+		"queries without owner": {AllowQueries: true},
+		"upgrade without query": {OwnerSocket: "/private/package-owner.sock", AllowUpgrades: true},
+		"relative owner":        {OwnerSocket: "package-owner.sock"},
+		"control owner":         {OwnerSocket: "/private/package-owner\n.sock"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			options := testOptions()
+			options.PackageManagement = policy
+			options.DialContext = func(context.Context, string, string) (net.Conn, error) {
+				t.Fatal("invalid package authority reached network")
+				return nil, errors.New("unexpected dial")
+			}
+			if _, err := Connect(t.Context(), options); !errors.Is(err, os.ErrInvalid) {
+				t.Fatalf("invalid package authority did not fail validation: %v", err)
+			}
+		})
+	}
+}
+
+func TestPackageAuthorityNormalizationDoesNotMutateCaller(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []packagecontrol.Policy{
+		{},
+		{AllowCatalogue: true},
+		{OwnerSocket: "/private/package-owner.sock"},
+		{OwnerSocket: "/private/package-owner.sock", AllowQueries: true, AllowUpgrades: true},
+	} {
+		options := testOptions()
+		options.PackageManagement = policy
+		options.RemoteDirs = []string{"/private/operator-deploy"}
+		options.Cache = CacheOptions{Enabled: true, Directory: "/private/operator-cache"}
+		normalized, err := normalize(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if options.PackageManagement != policy {
+			t.Fatal("normalization mutated caller-owned package settings")
+		}
+		decoded, err := packagecontrol.DecodePolicy(normalized.PackagePolicy)
+		if err != nil || decoded != policy {
+			t.Fatalf("deployment settings changed explicit package authority: %+v, %v", decoded, err)
+		}
 	}
 }
 

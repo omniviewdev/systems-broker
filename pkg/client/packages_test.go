@@ -67,24 +67,32 @@ func TestPackagesRejectsUnrelatedAndIncompleteRecords(t *testing.T) {
 	for _, mode := range []string{"filesystem", "service control", "telemetry", "missing identity", "missing provider"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			sdk, ctx := pipeClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				entry := &v1.InstalledPackage{Provider: "dpkg", Scope: "system", NativeId: "example", Name: "example"}
-				record := &v1.Record{Id: "package", Value: &v1.Record_InstalledPackage{InstalledPackage: entry}}
-				batch := &v1.Batch{Records: []*v1.Record{record}}
-				switch mode {
-				case "filesystem":
-					batch.Filesystem = &v1.FilesystemResult{}
-				case "service control":
-					batch.ServiceControl = &v1.ServiceControlResult{}
-				case "telemetry":
-					record.Value = &v1.Record_Process{Process: &v1.Process{}}
-				case "missing identity":
-					record.Id = ""
-				case "missing provider":
-					entry.Provider = ""
-				}
-				return emit(batch)
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					entry := &v1.InstalledPackage{
+						Provider: "dpkg",
+						Scope:    "system",
+						NativeId: "example",
+						Name:     "example",
+					}
+					record := &v1.Record{Id: "package", Value: &v1.Record_InstalledPackage{InstalledPackage: entry}}
+					batch := &v1.Batch{Records: []*v1.Record{record}}
+					switch mode {
+					case "filesystem":
+						batch.Filesystem = &v1.FilesystemResult{}
+					case "service control":
+						batch.ServiceControl = &v1.ServiceControlResult{}
+					case "telemetry":
+						record.Value = &v1.Record_Process{Process: &v1.Process{}}
+					case "missing identity":
+						record.Id = ""
+					case "missing provider":
+						entry.Provider = ""
+					}
+					return emit(batch)
+				},
+			)
 			_, err := sdk.Packages(ctx)
 			requireManagementCode(t, err, v1.Code_INCOMPATIBLE_VERSION)
 		})
@@ -168,38 +176,46 @@ func TestInspectPackageRejectsUnrelatedIncompleteOrWrongIdentityResults(t *testi
 	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			sdk, ctx := pipeClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				entry := &v1.InstalledPackage{Provider: "dpkg", Scope: "system", NativeId: "example", Name: "example"}
-				record := &v1.Record{Id: recordID, Value: &v1.Record_InstalledPackage{InstalledPackage: entry}}
-				batch := &v1.Batch{Records: []*v1.Record{record}}
-				switch mode {
-				case "filesystem":
-					batch.Filesystem = &v1.FilesystemResult{}
-				case "service control":
-					batch.ServiceControl = &v1.ServiceControlResult{}
-				case "telemetry":
-					record.Value = &v1.Record_Process{Process: &v1.Process{}}
-				case "missing identity":
-					record.Id = ""
-				case "missing provider":
-					entry.Provider = ""
-				case "missing scope":
-					entry.Scope = ""
-				case "missing native ID":
-					entry.NativeId = ""
-				case "missing name":
-					entry.Name = ""
-				case "empty result":
-					batch.Records = nil
-				case "multiple results":
-					batch.Records = append(batch.GetRecords(), proto.CloneOf(record))
-				case "wrong identity":
-					record.Id = "dpkg/system/another"
-				case "continuation":
-					batch.NextCursor = "unexpected-next-page"
-				}
-				return emit(batch)
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					entry := &v1.InstalledPackage{
+						Provider: "dpkg",
+						Scope:    "system",
+						NativeId: "example",
+						Name:     "example",
+					}
+					record := &v1.Record{Id: recordID, Value: &v1.Record_InstalledPackage{InstalledPackage: entry}}
+					batch := &v1.Batch{Records: []*v1.Record{record}}
+					switch mode {
+					case "filesystem":
+						batch.Filesystem = &v1.FilesystemResult{}
+					case "service control":
+						batch.ServiceControl = &v1.ServiceControlResult{}
+					case "telemetry":
+						record.Value = &v1.Record_Process{Process: &v1.Process{}}
+					case "missing identity":
+						record.Id = ""
+					case "missing provider":
+						entry.Provider = ""
+					case "missing scope":
+						entry.Scope = ""
+					case "missing native ID":
+						entry.NativeId = ""
+					case "missing name":
+						entry.Name = ""
+					case "empty result":
+						batch.Records = nil
+					case "multiple results":
+						batch.Records = append(batch.GetRecords(), proto.CloneOf(record))
+					case "wrong identity":
+						record.Id = "dpkg/system/another"
+					case "continuation":
+						batch.NextCursor = "unexpected-next-page"
+					}
+					return emit(batch)
+				},
+			)
 			_, err := sdk.InspectPackage(ctx, recordID)
 			requireManagementCode(t, err, v1.Code_INCOMPATIBLE_VERSION)
 		})

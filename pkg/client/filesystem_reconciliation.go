@@ -136,7 +136,7 @@ func (c *Client) FilesystemReconcile(
 	})
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, classifyResponseError(err)
 	}
 	return &FilesystemReconciledDirectory{
 		stream: stream, ctx: ownerCtx, cancel: cancel, target: query.GetTarget(), instance: c.InstanceID(),
@@ -174,7 +174,7 @@ func (directory *FilesystemReconciledDirectory) Recv(ctx context.Context) (*File
 					Message: "filesystem reconciliation ended without a native terminal status",
 				}
 			}
-			return nil, directory.terminate(err)
+			return nil, directory.terminate(classifyResponseError(err))
 		}
 		directory.mu.Lock()
 		err = directory.liveErrorLocked()

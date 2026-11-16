@@ -22,6 +22,7 @@ const (
 	filesystemProbeID   = "filesystem"
 	filesystemObserveID = "filesystem.observe"
 	serviceControlID    = "service.control"
+	packageManagementID = "packages.management"
 	pollingSource       = "polling"
 	eventSourceMode     = "event"
 )
@@ -123,6 +124,9 @@ func validateOptions(options *Options) error {
 	if !validCounts || !validBudgets {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid runtime limits")
 	}
+	if err := validatePackageManagementPolicy(options); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -131,7 +135,7 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -157,17 +161,15 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		return validatePackageManagementDomain(q)
+	}
+	if q.GetPackageManagement() != nil || q.GetProbe() == packageManagementID ||
+		opaqueManagementField(q.ProtoReflect().GetUnknown(), packageManagementRequestField) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "package management payload requires its dedicated operation")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		request := q.GetFilesystemObserve()
-		if q.GetProbe() != filesystemObserveID || !validFilesystemObserveRequest(request) ||
-			q.GetFilesystem() != nil || q.GetServiceControl() != nil || hasTelemetrySelectors(q) ||
-			len(q.ProtoReflect().GetUnknown()) != 0 {
-			return extension.Status(
-				v1.Code_INVALID_ARGUMENT,
-				"filesystem observation contains incompatible selectors or version",
-			)
-		}
-		return nil
+		return validateFilesystemObservationDomain(q)
 	}
 	if q.GetFilesystemObserve() != nil || q.GetProbe() == filesystemObserveID {
 		return extension.Status(
@@ -194,6 +196,18 @@ func validateRequestDomain(q *v1.Request) error {
 	}
 	if q.GetServiceControl() != nil || q.GetProbe() == serviceControlID {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "service control payload requires service control operation")
+	}
+	return nil
+}
+
+func validateFilesystemObservationDomain(q *v1.Request) error {
+	if q.GetProbe() != filesystemObserveID || !validFilesystemObserveRequest(q.GetFilesystemObserve()) ||
+		q.GetFilesystem() != nil || q.GetServiceControl() != nil || hasTelemetrySelectors(q) ||
+		len(q.ProtoReflect().GetUnknown()) != 0 {
+		return extension.Status(
+			v1.Code_INVALID_ARGUMENT,
+			"filesystem observation contains incompatible selectors or version",
+		)
 	}
 	return nil
 }

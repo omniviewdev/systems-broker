@@ -139,7 +139,7 @@ func TestWindowsLocalNative(t *testing.T) {
 	cfg := isolatedConfiguration(t, harness)
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	broker, err := client.Local(ctx, cfg.Broker, client.LocalOptions{})
+	broker, err := client.Local(ctx, cfg.Broker, &client.LocalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

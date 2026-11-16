@@ -89,7 +89,7 @@ func TestSystemdNativeServices(t *testing.T) {
 	units := createUnits(t, ctx, bus)
 	name, required, wanted := units.main, units.required, units.wanted
 	native := awaitNative(t, ctx, bus, name, "active")
-	broker, err := client.Local(ctx, binary, client.LocalOptions{})
+	broker, err := client.Local(ctx, binary, &client.LocalOptions{})
 	if err != nil {
 		t.Fatalf("start normal broker through SDK: %v", err)
 	}

@@ -219,6 +219,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign("Token", token)
 	assign("FilesystemPolicy", o.FilesystemPolicy)
 	assign("ServicePolicy", o.ServicePolicy)
+	assign("PackagePolicy", o.PackagePolicy)
 	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
 	assign("CacheRequested", o.Cache.Directory)
 	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
@@ -358,6 +359,7 @@ function New-BrokerStartInfo([string]$Path){
     $Info.FileName=$Path;$Info.Arguments='--stdio';$Info.WorkingDirectory=$Session
     if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
     if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
+    if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}
     if($ProcessControl){$Info.Arguments+=' --allow-process-control'}
     # ProcessStartInfo quotes FileName; also count the separator and terminating NUL.
     if(($Path.Length+$Info.Arguments.Length+4) -gt 32767){

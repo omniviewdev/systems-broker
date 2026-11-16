@@ -748,7 +748,7 @@ func TestUnknownObservationOperationRejectsBeforeHandler(t *testing.T) {
 			return echoHandler(ctx, request, emit)
 		})
 	request := filesystemObservationRequest()
-	request.Operation = v1.Operation_OPERATION_FILESYSTEM_OBSERVE + 1
+	request.Operation = v1.Operation_OPERATION_PACKAGE_MANAGEMENT + 1
 	sendRequest(t, peer, 1, request)
 	f := readWire(t, peer)
 	if f.typ != frameError || f.stream != 1 {
@@ -962,4 +962,47 @@ func TestOpaqueRequestFieldsCannotShadowKnownFields(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestPackageManagementAdmissionReservesBoundedReceipt(t *testing.T) {
+	t.Parallel()
+	entered := make(chan int, 1)
+	c := isolatedSession(t, func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+		entered <- extension.ResponseBudget(ctx)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	raw := managementMarshal(t, packageManagementRequest())
+	if err := c.handleRequest(frame{stream: 1, typ: frameRequest, payload: raw}); err != nil {
+		t.Fatal(err)
+	}
+	budget := <-entered
+	c.mu.Lock()
+	stream := c.streams[1]
+	reserved, pending := stream.responseReservation, c.pending
+	c.mu.Unlock()
+	if budget != managementMaxResponseBytes || reserved != budget || pending != len(raw)+budget {
+		t.Fatal("management handler did not reserve its bounded receipt capacity before admission")
+	}
+	if err := c.handleCancel(1); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, c, func() bool {
+		return stream.handlerDone && stream.responseReservation == 0 && c.pending == 0
+	})
+}
+
+func TestPackageManagementRejectsAdmissionWithoutReceiptCapacity(t *testing.T) {
+	t.Parallel()
+	mutated := make(chan struct{}, 1)
+	c := isolatedSession(t, func(context.Context, *v1.Request, func(*v1.Batch) error) error {
+		mutated <- struct{}{}
+		return nil
+	})
+	c.pending, c.requestPending = maxDataPending, maxDataPending
+	raw := managementMarshal(t, packageManagementRequest())
+	if err := c.handleRequest(frame{stream: 1, typ: frameRequest, payload: raw}); err != nil {
+		t.Fatal(err)
+	}
+	requireMutationCapacityRejection(t, c, 1, maxDataPending, mutated)
 }

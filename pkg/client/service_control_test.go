@@ -181,8 +181,8 @@ func TestServiceControlRejectsWrongUnaryResults(t *testing.T) {
 			t.Run(call.name+"/"+mode, func(t *testing.T) {
 				t.Parallel()
 				requests := make(chan *v1.Request, 8)
-				sdk, ctx := pipeClient(
-					t,
+				sdk, ctx := serviceControlRejectionClient(
+					t, mode,
 					func(_ context.Context, request *v1.Request, emit func(*v1.Batch) error) error {
 						requests <- request
 						batch := serviceControlWrongBatch(call.name, mode)
@@ -202,6 +202,16 @@ func TestServiceControlRejectsWrongUnaryResults(t *testing.T) {
 			})
 		}
 	}
+}
+
+func serviceControlRejectionClient(
+	t *testing.T, mode string, handler protocol.Handler,
+) (*client.Client, context.Context) {
+	t.Helper()
+	if mode == "multiple" {
+		return pipeClient(t, handler)
+	}
+	return malformedPeerClient(t, handler)
 }
 
 func serviceControlWrongBatch(call, mode string) *v1.Batch {

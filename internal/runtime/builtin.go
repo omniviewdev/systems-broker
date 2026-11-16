@@ -75,6 +75,10 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 		Id:    serviceControlID,
 		Value: &v1.Record_Capability{Capability: p.runtime.serviceControl.Capability(ctx)},
 	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    packageManagementID,
+		Value: &v1.Record_Capability{Capability: p.runtime.packageManagement.Capability(ctx)},
+	})
 
 	return out, nil
 }

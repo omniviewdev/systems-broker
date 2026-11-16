@@ -110,6 +110,9 @@ func (r *Runtime) publishEvent(ctx context.Context, g *group, original *v1.Batch
 	if original == nil {
 		return extension.Status(v1.Code_INTERNAL, "native source returned no event")
 	}
+	if hasPackageManagementBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "package management cannot enter a telemetry journal")
+	}
 	batch := copyEnvelope(original)
 	batch.Records = original.GetRecords()
 	batch.NextCursor = original.GetNextCursor()

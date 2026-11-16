@@ -209,6 +209,11 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	if original == nil {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "probe returned no snapshot")}
 	}
+	if hasPackageManagementBatch(original) {
+		return &snapshot{
+			err: extension.Status(v1.Code_INTERNAL, "package management cannot enter a telemetry snapshot"),
+		}
+	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
 	}

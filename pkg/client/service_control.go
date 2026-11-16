@@ -82,7 +82,8 @@ func (c *Client) callServiceControl(
 	})
 	if err != nil {
 		var status *Error
-		if errors.As(err, &status) && status.Code == v1.Code_INVALID_ARGUMENT && status.Message == "unknown operation" {
+		if errors.As(err, &status) && status.Code == v1.Code_INVALID_ARGUMENT &&
+			status.Message == unknownOperationMessage {
 			return nil, &Error{Code: v1.Code_UNSUPPORTED, Message: "broker does not support service control"}
 		}
 		return nil, err

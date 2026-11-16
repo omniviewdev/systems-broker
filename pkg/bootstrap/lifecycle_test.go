@@ -18,6 +18,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -357,15 +358,24 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
 	for _, test := range []struct {
-		name       string
-		filesystem bool
-		service    bool
-		process    bool
+		name          string
+		filesystem    bool
+		service       bool
+		process       bool
+		packagePolicy packagecontrol.Policy
 	}{
-		{"empty-stdio-only", false, false, false},
-		{"services-only", false, true, false},
-		{"process-only", false, false, true},
-		{"all-authorities", true, true, true},
+		{name: "empty-stdio-only"},
+		{name: "services-only", service: true},
+		{name: "process-only", process: true},
+		{name: "catalogue-only", packagePolicy: packagecontrol.Policy{AllowCatalogue: true}},
+		{name: "owner-lookup-only", packagePolicy: packagecontrol.Policy{OwnerSocket: "/private/package-owner.sock"}},
+		{
+			name: "all-authorities", filesystem: true, service: true, process: true,
+			packagePolicy: packagecontrol.Policy{
+				OwnerSocket:    "/tmp/owner '\";$(exit 88);${HOME};`exit 89`.sock",
+				AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
@@ -373,6 +383,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options := testOptions()
 			options.RemoteDirs = []string{base}
 			options.AllowProcessControl = test.process
+			options.PackageManagement = test.packagePolicy
 			if test.filesystem {
 				options.FilesystemRoots = []filesystem.RootGrant{{
 					ID: "selected", Path: "/tmp/root '\";$(exit 88);${HOME};\n`exit 89`", ReadContent: true,
@@ -410,6 +421,10 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		options.ServiceGrants[0].Units[0] = "changed.service"
 		options.ServiceGrants[0].Actions[0] = v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP
 	}
+	if normalized.PackagePolicy != "" {
+		args = append(args, "--package-policy", normalized.PackagePolicy)
+	}
+	options.PackageManagement = packagecontrol.Policy{AllowCatalogue: true}
 	if options.AllowProcessControl {
 		args = append(args, "--allow-process-control")
 	}

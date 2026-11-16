@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"io"
 	"reflect"
@@ -8,7 +9,9 @@ import (
 	"testing"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/packageowner"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
+	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -26,19 +29,19 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 		name        string
 		args        []string
 		wantProcess bool
-		wantService bool
+		wantGrants  []servicecontrol.Grant
 	}{
 		{name: "default"},
 		{name: "process only", args: []string{"--allow-process-control"}, wantProcess: true},
-		{name: "service only", args: []string{"--service-control-policy", encoded}, wantService: true},
+		{name: "service only", args: []string{"--service-control-policy", encoded}, wantGrants: grants},
 		{
 			name: "both explicit", args: []string{"--service-control-policy", encoded, "--allow-process-control"},
-			wantProcess: true, wantService: true,
+			wantProcess: true, wantGrants: grants,
 		},
 		{
-			name:        "explicit false",
-			args:        []string{"--service-control-policy", encoded, "--allow-process-control=false"},
-			wantService: true,
+			name:       "explicit false",
+			args:       []string{"--service-control-policy", encoded, "--allow-process-control=false"},
+			wantGrants: grants,
 		},
 	}
 	for _, test := range tests {
@@ -54,12 +57,11 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 			if len(options.filesystemRoots) != 0 {
 				t.Fatal("management flags created implicit filesystem authority")
 			}
-			if test.wantService {
-				if !reflect.DeepEqual(options.serviceGrants, grants) {
-					t.Fatal("broker changed exact service units or actions")
-				}
-			} else if len(options.serviceGrants) != 0 {
-				t.Fatal("process policy created implicit service authority")
+			if options.packageManagement != (packagecontrol.Policy{}) {
+				t.Fatal("independent management flags created package authority")
+			}
+			if !reflect.DeepEqual(options.serviceGrants, test.wantGrants) {
+				t.Fatal("broker changed exact service units or actions")
 			}
 		})
 	}
@@ -139,5 +141,87 @@ func TestBrokerRejectsInvalidFilesystemPolicyWithoutDisclosure(t *testing.T) {
 				t.Fatal("broker disclosed native policy input in its startup error")
 			}
 		})
+	}
+}
+
+func TestBrokerPackagePolicyPreservesExactAuthority(t *testing.T) {
+	t.Parallel()
+	for name, policy := range map[string]packagecontrol.Policy{
+		"default":        {},
+		"catalogue only": {AllowCatalogue: true},
+		"owner lookup":   {OwnerSocket: "/private/package-owner.sock"},
+		"queries":        {OwnerSocket: "/private/package-owner.sock", AllowQueries: true},
+		"upgrades":       {OwnerSocket: "/private/package-owner.sock", AllowQueries: true, AllowUpgrades: true},
+		"all explicit": {
+			OwnerSocket: "/private/package-owner.sock", AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			encoded, err := packagecontrol.EncodePolicy(policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			options, err := parseOptions([]string{"--package-policy", encoded}, io.Discard)
+			if err != nil || options.packageManagement != policy {
+				t.Fatalf("broker changed package authority: %+v, %v", options.packageManagement, err)
+			}
+			if options.allowProcessControl || len(options.serviceGrants) != 0 || len(options.filesystemRoots) != 0 {
+				t.Fatal("package policy created unrelated launch authority")
+			}
+		})
+	}
+}
+
+func TestBrokerRejectsInvalidPackagePolicyWithoutDisclosure(t *testing.T) {
+	t.Parallel()
+	for name, document := range map[string]string{
+		"unknown field":  `{"version":1,"owner_socket":"/sensitive-policy-path","secret":true}`,
+		"mixed fields":   `{"version":1,"owner_socket":"/sensitive-policy-path","grants":[]}`,
+		"future version": `{"version":2,"owner_socket":"/sensitive-policy-path"}`,
+		"query no owner": `{"version":1,"allow_queries":true}`,
+		"write no query": `{"version":1,"owner_socket":"/sensitive-policy-path","allow_upgrades":true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			encoded := base64.RawURLEncoding.EncodeToString([]byte(document))
+			_, err := parseOptions([]string{"--package-policy", encoded}, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "parse package management policy") {
+				t.Fatalf("broker accepted or misclassified invalid package policy: %v", err)
+			}
+			if strings.Contains(err.Error(), encoded) || strings.Contains(err.Error(), "/sensitive-policy-path") {
+				t.Fatal("broker disclosed native policy input in its startup error")
+			}
+		})
+	}
+}
+
+func TestPackageOwnerDispatchPrecedesStdioFlags(t *testing.T) {
+	t.Parallel()
+	ownerArgs := []string{"--stdio=false"}
+	var expectedOut, expectedErr bytes.Buffer
+	expected := packageowner.Run(t.Context(), ownerArgs, &expectedOut, &expectedErr)
+	if expected == nil {
+		t.Fatal("package owner accepted unsupported owner mode")
+	}
+	var actualOut, actualErr bytes.Buffer
+	actual := runCommand(t.Context(), append([]string{"package-owner"}, ownerArgs...), &actualOut, &actualErr)
+	if actual == nil || actual.Error() != expected.Error() ||
+		actualOut.String() != expectedOut.String() || actualErr.String() != expectedErr.String() {
+		t.Fatalf("explicit owner mode did not receive exact owner argv and streams: %v", actual)
+	}
+}
+
+func TestPackageOwnerDispatchRequiresFirstArgument(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"--stdio", "package-owner"},
+		{"--package-policy", "", "package-owner"},
+		{"package-owner-other"},
+	} {
+		if err := runCommand(t.Context(), args, io.Discard, io.Discard); err == nil ||
+			!strings.Contains(err.Error(), "unexpected positional argument") {
+			t.Fatalf("normal stdio command dispatched a nonleading or inexact owner mode: %v", err)
+		}
 	}
 }

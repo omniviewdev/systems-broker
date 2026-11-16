@@ -254,9 +254,12 @@ func TestFilesystemObserveRejectsMalformedFirstEnvelope(t *testing.T) {
 			t.Parallel()
 			batch := filesystemObservationReady(filesystemTestTarget())
 			mutate(batch)
-			sdk, ctx := pipeClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				return emit(batch)
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					return emit(batch)
+				},
+			)
 			subscription := openFilesystemObservation(ctx, t, sdk, filesystemObservationRequest())
 			if received, err := subscription.Recv(ctx); received != nil {
 				t.Fatalf("malformed first envelope escaped: %v", received)
@@ -568,13 +571,16 @@ func TestFilesystemObserveContaminationRejectedByUnaryConsumersAndView(t *testin
 	for _, operation := range []string{"telemetry", "filesystem", "service control", "packages", "package providers"} {
 		t.Run(operation, func(t *testing.T) {
 			t.Parallel()
-			sdk, ctx := pipeClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				batch := event(v1.EventKind_SNAPSHOT, 1)
-				batch.FilesystemObservation = filesystemObservationReady(
-					filesystemTestTarget(),
-				).GetFilesystemObservation()
-				return emit(batch)
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					batch := event(v1.EventKind_SNAPSHOT, 1)
+					batch.FilesystemObservation = filesystemObservationReady(
+						filesystemTestTarget(),
+					).GetFilesystemObservation()
+					return emit(batch)
+				},
+			)
 			var err error
 			switch operation {
 			case "telemetry":
@@ -611,13 +617,16 @@ func TestFilesystemObserveContaminationRejectedByGenericReceivers(t *testing.T) 
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			sdk, ctx := pipeClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				batch := event(v1.EventKind_SNAPSHOT_START, 1)
-				batch.FilesystemObservation = filesystemObservationReady(
-					filesystemTestTarget(),
-				).GetFilesystemObservation()
-				return emit(batch)
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					batch := event(v1.EventKind_SNAPSHOT_START, 1)
+					batch.FilesystemObservation = filesystemObservationReady(
+						filesystemTestTarget(),
+					).GetFilesystemObservation()
+					return emit(batch)
+				},
+			)
 			subscription, err := sdk.Watch(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_WATCH})
 			if err != nil {
 				t.Fatal(err)

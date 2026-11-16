@@ -34,6 +34,7 @@ type streamState struct {
 	cancel      context.CancelFunc
 	stopContext func() bool
 	streaming   bool
+	domain      responseDomain
 	sendGate    chan struct{}
 	recvGate    chan struct{}
 
@@ -680,15 +681,19 @@ func (c *session) handleCancel(id uint32) error {
 }
 
 func (c *session) handleBatch(f frame) error {
-	var batch v1.Batch
-	if err := proto.Unmarshal(f.payload, &batch); err != nil {
-		return invalid("malformed batch protobuf")
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.streams[f.stream]
 	if s == nil || s.peerEnded || !s.requestSent {
 		return invalid("batch for an inactive stream")
+	}
+	if s.domain.operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
+		len(f.payload) > managementMaxResponseBytes {
+		return invalid("package management response exceeds byte limit")
+	}
+	var batch v1.Batch
+	if err := proto.Unmarshal(f.payload, &batch); err != nil {
+		return invalid("malformed batch protobuf")
 	}
 	if f.typ == frameResponse {
 		if s.responseSeen {
@@ -704,6 +709,13 @@ func (c *session) handleBatch(f frame) error {
 	s.recvCredit -= uint64(len(f.payload))
 	if s.cancelled {
 		return nil
+	}
+	if err := validateResponseDomain(s.domain, &batch, len(f.payload)); err != nil {
+		return err
+	}
+	if batch.GetPackageManagement() != nil &&
+		!strictManagementWire(f.payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("package management response contains duplicate or mixed wire fields")
 	}
 	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(

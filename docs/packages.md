@@ -4,6 +4,8 @@ The `packages` probe reads native Linux dpkg/APK installed entries or Darwin Hom
 
 This is a scoped installation-metadata view, not a whole-host software inventory, SBOM, repository search, vulnerability assessment, payload-integrity check, or package transaction API. Contract examples below are separate from the recorded native observations at the end of this page.
 
+Available-software browsing and managed updates use the separate `packages.management` domain. Nothing in this inventory contract grants public-catalog access, native queries, or package writes. See [package browsing and managed Homebrew updates](package-management.md) for that API, explicit owner setup, and approval boundaries.
+
 ## Provider and scope
 
 Linux selects dpkg at `/var/lib/dpkg/status` when that path exists. Only its absence permits selection of the APK root-layer installed database at `/lib/apk/db/installed`; denial, malformed input, symlinks, unexpected type, or other errors never trigger an alternate-provider fallback. Dpkg uses provider `dpkg`, scope `system`, and source `linux:dpkg-status`. APK uses provider `apk`, scope `system:layer:0`, and source `linux:apk-installed`. Other APK layers are not enumerated. Darwin defaults to direct Homebrew metadata with provider `homebrew` and source `darwin:homebrew-installed-metadata`. Other default platforms remain unsupported. RPM and Windows package inventory are not enabled.
@@ -41,7 +43,7 @@ Optional presence matters. A missing version, architecture, description, or meta
 
 ### Preserve native versions, architectures, and states
 
-Keep a version such as `2:1.4.0-3ubuntu2` intact. Do not strip the epoch, convert the value to a number, apply semantic-version ordering, or treat lexical ordering as dpkg ordering. No version comparator or upgrade-candidate advice is supplied. Keep architecture labels intact and do not collapse multiarch rows by package name.
+Keep a version such as `2:1.4.0-3ubuntu2` intact. Do not strip the epoch, convert the value to a number, apply semantic-version ordering, or treat lexical ordering as dpkg ordering. This inventory supplies no version comparator or update-candidate advice. Keep architecture labels intact and do not collapse multiarch rows by package name.
 
 The parser requires exactly three native `Status` components:
 
@@ -92,7 +94,7 @@ Prefix discovery checks `/opt/homebrew`, `/usr/local`, an absolute `HOMEBREW_PRE
 
 Formula records require `Cellar/<name>/<version>/INSTALL_RECEIPT.json`. Every readable installed keg remains distinct, including revision suffixes; the collector does not collapse to the newest or linked keg. Casks use the newest timestamped installed definition under `Caskroom/<token>/.metadata`, not a fallback to an older definition when newest metadata is incomplete. Installed JSON can be minimal; a legacy Ruby definition is only a regular-file installation marker and is never read as executable code or evaluated. Optional cask receipts can supply architecture and tap facts; mismatched receipt versions make those facts unavailable.
 
-`state=installed` proves installation metadata is present, not that payload files still exist, launch, or work. Receipt architecture describes installation evidence, not inspected binaries. Descriptions are opt-in and come only from already-structured installed cask metadata; formula Ruby and legacy cask Ruby are not parsed for enrichment. No Ruby, subprocess, network request, update check, tap change, repair, or elevation occurs.
+`state=installed` proves installation metadata is present, not that payload files still exist, launch, or work. Receipt architecture describes installation evidence, not inspected binaries. Descriptions are opt-in and come only from already-structured installed cask metadata; formula Ruby and legacy cask Ruby are not parsed for enrichment. The inventory collector performs no Ruby evaluation, subprocess, network request, update check, tap change, repair, or elevation.
 
 ## Requests and selectors
 
@@ -190,7 +192,7 @@ func WatchPackages(ctx context.Context, c *client.Client, apply func(*v1.Batch) 
 }
 ```
 
-The SDK can connect locally with `client.Local(ctx, brokerPath, client.LocalOptions{})` or remotely with `client.Remote`. Those transport choices do not change provider coverage or give RPC callers control of `DatabasePath`.
+The SDK can connect locally with `client.Local(ctx, brokerPath, &client.LocalOptions{})` or remotely with `client.Remote`. Those transport choices do not change provider coverage or give RPC callers control of `DatabasePath`.
 
 ## Revisions, races, and safe UI updates
 
@@ -250,7 +252,7 @@ Homebrew resource bounds and malformed or unreadable metadata can yield an expli
 
 | Condition | Status |
 | --- | --- |
-| Default provider outside Linux/Darwin, or missing default Linux dpkg database | `UNSUPPORTED` |
+| Unsupported default platform, or unavailable selected Linux installed database | `UNSUPPORTED` |
 | No discovered Homebrew installation | `NOT_FOUND`; no installation is attempted |
 | Unsupported native regular-file backend for an offline file | `UNSUPPORTED` |
 | Missing explicitly configured offline database | `NOT_FOUND` |
@@ -263,15 +265,19 @@ Homebrew resource bounds and malformed or unreadable metadata can yield an expli
 
 Do not present unsupported coverage as a permission problem, or access denial as an empty inventory. Other native I/O failures can return `INTERNAL` without exposing the configured path. `GET` can independently return `NOT_FOUND` when a requested record is absent.
 
-Capability reporting performs a real bounded collection rather than asserting availability from the operating-system name alone. It maps unsupported coverage to capability `UNSUPPORTED_OS`, access denial to `CAP_PERMISSION_DENIED`, resource exhaustion to `RESOURCE_LIMIT`, and other collection failures to `FAILED`. A successful partial collection is `DEGRADED`. Read capability reasons, the Linux/Darwin descriptor, and collection limitations together.
+Capability reporting performs bounded provider discovery, not a full installed-entry scan or an assertion from the operating-system name alone. It maps unsupported coverage to capability `UNSUPPORTED_OS`, access denial to `CAP_PERMISSION_DENIED`, resource exhaustion to `RESOURCE_LIMIT`, and other discovery failures to `FAILED`; partial discovery can be `DEGRADED`. An available inventory capability establishes bounded metadata access, not complete parsing of every installed entry, an engine version, or native execution authority. Read per-provider evidence and collection limitations together.
 
-## No package mutation
+## Separate browsing and update authority
 
-Current package support does not execute commands, use a network package source, refresh indexes, download artifacts, calculate updates, repair installations, perform transactions, change taps, or elevate privileges. Reading installation metadata must not make a UI offer an operational install or remove button.
+The `packages` and `packages.providers` probes remain command-free and offline. Their record IDs, metadata, weak revisions, and provider joins are evidence, never approval tokens. Reading installation metadata alone must not make a UI offer an operational install, update, or remove action.
 
-Any future install, upgrade, or removal feature needs a separate typed API with explicit approval and policy, native authorization, transaction identity, and honest submission/outcome reporting. It must not overload this inventory probe, reinterpret package IDs as commands, or treat `provider_revision` as transaction approval. The existing [package-management research](research/package-management.md) records broader future design questions, not current provider availability or implemented transaction APIs.
+The separate `packages.management` unary API supports explicitly refreshed official Homebrew formula/cask HTTPS catalogs, cache-only browsing/search, native update observations, exact formula proposals, and durable job receipts. Public metadata is not an installation, solver result, installability guarantee, or native update candidate. Catalog refresh uploads no installed inventory; HTTPS-origin verification is not signature verification.
 
-This milestone adds native package classification, selected installed-evidence detail, and the single-record SDK inspection helper. Broader package-management plan phases remain undelivered: repository catalogues, update-candidate comparison, dependency or ownership graphs, refresh, install/upgrade/remove, transaction execution, and authorization changes are not implemented.
+`packagecontrol.Policy` grants `AllowCatalogue`, `AllowQueries`, and `AllowUpgrades` independently, with an operator-selected `OwnerSocket` for native work. The zero policy denies all new authority. Normal startup creates no package listener, starts no executor or owner, and installs no service. Local mode, SSH login, filesystem grants, inventory access, and an owner socket alone grant no native execution roles. Native work requires the separately started same-artifact `package-owner` and intersected Broker/owner policy.
+
+Native queries and formula execution require the reviewed Darwin Homebrew control profile described in [owner setup and compatibility](package-management.md#owner-setup-and-native-compatibility). Unknown or modified profiles remain inspection-only even when `--expected-code-digest` matches. A receipt's manager version is not the current engine version. Native structured observations supply update facts; neither SDK nor UI compares raw versions lexically or as SemVer. Casks remain information-only. Dpkg/APK remain installed/offline evidence providers, with no accepted execution adapter; RPM and Windows package managers are not enabled.
+
+Formula approval authorizes the disclosed **native current-policy effect envelope**, not a frozen solver, dependency, or version changeset. Trusted code can build sources, repair dependencies, run scripts, and change network/cache state; provider controls are not a sandbox. Submission certainty, native exit, requested-target verification, and continuing-effect uncertainty remain separate. There is no automatic retry or rollback, and native write cancellation is unsupported. The [package-management guide](package-management.md) defines the full contract and exclusions.
 
 ## Recorded native acceptance
 
@@ -280,3 +286,5 @@ The reviewed Linux arm64 working tree read **663 actual installed-package record
 The newer Darwin arm64 working tree directly read **426 installed formula kegs and 13 casks: 439 records**, without invoking Homebrew or Ruby. This real local fixture establishes installed-metadata collection only, not payload integrity, every prefix, other architectures, native Windows behavior, or mutations. Its one observed collection time is not a benchmark; see [performance methodology](performance.md#current-local-profiling-method).
 
 The SDK's `Packages` convenience method returns one page, not an assembled inventory. Follow `NextCursor` using the same LIST selectors before describing the loaded rows as the complete response. This one Ubuntu fixture does not establish other package providers, architectures, distributions, native Windows behavior, or package mutation support.
+
+The separate [native public-catalog record](evidence/package-catalogue-native.json) covers real official HTTPS downloads, bounded paging, and cache-only search on Darwin arm64. It establishes neither owner execution nor native formula-upgrade/recovery acceptance. Use the [delivery ledger](implementation-progress.md) for current acceptance status; inventory observations and implemented lifecycle contracts do not replace that evidence.

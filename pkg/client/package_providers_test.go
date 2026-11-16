@@ -151,7 +151,7 @@ func TestPackageProvidersRejectsInvalidIdentityDomainAndEvidence(t *testing.T) {
 			t.Parallel()
 			batch := &v1.Batch{Records: []*v1.Record{packageProviderResult("apk", "system:layer:0")}}
 			test.change(batch, batch.GetRecords()[0].GetPackageProvider())
-			sdk, ctx := pipeClient(
+			sdk, ctx := malformedPeerClient(
 				t,
 				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error { return emit(batch) },
 			)

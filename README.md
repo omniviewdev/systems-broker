@@ -32,13 +32,13 @@ Building a systems explorer, troubleshooting tool, or remote inventory view shou
 
 Systems Broker separates those jobs:
 
-- **Inspect the host.** Query processes, sockets, host metrics, local identity, services, and offline package facts where native providers exist.
+- **Inspect the host.** Query processes, sockets, host metrics, local identity, services, and installed package facts where native providers exist.
 - **Browse explicitly granted roots.** Request native directory pages, link metadata, and separately authorized file ranges.
 - **Control an exact systemd unit.** Separately grant named actions; native OS permission and fresh manager identity still apply.
 - **Follow changes.** Start with a snapshot, then keep your application state current with observed deltas.
 - **Embed the API.** Use the Go SDK in your application; `brokerctl` uses that same SDK.
 
-It is **not a terminal emulator or an arbitrary command runner**. The broker speaks a binary systems protocol over stdin/stdout, not an interactive shell. It is a process launched for the session, not a daemon to install.
+It is **not a terminal emulator or an arbitrary command runner**. The broker speaks a binary systems protocol over stdin/stdout, not an interactive shell. Normal broker mode is a session process, not a daemon to install.
 
 ## How it works
 
@@ -54,27 +54,13 @@ flowchart LR
     Broker -->|"Framed Protobuf over SSH stdio"| SDK
 ```
 
-The SDK verifies the SSH host key, selects a compatible artifact from a manifest you trust, and launches it in a private temporary directory without a PTY. The broker calls native OS interfaces rather than parsing human-facing command output.
+The SDK verifies the SSH host key, selects a compatible artifact from a manifest you trust, and launches it in a private temporary directory without a PTY. For inspection, the broker reads native OS interfaces and installed metadata rather than parsing human-facing command output.
 
 Queries and watches share the connection. Ending the session stops the broker and triggers best-effort file cleanup; cleanup cannot survive every forced termination or host failure. Local mode skips SSH and launches the same broker as a child process.
 
-### First a picture, then the changes
+### Snapshots first, then changes
 
-A watch is a small state-reconstruction story:
-
-```mermaid
-sequenceDiagram
-    participant App as Your application
-    participant Broker as Broker
-    App->>Broker: Watch a probe
-    Broker-->>App: Snapshot begin
-    Broker-->>App: Current records in bounded chunks
-    Broker-->>App: Snapshot end
-    Broker-->>App: Add / full-record update / remove
-    Broker-->>App: More observed changes
-```
-
-Build your initial view from the snapshot. Apply later deltas using stable resource IDs, not a PID or socket address alone. Updates carry complete records, so clients do not need a field-by-field patch engine.
+A watch sends bounded snapshot chunks, then add/full-record update/remove deltas. Apply them by stable resource ID, not a PID or socket address alone. Updates carry complete records, so clients do not need a field-by-field patch engine.
 
 Unavailable process metrics stay absent, not disguised as measured zero. Restricted visibility and polling limitations travel with the data.
 
@@ -137,12 +123,24 @@ VERSION=v0.1.0 make release
 
 Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
 
+## Packages: three separate doors
+
+| You want… | What happens |
+| --- | --- |
+| Installed facts | Read dpkg/APK/Homebrew metadata directly; no package commands or network work. |
+| Available software | Explicitly refresh official Homebrew formula/cask HTTPS catalogs, then browse cached pages and search. |
+| A formula update | Connect to an operator-started package owner, grant native roles separately, and approve an exact formula's disclosed effects. |
+
+Nothing starts an owner or grants package roles by default—not even `--local`. Unknown native control profiles stay inspection-only, even with a matching digest. Casks remain information-only; dpkg/APK remain offline inventory providers.
+
+Approval covers a **native current-policy effect envelope**, not a frozen dependency/version changeset. Read the [package-management guide](docs/package-management.md) before enabling execution. [Native public-catalog evidence](docs/evidence/package-catalogue-native.json) does not establish native upgrade or recovery acceptance; the [delivery ledger](docs/implementation-progress.md) tracks those gates.
+
 ## Small on purpose
 
 The defaults keep a useful visit from becoming a permanent foothold:
 
 - **No default listener, daemon installation, PTY, or automatic elevation.**
-- **Read-only by default.** Typed process and systemd actions require independent explicit broker policy and OS permission.
+- **Read-only by default.** Typed process, systemd, and native package actions require independent explicit policy and OS permission. Package updates also require a separately started owner.
 - **No arbitrary command API or environment collection.** Sensitive process enrichment, including arguments, is opt-in.
 - **Bounded work and memory.** Queues, subscriptions, and history have limits. Restricted visibility and data loss must be explicit.
 
@@ -154,11 +152,11 @@ These are design boundaries, not a security certification. Read the [security mo
 
 The draft includes six CGO-disabled broker binaries, an integrity manifest, and complete license/source packaging. Repeated clean builds matched all ten asset hashes; uploaded sizes and hashes were verified. GitHub billing blocked the hosted packaging runner, so the draft uses those locally verified builds—not a claimed hosted release pass.
 
-See the [acceptance ledger](docs/implementation-plan.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
+See the [release acceptance plan](docs/implementation-plan.md), [current delivery ledger](docs/implementation-progress.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
 
 The new read-only filesystem slice has its own acceptance gates. The `v0.1.0` native results above do **not** establish filesystem support; see [filesystem delivery status](docs/filesystem.md#scope-and-acceptance).
 
-Native Linux dpkg inventory, opt-in systemd control, and Darwin launchd/Homebrew observation are newer than that protected draft. Launchd exposes typed manager scopes and caller-visible jobs; Homebrew reads installed metadata without invoking Ruby or a package command. Coverage remains explicit and partial where native APIs cannot prove more. See [package inventory](docs/packages.md), [platform support](docs/platform-support.md), and [service control](docs/service-control.md).
+The newer inspection and service-control slices have their own scoped evidence. Launchd exposes typed manager scopes and caller-visible jobs; Homebrew inventory reads installed metadata without invoking Ruby or a package command. These observations do not establish acceptance for the separate native package owner. See [package inventory](docs/packages.md), [platform support](docs/platform-support.md), and [service control](docs/service-control.md).
 
 The separate [Systems Console](https://github.com/omniviewdev/systems-console) consumes this SDK for interactive terminal navigation. Its local mode grants read-only Home browsing; Broker and SDK defaults do not acquire that frontend-specific authority. The shared transport now bounds outstanding frame delivery as well as bytes; [local profiling evidence](docs/evidence/local-darwin-performance.json) separates native collection, SDK reconstruction and synthetic drain comparisons.
 
@@ -172,6 +170,7 @@ Keep this page for the big picture. Take the details where they belong:
 | Build against the wire contract | [Protocol v1](docs/protocol.md) |
 | Understand snapshots, gaps, and resume | [Transient history](docs/history.md) |
 | Explore or add native probes | [Probe contracts and runtime](docs/probes.md) |
+| Separate installed facts, public catalogs, and managed formula updates | [Package inventory](docs/packages.md) · [Package management](docs/package-management.md) |
 | Connect to remote hosts safely | [SSH bootstrap](docs/bootstrap.md) · [Security model](docs/security.md) |
 | Check coverage and measured costs | [Platform support](docs/platform-support.md) · [Performance](docs/performance.md) |
 | Work on the project | [Development](docs/development.md) · [Strict lint policy](docs/linting.md) |
