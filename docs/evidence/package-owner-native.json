@@ -1,0 +1,63 @@
+{
+  "schema": "durable-package-owner-native-acceptance-v1",
+  "implementation_checkpoint": "fdb1a574d08cc76f86d42b9177fd6f11487dfce4",
+  "platform": "darwin/arm64",
+  "toolchain": "go1.27.4",
+  "case": "A new independent, owned genuine Homebrew prefix and private durable store; no workstation package update.",
+  "native_profile": "homebrew-native-v1/reviewed-1cd7b3e1341b257955f5d31106637d7696019129",
+  "broker_sha256": "fa56c0a7a25a99b977fc8ee7205910a47a06567172def638a53037b1b5d63d91",
+  "operator_policy": "Explicit fixture-only darwin-admin-git-v1 with separate native query and formula-upgrade grants; defaults remain strict and disabled.",
+  "target": "omniviewlab/native/omniview-native-fixture",
+  "observed_transition": {
+    "before_installed_versions": ["1.0.0"],
+    "native_candidate": "2.0.0",
+    "after_installed_versions": ["1.0.0", "2.0.0"],
+    "actual_linked_binary_output": "2.0.0",
+    "old_keg_retained": true,
+    "install_script": "Owned local C source, an explicitly disclosed eight-second sleep, then the existing native compiler. No declared dependencies, services or post-install hooks."
+  },
+  "acceptance": {
+    "actual_public_sdk_queries_pages_cached_search_and_full_proposal": true,
+    "all_eight_real_effect_disclosures_reviewed": true,
+    "parent_supplied_exact_confirmation_phrase": true,
+    "one_initial_exact_submission": true,
+    "initiating_sdk_client_and_transient_broker_closed_immediately_after_ack": true,
+    "new_endpoint_only_broker_observed_native_started_applying_and_barrier": true,
+    "only_positive_exact_owned_listener_pid_signaled": true,
+    "same_worker_and_native_upgrade_observed_alive_during_listener_gap": true,
+    "worker_reparented_to_pid_one_during_gap": true,
+    "same_binary_prefix_store_and_policy_listener_restarted": true,
+    "authenticated_read_only_key_and_ref_recovery": true,
+    "native_started_exited_exit_code_zero": true,
+    "requested_target_verified_independently": true,
+    "native_output_drainage_complete": true,
+    "active_barrier_cleared_after_known_settlement": true,
+    "original_duplicate_request_returned_same_settled_job_and_native_run": true,
+    "mismatched_digest_known_rejected": true,
+    "retained_job_count": 1,
+    "automatic_retry_or_rollback": false,
+    "native_writer_or_worker_signaled": false
+  },
+  "output": {
+    "stdout_bytes": 322,
+    "stderr_bytes": 522,
+    "retained_bytes": 842,
+    "discarded_bytes": 2,
+    "truncated": true,
+    "complete": true
+  },
+  "controls": [
+    "Default roles, endpoint-only native query, query-only proposal/submit, foreign target, stale snapshot and wrong confirmation were rejected without admission.",
+    "Cask-kind SDK request rejection is not native cask execution acceptance; the isolated prefix contained no casks.",
+    "A separate failed predecessor remains INDETERMINATE/MAY_HAVE_SUBMITTED with its active barrier and raw evidence preserved. This successful case does not settle or retry it."
+  ],
+  "continuing_effects_unknown": true,
+  "limits": [
+    "Native command success and requested-target verification do not establish application health or cessation of all trusted script effects.",
+    "The native current-policy envelope is not a frozen dependency plan, sandbox, network allowlist, rollback or atomic external-writer fence.",
+    "This is scoped Darwin Homebrew acceptance, not native Linux/APT/APK/Windows/cask mutation acceptance.",
+    "The 17.12-second acceptance scenario includes an artificial eight-second install delay and is not a performance benchmark.",
+    "Actual Console typed-approval/update execution has separate acceptance evidence."
+  ],
+  "private_evidence_root": ".test/package-management-wave6/native-upgrade-proof2/evidence"
+}

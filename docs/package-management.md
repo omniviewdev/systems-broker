@@ -91,6 +91,8 @@ A failed continuity probe may update a receipt only if its observed durable sequ
 
 [The first native acceptance failure](evidence/package-owner-native-preflight-failure.json) records an uncertain admission with its barrier preserved. A later isolated test case cannot resolve that admission. Missing native-start evidence, worker exit, or a diagnosed startup bug does not authorize deleting its state or retrying its intent.
 
+[Independent native SDK acceptance](evidence/package-owner-native.json) records a real formula update across immediate initiating-client closure and listener restart. The same worker and native upgrade remained alive during the listener gap; authenticated recovery returned successful native exit, complete drainage and independent requested-target verification. A duplicate original request returned the same settled job rather than starting another update. Retained older kegs and continuing-effect uncertainty remain explicit.
+
 Stopping the listener ends admission and observations, not an applying update. Cancellation is unsupported after native submission. Deadlines and disconnect do not kill package writers. There is no automatic retry or rollback. An ambiguous submission is recovered by read-only job/key lookup, not another submit.
 
 Receipts separate submission certainty, native exit, output drainage/truncation, requested-target verification and continuing-effect uncertainty. Successful exit is not verification or application health. Native wait plus real pipe EOF can settle a command despite diagnostic truncation; descendants holding pipes retain worker ownership. Neither EOF nor verification proves every script effect ceased.
