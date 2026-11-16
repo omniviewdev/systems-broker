@@ -93,6 +93,10 @@ A failed continuity probe may update a receipt only if its observed durable sequ
 
 [Independent native SDK acceptance](evidence/package-owner-native.json) records a real formula update across immediate initiating-client closure and listener restart. The same worker and native upgrade remained alive during the listener gap; authenticated recovery returned successful native exit, complete drainage and independent requested-target verification. A duplicate original request returned the same settled job rather than starting another update. Retained older kegs and continuing-effect uncertainty remain explicit.
 
+[Actual Console acceptance](https://github.com/omniviewdev/systems-console/blob/main/docs/evidence/package-managed-native.json) separately covers native query and full effect review at 120×40 and 80×24, then one exact typed update to 3.0.0. The real interface displayed APPLYING and retained the complete before/after version sets, native exit, target verification, diagnostic loss, cleared barrier and continuing-effect uncertainty.
+
+[Independent completion and cleanup](evidence/package-native-cleanup.json) records endpoint-only SDK verification, the genuine linked 3.0.0 binary and empty native outdated list. Exact owned listeners and Console processes stopped; the successful fixture was privately archived before removal. The earlier uncertain prefix/store/barrier and forensic artifacts remain preserved, not silently cleared.
+
 Stopping the listener ends admission and observations, not an applying update. Cancellation is unsupported after native submission. Deadlines and disconnect do not kill package writers. There is no automatic retry or rollback. An ambiguous submission is recovered by read-only job/key lookup, not another submit.
 
 Receipts separate submission certainty, native exit, output drainage/truncation, requested-target verification and continuing-effect uncertainty. Successful exit is not verification or application health. Native wait plus real pipe EOF can settle a command despite diagnostic truncation; descendants holding pipes retain worker ownership. Neither EOF nor verification proves every script effect ceased.

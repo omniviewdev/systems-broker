@@ -1,0 +1,51 @@
+{
+  "schema": "package-native-completion-and-cleanup-v1",
+  "implementation_checkpoint": "fdb1a574d08cc76f86d42b9177fd6f11487dfce4",
+  "independent_console_completion": {
+    "sdk": "v0.1.1-0.20261116084010-bf5ed8db0ace",
+    "only_rpc": "GetPackageJob",
+    "query_and_upgrade_grants": false,
+    "native_exit_code": 0,
+    "native_output_drainage_complete": true,
+    "requested_target_verified": "3.0.0",
+    "actual_linked_binary_stdout": "3.0.0",
+    "native_installed_versions": ["1.0.0", "2.0.0", "3.0.0"],
+    "native_outdated_formulae": 0,
+    "active_barrier": false,
+    "continuing_effects_unknown": true,
+    "install_receipt_3_sha256": "e26d7a4293ba4740b02db582a48dcd571fb30e28d7837685c8d5408c636daabf",
+    "native_binary_3_sha256": "6e82b79f6e918c974f90bc5334fb8b97d1b870ec7b0ad6541476f9aa01e505ce",
+    "private_sdk_receipt_sha256": "5ca500ed9b14a02f7460d8875db7fbf30b9e3e6459d56ce8328f6f617ea1678b"
+  },
+  "process_cleanup": {
+    "owned_console_exit_code": 0,
+    "transient_broker_exit_code": -9,
+    "owned_tmux_exit_code": 0,
+    "listener_exit_codes": [1, 1],
+    "listener_signals": "SIGTERM to exact positive owned PID, executable hash, argv and recorded birth only",
+    "native_worker_signals": 0,
+    "owner_sockets_unlinked": true,
+    "final_scoped_live_processes": 0,
+    "exit_scope": "Kernel-event and JSON receipts are authoritative. Listener/transient-client exits are not native package-command results."
+  },
+  "fixture_cleanup": {
+    "successful_case_privately_archived_before_removal": true,
+    "successful_native_prefix_and_runtime_removed": true,
+    "completed_helper_executables_and_scripts_removed": true,
+    "obsolete_integration_workspace_removed": true,
+    "screenshots_and_raw_private_receipts_retained": true,
+    "bound_forensic_artifacts_retained": true,
+    "uncertain_predecessor_prefix_store_and_barrier_preserved": true,
+    "uncertain_predecessor_replayed_or_cleared": false
+  },
+  "private_archives": {
+    "native_fixture_and_authenticated_store_sha256": "09c54ba24d518a10a0af5d8b7c90ad419e2a02ecc877e49edc56e14df55a9e2a",
+    "completed_capture_helpers_sha256": "ab78b9f0f94ad7afe9cc8ec249b90b9bdb6ac2ec293ac2df6850183062e1ba0d",
+    "permissions": "Private directories 0700, archives 0600; owner keys and attempt payloads are not public artifacts."
+  },
+  "provenance": "Verified executable hashes and exact native process bindings identify the tested binaries. Embedded dirty VCS metadata predates the committed applied-source checkpoints; no clean embedded-tree claim is made.",
+  "limits": [
+    "Cleanup did not settle or erase the earlier indeterminate admission.",
+    "Native wait, drainage, target verification and zero scoped process matches do not prove universal cessation of arbitrary trusted script effects."
+  ]
+}
