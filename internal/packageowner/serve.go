@@ -22,6 +22,13 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+// ownedSocketPath holds one basename beneath a checked, private native directory.
+// Socket metadata and cleanup stay relative to that descriptor across renames.
+type ownedSocketPath struct {
+	parent *os.File
+	name   string
+}
+
 // Serve runs one explicit foreground owner. Cancelling ctx stops admission and
 // observations, not already admitted typed workers or their native operations.
 func Serve(ctx context.Context, options Options) (err error) {
@@ -371,18 +378,16 @@ func removeStaleSocket(ctx context.Context, path string) error {
 	return removeOwnedSocket(path, before)
 }
 
-func removeOwnedSocket(path string, identity os.FileInfo) error {
-	current, err := os.Lstat(path)
+func removeOwnedSocket(path string, identity os.FileInfo) (err error) {
+	socket, err := openOwnedSocketPath(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if identity == nil || !os.SameFile(identity, current) || current.Mode()&os.ModeSocket == 0 {
-		return extension.Status(v1.Code_STALE_IDENTITY, "package owner socket path changed; refusing to unlink it")
-	}
-	if err = os.Remove(path); err != nil {
+	defer func() { err = errors.Join(err, socket.parent.Close()) }()
+	if err = socket.removeFile(identity); err != nil {
 		return fmt.Errorf("remove owned package owner socket: %w", err)
 	}
 	return nil

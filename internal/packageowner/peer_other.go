@@ -26,3 +26,13 @@ func privateDirectory(string, bool) error { return unsupportedOwnerIPC() }
 func validateSocketFile(string) (os.FileInfo, error) { return nil, unsupportedOwnerIPC() }
 
 func authenticatePeer(*net.UnixConn) (int, error) { return 0, unsupportedOwnerIPC() }
+
+func openOwnedSocketPath(string) (*ownedSocketPath, error) { return nil, unsupportedOwnerIPC() }
+
+func (*ownedSocketPath) stat(bool) (storeObject, error) { return storeObject{}, unsupportedOwnerIPC() }
+
+func (*ownedSocketPath) chmod(storeObject) error { return unsupportedOwnerIPC() }
+
+func (*ownedSocketPath) remove(storeObject) error { return unsupportedOwnerIPC() }
+
+func (*ownedSocketPath) removeFile(os.FileInfo) error { return unsupportedOwnerIPC() }

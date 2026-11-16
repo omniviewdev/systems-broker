@@ -8,6 +8,8 @@ import (
 	"math"
 	"net"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -20,6 +22,7 @@ import (
 const (
 	transportDirectoryFlags       = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK | unix.O_NOCTTY
 	transportPrivateDirectoryMode = 0o700
+	transportPrivateSocketMode    = 0o600
 )
 
 func currentNativeUID() (uint32, error) {
@@ -56,32 +59,39 @@ func validateSocketPath(path string, reserveWorker bool) error {
 
 // privateDirectory creates only the final named directory. Every component is
 // opened without following links. Existing private directories are never chmodded.
-func privateDirectory(path string, create bool) (err error) {
-	uid, err := currentNativeUID()
+func privateDirectory(path string, create bool) error {
+	fd, err := openPrivateTransportDirectory(path, create)
 	if err != nil {
 		return err
 	}
+	return unix.Close(fd)
+}
+
+func openPrivateTransportDirectory(path string, create bool) (int, error) {
+	uid, err := currentNativeUID()
+	if err != nil {
+		return -1, err
+	}
 	if err = validateTransportPath(path); err != nil {
-		return err
+		return -1, err
 	}
 	fd, err := unix.Open("/", transportDirectoryFlags, 0)
 	if err != nil {
-		return fmt.Errorf("open package owner directory root: %w", err)
+		return -1, fmt.Errorf("open package owner directory root: %w", err)
 	}
-	defer func() { err = errors.Join(err, unix.Close(fd)) }()
 	components := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for index, name := range components {
 		next, openErr := openTransportDirectory(fd, name, uid, index == len(components)-1, create)
 		if openErr != nil {
-			return openErr
+			return -1, errors.Join(openErr, unix.Close(fd))
 		}
 		previous := fd
 		fd = next
 		if closeErr := unix.Close(previous); closeErr != nil {
-			return closeErr
+			return -1, errors.Join(closeErr, unix.Close(fd))
 		}
 	}
-	return nil
+	return fd, nil
 }
 
 func openTransportDirectory(parent int, name string, uid uint32, last, create bool) (int, error) {
@@ -148,6 +158,102 @@ func validateSocketFile(path string) (os.FileInfo, error) {
 		)
 	}
 	return info, nil
+}
+
+func openOwnedSocketPath(path string) (*ownedSocketPath, error) {
+	if err := validateSocketPath(path, false); err != nil {
+		return nil, err
+	}
+	directory := filepath.Dir(path)
+	fd, err := openPrivateTransportDirectory(directory, false)
+	if err != nil {
+		return nil, err
+	}
+	return &ownedSocketPath{parent: os.NewFile(uintptr(fd), directory), name: filepath.Base(path)}, nil
+}
+
+// stat never follows the endpoint or reopens its parent by pathname.
+func (socket *ownedSocketPath) stat(private bool) (storeObject, error) {
+	uid, err := currentNativeUID()
+	if err != nil {
+		return storeObject{}, err
+	}
+	fd := int(socket.parent.Fd())
+	var parent unix.Stat_t
+	err = unix.Fstat(fd, &parent)
+	runtime.KeepAlive(socket.parent)
+	if err != nil {
+		return storeObject{}, err
+	}
+	if err = validateTransportDirectory(&parent, uid, true); err != nil {
+		return storeObject{}, err
+	}
+	var stamp unix.Stat_t
+	err = unix.Fstatat(fd, socket.name, &stamp, unix.AT_SYMLINK_NOFOLLOW)
+	runtime.KeepAlive(socket.parent)
+	if err != nil {
+		return storeObject{}, err
+	}
+	mode := uint32(stamp.Mode)
+	if stamp.Uid != uid || mode&unix.S_IFMT != unix.S_IFSOCK || mode&0o7000 != 0 ||
+		private && mode&0o7777 != transportPrivateSocketMode {
+		return storeObject{}, extension.Status(
+			v1.Code_POLICY_DENIED,
+			"package owner endpoint must be a native-UID-owned Unix socket with private permissions",
+		)
+	}
+	return storeStampObject(&stamp), nil
+}
+
+func (socket *ownedSocketPath) chmod(identity storeObject) error {
+	before, err := socket.stat(false)
+	if err != nil {
+		return err
+	}
+	if before != identity {
+		return extension.Status(v1.Code_STALE_IDENTITY, "package owner socket changed before setting permissions")
+	}
+	err = unix.Fchmodat(int(socket.parent.Fd()), socket.name, transportPrivateSocketMode, unix.AT_SYMLINK_NOFOLLOW)
+	runtime.KeepAlive(socket.parent)
+	if err != nil {
+		return fmt.Errorf("set private package owner socket permissions without following links: %w", err)
+	}
+	after, err := socket.stat(true)
+	if err != nil {
+		return err
+	}
+	if after != identity {
+		return extension.Status(v1.Code_STALE_IDENTITY, "package owner socket changed while setting permissions")
+	}
+	return nil
+}
+
+func (socket *ownedSocketPath) remove(identity storeObject) error {
+	current, err := socket.stat(false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if current != identity {
+		return extension.Status(v1.Code_STALE_IDENTITY, "package owner socket path changed; refusing to unlink it")
+	}
+	err = unix.Unlinkat(int(socket.parent.Fd()), socket.name, 0)
+	runtime.KeepAlive(socket.parent)
+	return err
+}
+
+func (socket *ownedSocketPath) removeFile(identity os.FileInfo) error {
+	if identity == nil || identity.Mode()&os.ModeSocket == 0 {
+		return extension.Status(v1.Code_STALE_IDENTITY, "package owner socket cleanup lacks native identity")
+	}
+	stamp, ok := identity.Sys().(*syscall.Stat_t)
+	if !ok {
+		return extension.Status(v1.Code_UNSUPPORTED, "package owner socket cleanup requires native metadata")
+	}
+	native := unix.Stat_t{Dev: stamp.Dev, Ino: stamp.Ino, Uid: stamp.Uid}
+	return socket.remove(storeStampObject(&native))
 }
 
 // authenticatePeer returns a kernel peer PID only after authenticating its UID.

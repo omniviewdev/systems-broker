@@ -88,9 +88,11 @@ func (s *service) startedWorkerReceipt(jobID string, launchErr error) (*v1.Packa
 		return cloneReceipt(latest.Receipt), nil
 	}
 	if launchErr != nil && probeWorker(latest) != nil {
-		latest, err = s.markContinuityLost(
-			latest, "Typed worker readiness or authenticated continuity was not established after launch",
-		)
+		reason := workerStartupDiagnostic(launchErr)
+		if reason == "" {
+			reason = "Typed worker readiness or authenticated continuity was not established after launch"
+		}
+		latest, err = s.markContinuityLost(latest, reason)
 		if err != nil {
 			return nil, err
 		}

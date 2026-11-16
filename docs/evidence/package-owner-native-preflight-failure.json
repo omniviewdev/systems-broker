@@ -1,0 +1,41 @@
+{
+  "schema": "package-owner-native-acceptance-failure-v1",
+  "implementation_checkpoint": "08367d0",
+  "scope": "An isolated genuine Homebrew prefix; no workstation package operation.",
+  "observed": {
+    "native_update_query": "Observed installed 1.0.0 and native candidate 2.0.0 for the isolated formula.",
+    "proposal_review": "All eight actual effect disclosures and the exact confirmation phrase were reviewed before one submission.",
+    "initiating_client_closed": true,
+    "admission_acknowledged": true,
+    "acknowledged_phase": "INDETERMINATE",
+    "acknowledged_submission": "MAY_HAVE_SUBMITTED",
+    "acknowledged_reason": "Typed worker readiness or authenticated continuity was not established after launch",
+    "native_start_evidence": false,
+    "native_completion_evidence": false,
+    "requested_target_verification": "INDETERMINATE",
+    "active_prefix_barrier": true,
+    "continuing_effects_unknown": true,
+    "subsequent_read_only_lookup": "Preserved the indeterminate outcome and active barrier."
+  },
+  "handling": {
+    "automatic_retry": false,
+    "barrier_cleared": false,
+    "failed_prefix_or_store_deleted": false,
+    "native_writer_signaled": false,
+    "listener_handoff_attempted": false,
+    "raw_private_evidence_preserved": true
+  },
+  "limitations": [
+    "Missing Started evidence and one process snapshot do not establish that native effects never occurred.",
+    "This failed acceptance case is not proof of a completed update or durable worker survival.",
+    "A separate future isolated test prefix must not reuse this uncertain admission or clear its barrier."
+  ],
+  "isolated_startup_diagnosis": {
+    "scenario": "A separate detached process with null stdin and the same descriptor/runtime shape; no product worker, admitted job or package command was replayed.",
+    "observed_darwin_null_input_ioctl_errno": "ENODEV (19)",
+    "previous_worker_check_required": "ENOTTY",
+    "other_prerequisites": "Native UID/GID, detached SID/PGID, bootstrap pipe/deadline, inherited fence and kernel boot/process birth evidence passed.",
+    "fix": "Validate the held native /dev/null object by descriptor identity instead of inferring null input from a terminal ioctl errno.",
+    "historical_native_submission_certainty_changed": false
+  }
+}

@@ -67,20 +67,28 @@ func (s *service) launchWorker(record *jobRecord, fence *prefixFence) (bool, err
 	go func() { _ = command.Wait() }()
 	_ = bootstrapRead.Close()
 	_ = readyWrite.Close()
-	var ready [1]byte
-	if _, err = io.ReadFull(readyRead, ready[:]); err != nil {
-		return true, extension.Status(
+	return true, readWorkerStartup(readyRead)
+}
+
+func readWorkerStartup(reader io.Reader) error {
+	var message [workerStartupStatusBytes]byte
+	if _, err := io.ReadFull(reader, message[:]); err != nil {
+		return extension.Status(
 			v1.Code_DATA_GAP,
-			"typed worker readiness was not established after launch; native submission remains possible",
+			"typed worker startup status was not established after launch; native submission remains possible",
 		)
 	}
-	if ready[0] != '1' {
-		return true, extension.Status(
+	status := workerStartupStatus{stage: workerStartupStage(message[2]), cause: workerStartupCause(message[3])}
+	if message[0] != 'W' || message[1] != workerStartupProtocolVersion || !status.valid() {
+		return extension.Status(
 			v1.Code_DATA_GAP,
-			"typed worker readiness evidence was invalid after launch; native submission remains possible",
+			"typed worker startup status was invalid after launch; native submission remains possible",
 		)
 	}
-	return true, nil
+	if status.stage != workerStartupReady {
+		return workerStartupError{status: status}
+	}
+	return nil
 }
 
 func typedWorkerCommand(executable, stateDir, jobID string, bootstrap, fence, readiness *os.File) *exec.Cmd {
@@ -91,6 +99,6 @@ func typedWorkerCommand(executable, stateDir, jobID string, bootstrap, fence, re
 	command.ExtraFiles = []*os.File{bootstrap, fence, readiness}
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	// Nil standard streams become /dev/null. Setsid drops the controlling TTY;
-	// native bootstrap secrets and the fence travel only through FD3/FD4/FD5.
+	// native bootstrap secrets, the fence and bounded startup status use only FD3/FD4/FD5.
 	return command
 }

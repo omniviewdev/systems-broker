@@ -26,51 +26,225 @@ const (
 	workerBootstrapMaxBytes = 256
 )
 
+const (
+	workerStartupProtocolVersion  = 1
+	workerStartupStatusBytes      = 4
+	workerStartupDiagnosticPrefix = "Typed worker startup diagnostic: "
+)
+
+type workerStartupStage byte
+
+const (
+	workerStartupReady workerStartupStage = iota
+	workerStartupAvailability
+	workerStartupRuntime
+	workerStartupStore
+	workerStartupRecord
+	workerStartupQuarantine
+	workerStartupBootstrap
+	workerStartupBinding
+	workerStartupAdmission
+	workerStartupFence
+	workerStartupIdentity
+	workerStartupClaim
+	workerStartupRecovery
+)
+
+type workerStartupCause byte
+
+const (
+	workerStartupNoFailure workerStartupCause = iota
+	workerStartupValidation
+	workerStartupCredentials
+	workerStartupSession
+	workerStartupNullInput
+	workerStartupControllingTTY
+	workerStartupBootstrapPipe
+	workerStartupBootstrapDeadline
+	workerStartupBootstrapData
+	workerStartupBootIdentity
+	workerStartupProcessIdentity
+	workerStartupPermission
+	workerStartupMissing
+	workerStartupDeadline
+	workerStartupClosed
+)
+
+func (cause workerStartupCause) description() string {
+	switch cause {
+	case workerStartupNoFailure:
+		return "no startup failure"
+	case workerStartupValidation:
+		return "validation or native evidence was unavailable"
+	case workerStartupCredentials:
+		return "matching non-root native credentials were not established"
+	case workerStartupSession:
+		return "a detached native session and process group were not established"
+	case workerStartupNullInput:
+		return "standard input was not the native null device"
+	case workerStartupControllingTTY:
+		return "absence of a controlling terminal was not established"
+	case workerStartupBootstrapPipe:
+		return "the inherited private bootstrap pipe was unavailable"
+	case workerStartupBootstrapDeadline:
+		return "the private bootstrap read deadline was unavailable"
+	case workerStartupBootstrapData:
+		return "private bootstrap data was incomplete or exceeded its bound"
+	case workerStartupBootIdentity:
+		return "native boot identity was unavailable or malformed"
+	case workerStartupProcessIdentity:
+		return "native process birth or credential evidence was invalid"
+	case workerStartupPermission:
+		return "native access was denied"
+	case workerStartupMissing:
+		return "a required native object was absent"
+	case workerStartupDeadline:
+		return "a bounded startup operation reached its deadline"
+	case workerStartupClosed:
+		return "a required native descriptor was closed"
+	default:
+		return "invalid worker startup failure code"
+	}
+}
+
+type workerStartupCauseError struct {
+	cause workerStartupCause
+}
+
+func (failure workerStartupCauseError) Error() string {
+	return failure.cause.description()
+}
+
+// Startup status is a closed four-byte private protocol, never raw stderr.
+// Even a valid failure report cannot prove non-submission or release a barrier.
+type workerStartupStatus struct {
+	stage workerStartupStage
+	cause workerStartupCause
+}
+
+func (status workerStartupStatus) valid() bool {
+	if status.stage == workerStartupReady {
+		return status.cause == workerStartupNoFailure
+	}
+	return status.stage <= workerStartupRecovery &&
+		status.cause >= workerStartupValidation && status.cause <= workerStartupClosed
+}
+
+func (status workerStartupStatus) bytes() [workerStartupStatusBytes]byte {
+	return [workerStartupStatusBytes]byte{'W', workerStartupProtocolVersion, byte(status.stage), byte(status.cause)}
+}
+
+func (stage workerStartupStage) description() string {
+	switch stage {
+	case workerStartupReady:
+		return "native worker readiness"
+	case workerStartupAvailability:
+		return "native worker availability"
+	case workerStartupRuntime:
+		return "detached runtime validation"
+	case workerStartupStore:
+		return "authenticated store open"
+	case workerStartupRecord:
+		return "authenticated admission read"
+	case workerStartupQuarantine:
+		return "storage quarantine validation"
+	case workerStartupBootstrap:
+		return "private bootstrap read"
+	case workerStartupBinding:
+		return "private bootstrap binding"
+	case workerStartupAdmission:
+		return "sealed admission validation"
+	case workerStartupFence:
+		return "inherited prefix fence adoption"
+	case workerStartupIdentity:
+		return "native worker birth identity"
+	case workerStartupClaim:
+		return "durable worker claim"
+	case workerStartupRecovery:
+		return "private authenticated recovery setup"
+	default:
+		return "invalid startup stage"
+	}
+}
+
+type workerStartupError struct {
+	status workerStartupStatus
+}
+
+func (failure workerStartupError) Error() string {
+	return workerStartupDiagnosticPrefix + failure.status.stage.description() + ": " + failure.status.cause.description() +
+		"; native submission remains possible and the durable prefix barrier is unchanged"
+}
+
+func workerStartupFailureStatus(stage workerStartupStage, err error) workerStartupStatus {
+	cause := workerStartupValidation
+	var failure workerStartupCauseError
+	switch {
+	case errors.As(err, &failure):
+		cause = failure.cause
+	case errors.Is(err, os.ErrPermission):
+		cause = workerStartupPermission
+	case errors.Is(err, os.ErrNotExist):
+		cause = workerStartupMissing
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		cause = workerStartupDeadline
+	case errors.Is(err, os.ErrClosed):
+		cause = workerStartupClosed
+	}
+	return workerStartupStatus{stage: stage, cause: cause}
+}
+
+func workerStartupDiagnostic(err error) string {
+	var failure workerStartupError
+	if errors.As(err, &failure) && failure.status.valid() && failure.status.stage != workerStartupReady {
+		return failure.Error()
+	}
+	return ""
+}
+
 // runWorker owns exactly one admitted native operation. Its lifetime has no
 // listener, Broker or client context, and no path signals the native writer.
 func runWorker(stateDir, jobID string) (resultErr error) {
+	stage := workerStartupAvailability
+	defer func() {
+		if resultErr != nil && stage != workerStartupReady {
+			_ = notifyWorkerStartup(workerStartupFailureStatus(stage, resultErr))
+		}
+	}()
 	if err := workerNativeAvailable(); err != nil {
 		return err
 	}
+	stage = workerStartupRuntime
 	if err := validateWorkerRuntime(); err != nil {
 		return err
 	}
+	stage = workerStartupStore
 	state, err := openStore(stateDir, false)
 	if err != nil {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, state.Close()) }()
-	record, err := state.readJob(jobID)
+	record, stage, err := readWorkerAdmission(state, jobID)
 	if err != nil {
 		return err
 	}
-	if record.StorageQuarantined {
-		return errors.New("worker storage is quarantined; native execution or replay is forbidden")
-	}
-	bootstrap, err := readWorkerBootstrap()
-	if err != nil {
-		return err
-	}
-	defer clear(bootstrap)
-	if subtle.ConstantTimeCompare(bootstrap, []byte(record.WorkerNonce)) != 1 {
-		return errors.New("worker bootstrap does not match the admitted operation")
-	}
-	if err = validateWorkerAdmission(state, record, jobID); err != nil {
-		return err
-	}
+	stage = workerStartupFence
 	fence, err := adoptPrefixFence(record, workerFenceFD)
 	if err != nil {
 		return err
 	}
 	defer func() { resultErr = errors.Join(resultErr, fence.Close()) }()
+	stage = workerStartupIdentity
 	identity, err := nativeWorkerIdentity(os.Getpid())
 	if err != nil {
 		return err
 	}
+	stage = workerStartupClaim
 	record, err = claimWorker(state, record, identity)
 	if err != nil {
 		return err
 	}
+	stage = workerStartupRecovery
 	recovery, err := startWorkerRecovery(record)
 	if err != nil {
 		return errors.Join(
@@ -83,10 +257,34 @@ func runWorker(stateDir, jobID string) (resultErr error) {
 		)
 	}
 	defer func() { resultErr = errors.Join(resultErr, recovery.Close()) }()
-	// A lost readiness observer does not revoke durable admission or cancel work.
-	_ = notifyWorkerReady()
+	// A lost startup observer does not revoke durable admission or cancel work.
+	stage = workerStartupReady
+	_ = notifyWorkerStartup(workerStartupStatus{})
 
 	return runWorkerOperation(state, record)
+}
+
+func readWorkerAdmission(state *store, jobID string) (*jobRecord, workerStartupStage, error) {
+	record, err := state.readJob(jobID)
+	if err != nil {
+		return nil, workerStartupRecord, err
+	}
+	if record.StorageQuarantined {
+		return nil, workerStartupQuarantine,
+			errors.New("worker storage is quarantined; native execution or replay is forbidden")
+	}
+	bootstrap, err := readWorkerBootstrap()
+	if err != nil {
+		return nil, workerStartupBootstrap, err
+	}
+	defer clear(bootstrap)
+	if subtle.ConstantTimeCompare(bootstrap, []byte(record.WorkerNonce)) != 1 {
+		return nil, workerStartupBinding, errors.New("worker bootstrap does not match the admitted operation")
+	}
+	if err = validateWorkerAdmission(state, record, jobID); err != nil {
+		return nil, workerStartupAdmission, err
+	}
+	return record, workerStartupAdmission, nil
 }
 
 func runWorkerOperation(state *store, record *jobRecord) error {
@@ -182,16 +380,16 @@ func readWorkerBootstrap() ([]byte, error) {
 	}
 	file := os.NewFile(workerBootstrapFD, "package-owner-bootstrap")
 	if file == nil {
-		return nil, errors.New("package worker private bootstrap descriptor is unavailable")
+		return nil, workerStartupCauseError{cause: workerStartupBootstrapPipe}
 	}
 	defer file.Close()
 	if err := file.SetReadDeadline(time.Now().Add(workerBootstrapTimeout)); err != nil {
-		return nil, errors.New("package worker private bootstrap deadline is unavailable")
+		return nil, workerStartupCauseError{cause: workerStartupBootstrapDeadline}
 	}
 	data, err := io.ReadAll(io.LimitReader(file, workerBootstrapMaxBytes+1))
 	if err != nil || len(data) < workerBootstrapMinBytes || len(data) > workerBootstrapMaxBytes {
 		clear(data)
-		return nil, errors.New("package worker private bootstrap is incomplete or exceeds its bound")
+		return nil, workerStartupCauseError{cause: workerStartupBootstrapData}
 	}
 	return data, nil
 }

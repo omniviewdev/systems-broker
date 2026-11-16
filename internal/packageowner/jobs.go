@@ -222,14 +222,18 @@ func (s *service) markContinuityLost(record *jobRecord, reason string) (*jobReco
 	if record.StorageQuarantined {
 		return record, nil
 	}
-	if record.Receipt.GetPhase() == v1.PackageJobPhase_PACKAGE_JOB_PHASE_INDETERMINATE &&
-		record.Receipt.GetContinuingEffectsUnknown() && record.Receipt.GetAmbiguityReason() == reason &&
-		record.Receipt.GetRecoveryReason() == reason {
-		return record, nil
-	}
 	return s.store.updateJob(record.Receipt.GetRef().GetJobId(), func(current *jobRecord) error {
-		if storeSettled(current) {
-			return nil
+		if storeSettled(current) || !sameContinuityObservation(current, record) {
+			return storeJobUnchangedError{}
+		}
+		recoveryReason := reason
+		if strings.HasPrefix(current.Receipt.GetRecoveryReason(), workerStartupDiagnosticPrefix) {
+			recoveryReason = current.Receipt.GetRecoveryReason()
+		}
+		if current.Receipt.GetPhase() == v1.PackageJobPhase_PACKAGE_JOB_PHASE_INDETERMINATE &&
+			current.Receipt.GetContinuingEffectsUnknown() && current.Receipt.GetAmbiguityReason() == reason &&
+			current.Receipt.GetRecoveryReason() == recoveryReason {
+			return storeJobUnchangedError{}
 		}
 		current.Receipt.Phase = v1.PackageJobPhase_PACKAGE_JOB_PHASE_INDETERMINATE
 		// Preserve positive submission and exit evidence. Only an earlier claim of
@@ -255,9 +259,15 @@ func (s *service) markContinuityLost(record *jobRecord, reason string) (*jobReco
 			current.Receipt.GetVerification().Status = v1.PackageVerificationStatus_PACKAGE_VERIFICATION_STATUS_INDETERMINATE
 			current.Receipt.GetVerification().Reason = "Fresh requested-target verification did not complete under proven worker continuity"
 		}
-		current.Receipt.AmbiguityReason, current.Receipt.RecoveryReason = reason, reason
+		current.Receipt.AmbiguityReason, current.Receipt.RecoveryReason = reason, recoveryReason
 		current.Receipt.ContinuingEffectsUnknown = true
 		current.Receipt.Cancellation = v1.PackageCancellationSupport_PACKAGE_CANCELLATION_SUPPORT_TOO_LATE
 		return nil
 	})
+}
+
+func sameContinuityObservation(current, observed *jobRecord) bool {
+	return current.Receipt.GetSequence() == observed.Receipt.GetSequence() &&
+		current.Worker == observed.Worker && current.WorkerNonce == observed.WorkerNonce &&
+		current.WorkerSocket == observed.WorkerSocket && current.FenceGeneration == observed.FenceGeneration
 }

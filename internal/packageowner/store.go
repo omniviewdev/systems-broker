@@ -653,6 +653,14 @@ func (s *store) findAttempt(tokenDigest string) (*jobRecord, error) {
 	return record, err
 }
 
+// storeJobUnchangedError skips persistence when a locked observation is already newer
+// or no transition is needed. Callbacks must return it before mutating the record.
+type storeJobUnchangedError struct{}
+
+func (storeJobUnchangedError) Error() string {
+	return "package job transition is unchanged"
+}
+
 func (s *store) updateJob(id string, mutate func(*jobRecord) error) (*jobRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -694,6 +702,9 @@ func (s *store) mutateJob(id string, mutate func(*jobRecord) error) (*jobRecord,
 	before.Proposal = proto.CloneOf(record.Proposal)
 	before.Selection.InstalledVersions = append([]string(nil), record.Selection.InstalledVersions...)
 	if err = mutate(record); err != nil {
+		if _, unchanged := errors.AsType[storeJobUnchangedError](err); unchanged {
+			return record, nil
+		}
 		return nil, err
 	}
 

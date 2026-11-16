@@ -65,6 +65,8 @@ Native code authority includes root and the current UID under either policy. The
 
 Configured policy remains bound even when brewed Git wins selection. Policy, every program's proof authority, and the selected executable's authority digest bind the selection identity, owner policy revision, execution context, and complete proposal effect disclosure. A policy or authority change invalidates prior enrollment and unadmitted proposals; equivalent cold/warm native-cache semantics do not.
 
+[Native Git authority acceptance](evidence/native-git-authority.json) records the compatibility failure, regression gates, bounded security review, and explicit fixture-only trust authorization. It is separate from native package-update acceptance.
+
 Homebrew-generated `core.fsmonitor=false` requires the actual selected Git to understand boolean monitor settings. Git through 2.35.1 can instead treat `false` as a hook pathname; the native profile therefore requires Git 2.36 or later for that configuration, rather than blindly allowing the text or silently choosing a different Git. Active, arbitrary-path and ambiguous monitor configuration stays unsupported. These checks do not establish a helper signature or sandbox. See [Git's filesystem-monitor compatibility warning](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor).
 
 ## What approval means
@@ -84,6 +86,10 @@ The explicit owner enrolls a fixed prefix coordination anchor, a permanent advis
 Admission reserves finite capacity and records intent before launch. A typed worker receives private bootstrap/fence descriptors, survives listener/Broker/client disconnect, and owns native wait, independent output drainage and settlement. Native submission intent is durable before the fork ambiguity edge. A returned PID alone is not recovery authority.
 
 Listener restart authenticates existing workers and reads durable receipts; it never recreates an applying worker. Interrupted registry transactions recover typed stored transitions, never native effects. Lost worker continuity or irrecoverable storage leaves an indeterminate operation and retained barrier. Storage-quarantined receipts preserve only authenticated known bindings; missing target/code evidence stays unknown.
+
+A failed continuity probe may update a receipt only if its observed durable sequence and worker binding still match; newer original-worker progress remains intact. Unchanged failure observations do not rewrite receipts. Private startup status uses a fixed, versioned stage/cause message, not raw stderr. Receipts retain the first actionable startup diagnostic without treating it as proof of non-submission, settlement, or safe replay.
+
+[The first native acceptance failure](evidence/package-owner-native-preflight-failure.json) records an uncertain admission with its barrier preserved. A later isolated test case cannot resolve that admission. Missing native-start evidence, worker exit, or a diagnosed startup bug does not authorize deleting its state or retrying its intent.
 
 Stopping the listener ends admission and observations, not an applying update. Cancellation is unsupported after native submission. Deadlines and disconnect do not kill package writers. There is no automatic retry or rollback. An ambiguous submission is recovered by read-only job/key lookup, not another submit.
 

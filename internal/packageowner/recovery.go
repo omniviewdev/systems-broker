@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -31,8 +30,8 @@ const (
 
 type workerRecovery struct {
 	listener *net.UnixListener
-	path     string
-	object   os.FileInfo
+	path     *ownedSocketPath
+	object   storeObject
 	done     chan struct{}
 }
 
@@ -43,11 +42,13 @@ func probeWorker(record *jobRecord) error {
 	if err := validateWorkerRecovery(record); err != nil {
 		return err
 	}
-	if err := validateWorkerSocket(record.WorkerSocket); err != nil {
+	socket, err := openWorkerSocketPath(record.WorkerSocket)
+	if err != nil {
 		return err
 	}
-	object, err := os.Lstat(record.WorkerSocket)
-	if err != nil || object.Mode()&os.ModeSocket == 0 || object.Mode().Perm() != 0o600 {
+	defer socket.parent.Close()
+	object, err := socket.stat(true)
+	if err != nil {
 		return errors.New("worker recovery endpoint is absent or not private")
 	}
 	dialer := net.Dialer{Timeout: workerRecoveryTimeout}
@@ -60,7 +61,18 @@ func probeWorker(record *jobRecord) error {
 	if !ok {
 		return errors.New("worker recovery requires a native Unix connection")
 	}
-	if err = peer.SetDeadline(time.Now().Add(workerRecoveryTimeout)); err != nil {
+	if err = verifyWorkerRecoveryProof(peer, record); err != nil {
+		return err
+	}
+	current, err := socket.stat(true)
+	if err != nil || current != object {
+		return errors.New("worker recovery endpoint changed during authentication")
+	}
+	return nil
+}
+
+func verifyWorkerRecoveryProof(peer *net.UnixConn, record *jobRecord) error {
+	if err := peer.SetDeadline(time.Now().Add(workerRecoveryTimeout)); err != nil {
 		return errors.New("worker recovery deadline is unavailable")
 	}
 	pid, err := authenticatePeer(peer)
@@ -97,27 +109,36 @@ func startWorkerRecovery(record *jobRecord) (*workerRecovery, error) {
 	if err := validateWorkerRecovery(record); err != nil {
 		return nil, err
 	}
-	if err := validateWorkerSocket(record.WorkerSocket); err != nil {
-		return nil, err
-	}
 	if record.Worker.PID != os.Getpid() {
 		return nil, errors.New("worker recovery identity is not this process")
 	}
+	socket, err := openWorkerSocketPath(record.WorkerSocket)
+	if err != nil {
+		return nil, err
+	}
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: record.WorkerSocket, Net: "unix"})
 	if err != nil {
-		return nil, errors.New("private worker recovery endpoint could not be bound")
-	}
-	recovery := &workerRecovery{listener: listener, path: record.WorkerSocket, done: make(chan struct{})}
-	if err = os.Chmod(record.WorkerSocket, 0o600); err != nil {
-		_ = listener.Close()
-		return nil, errors.New("worker recovery endpoint permissions could not be set")
-	}
-	recovery.object, err = os.Lstat(record.WorkerSocket)
-	if err != nil || recovery.object.Mode()&os.ModeSocket == 0 || recovery.object.Mode().Perm() != 0o600 {
-		_ = listener.Close()
-		return nil, errors.New("worker recovery endpoint metadata is invalid")
+		return nil, errors.Join(
+			errors.New("private worker recovery endpoint could not be bound"),
+			socket.parent.Close(),
+		)
 	}
 	listener.SetUnlinkOnClose(false)
+	object, err := socket.stat(false)
+	if err != nil {
+		return nil, errors.Join(
+			errors.New("worker recovery endpoint metadata is invalid"),
+			listener.Close(),
+			socket.parent.Close(),
+		)
+	}
+	if err = socket.chmod(object); err != nil {
+		return nil, errors.Join(
+			errors.New("worker recovery endpoint permissions could not be set"),
+			err, listener.Close(), socket.remove(object), socket.parent.Close(),
+		)
+	}
+	recovery := &workerRecovery{listener: listener, path: socket, object: object, done: make(chan struct{})}
 	go recovery.serve(record)
 	return recovery, nil
 }
@@ -167,13 +188,7 @@ func (recovery *workerRecovery) answer(peer *net.UnixConn, record *jobRecord) {
 func (recovery *workerRecovery) Close() error {
 	err := recovery.listener.Close()
 	<-recovery.done
-	object, statErr := os.Lstat(recovery.path)
-	if statErr == nil && os.SameFile(recovery.object, object) {
-		err = errors.Join(err, os.Remove(recovery.path))
-	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		err = errors.Join(err, statErr)
-	}
-	return err
+	return errors.Join(err, recovery.path.remove(recovery.object), recovery.path.parent.Close())
 }
 
 func writeWorkerRecovery(writer io.Writer, data []byte) error {
@@ -191,22 +206,31 @@ func writeWorkerRecovery(writer io.Writer, data []byte) error {
 }
 
 func validateWorkerSocket(path string) error {
-	if err := validateSocketPath(path, false); err != nil {
+	socket, err := openWorkerSocketPath(path)
+	if err != nil {
 		return err
 	}
-	if err := privateDirectory(filepath.Dir(path), false); err != nil {
-		return err
+	return socket.parent.Close()
+}
+
+func openWorkerSocketPath(path string) (*ownedSocketPath, error) {
+	socket, err := openOwnedSocketPath(path)
+	if err != nil {
+		return nil, err
 	}
-	name := filepath.Base(path)
+	name := socket.name
 	if len(name) != workerSocketBaseBytes || !strings.HasPrefix(name, "w-") || !strings.HasSuffix(name, ".sock") {
-		return errors.New("worker recovery endpoint must use its reserved opaque basename")
+		return nil, errors.Join(
+			errors.New("worker recovery endpoint must use its reserved opaque basename"),
+			socket.parent.Close(),
+		)
 	}
 	for _, char := range name[workerSocketPrefixBytes : workerSocketPrefixBytes+ownerWorkerSocketEntropyChars] {
 		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
-			return errors.New("worker recovery endpoint basename is malformed")
+			return nil, errors.Join(errors.New("worker recovery endpoint basename is malformed"), socket.parent.Close())
 		}
 	}
-	return nil
+	return socket, nil
 }
 
 func validateWorkerRecovery(record *jobRecord) error {

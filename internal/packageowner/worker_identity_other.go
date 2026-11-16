@@ -22,7 +22,7 @@ func prepareWorkerBootstrap() error {
 	return workerNativeAvailable()
 }
 
-func notifyWorkerReady() error {
+func notifyWorkerStartup(workerStartupStatus) error {
 	return workerNativeAvailable()
 }
 

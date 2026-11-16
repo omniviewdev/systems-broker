@@ -1,0 +1,43 @@
+{
+  "schema": "native-git-authority-acceptance-v1",
+  "implementation_checkpoint": "08367d0",
+  "toolchain": "go1.27.4 darwin/arm64",
+  "default_policy": "strict-v1",
+  "optional_operator_policy": "darwin-admin-git-v1",
+  "live_fixture_authorization": "User explicitly approved administrator trust only for the isolated test owner. No host permission, Git/Xcode selection or workstation package change was authorized.",
+  "observed_compatibility_case": {
+    "ancestor": "/Applications",
+    "uid": 0,
+    "gid": 80,
+    "mode": "040775",
+    "sticky": false,
+    "reported_acl_entries": 0,
+    "strict_policy_result": "Native capability denied before Git validation; execution-free inspection remained available."
+  },
+  "verified_controls": [
+    "Default and unknown-policy rejection; explicit exact operator opt-in only.",
+    "Administrator authority is restricted to root-owned native Git ancestor directories; final executables and owned provider code remain strict.",
+    "Held-descriptor native ACL validation rejects untrusted mutation grants and unknown or unavailable evidence.",
+    "Authority digests bind ordered ACL evidence, native identity, principal meaning and policy; ACL-only changes invalidate proofs while unrelated ancestor child churn does not.",
+    "Immediate native errno snapshots preserve errors and explicit ENOENT absence without retries.",
+    "Policy binds owner revision, execution identity, full effect disclosure, immutable worker admission and recovery."
+  ],
+  "checks": {
+    "native_executor_race_tests": "PASS, 1.866s",
+    "full_durable_owner_race_tests": "PASS, 30.997s",
+    "owner_cli_trust_race_tests_after_cleanup": "PASS, 1.154s",
+    "whole_repository_uncapped_golden_lint": "0 issues",
+    "bounded_security_review": "No evidence-backed P0/P1/P2 findings in the changed authority, policy, disclosure and worker boundaries."
+  },
+  "lint_exception": "One narrowly documented gochecknoglobals exception retains immutable process-lifetime native symbol bindings. It avoids rebinding libSystem functions for every manifested file; no lint configuration was weakened.",
+  "limits": [
+    "The optional policy deliberately trusts macOS administrators to influence same-account native code. Administrator membership does not itself grant UID 0.",
+    "Path revalidation is not descriptor-bound execution or an atomic barrier against trusted writers.",
+    "Mach-O validation and hashes are not signatures, sandboxing or package update acceptance.",
+    "This record proves authority preflight and regression controls, not a completed native package update."
+  ],
+  "references": [
+    "https://github.com/apple-oss-distributions/Libc/blob/71bbe350ab79eef58113991d817ccc6165061a64/posix1e/acl_file.c",
+    "https://github.com/apple-oss-distributions/Libc/blob/71bbe350ab79eef58113991d817ccc6165061a64/gen/filesec.c"
+  ]
+}
