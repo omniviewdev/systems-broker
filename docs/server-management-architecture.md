@@ -79,6 +79,13 @@ This is a design constraint, not an existing universal transaction RPC. Package 
 
 No automatic retry follows an uncertain mutation. No arbitrary command runner serves as a fallback for an unsupported typed operation. If an explicit command-execution surface is later added for agents, it needs its own authority, environment, working-directory, input/output, resource, secret and audit model.
 
+### Approved Homebrew effect-envelope exception
+
+The user explicitly selected managed formula updates under a disclosed native current-policy effect envelope. Homebrew supplies no complete frozen changeset/commit fence here. A separately enabled, same-UID durable package owner—not the transient Broker or frontend—owns admission, authenticated attempt tokens, prefix coordination, typed surviving workers, output drainage and receipts. Normal Broker startup never installs or starts it.
+
+This exception does not grant cask installers, arbitrary commands, repository/trust changes, automatic recovery or native-script containment. Reviewed control-profile support remains independent from an enrolled code digest. Native exit, requested-target verification, continuing effects and storage/worker uncertainty remain separate facts. The [package-management contract](package-management.md) defines policy, compatibility and recovery; the delivery ledger records actual acceptance.
+
+
 ## Packages, repositories and vulnerability data
 
 A reusable package domain needs distinct resources for installed observations, available catalogue entries, repository configuration and trust, native dependency/version semantics, solver plans, execution jobs, history and file claims. Inventory permission does not authorize network refresh, adding a remote, changing a signing key, executing hooks, removing a package, or restarting affected services.

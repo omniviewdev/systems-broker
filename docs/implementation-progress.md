@@ -91,6 +91,14 @@ Actual terminals retain selected cached bytes as STALE across name commits and c
 
 Remaining filesystem work: metadata history/replay policy, optional content streams, then common approval/job/receipt ownership before conditional edits and native mutations. This milestone does not complete the ten management plans.
 
+## Sixth milestone: package-management work in integration
+
+The public catalogue component has [native HTTPS and allocation-profile evidence](evidence/package-catalogue-native.json). Fixed official formula/cask refresh, bounded immutable projections, generation-bound paging and cache-only search are implemented separately from installed inventory and native update authority. Real downloaded source digests and complete page totals remain unchanged after reusing one bounded parser scratch map. The sampled allocation comparison includes network/parser/harness overhead; it is not a universal latency or live-heap guarantee.
+
+The user explicitly approved the [managed Homebrew effect envelope](package-management.md), not a complete frozen solver changeset. The dedicated protocol/SDK, explicit same-binary durable owner, reviewed native executor and Console workspace are under integration. Focused race suites have passed for owner admission/recovery, façade/runtime/CLI and SDK validation; strict golden-lint fixes and real SDK-mediated native upgrade/disconnect acceptance remain pending. Neither an API, a fixture installed directly during setup nor unit success counts as completed package-update delivery.
+
+The existing read-only milestones and remaining cross-provider plans below keep their acceptance boundaries. This integration section does not grant package execution by default or mark broader transactions, package repositories, vulnerability correlation or filesystem edits complete.
+
 ## Workstream ledger
 
 | Plan | Code status | Remaining next boundary |

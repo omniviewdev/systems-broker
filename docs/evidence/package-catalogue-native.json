@@ -1,0 +1,26 @@
+{
+  "stage": "wave6 public catalogue component acceptance",
+  "platform": {"os": "darwin", "arch": "arm64", "go": "1.27.4"},
+  "scope": "Direct native HTTPS catalogue service; not owner execution, Console, installability, native outdated advice or full wave acceptance.",
+  "checks": [
+    "go test -race -count=1 ./internal/packagecatalog passed after parser scratch-map reuse",
+    "Default-denied catalogue refresh and cache miss before explicit refresh verified",
+    "Real fixed-origin formula and cask JSON downloaded with HTTPS origin verification",
+    "Every page checked for generation, digest, response budget, global name ordering and entry totals",
+    "500 cache-only search calls per source completed without native package queries"
+  ],
+  "sources": [
+    {"kind":"formula","entries":8731,"pages":69,"decoded_bytes":32235272,"projection_bytes":9386824,"refresh_ms":392,"cached_searches":500,"cached_search_us":78815,"https_origin_verified":true,"source_digest":"d39efe4ed344267ae665b8e4d02ad4b1b64d6f712acc8a3c288b7f9bcc5096e6"},
+    {"kind":"cask","entries":7827,"pages":62,"decoded_bytes":19458224,"projection_bytes":8184602,"refresh_ms":169,"cached_searches":500,"cached_search_us":85044,"https_origin_verified":true,"source_digest":"dffbe912aa20b5e3ed612c5053063d1e5b611880f695e636c55fecdb120e04ed"}
+  ],
+  "profiling": {
+    "metric": "Go pprof alloc_space sampled totals, reported MB units",
+    "baseline_total_mb": 199.83,
+    "scratch_map_reuse_total_mb": 127.88,
+    "baseline_project_entry_flat_mb": 82.64,
+    "scratch_map_reuse_project_entry_flat_mb": 6.0,
+    "change": "Reuse and clear one bounded per-parse root duplicate-key map instead of allocating one map per entry; nested duplicate-key checks unchanged.",
+    "limits": "Two individual runs include HTTP/TLS/parser/search harness overhead and sampling variation. Identical source digests and entry totals. Refresh timings include external network/cache effects; no causal latency or steady-state heap claim. Raw profiles and exact harness retained privately under .test/package-management-wave6/catalog-proof/."
+  },
+  "authority": "Read-only public metadata; no installed inventory upload, native query, package effect, owner start, signature assertion or source trust mutation."
+}
