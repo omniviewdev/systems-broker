@@ -146,7 +146,7 @@ func TestWorkerAdmissionSealedBindings(t *testing.T) {
 		&record.Selection.Identity,
 		&record.Config,
 	)
-	record.Proposal.EffectEnvelope = nativeEffectEnvelope()
+	record.Proposal.EffectEnvelope = nativeEffectEnvelope(&record.Selection.Identity.Git)
 	record.Receipt.Identity = proto.CloneOf(record.Proposal.GetIdentity())
 	digest, err := proposalIntentDigest(record.Proposal)
 	if err != nil {
@@ -176,6 +176,12 @@ func TestWorkerAdmissionSealedBindings(t *testing.T) {
 		func(value *jobRecord) { value.Selection.Identity.CodeDigest = strings.Repeat("d", 64) },
 		func(value *jobRecord) { value.Config.AllowFormulaUpgrades = false },
 		func(value *jobRecord) { value.Config.AllowQueries = false },
+		func(value *jobRecord) { value.Config.GitTrustPolicy = "" },
+		func(value *jobRecord) { value.Config.GitTrustPolicy = "unknown" },
+		func(value *jobRecord) { value.Config.GitTrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(value *jobRecord) { value.Selection.Identity.Git.TrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(value *jobRecord) { value.Selection.Identity.Git.AuthorityDigest = strings.Repeat("d", 64) },
+		func(value *jobRecord) { value.Selection.Identity.Git.SelectionDigest = strings.Repeat("d", 64) },
 		func(value *jobRecord) { value.Selection.Kind = "cask" },
 		func(value *jobRecord) { value.Selection.CurrentVersion += "_changed" },
 		func(value *jobRecord) { value.Receipt.Selection.CanonicalName = "other/tap/formula" },

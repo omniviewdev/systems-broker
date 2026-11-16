@@ -231,6 +231,10 @@ func validateWorkerAdmission(state *store, record *jobRecord, jobID string) erro
 
 func validateWorkerNativeAdmission(record *jobRecord, jobID, actor string, uid uint32) error {
 	selection, receipt, proposal := &record.Selection, record.Receipt, record.Proposal
+	policy, err := homebrewexec.NormalizeGitTrustPolicy(record.Config.GitTrustPolicy)
+	if err != nil || policy != record.Config.GitTrustPolicy || selection.Identity.Git.TrustPolicy != policy {
+		return errors.New("worker admission Git trust policy differs from immutable enrolled authority")
+	}
 	if receipt.GetRef().GetJobId() != jobID || !receipt.GetActiveBarrier() || record.FenceGeneration == 0 ||
 		selection.Kind != ownerNativeFormulaKind || selection.Name == "" ||
 		selection.FullName == "" || selection.CurrentVersion == "" ||
@@ -272,7 +276,7 @@ func validateWorkerIntent(record *jobRecord) (string, error) {
 	quality := v1.PackageEffectEnvelopeQuality_PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY
 	if err != nil || digest != receipt.GetIntentDigest() ||
 		proposal.GetRequiredConfirmationPhrase() != "UPGRADE "+record.Selection.FullName+" "+digest ||
-		!proto.Equal(proposal.GetEffectEnvelope(), nativeEffectEnvelope()) ||
+		!proto.Equal(proposal.GetEffectEnvelope(), nativeEffectEnvelope(&record.Selection.Identity.Git)) ||
 		receipt.GetEffectEnvelopeQuality() != quality || receipt.GetCreatedUnixNano() <= 0 ||
 		proposal.GetCreatedUnixNano() > receipt.GetCreatedUnixNano() ||
 		receipt.GetCreatedUnixNano() >= proposal.GetExpiresUnixNano() {

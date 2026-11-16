@@ -3,9 +3,12 @@ package packageowner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/omniviewdev/systems-broker/internal/platform/homebrewexec"
 )
 
 func TestOwnerCLIRequiresExplicitSubcommand(t *testing.T) {
@@ -173,6 +176,7 @@ func TestOwnerCLIWorkerAcceptsOnlyTypedAdmissionReference(t *testing.T) {
 		{"--state-dir", "/private/owner/state", "--job", "../outside"},
 		{"--state-dir", "/private/owner/state", "--job", "opaque", "--exec", "/bin/sh"},
 		{"--state-dir", "/private/owner/state", "--job", "opaque", "--allow-queries"},
+		{"--state-dir", "/private/owner/state", "--job", "opaque", "--git-trust-policy", "darwin-admin-git-v1"},
 		{"--state-dir", "/private/owner/state", "--job", "opaque", "upgrade"},
 	} {
 		if _, _, err = parseWorkerOptions(args, io.Discard); err == nil {
@@ -194,6 +198,103 @@ func TestOwnerCLIRequiresContextAndOutputStreams(t *testing.T) {
 	} {
 		if err := Run(streams.ctx, []string{"--help"}, streams.out, streams.err); err == nil {
 			t.Fatal("missing caller boundary accepted")
+		}
+	}
+}
+
+func TestOwnerCLIGitTrustPolicyDefaultsStrictAndRequiresExactOptIn(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"serve", "inspect"} {
+		base := ownerCLIGitTrustPolicyArgs(command)
+		for _, test := range []struct {
+			name   string
+			flags  []string
+			policy homebrewexec.GitTrustPolicy
+		}{
+			{name: "default", policy: homebrewexec.GitTrustStrict},
+			{
+				name:   "strict",
+				flags:  []string{"--git-trust-policy", string(homebrewexec.GitTrustStrict)},
+				policy: homebrewexec.GitTrustStrict,
+			},
+			{
+				name:   "darwin-admin",
+				flags:  []string{"--git-trust-policy", string(homebrewexec.GitTrustDarwinAdmin)},
+				policy: homebrewexec.GitTrustDarwinAdmin,
+			},
+		} {
+			t.Run(command+"/"+test.name, func(t *testing.T) {
+				t.Parallel()
+				args := append(append([]string(nil), base...), test.flags...)
+				options, err := parseOwnerOptions(command, args, io.Discard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, config := range options.Prefixes {
+					if config.GitTrustPolicy != test.policy {
+						t.Fatalf("%s changed operator policy for %q: %q", command, config.Prefix, config.GitTrustPolicy)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestOwnerCLIGitTrustPolicyRejectsInexactOptIn(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"serve", "inspect"} {
+		base := ownerCLIGitTrustPolicyArgs(command)
+		for _, policy := range []string{"", "strict", "strict-v2", "true", "DARWIN-ADMIN-GIT-V1", " darwin-admin-git-v1", "darwin-admin-git-v1\n"} {
+			args := append(append([]string(nil), base...), "--git-trust-policy="+policy)
+			if _, err := parseOwnerOptions(command, args, io.Discard); err == nil {
+				t.Fatalf("%s accepted non-exact operator Git trust flag %q", command, policy)
+			}
+		}
+	}
+}
+
+func TestOwnerCLIGitTrustPolicyHelpDisclosesAuthorityBoundary(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"serve", "inspect"} {
+		var help bytes.Buffer
+		if err := Run(t.Context(), []string{command, "--help"}, io.Discard, &help); err != nil {
+			t.Fatal(err)
+		}
+		for _, text := range []string{"git-trust-policy", "strict-v1", "darwin-admin-git-v1", "administrators are adversarial"} {
+			if !strings.Contains(help.String(), text) {
+				t.Fatalf("%s help hides Git authority boundary %q", command, text)
+			}
+		}
+	}
+}
+
+func ownerCLIGitTrustPolicyArgs(command string) []string {
+	args := []string{
+		"--state-dir",
+		"/private/owner/state",
+		"--homebrew-prefix",
+		"/opt/first",
+		"--homebrew-prefix",
+		"/opt/second",
+	}
+	if command == "serve" {
+		args = append(args, "--socket", "/private/owner/ipc/owner.sock", "--allow-queries")
+	}
+	return args
+}
+
+func TestOwnerInspectionReportsPolicyWithoutInventingGitAuthority(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []homebrewexec.GitTrustPolicy{homebrewexec.GitTrustStrict, homebrewexec.GitTrustDarwinAdmin} {
+		identity := homebrewexec.Identity{Git: homebrewexec.GitIdentity{TrustPolicy: policy}}
+		inspection := projectOwnerInspection(&identity)
+		if inspection.GitTrustPolicy != policy || inspection.GitValidated {
+			t.Fatal("inspection erased operator policy or invented helper validation")
+		}
+		encoded, err := json.Marshal(&inspection)
+		if err != nil || !strings.Contains(string(encoded), `"GitTrustPolicy":"`+string(policy)+`"`) ||
+			!strings.Contains(string(encoded), `"GitValidated":false`) {
+			t.Fatalf("inspect policy JSON contract changed: %s, %v", encoded, err)
 		}
 	}
 }

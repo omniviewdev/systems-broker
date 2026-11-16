@@ -50,6 +50,7 @@ func controllerStoredRecord(t *testing.T, state *store, suffix string) *jobRecor
 		GID:              uint32(os.Getgid()),
 		CredentialsKnown: true,
 		ControlsReviewed: true,
+		Git:              homebrewexec.GitIdentity{TrustPolicy: homebrewexec.GitTrustStrict},
 	}
 	config := homebrewexec.Config{
 		Prefix:               identity.Prefix,
@@ -57,6 +58,7 @@ func controllerStoredRecord(t *testing.T, state *store, suffix string) *jobRecor
 		ExpectedCodeDigest:   identity.CodeDigest,
 		AllowQueries:         true,
 		AllowFormulaUpgrades: true,
+		GitTrustPolicy:       homebrewexec.GitTrustStrict,
 	}
 	entry := controllerEntry()
 	selection := selectionFromEntry(&identity, &entry)
@@ -82,7 +84,7 @@ func controllerStoredRecord(t *testing.T, state *store, suffix string) *jobRecor
 		DefinitionDigest:            entry.DefinitionDigest,
 		CreatedUnixNano:             now.UnixNano(),
 		ExpiresUnixNano:             expires.UnixNano(),
-		EffectEnvelope:              nativeEffectEnvelope(),
+		EffectEnvelope:              nativeEffectEnvelope(&identity.Git),
 		AttemptTokenExpiresUnixNano: expires.UnixNano(),
 		AuthenticatedActor:          actor,
 	}
@@ -555,5 +557,54 @@ func TestControllerHandlerAdmissionOutlivesConnectionAccounting(t *testing.T) {
 	result, err := s.Handle(t.Context(), request, ownerMaxPageBytes)
 	if err != nil || result.GetDiscover() == nil || len(s.handleSlots) != ownerMaxHandlers-1 {
 		t.Fatalf("handler slot was queued, leaked, or released through another lifetime: %v, %v", result, err)
+	}
+}
+
+func TestControllerDurableWorkerBootstrapPreservesExactGitAuthority(t *testing.T) {
+	t.Parallel()
+	state := controllerTestStore(t)
+	record := controllerStoredRecord(t, state, "git-authority")
+	record.Config.GitTrustPolicy = homebrewexec.GitTrustDarwinAdmin
+	record.Selection.Identity.Git = homebrewexec.GitIdentity{
+		Known: true, TrustPolicy: homebrewexec.GitTrustDarwinAdmin,
+		AuthorityDigest: strings.Repeat("d", 64), SelectionDigest: strings.Repeat("e", 64),
+	}
+	record.Proposal.Identity = ownerExecutionIdentity(
+		record.Proposal.GetIdentity().GetOwner(), &record.Selection.Identity, &record.Config,
+	)
+	record.Proposal.EffectEnvelope = nativeEffectEnvelope(&record.Selection.Identity.Git)
+	digest, err := proposalIntentDigest(record.Proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Proposal.IntentDigest, record.Receipt.IntentDigest = digest, digest
+	record.Proposal.RequiredConfirmationPhrase = "UPGRADE " + record.Selection.FullName + " " + digest
+	record.Proposal.AttemptToken, err = state.issueAttempt(
+		digest, record.Receipt.GetAuthenticatedActor(), record.Selection.Identity.ProviderID,
+		time.Unix(0, record.Proposal.GetAttemptTokenExpiresUnixNano()),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Receipt.Identity = proto.CloneOf(record.Proposal.GetIdentity())
+	record.Receipt.AttemptTokenDigest = attemptDigest(record.Proposal.GetAttemptToken())
+	if err = state.createJob(record); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := state.readJob(record.Receipt.GetRef().GetJobId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Config != record.Config || stored.Selection.Identity != record.Selection.Identity ||
+		!proto.Equal(stored.Proposal, record.Proposal) ||
+		!strings.Contains(
+			stored.Proposal.GetEffectEnvelope().GetCode().GetDisclosure(),
+			string(homebrewexec.GitTrustDarwinAdmin),
+		) {
+		t.Fatal("durable worker bootstrap lost exact operator Git policy, authority or approval disclosure")
+	}
+	record.Config.GitTrustPolicy = homebrewexec.GitTrustStrict
+	if stored.Config.GitTrustPolicy != homebrewexec.GitTrustDarwinAdmin || sameWorkerBinding(stored, record) {
+		t.Fatal("worker accepted later policy mutation instead of immutable admitted authority")
 	}
 }

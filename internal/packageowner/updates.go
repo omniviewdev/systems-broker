@@ -124,7 +124,10 @@ func nativeObservationSize(snapshot *homebrewexec.Snapshot) (int, uint32, error)
 	retained := ownerProjectionBaseBytes + cap(snapshot.Entries)*ownerProjectionEntryBytes +
 		len(identity.ProviderID) + len(identity.Prefix) + len(identity.Repository) + len(identity.Executable) +
 		len(identity.UserConfigHome) + len(identity.Profile) + len(identity.CodeDigest) +
-		len(identity.ConfigDigest) + len(identity.Release)
+		len(identity.ConfigDigest) + len(identity.Release) +
+		len(identity.Git.Executable) + len(identity.Git.ResolvedExecutable) + len(identity.Git.Version) +
+		len(identity.Git.CodeDigest) + len(identity.Git.SelectionDigest) +
+		len(identity.Git.TrustPolicy) + len(identity.Git.AuthorityDigest)
 	if retained > ownerMaxSnapshotBytes {
 		return 0, 0, extension.Status(
 			v1.Code_RESOURCE_EXHAUSTED,

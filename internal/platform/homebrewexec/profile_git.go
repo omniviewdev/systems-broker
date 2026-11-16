@@ -45,12 +45,14 @@ type profileGitVersion struct {
 }
 
 type profileGitProgram struct {
-	path        string
-	resolved    string
-	codeDigest  string
-	stampDigest string
-	object      FileIdentity
-	version     profileGitVersion
+	path            string
+	resolved        string
+	codeDigest      string
+	stampDigest     string
+	trustPolicy     GitTrustPolicy
+	authorityDigest string
+	object          FileIdentity
+	version         profileGitVersion
 }
 
 type profileGitCache struct {
@@ -63,9 +65,23 @@ type profileGitCache struct {
 type profileGitSelection struct {
 	candidates   [profileGitCandidateCount]*profileGitProgram
 	auxiliary    [profileGitAuxiliaryCount]*profileGitProgram
+	trustPolicy  GitTrustPolicy
 	key          string
 	selected     int
 	systemUsable bool
+}
+
+// NormalizeGitTrustPolicy supplies the strict default without inferring trust from the host.
+// Unknown policy names are rejected before any native helper can execute.
+func NormalizeGitTrustPolicy(policy GitTrustPolicy) (GitTrustPolicy, error) {
+	switch policy {
+	case "", GitTrustStrict:
+		return GitTrustStrict, nil
+	case GitTrustDarwinAdmin:
+		return GitTrustDarwinAdmin, nil
+	default:
+		return "", extension.Status(v1.Code_INVALID_ARGUMENT, "unknown Homebrew Git trust policy")
+	}
 }
 
 // Git documents the pre-2.36 hook-path interpretation of Boolean fsmonitor values:
@@ -225,15 +241,22 @@ func (selection *profileGitSelection) evidence(cache *profileGitCache) (GitIdent
 		)
 	}
 	return GitIdentity{
-		Known: true, Executable: selected.path, ResolvedExecutable: selected.resolved,
-		Version: selected.version.text, CodeDigest: selected.codeDigest, Object: selected.object,
-		SelectionDigest: selection.digest(),
+		Known:              true,
+		Executable:         selected.path,
+		ResolvedExecutable: selected.resolved,
+		Version:            selected.version.text,
+		CodeDigest:         selected.codeDigest,
+		Object:             selected.object,
+		SelectionDigest:    selection.digest(),
+		TrustPolicy:        selection.trustPolicy,
+		AuthorityDigest:    selected.authorityDigest,
 	}, nil
 }
 
 func (selection *profileGitSelection) digest() string {
 	digest := newProfileDigest()
 	digest.text("homebrew-selected-git-v1")
+	digest.text(string(selection.trustPolicy))
 	digest.text(selection.key)
 	for index := range selection.auxiliary {
 		profileGitProgramDigest(&digest, selection.auxiliary[index])
@@ -262,6 +285,8 @@ func profileGitProgramDigest(digest *profileDigest, program *profileGitProgram) 
 	digest.text(program.resolved)
 	digest.text(program.codeDigest)
 	digest.text(program.stampDigest)
+	digest.text(string(program.trustPolicy))
+	digest.text(program.authorityDigest)
 	digest.object(program.object)
 }
 

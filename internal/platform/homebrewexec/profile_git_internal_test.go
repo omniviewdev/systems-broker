@@ -3,6 +3,7 @@ package homebrewexec
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -20,15 +21,17 @@ func profileGitTestVersion(t *testing.T, version string) profileGitVersion {
 func profileGitTestProgram(t *testing.T, path, version string) *profileGitProgram {
 	t.Helper()
 	digest := sha256.Sum256([]byte(path))
+	encoded := hex.EncodeToString(digest[:])
 	return &profileGitProgram{
-		path: path, resolved: path, codeDigest: hex.EncodeToString(digest[:]), stampDigest: "stable-metadata",
+		path: path, resolved: path, codeDigest: encoded, stampDigest: "stable-metadata",
+		trustPolicy: GitTrustStrict, authorityDigest: encoded,
 		object: FileIdentity{Known: true}, version: profileGitTestVersion(t, version),
 	}
 }
 
 func profileGitTestSelection(t *testing.T, brewed, system string) *profileGitSelection {
 	t.Helper()
-	selection := &profileGitSelection{key: "current-native-metadata-key", selected: -1}
+	selection := &profileGitSelection{key: "current-native-metadata-key", selected: -1, trustPolicy: GitTrustStrict}
 	if brewed != "" {
 		selection.candidates[profileGitBrewedCandidate] = profileGitTestProgram(
 			t,
@@ -168,5 +171,63 @@ func TestGitNativeVersionAndCacheProtocolsAreBounded(t *testing.T) {
 		if _, err := parseProfileGitCache([]byte(cache)); err == nil {
 			t.Fatal("incomplete or ambiguous native cache became selection authority")
 		}
+	}
+}
+
+func TestGitSelectionBindsConfiguredPolicyEvenWhenBrewedGitWins(t *testing.T) {
+	t.Parallel()
+	selection := profileGitTestSelection(t, "2.56.0", "2.50.1")
+	if err := selection.fresh(); err != nil {
+		t.Fatal(err)
+	}
+	strict, err := selection.evidence(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection.trustPolicy = GitTrustDarwinAdmin
+	optedIn, err := selection.evidence(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strict.TrustPolicy != GitTrustStrict || optedIn.TrustPolicy != GitTrustDarwinAdmin ||
+		strict == optedIn || strict.SelectionDigest == optedIn.SelectionDigest ||
+		strict.Executable != optedIn.Executable || strict.CodeDigest != optedIn.CodeDigest ||
+		selection.selected != profileGitBrewedCandidate ||
+		selection.candidates[profileGitBrewedCandidate].trustPolicy != GitTrustStrict {
+		t.Fatal("brewed Git selection erased configured platform-helper policy or weakened brewed Git")
+	}
+	encoded, err := json.Marshal(&optedIn)
+	if err != nil || !strings.Contains(string(encoded), `"TrustPolicy":"darwin-admin-git-v1"`) ||
+		!strings.Contains(string(encoded), `"AuthorityDigest":"`+optedIn.AuthorityDigest+`"`) {
+		t.Fatalf("comparable Git authority evidence lost its JSON contract: %s, %v", encoded, err)
+	}
+}
+
+func TestGitSelectionBindsEveryProgramAuthorityAndProofPolicy(t *testing.T) {
+	t.Parallel()
+	selection := profileGitTestSelection(t, "2.56.0", "2.50.1")
+	for index, path := range []string{profileGitXcodeSelect, profileGitStat, "/owned/repository/Library/Homebrew/utils/tool.sh"} {
+		selection.auxiliary[index] = profileGitTestProgram(t, path, "2.50.1")
+	}
+	if err := selection.fresh(); err != nil {
+		t.Fatal(err)
+	}
+	before := selection.digest()
+	programs := []*profileGitProgram{
+		selection.candidates[0], selection.candidates[1],
+		selection.auxiliary[0], selection.auxiliary[1], selection.auxiliary[2],
+	}
+	for index, program := range programs {
+		authority := program.authorityDigest
+		program.authorityDigest = strings.Repeat("f", profileDigestText)
+		if selection.digest() == before {
+			t.Fatalf("program %d authority change did not invalidate selection", index)
+		}
+		program.authorityDigest = authority
+		program.trustPolicy = GitTrustDarwinAdmin
+		if selection.digest() == before {
+			t.Fatalf("program %d proof-policy change did not invalidate selection", index)
+		}
+		program.trustPolicy = GitTrustStrict
 	}
 }

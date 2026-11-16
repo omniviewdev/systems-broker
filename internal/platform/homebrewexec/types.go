@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// GitTrustPolicy selects the operator-owned authority for native Git helper ancestors.
+// Neither policy grants privilege or contains native code effects.
+type GitTrustPolicy string
+
+const (
+	GitTrustStrict      GitTrustPolicy = "strict-v1"
+	GitTrustDarwinAdmin GitTrustPolicy = "darwin-admin-git-v1"
+)
+
 // Config is operator policy; callers cannot supply these paths through requests.
 // Private execution directories reduce ambient configuration, not native code effects.
 type Config struct {
@@ -17,9 +26,10 @@ type Config struct {
 	Temporary string `json:"Temporary"`
 	// ExpectedCodeDigest is the lowercase SHA-256 of this installation's manifest.
 	// Empty explicitly enrolls reviewed current code, not authenticity or release support.
-	ExpectedCodeDigest   string `json:"ExpectedCodeDigest"`
-	AllowQueries         bool   `json:"AllowQueries"`
-	AllowFormulaUpgrades bool   `json:"AllowFormulaUpgrades"`
+	ExpectedCodeDigest   string         `json:"ExpectedCodeDigest"`
+	AllowQueries         bool           `json:"AllowQueries"`
+	AllowFormulaUpgrades bool           `json:"AllowFormulaUpgrades"`
+	GitTrustPolicy       GitTrustPolicy `json:"GitTrustPolicy"`
 }
 
 // FileIdentity is descriptor-checked Darwin kernel evidence, not a path-derived identity.
@@ -41,13 +51,15 @@ type FileIdentity struct {
 // GitIdentity is bounded evidence for the Git selected by the reviewed Homebrew bootstrap.
 // Known is false for execution-free inspection; a reported version is bound to actual native code.
 type GitIdentity struct {
-	Known              bool         `json:"Known"`
-	Executable         string       `json:"Executable"`
-	ResolvedExecutable string       `json:"ResolvedExecutable"`
-	Version            string       `json:"Version"`
-	CodeDigest         string       `json:"CodeDigest"`
-	SelectionDigest    string       `json:"SelectionDigest"`
-	Object             FileIdentity `json:"Object"`
+	Known              bool           `json:"Known"`
+	Executable         string         `json:"Executable"`
+	ResolvedExecutable string         `json:"ResolvedExecutable"`
+	Version            string         `json:"Version"`
+	CodeDigest         string         `json:"CodeDigest"`
+	SelectionDigest    string         `json:"SelectionDigest"`
+	TrustPolicy        GitTrustPolicy `json:"TrustPolicy"`
+	AuthorityDigest    string         `json:"AuthorityDigest"`
+	Object             FileIdentity   `json:"Object"`
 }
 
 // Identity binds a native prefix and explicitly enrolled executable-code profile.

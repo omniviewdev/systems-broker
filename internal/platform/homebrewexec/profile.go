@@ -75,16 +75,17 @@ func inspectProfile(ctx context.Context, config *Config) (Identity, error) {
 	if err := ctx.Err(); err != nil {
 		return Identity{}, err
 	}
-	if err := nativeProfileAvailable(); err != nil {
+	if err := validateNativeConfig(config); err != nil {
 		return Identity{}, err
 	}
-	if err := validateNativeConfig(config); err != nil {
+	if err := nativeProfileAvailable(); err != nil {
 		return Identity{}, err
 	}
 	identity, err := inspectNativeIdentity(ctx, config)
 	if err != nil {
 		return Identity{}, err
 	}
+	identity.Git.TrustPolicy = config.GitTrustPolicy
 	if identity.ControlsReviewed {
 		identity.Profile = reviewedNativeProfile
 	} else {
@@ -151,6 +152,11 @@ func staleNativeIdentity() error {
 }
 
 func validateNativeConfig(config *Config) error {
+	policy, err := NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
+		return err
+	}
+	config.GitTrustPolicy = policy
 	for _, path := range []string{config.Prefix, config.Home, config.Cache, config.Logs, config.Temporary} {
 		if !profileAbsolutePath(path) {
 			return extension.Status(

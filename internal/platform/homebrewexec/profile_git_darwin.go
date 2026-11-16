@@ -62,18 +62,25 @@ func enrollProfileGit(ctx context.Context, config *Config, repository string) (G
 }
 
 func prepareProfileGitSelection(ctx context.Context, config *Config, repository string) (*profileGitSelection, error) {
+	if config == nil {
+		return nil, missingNativeConfiguration()
+	}
+	policy, err := NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
+		return nil, err
+	}
 	developer, developerProof, err := profileProbeDeveloperDirectory(ctx, config)
 	if err != nil {
 		return nil, err
 	}
-	selection := &profileGitSelection{selected: -1}
+	selection := &profileGitSelection{selected: -1, trustPolicy: policy}
 	selection.auxiliary[profileGitDeveloperProof] = developerProof
 	brewed, err := profileGitProgramProof(ctx, config, filepath.Join(config.Prefix, "opt", "git", "bin", "git"), true)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	selection.candidates[profileGitBrewedCandidate] = brewed
-	system, err := profileGitProgramProof(ctx, config, filepath.Join(developer, "usr", "bin", "git"), true)
+	system, err := profileGitPlatformProgramProof(ctx, config, filepath.Join(developer, "usr", "bin", "git"), true)
 	if err != nil {
 		return nil, unsupportedProfileGit("active developer Git could not be identified")
 	}

@@ -64,19 +64,68 @@ func profileGitProgramProof(
 	return held.program, nil
 }
 
+func profileGitPlatformProgramProof(
+	ctx context.Context,
+	config *Config,
+	path string,
+	executable bool,
+) (*profileGitProgram, error) {
+	held, err := profileGitAcquirePlatformProgram(ctx, config, path, executable)
+	if err != nil {
+		return nil, err
+	}
+	defer held.close()
+	return held.program, nil
+}
+
+func profileGitAcquirePlatformProgram(
+	ctx context.Context,
+	config *Config,
+	path string,
+	executable bool,
+) (*profileGitHeldProgram, error) {
+	if config == nil {
+		return nil, unsupportedProfileGit("native file proof requires configuration")
+	}
+	policy, err := NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
+		return nil, err
+	}
+	return profileGitAcquireProgramPolicy(ctx, config, path, executable, policy)
+}
+
 func profileGitAcquireProgram(
 	ctx context.Context,
 	config *Config,
 	path string,
 	executable bool,
 ) (*profileGitHeldProgram, error) {
+	return profileGitAcquireProgramPolicy(ctx, config, path, executable, GitTrustStrict)
+}
+
+func profileGitAcquireProgramPolicy(
+	ctx context.Context,
+	config *Config,
+	path string,
+	executable bool,
+	policy GitTrustPolicy,
+) (*profileGitHeldProgram, error) {
 	if ctx == nil || config == nil {
 		return nil, unsupportedProfileGit("native file proof requires a context and configuration")
 	}
-	if _, _, err := profileProcessCredentials(); err != nil {
+	configured, err := NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
 		return nil, err
 	}
-	file, before, resolved, err := profileGitOpenPath(ctx, path, false, executable)
+	if policy == GitTrustDarwinAdmin && configured != GitTrustDarwinAdmin {
+		return nil, unsupportedProfileGit("platform administrator trust was not granted")
+	}
+	if _, _, credentialErr := profileProcessCredentials(); credentialErr != nil {
+		return nil, credentialErr
+	}
+	file, before, resolved, authorityDigest, err := profileGitOpenPathAuthority(
+		ctx, path, false, executable, policy,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +152,7 @@ func profileGitAcquireProgram(
 		path: path, resolved: resolved,
 		codeDigest:  hex.EncodeToString(manifest.fileDigest.Sum(sum[:0])),
 		stampDigest: profileGitStampDigest(&before), object: profileObjectIdentity(&before),
+		trustPolicy: policy, authorityDigest: authorityDigest,
 	}
 	if err = held.unchanged(ctx, executable); err != nil {
 		held.close()
@@ -285,13 +335,14 @@ func profileGitAcquireExpected(
 	if program == nil {
 		return nil, unsupportedProfileGit("native helper proof is missing")
 	}
-	held, err := profileGitAcquireProgram(ctx, config, program.path, executable)
+	held, err := profileGitAcquireProgramPolicy(ctx, config, program.path, executable, program.trustPolicy)
 	if err != nil {
 		return nil, err
 	}
 	actual := held.program
 	if actual.path != program.path || actual.resolved != program.resolved || actual.object != program.object ||
-		actual.codeDigest != program.codeDigest || actual.stampDigest != program.stampDigest {
+		actual.codeDigest != program.codeDigest || actual.stampDigest != program.stampDigest ||
+		actual.trustPolicy != program.trustPolicy || actual.authorityDigest != program.authorityDigest {
 		held.close()
 		return nil, staleNativeIdentity()
 	}
@@ -309,12 +360,15 @@ func (held *profileGitHeldProgram) unchanged(ctx context.Context, executable boo
 	if err := profileUnchanged(held.file, &held.stamp); err != nil {
 		return err
 	}
-	file, after, resolved, err := profileGitOpenPath(ctx, held.program.path, false, executable)
+	file, after, resolved, authorityDigest, err := profileGitOpenPathAuthority(
+		ctx, held.program.path, false, executable, held.program.trustPolicy,
+	)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	if resolved != held.program.resolved || !profileSameStamp(&held.stamp, &after) {
+	if resolved != held.program.resolved || authorityDigest != held.program.authorityDigest ||
+		!profileSameStamp(&held.stamp, &after) {
 		return staleNativeIdentity()
 	}
 	// Only an unchanged held descriptor can reuse its previous content hash.
@@ -341,20 +395,43 @@ func profileGitOpenPath(
 	path string,
 	directory, executable bool,
 ) (*os.File, unix.Stat_t, string, error) {
+	file, stamp, resolved, _, err := profileGitOpenPathAuthority(ctx, path, directory, executable, GitTrustStrict)
+	return file, stamp, resolved, err
+}
+
+func profileGitOpenPathAuthority(
+	ctx context.Context,
+	path string,
+	directory, executable bool,
+	policy GitTrustPolicy,
+) (*os.File, unix.Stat_t, string, string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, unix.Stat_t{}, "", err
+		return nil, unix.Stat_t{}, "", "", err
+	}
+	normalized, err := NormalizeGitTrustPolicy(policy)
+	if err != nil {
+		return nil, unix.Stat_t{}, "", "", err
 	}
 	if !profileAbsolutePath(path) {
-		return nil, unix.Stat_t{}, "", unmodeledProfileObject()
+		return nil, unix.Stat_t{}, "", "", unmodeledProfileObject()
+	}
+	authority := profilePathAuthorityStrict
+	if normalized == GitTrustDarwinAdmin {
+		authority = profilePathAuthorityDarwinAdminAncestor
 	}
 	resolver := profileGitPathResolver{
 		ctx: ctx, pending: strings.TrimPrefix(path, "/"), directory: directory, executable: executable,
+		authority: authority, digest: newProfileDigest(),
 	}
 	defer resolver.close()
-	if err := resolver.openRoot(); err != nil {
-		return nil, unix.Stat_t{}, "", err
+	if err = resolver.openRoot(); err != nil {
+		return nil, unix.Stat_t{}, "", "", err
 	}
-	return resolver.resolve()
+	file, stamp, resolved, err := resolver.resolve()
+	if err != nil {
+		return nil, unix.Stat_t{}, "", "", err
+	}
+	return file, stamp, resolved, resolver.digest.sum(), nil
 }
 
 type profileGitPathResolver struct {
@@ -365,6 +442,8 @@ type profileGitPathResolver struct {
 	links       int
 	directory   bool
 	executable  bool
+	authority   profilePathAuthority
+	digest      profileDigest
 }
 
 func (resolver *profileGitPathResolver) openRoot() error {
@@ -373,9 +452,12 @@ func (resolver *profileGitPathResolver) openRoot() error {
 		return err
 	}
 	resolver.directories[0] = root
-	if err = profileCodePermissions(&stamp, true); err != nil {
+	authorityDigest, err := profileDescriptorAuthority(resolver.ctx, root, &stamp, true, resolver.authority)
+	if err != nil {
 		return err
 	}
+	resolver.digest.text("/")
+	resolver.digest.text(authorityDigest)
 	return profileAccess(root, ".", unix.R_OK|unix.X_OK)
 }
 
@@ -472,6 +554,9 @@ func (resolver *profileGitPathResolver) expandLink(name string, before *unix.Sta
 		target += "/" + resolver.pending
 	}
 	resolver.pending = target
+	resolver.digest.text(name)
+	resolver.digest.text(target)
+	resolver.digest.object(profileObjectIdentity(before))
 	return nil
 }
 
@@ -479,7 +564,9 @@ func (resolver *profileGitPathResolver) openName(name string) (*os.File, unix.St
 	parent := resolver.directories[resolver.depth]
 	last := resolver.pending == ""
 	isDirectory := !last || resolver.directory
-	file, stamp, err := profileOpenAt(resolver.ctx, parent, name, isDirectory, !last)
+	file, stamp, authorityDigest, err := profileOpenAtAuthority(
+		resolver.ctx, parent, name, isDirectory, !last, resolver.authority,
+	)
 	if err != nil {
 		return nil, unix.Stat_t{}, err
 	}
@@ -494,6 +581,8 @@ func (resolver *profileGitPathResolver) openName(name string) (*os.File, unix.St
 		_ = file.Close()
 		return nil, unix.Stat_t{}, err
 	}
+	resolver.digest.text(name)
+	resolver.digest.text(authorityDigest)
 	if last {
 		return file, stamp, nil
 	}
@@ -528,9 +617,11 @@ func (resolver *profileGitPathResolver) finishDirectory() (*os.File, unix.Stat_t
 	if err != nil {
 		return nil, unix.Stat_t{}, "", err
 	}
-	if err = profileCodePermissions(&stamp, false); err != nil {
+	authorityDigest, err := profileDescriptorAuthority(resolver.ctx, file, &stamp, false, resolver.authority)
+	if err != nil {
 		return nil, unix.Stat_t{}, "", err
 	}
+	resolver.digest.text(authorityDigest)
 	resolver.directories[resolver.depth] = nil
 	return profileGitResolvedFile(file, &stamp)
 }
@@ -593,6 +684,9 @@ func profileGitProbeContext(ctx context.Context, config *Config) (context.Contex
 		return nil, nil, unsupportedProfileGit("native probes require explicit query permission and a context")
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if _, err := NormalizeGitTrustPolicy(config.GitTrustPolicy); err != nil {
 		return nil, nil, err
 	}
 	deadline, ok := ctx.Deadline()
@@ -676,7 +770,7 @@ func profileProbeDeveloperDirectory(ctx context.Context, config *Config) (string
 		return "", nil, err
 	}
 	defer cancel()
-	helper, err := profileGitAcquireProgram(probeCtx, config, profileGitXcodeSelect, true)
+	helper, err := profileGitAcquirePlatformProgram(probeCtx, config, profileGitXcodeSelect, true)
 	if err != nil {
 		return "", nil, err
 	}
@@ -701,7 +795,9 @@ func profileProbeDeveloperDirectory(ctx context.Context, config *Config) (string
 	if !profileAbsolutePath(path) {
 		return "", nil, unsupportedProfileGit("active developer directory is missing or ambiguous")
 	}
-	directory, _, resolved, err := profileGitOpenPath(probeCtx, path, true, false)
+	directory, _, resolved, _, err := profileGitOpenPathAuthority(
+		probeCtx, path, true, false, config.GitTrustPolicy,
+	)
 	if err != nil {
 		return "", nil, err
 	}
@@ -764,7 +860,7 @@ func profileProbeGitSelectionKey(
 	if err != nil {
 		return "", nil, err
 	}
-	helper, err := profileGitAcquireProgram(probeCtx, config, profileGitStat, true)
+	helper, err := profileGitAcquirePlatformProgram(probeCtx, config, profileGitStat, true)
 	if err != nil {
 		return "", nil, err
 	}

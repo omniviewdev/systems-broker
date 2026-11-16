@@ -152,7 +152,7 @@ func (s *service) buildUpgradeProposal(
 		ObservedCurrentVersion:    selection.CurrentVersion,
 		DefinitionDigest:          selection.DefinitionDigest,
 		CreatedUnixNano:           now.UnixNano(), ExpiresUnixNano: expires.UnixNano(),
-		EffectEnvelope:              nativeEffectEnvelope(),
+		EffectEnvelope:              nativeEffectEnvelope(&identity.Git),
 		AttemptTokenExpiresUnixNano: expires.UnixNano(), AuthenticatedActor: s.actor,
 	}
 	proposal.IntentDigest, err = proposalIntentDigest(proposal)
@@ -212,13 +212,25 @@ func proposalIntentDigest(proposal *v1.PackageUpgradeProposal) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func nativeEffectEnvelope() *v1.PackageEffectEnvelope {
+func nativeEffectEnvelope(git *homebrewexec.GitIdentity) *v1.PackageEffectEnvelope {
 	const controlQualification = "The enrolled entry controls were reviewed for this supported profile."
+	administratorDisclosure := ""
+	if git.TrustPolicy == homebrewexec.GitTrustDarwinAdmin {
+		administratorDisclosure = " This explicit opt-in also trusts built-in macOS administrators (GID 80) for eligible root-owned Git and fixed probe-helper ancestor directories only, never writable final executables or owned provider code. Administrators can influence executed code without becoming root. Do not opt in if macOS administrators are adversarial."
+	}
 	return &v1.PackageEffectEnvelope{
 		Quality: v1.PackageEffectEnvelopeQuality_PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY,
 		Code: &v1.PackageEffectBoundary{
-			Control:    v1.PackageEffectControl_PACKAGE_EFFECT_CONTROL_OWNER_ENFORCED,
-			Disclosure: "Owner revalidates enrolled Homebrew code, configuration, prefix, exact canonical formula and definition/trust evidence. This authorizes the native current-policy effect envelope, NOT a frozen solver, dependency, or version changeset. Trusted native code runs with the same account's authority, not in a sandbox.",
+			Control: v1.PackageEffectControl_PACKAGE_EFFECT_CONTROL_OWNER_ENFORCED,
+			Disclosure: "Owner revalidates enrolled Homebrew code, configuration, prefix, exact canonical formula and definition/trust evidence. This authorizes the native current-policy effect envelope, NOT a frozen solver, dependency, or version changeset. Trusted native code runs with the same account's authority, not in a sandbox." +
+				" Git trust policy: " + string(
+				git.TrustPolicy,
+			) +
+				". Selected Git authority digest: " + git.AuthorityDigest +
+				". Selection digest binding every candidate and helper's authority: " + git.SelectionDigest +
+				". Native Git enrollment trusts root and the current UID; those principals can influence executed native code." +
+				administratorDisclosure +
+				" This policy grants no privilege and is neither a sandbox nor an atomic barrier against trusted writers.",
 		},
 		Network: &v1.PackageEffectBoundary{
 			Control:    v1.PackageEffectControl_PACKAGE_EFFECT_CONTROL_PROVIDER_CONTROL,

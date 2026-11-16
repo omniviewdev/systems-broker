@@ -3,12 +3,16 @@
 package homebrewexec
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 func TestInspectReportsGeneratedFalseWithoutProbingAnyGit(t *testing.T) {
@@ -30,13 +34,30 @@ func TestInspectReportsGeneratedFalseWithoutProbingAnyGit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !identity.RequiresModernGit || identity.Git != (GitIdentity{}) || identity.Git.Known {
+	if !identity.RequiresModernGit || identity.Git != (GitIdentity{TrustPolicy: GitTrustStrict}) || identity.Git.Known {
 		t.Fatal("execution-free inspection invented selected-Git compatibility")
 	}
 	config.AllowQueries = false
 	again, err := Inspect(t.Context(), &config)
-	if err != nil || !again.RequiresModernGit || again.Git != (GitIdentity{}) {
+	if err != nil || !again.RequiresModernGit || again.Git != (GitIdentity{TrustPolicy: GitTrustStrict}) {
 		t.Fatalf("query grant changed the execution-free inspection boundary: %v", err)
+	}
+	config.GitTrustPolicy = GitTrustDarwinAdmin
+	optedIn, err := Inspect(t.Context(), &config)
+	if err != nil || optedIn.Git != (GitIdentity{TrustPolicy: GitTrustDarwinAdmin}) ||
+		optedIn.ConfigDigest == again.ConfigDigest {
+		t.Fatalf("execution-free inspection erased configured Git authority: %v", err)
+	}
+	engine := &Engine{config: config, identity: again}
+	_, err = engine.Revalidate(t.Context())
+	status, ok := errors.AsType[*extension.Error](err)
+	if !ok || status.Code != v1.Code_STALE_IDENTITY {
+		t.Fatalf("policy flip preserved prior enrollment: %v", err)
+	}
+	config.AllowQueries = true
+	queriedPolicy, err := Inspect(t.Context(), &config)
+	if err != nil || queriedPolicy.Git != (GitIdentity{TrustPolicy: GitTrustDarwinAdmin}) {
+		t.Fatalf("opted-in query grant caused inspection to acquire a helper: %v", err)
 	}
 }
 
@@ -83,5 +104,16 @@ func TestGitValidationRequiresQueryGrantBeforeAnyNativeProbe(t *testing.T) {
 	_, err := enrollProfileGit(t.Context(), &Config{}, "/not-an-execution-grant")
 	if err == nil {
 		t.Fatal("missing query grant reached native capability validation")
+	}
+}
+
+func TestUnknownGitTrustPolicyCannotReachDeveloperProbe(t *testing.T) {
+	t.Parallel()
+	_, err := prepareProfileGitSelection(
+		t.Context(), &Config{AllowQueries: true, GitTrustPolicy: "unknown"}, "/not-a-repository",
+	)
+	status, ok := errors.AsType[*extension.Error](err)
+	if !ok || status.Code != v1.Code_INVALID_ARGUMENT {
+		t.Fatalf("unknown trust policy reached a native helper: %v", err)
 	}
 }

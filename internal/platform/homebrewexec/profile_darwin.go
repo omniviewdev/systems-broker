@@ -254,6 +254,8 @@ func collectProfileConfiguration(
 	for _, value := range nativeEnvironment(manifest.config) {
 		manifest.digest.text(value)
 	}
+	manifest.digest.text("git-trust-policy")
+	manifest.digest.text(string(manifest.config.GitTrustPolicy))
 	manifest.digest.text("query-grant")
 	if manifest.config.AllowQueries {
 		manifest.digest.number(1)

@@ -27,17 +27,22 @@ type nativeProvider struct {
 func (s *service) enrollProviders(ctx context.Context, configs []homebrewexec.Config) error {
 	configs = cloneOwnerConfigs(configs)
 	for index := range configs {
-		config := &configs[index]
-		if err := validateProviderConfig(config); err != nil {
+		if err := validateProviderConfig(&configs[index]); err != nil {
 			return err
 		}
+	}
+	for index := range configs {
+		config := &configs[index]
 		providerID := packages.PackageProviderInstanceID("homebrew", packages.HomebrewProviderScope(config.Prefix))
 		if _, exists := s.providers[providerID]; exists {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "duplicate canonical Homebrew provider enrollment")
 		}
 		provider := &nativeProvider{
-			config:   *config,
-			identity: homebrewexec.Identity{ProviderID: providerID, Prefix: config.Prefix},
+			config: *config,
+			identity: homebrewexec.Identity{
+				ProviderID: providerID, Prefix: config.Prefix,
+				Git: homebrewexec.GitIdentity{TrustPolicy: config.GitTrustPolicy},
+			},
 		}
 		s.enrollNativeProvider(ctx, provider)
 		s.providers[providerID] = provider
@@ -48,6 +53,11 @@ func (s *service) enrollProviders(ctx context.Context, configs []homebrewexec.Co
 }
 
 func validateProviderConfig(config *homebrewexec.Config) error {
+	policy, err := homebrewexec.NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
+		return err
+	}
+	config.GitTrustPolicy = policy
 	if !filepath.IsAbs(config.Prefix) || filepath.Clean(config.Prefix) != config.Prefix ||
 		!ownerText(config.Prefix, ownerMaxPathBytes, false) {
 		return extension.Status(

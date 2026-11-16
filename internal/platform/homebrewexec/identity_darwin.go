@@ -583,6 +583,10 @@ func profileOpenAbsoluteDirectory(ctx context.Context, path string) (*os.File, u
 		_ = directory.Close()
 		return nil, unix.Stat_t{}, err
 	}
+	if _, err = profileDescriptorAuthority(ctx, directory, &stamp, true, profilePathAuthorityStrict); err != nil {
+		_ = directory.Close()
+		return nil, unix.Stat_t{}, err
+	}
 	for name := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 		if name == "" {
 			continue
@@ -603,35 +607,61 @@ func profileOpenAt(
 	name string,
 	directory, ancestor bool,
 ) (*os.File, unix.Stat_t, error) {
+	file, stamp, _, err := profileOpenAtAuthority(
+		ctx, parent, name, directory, ancestor, profilePathAuthorityStrict,
+	)
+	return file, stamp, err
+}
+
+func profileOpenAtAuthority(
+	ctx context.Context,
+	parent *os.File,
+	name string,
+	directory, ancestor bool,
+	authority profilePathAuthority,
+) (*os.File, unix.Stat_t, string, error) {
+	if ctx == nil || parent == nil {
+		return nil, unix.Stat_t{}, "", profileACLRejected()
+	}
 	if err := ctx.Err(); err != nil {
-		return nil, unix.Stat_t{}, err
+		return nil, unix.Stat_t{}, "", err
 	}
 	before, err := profileStatAt(parent, name)
 	if err != nil {
-		return nil, unix.Stat_t{}, err
+		return nil, unix.Stat_t{}, "", err
 	}
 	expectedType, flags := uint32(unix.S_IFREG), profileRegularFlags
 	if directory {
 		expectedType, flags = unix.S_IFDIR, profileDirectoryFlags
 	}
 	if uint32(before.Mode)&unix.S_IFMT != expectedType {
-		return nil, unix.Stat_t{}, unmodeledProfileObject()
+		return nil, unix.Stat_t{}, "", unmodeledProfileObject()
 	}
-	if err = profileCodePermissions(&before, ancestor); err != nil {
-		return nil, unix.Stat_t{}, err
+	if err = profileCodeAuthorityPermissions(&before, ancestor, authority); err != nil {
+		return nil, unix.Stat_t{}, "", err
 	}
 	fd, err := unix.Openat(int(parent.Fd()), name, flags, 0)
 	runtime.KeepAlive(parent)
 	if err != nil {
-		return nil, unix.Stat_t{}, fmt.Errorf("open Homebrew profile object: %w", err)
+		return nil, unix.Stat_t{}, "", fmt.Errorf("open Homebrew profile object: %w", err)
 	}
 	file := os.NewFile(uintptr(fd), name)
 	after, err := profileFstat(file)
 	if err != nil || !profileAcquiredStampMatches(&before, &after, ancestor) {
 		_ = file.Close()
-		return nil, unix.Stat_t{}, errors.Join(staleNativeIdentity(), err)
+		return nil, unix.Stat_t{}, "", errors.Join(staleNativeIdentity(), err)
 	}
-	return file, after, nil
+	digest, err := profileDescriptorAuthority(ctx, file, &after, ancestor, authority)
+	if err != nil {
+		_ = file.Close()
+		return nil, unix.Stat_t{}, "", err
+	}
+	bound, err := profileStatAt(parent, name)
+	if err != nil || !profileAcquiredStampMatches(&after, &bound, ancestor) {
+		_ = file.Close()
+		return nil, unix.Stat_t{}, "", errors.Join(staleNativeIdentity(), err)
+	}
+	return file, after, digest, nil
 }
 
 func profileStatAt(parent *os.File, name string) (unix.Stat_t, error) {

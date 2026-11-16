@@ -264,3 +264,35 @@ func TestSignedNativeIdentityEncodingPreservesEveryBit(t *testing.T) {
 		}
 	}
 }
+
+func TestGitTrustPolicyDefaultsStrictAndRejectsUnknownBeforeInspection(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []GitTrustPolicy{"", GitTrustStrict, GitTrustDarwinAdmin} {
+		config := identityTestConfig()
+		config.GitTrustPolicy = policy
+		if err := validateNativeConfig(&config); err != nil {
+			t.Fatal(err)
+		}
+		want := policy
+		if want == "" {
+			want = GitTrustStrict
+		}
+		if config.GitTrustPolicy != want {
+			t.Fatalf("Git policy %q normalized to %q, want %q", policy, config.GitTrustPolicy, want)
+		}
+	}
+	for _, policy := range []GitTrustPolicy{"strict", "strict-v2", "darwin-admin", "DARWIN-ADMIN-GIT-V1", " darwin-admin-git-v1", "darwin-admin-git-v1\n"} {
+		config := identityTestConfig()
+		config.GitTrustPolicy = policy
+		engine, err := Open(t.Context(), &config)
+		status, ok := errors.AsType[*extension.Error](err)
+		if !ok || status.Code != v1.Code_INVALID_ARGUMENT || engine != nil {
+			t.Fatalf("unknown Git policy reached enrollment: %q, %v", policy, err)
+		}
+		identity, err := Inspect(t.Context(), &config)
+		status, ok = errors.AsType[*extension.Error](err)
+		if !ok || status.Code != v1.Code_INVALID_ARGUMENT || identity != (Identity{}) {
+			t.Fatalf("unknown Git policy reached filesystem inspection: %q, %v", policy, err)
+		}
+	}
+}

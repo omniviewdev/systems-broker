@@ -145,7 +145,12 @@ func prepareOwnerOptions(options Options, inspect bool) (Options, error) {
 }
 
 func normalizeOwnerPrefix(state string, config *homebrewexec.Config, inspect bool) error {
-	if err := validateTransportPath(config.Prefix); err != nil {
+	policy, err := homebrewexec.NormalizeGitTrustPolicy(config.GitTrustPolicy)
+	if err != nil {
+		return err
+	}
+	config.GitTrustPolicy = policy
+	if err = validateTransportPath(config.Prefix); err != nil {
 		return fmt.Errorf("homebrew prefix: %w", err)
 	}
 	if !inspect && !config.AllowQueries && !config.AllowFormulaUpgrades {
@@ -182,7 +187,7 @@ func normalizeOwnerPrefix(state string, config *homebrewexec.Config, inspect boo
 				"native execution directories must be private owner-state children",
 			)
 		}
-		if err := validateTransportPath(expected); err != nil {
+		if err = validateTransportPath(expected); err != nil {
 			return err
 		}
 		*directory.configured = expected

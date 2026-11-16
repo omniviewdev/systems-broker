@@ -378,6 +378,10 @@ func TestWorkerSealedBindingAllowsOnlyReceiptEvolution(t *testing.T) {
 		func(record *jobRecord) { record.WorkerSocket += "x" },
 		func(record *jobRecord) { record.FenceGeneration++ },
 		func(record *jobRecord) { record.Config.AllowFormulaUpgrades = false },
+		func(record *jobRecord) { record.Config.GitTrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(record *jobRecord) { record.Selection.Identity.Git.TrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(record *jobRecord) { record.Selection.Identity.Git.AuthorityDigest = "changed" },
+		func(record *jobRecord) { record.Selection.Identity.Git.SelectionDigest = "changed" },
 		func(record *jobRecord) { record.Selection.CurrentVersion = "99" },
 		func(record *jobRecord) { record.Selection.InstalledVersions[0] = "99" },
 		func(record *jobRecord) { record.Selection.Identity.CodeDigest = "other" },
@@ -413,6 +417,10 @@ func TestWorkerRecoveryMACBindsOperationStorePrefixFenceAndBirth(t *testing.T) {
 		func(value *jobRecord) { value.Selection.Identity.Prefix = "/other" },
 		func(value *jobRecord) { value.Selection.Identity.CodeDigest = "other" },
 		func(value *jobRecord) { value.Selection.Identity.ConfigDigest = "other" },
+		func(value *jobRecord) { value.Config.GitTrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(value *jobRecord) { value.Selection.Identity.Git.TrustPolicy = homebrewexec.GitTrustDarwinAdmin },
+		func(value *jobRecord) { value.Selection.Identity.Git.AuthorityDigest = "other" },
+		func(value *jobRecord) { value.Selection.Identity.Git.SelectionDigest = "other" },
 		func(value *jobRecord) { value.FenceGeneration++ },
 		func(value *jobRecord) { value.WorkerNonce += "other" },
 		func(value *jobRecord) { value.Worker.PID++ },
@@ -464,6 +472,7 @@ func workerTestRecord() *jobRecord {
 		ConfigDigest:     strings.Repeat("5", 64),
 		CredentialsKnown: true,
 		ControlsReviewed: true,
+		Git:              homebrewexec.GitIdentity{TrustPolicy: homebrewexec.GitTrustStrict},
 	}
 	selection := homebrewexec.Selection{
 		Identity:          identity,
@@ -479,6 +488,7 @@ func workerTestRecord() *jobRecord {
 		ExpectedCodeDigest:   identity.CodeDigest,
 		AllowQueries:         true,
 		AllowFormulaUpgrades: true,
+		GitTrustPolicy:       homebrewexec.GitTrustStrict,
 	}
 	execution := ownerExecutionIdentity(owner, &identity, &config)
 	ref := &v1.PackageUpdateRef{
@@ -524,7 +534,7 @@ func workerTestRecord() *jobRecord {
 		),
 		ObservedCurrentVersion: selection.CurrentVersion,
 		DefinitionDigest:       selection.DefinitionDigest,
-		EffectEnvelope:         nativeEffectEnvelope(),
+		EffectEnvelope:         nativeEffectEnvelope(&identity.Git),
 	}
 	return &jobRecord{
 		Receipt:   receipt,

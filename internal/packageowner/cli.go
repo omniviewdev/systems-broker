@@ -77,6 +77,7 @@ Stopping serve stops admission and observations, not admitted native workers.
 Workers deliberately survive listener, Broker, and client disconnects.
 Unknown native control profiles remain inspection-only even with a matching digest.
 A code digest pins identity; it is not protocol support or execution authority.
+Git trust defaults to strict-v1; --git-trust-policy is operator policy, never request input.
 Use a private existing 0700 parent for --state-dir and a short --socket path.
 Keep the socket and its private parent outside the durable state store.
 Use a subcommand with --help for its explicit flags.
@@ -87,6 +88,7 @@ func parseOwnerOptions(command string, args []string, stderr io.Writer) (Options
 	var options Options
 	var prefixes ownerPrefixFlags
 	var queries, upgrades bool
+	var gitTrustPolicy string
 	flags := flag.NewFlagSet("package-owner "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(
@@ -100,6 +102,12 @@ func parseOwnerOptions(command string, args []string, stderr io.Writer) (Options
 		ownerDigestFlag{prefixes: &prefixes},
 		"expected-code-digest",
 		"Expected lowercase SHA-256 identity for the preceding --homebrew-prefix; does not authorize unreviewed control protocols",
+	)
+	flags.StringVar(
+		&gitTrustPolicy,
+		"git-trust-policy",
+		string(homebrewexec.GitTrustStrict),
+		"Native Git ancestor authority for every prefix: strict-v1 or explicit darwin-admin-git-v1; do not opt in if macOS administrators are adversarial",
 	)
 	if command == ownerServeCommand {
 		flags.StringVar(
@@ -146,32 +154,47 @@ func parseOwnerOptions(command string, args []string, stderr io.Writer) (Options
 	if flags.NArg() != 0 {
 		return Options{}, extension.Status(v1.Code_INVALID_ARGUMENT, "unexpected package owner positional argument")
 	}
-	if err := validateTransportPath(options.StateDirectory); err != nil {
-		return Options{}, fmt.Errorf("--state-dir: %w", err)
-	}
-	if len(prefixes.values) == 0 {
+	policy := homebrewexec.GitTrustPolicy(gitTrustPolicy)
+	if policy != homebrewexec.GitTrustStrict && policy != homebrewexec.GitTrustDarwinAdmin {
 		return Options{}, extension.Status(
+			v1.Code_INVALID_ARGUMENT,
+			"--git-trust-policy must be strict-v1 or darwin-admin-git-v1",
+		)
+	}
+	options.Prefixes = prefixes.values
+	if err := validateOwnerCLIOptions(command, &options, queries); err != nil {
+		return Options{}, err
+	}
+	for index := range options.Prefixes {
+		options.Prefixes[index].AllowQueries = queries
+		options.Prefixes[index].AllowFormulaUpgrades = upgrades
+		options.Prefixes[index].GitTrustPolicy = policy
+	}
+	return options, nil
+}
+
+func validateOwnerCLIOptions(command string, options *Options, queries bool) error {
+	if err := validateTransportPath(options.StateDirectory); err != nil {
+		return fmt.Errorf("--state-dir: %w", err)
+	}
+	if len(options.Prefixes) == 0 {
+		return extension.Status(
 			v1.Code_INVALID_ARGUMENT,
 			"at least one explicit --homebrew-prefix is required",
 		)
 	}
 	if command == ownerServeCommand {
 		if err := validateTransportPath(options.SocketPath); err != nil {
-			return Options{}, fmt.Errorf("--socket: %w", err)
+			return fmt.Errorf("--socket: %w", err)
 		}
 		if !queries {
-			return Options{}, extension.Status(
+			return extension.Status(
 				v1.Code_POLICY_DENIED,
 				"serve requires an explicit --allow-queries grant; formula upgrades are separately opt-in",
 			)
 		}
 	}
-	for index := range prefixes.values {
-		prefixes.values[index].AllowQueries = queries
-		prefixes.values[index].AllowFormulaUpgrades = upgrades
-	}
-	options.Prefixes = prefixes.values
-	return options, nil
+	return nil
 }
 
 type ownerPrefixFlags struct{ values []homebrewexec.Config }
@@ -254,6 +277,7 @@ type ownerInspectionIdentity struct {
 	ControlsReviewed  bool                        `json:"ControlsReviewed"`
 	RequiresModernGit bool                        `json:"RequiresModernGit"`
 	GitValidated      bool                        `json:"GitValidated"`
+	GitTrustPolicy    homebrewexec.GitTrustPolicy `json:"GitTrustPolicy"`
 	UID               uint32                      `json:"UID"`
 	GID               uint32                      `json:"GID"`
 	PrefixObject      ownerInspectionFileIdentity `json:"PrefixObject"`
@@ -292,6 +316,7 @@ func projectOwnerInspection(identity *homebrewexec.Identity) ownerInspectionIden
 		ControlsReviewed:  identity.ControlsReviewed,
 		RequiresModernGit: identity.RequiresModernGit,
 		GitValidated:      identity.Git.Known,
+		GitTrustPolicy:    identity.Git.TrustPolicy,
 		UID:               identity.UID,
 		GID:               identity.GID,
 		PrefixObject:      projectOwnerInspectionFile(&identity.PrefixObject),

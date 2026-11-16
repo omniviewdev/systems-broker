@@ -54,9 +54,11 @@ func controllerProposal() *v1.PackageUpgradeProposal {
 		ExpiresUnixNano:             200,
 		AttemptTokenExpiresUnixNano: 200,
 		AuthenticatedActor:          "native-uid:501",
-		EffectEnvelope:              nativeEffectEnvelope(),
-		RequiredConfirmationPhrase:  "derived phrase",
-		AttemptToken:                "derived token",
+		EffectEnvelope: nativeEffectEnvelope(
+			&homebrewexec.GitIdentity{TrustPolicy: homebrewexec.GitTrustStrict},
+		),
+		RequiredConfirmationPhrase: "derived phrase",
+		AttemptToken:               "derived token",
 	}
 }
 
@@ -306,7 +308,7 @@ func TestControllerCanonicalIntentBindsAllApprovalEvidence(t *testing.T) {
 
 func TestControllerEffectEnvelopeDisclosesNativeCurrentPolicyLimits(t *testing.T) {
 	t.Parallel()
-	envelope := nativeEffectEnvelope()
+	envelope := nativeEffectEnvelope(&homebrewexec.GitIdentity{TrustPolicy: homebrewexec.GitTrustStrict})
 	if envelope.GetQuality() != v1.PackageEffectEnvelopeQuality_PACKAGE_EFFECT_ENVELOPE_QUALITY_NATIVE_CURRENT_POLICY {
 		t.Fatal("proposal claims another quality")
 	}
@@ -518,5 +520,145 @@ func TestControllerRecoveryPIDWordKeepsEncoding(t *testing.T) {
 	negative := [workerRecoveryWordBytes]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 	if word := workerPIDWord(-1); word != negative {
 		t.Fatalf("signed PID bit representation changed: %x", word)
+	}
+}
+
+func TestControllerGitTrustPolicyAndAuthorityBindPolicyContextAndProposal(t *testing.T) {
+	t.Parallel()
+	identity := homebrewexec.Identity{
+		ProviderID: "provider", Prefix: "/owned/prefix",
+		Git: homebrewexec.GitIdentity{
+			Known: true, TrustPolicy: homebrewexec.GitTrustStrict,
+			AuthorityDigest: strings.Repeat("a", 64), SelectionDigest: strings.Repeat("b", 64),
+		},
+	}
+	config := homebrewexec.Config{Prefix: identity.Prefix, GitTrustPolicy: homebrewexec.GitTrustStrict}
+	provider := &nativeProvider{config: config, identity: identity}
+	s := &service{
+		providers: map[string]*nativeProvider{
+			identity.ProviderID: provider,
+		},
+		providerOrder: []string{identity.ProviderID},
+	}
+	if err := s.setPolicyRevision(); err != nil {
+		t.Fatal(err)
+	}
+	revision, contextDigest := s.policyRevision, ownerContextDigest(&identity, &config)
+	proposal := controllerProposal()
+	proposal.Identity = ownerExecutionIdentity(proposal.GetIdentity().GetOwner(), &identity, &config)
+	proposal.EffectEnvelope = nativeEffectEnvelope(&identity.Git)
+	intent, err := proposalIntentDigest(proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		mutate func(*homebrewexec.Config, *homebrewexec.Identity)
+	}{
+		{"configured policy", func(config *homebrewexec.Config, _ *homebrewexec.Identity) {
+			config.GitTrustPolicy = homebrewexec.GitTrustDarwinAdmin
+		}},
+		{"Git policy", func(_ *homebrewexec.Config, identity *homebrewexec.Identity) {
+			identity.Git.TrustPolicy = homebrewexec.GitTrustDarwinAdmin
+		}},
+		{"authority", func(_ *homebrewexec.Config, identity *homebrewexec.Identity) {
+			identity.Git.AuthorityDigest = strings.Repeat("c", 64)
+		}},
+		{"complete selection authority", func(_ *homebrewexec.Config, identity *homebrewexec.Identity) {
+			identity.Git.SelectionDigest = strings.Repeat("c", 64)
+		}},
+	}
+	for _, test := range cases {
+		changedConfig, changedIdentity := config, identity
+		test.mutate(&changedConfig, &changedIdentity)
+		provider.config, provider.identity = changedConfig, changedIdentity
+		if err = s.setPolicyRevision(); err != nil {
+			t.Fatal(err)
+		}
+		if s.policyRevision == revision || ownerContextDigest(&changedIdentity, &changedConfig) == contextDigest {
+			t.Fatalf("%s change preserved owner policy or context", test.name)
+		}
+		changed := proto.CloneOf(proposal)
+		changed.Identity = ownerExecutionIdentity(proposal.GetIdentity().GetOwner(), &changedIdentity, &changedConfig)
+		changed.EffectEnvelope = nativeEffectEnvelope(&changedIdentity.Git)
+		digest, digestErr := proposalIntentDigest(changed)
+		if digestErr != nil || digest == intent {
+			t.Fatalf("%s change preserved approved intent: %v", test.name, digestErr)
+		}
+	}
+}
+
+func TestControllerGitTrustDisclosureNamesAuthorityAndAdministratorRisk(t *testing.T) {
+	t.Parallel()
+	git := homebrewexec.GitIdentity{
+		TrustPolicy:     homebrewexec.GitTrustDarwinAdmin,
+		AuthorityDigest: strings.Repeat("a", 64), SelectionDigest: strings.Repeat("b", 64),
+	}
+	disclosure := nativeEffectEnvelope(&git).GetCode().GetDisclosure()
+	for _, text := range []string{
+		string(git.TrustPolicy), git.AuthorityDigest, git.SelectionDigest, "root and the current UID",
+		"macOS administrators (GID 80)", "ancestor directories only", "never writable final executables",
+		"without becoming root", "Do not opt in if macOS administrators are adversarial",
+		"grants no privilege", "neither a sandbox nor an atomic barrier",
+	} {
+		if !strings.Contains(disclosure, text) {
+			t.Fatalf("proposal hides native Git authority fact %q", text)
+		}
+	}
+	if !ownerText(disclosure, ownerMaxNativeReasonBytes, false) {
+		t.Fatal("complete native Git authority disclosure exceeds its public bound")
+	}
+	git.TrustPolicy = homebrewexec.GitTrustStrict
+	strict := nativeEffectEnvelope(&git).GetCode().GetDisclosure()
+	if !strings.Contains(strict, string(homebrewexec.GitTrustStrict)) ||
+		strings.Contains(strict, "also trusts built-in macOS administrators") || strict == disclosure {
+		t.Fatal("default strict disclosure silently acquired administrator trust")
+	}
+}
+
+func TestControllerGitPolicyFlipRejectsPriorProposalBeforeNativeAdmission(t *testing.T) {
+	t.Parallel()
+	for _, policy := range []homebrewexec.GitTrustPolicy{homebrewexec.GitTrustStrict, homebrewexec.GitTrustDarwinAdmin} {
+		identity := homebrewexec.Identity{
+			ProviderID: "provider", ControlsReviewed: true, Git: homebrewexec.GitIdentity{TrustPolicy: policy},
+		}
+		config := homebrewexec.Config{
+			AllowQueries: true, AllowFormulaUpgrades: true, GitTrustPolicy: policy,
+		}
+		proposal := controllerProposal()
+		provider := &nativeProvider{identity: identity, config: config}
+		pending := &pendingProposal{
+			proposal: proposal, selection: homebrewexec.Selection{Identity: identity}, config: config,
+		}
+		s := &service{
+			providers: map[string]*nativeProvider{identity.ProviderID: provider}, policyRevision: "policy",
+		}
+		if _, err := s.submissionProvider(pending); err != nil {
+			t.Fatal(err)
+		}
+		next := homebrewexec.GitTrustDarwinAdmin
+		if policy == next {
+			next = homebrewexec.GitTrustStrict
+		}
+		provider.config.GitTrustPolicy, provider.identity.Git.TrustPolicy = next, next
+		_, err := s.submissionProvider(pending)
+		controllerRequireCode(t, err, v1.Code_POLICY_DENIED)
+		if pending.config.GitTrustPolicy != policy || pending.selection.Identity.Git.TrustPolicy != policy {
+			t.Fatal("current operator policy mutated the prior proposal's sealed authority")
+		}
+	}
+}
+
+func TestControllerRejectsUnknownGitPolicyBeforeEnrollingAnyPrefix(t *testing.T) {
+	t.Parallel()
+	configs := []homebrewexec.Config{
+		{Prefix: "/opt/first", AllowQueries: true},
+		{Prefix: "/opt/second", AllowQueries: true, GitTrustPolicy: "unknown"},
+	}
+	s := &service{providers: make(map[string]*nativeProvider)}
+	err := s.enrollProviders(t.Context(), configs)
+	controllerRequireCode(t, err, v1.Code_INVALID_ARGUMENT)
+	if len(s.providers) != 0 || len(s.providerOrder) != 0 || configs[0].GitTrustPolicy != "" {
+		t.Fatal("unknown policy allowed partial enrollment or mutated caller-owned options")
 	}
 }

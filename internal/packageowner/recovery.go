@@ -239,6 +239,10 @@ func workerRecoveryMAC(record *jobRecord, operation string, challenge []byte) [s
 	workerMACText(mac, record.Selection.Identity.Prefix)
 	workerMACText(mac, record.Selection.Identity.CodeDigest)
 	workerMACText(mac, record.Selection.Identity.ConfigDigest)
+	workerMACText(mac, string(record.Config.GitTrustPolicy))
+	workerMACText(mac, string(record.Selection.Identity.Git.TrustPolicy))
+	workerMACText(mac, record.Selection.Identity.Git.AuthorityDigest)
+	workerMACText(mac, record.Selection.Identity.Git.SelectionDigest)
 	workerMACText(mac, record.WorkerSocket)
 	workerMACText(mac, record.Worker.BootID)
 	var number [workerRecoveryWordBytes]byte
