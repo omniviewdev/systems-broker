@@ -38,6 +38,18 @@ type FileIdentity struct {
 	BirthNanos   int64  `json:"BirthNanos"`
 }
 
+// GitIdentity is bounded evidence for the Git selected by the reviewed Homebrew bootstrap.
+// Known is false for execution-free inspection; a reported version is bound to actual native code.
+type GitIdentity struct {
+	Known              bool         `json:"Known"`
+	Executable         string       `json:"Executable"`
+	ResolvedExecutable string       `json:"ResolvedExecutable"`
+	Version            string       `json:"Version"`
+	CodeDigest         string       `json:"CodeDigest"`
+	SelectionDigest    string       `json:"SelectionDigest"`
+	Object             FileIdentity `json:"Object"`
+}
+
 // Identity binds a native prefix and explicitly enrolled executable-code profile.
 // Release stays empty unless a structured current release source is established.
 // The profile identifies reviewed entry protocols, not a signature or a supported release range.
@@ -51,18 +63,20 @@ type Identity struct {
 	CodeDigest     string `json:"CodeDigest"`
 	// ReviewDigest fingerprints the bounded provider core; empty means that projection exceeded its bound.
 	// Only an independently recognized reviewed digest establishes command/control compatibility.
-	ReviewDigest     string       `json:"ReviewDigest"`
-	ConfigDigest     string       `json:"ConfigDigest"`
-	Release          string       `json:"Release"`
-	CredentialsKnown bool         `json:"CredentialsKnown"`
-	ControlsReviewed bool         `json:"ControlsReviewed"`
-	UID              uint32       `json:"UID"`
-	GID              uint32       `json:"GID"`
-	PrefixObject     FileIdentity `json:"PrefixObject"`
-	RepositoryObject FileIdentity `json:"RepositoryObject"`
-	ExecutableObject FileIdentity `json:"ExecutableObject"`
-	ManifestEntries  uint32       `json:"ManifestEntries"`
-	ManifestBytes    uint64       `json:"ManifestBytes"`
+	ReviewDigest      string       `json:"ReviewDigest"`
+	ConfigDigest      string       `json:"ConfigDigest"`
+	Release           string       `json:"Release"`
+	CredentialsKnown  bool         `json:"CredentialsKnown"`
+	ControlsReviewed  bool         `json:"ControlsReviewed"`
+	UID               uint32       `json:"UID"`
+	GID               uint32       `json:"GID"`
+	PrefixObject      FileIdentity `json:"PrefixObject"`
+	RepositoryObject  FileIdentity `json:"RepositoryObject"`
+	ExecutableObject  FileIdentity `json:"ExecutableObject"`
+	ManifestEntries   uint32       `json:"ManifestEntries"`
+	ManifestBytes     uint64       `json:"ManifestBytes"`
+	RequiresModernGit bool         `json:"RequiresModernGit"`
+	Git               GitIdentity  `json:"Git"`
 }
 
 // Entry preserves native installed and outdated evidence without version guessing.

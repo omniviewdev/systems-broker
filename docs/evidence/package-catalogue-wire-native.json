@@ -1,0 +1,21 @@
+{
+  "stage": "wave6 native public catalogue through real child Broker and public SDK",
+  "platform": {"os":"darwin","arch":"arm64","go":"1.27.4"},
+  "transport": "Actual client.Local child process with immutable encoded package policy, dedicated protocol operation 8, typed SDK response validation",
+  "checks": [
+    "Default discovery has denied catalogue policy and no authenticated owner",
+    "Default-denied refresh fails without a source snapshot",
+    "Explicit catalogue-only launch policy admits real fixed-origin formula and cask HTTPS refresh",
+    "Search before refresh fails rather than implicitly fetching",
+    "Cache-only editor search returns entries bound to the refreshed snapshot"
+  ],
+  "sources": [
+    {"kind":"formula","complete":true,"entries":8731,"decoded_bytes":32235271,"projection_bytes":9386824,"generation":1,"https_origin_verified":true,"content_digest":"e56e2d01d25f644eb92892dbc99e2b744e1d96c28d23b6b26ddfae189bcdb0b4"},
+    {"kind":"cask","complete":true,"entries":7828,"decoded_bytes":19461050,"projection_bytes":8185604,"generation":1,"https_origin_verified":true,"content_digest":"79170c742450cb0be0ecfb10069db1ce974b9a9c7f8a0303b087a8d370830902"}
+  ],
+  "limits": {"max_entries":65536,"decoded_bytes":100663296,"projection_bytes":16777216,"page_entries":128,"page_bytes":524288,"query_bytes":256,"query_terms":8,"aggregate_projection_bytes":67108864},
+  "owner_started": false,
+  "native_package_queries_or_effects": false,
+  "limits_of_proof": "Public metadata changes between refreshes; these hashes/counts are one observed generation, not the earlier allocation-profile input. HTTPS origin is not a signature, installed inventory, installability or native update advice. Native managed-update and Console acceptance are separate.",
+  "raw_private_evidence": ".test/package-management-wave6/catalog-wire/result.json and main.go"
+}

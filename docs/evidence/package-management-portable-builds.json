@@ -1,0 +1,11 @@
+{
+  "stage":"wave6 Git compatibility integration, non-Darwin build surfaces",
+  "go":"1.27.4",
+  "cgo_enabled":false,
+  "broker_builds_passed":["linux/amd64","linux/arm64","windows/amd64","windows/arm64"],
+  "sdk_consumer_compile":{"target":"windows/arm64","command":"go test -c -tags windows_live ./tests/windows","result":"passed"},
+  "initial_consumer_command":"Without windows_live, build constraints correctly excluded the live test files; compile was repeated with the declared tag, not weaker source or assertions.",
+  "scope":"Compilation only. Existing dedicated package management schema, SDK pointer-options migration and optional owner mode remain portable to these build targets. Native managed Homebrew execution is initially Darwin-only.",
+  "limits":"No native Windows/Linux runtime, privilege, service, package, filesystem or owner-recovery acceptance is claimed. Darwin probe implementation was excluded from these targets and has a separate native gate. Final release artifacts and immutable pins require their own packaging acceptance.",
+  "private_outputs":".test/package-management-wave6/cross/"
+}

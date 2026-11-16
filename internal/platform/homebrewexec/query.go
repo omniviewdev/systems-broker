@@ -60,6 +60,8 @@ type nativeSelectionEvidence struct {
 	trustLoaded bool
 }
 
+var errNativeGitUnvalidated = errors.New("native Homebrew execution requires a validated selected Git")
+
 // Query performs two finite, serialized full-prefix queries. Failure never returns
 // an authoritative empty installation. The observation is not an atomic snapshot.
 func (engine *Engine) Query(ctx context.Context) (*Snapshot, error) {
@@ -71,6 +73,9 @@ func (engine *Engine) Query(ctx context.Context) (*Snapshot, error) {
 	}
 	if !engine.identity.ControlsReviewed {
 		return nil, errors.New("native Homebrew execution requires a reviewed command profile")
+	}
+	if !engine.identity.Git.Known {
+		return nil, errNativeGitUnvalidated
 	}
 	ctx, cancel := context.WithTimeout(ctx, nativeQueryTimeout)
 	defer cancel()

@@ -48,6 +48,8 @@ const (
 const (
 	profileGitDirectory          = ".git"
 	profileGitURLSection         = "url"
+	profileGitCoreSection        = "core"
+	profileGitFSMonitorKey       = "fsmonitor"
 	profileSignedIdentitySignBit = uint64(1) << 63
 )
 
@@ -209,44 +211,70 @@ func invalidBrewEnvironment() error {
 	)
 }
 
-// validateProfileGitConfig rejects configuration that loads unmanifested configuration or code.
-// Remaining settings are immutable enrolled evidence, not an endpoint or native-effect sandbox.
-func validateProfileGitConfig(data []byte) error {
+// validateProfileGitConfig rejects external code/configuration and reports a deferred Git requirement.
+// A single canonical core.fsmonitor=false is not considered inert until the selected Git is verified.
+func validateProfileGitConfig(data []byte) (bool, error) {
 	text := string(data)
 	if len(data) > profileGitConfigBytes || !utf8.Valid(data) || strings.ContainsAny(text, "\x00\r") ||
 		strings.Contains(text, "\\\n") {
-		return unmodeledGitConfig()
+		return false, unmodeledGitConfig()
 	}
-	section := ""
+	var parser profileGitConfigParser
 	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
-			continue
+		if err := parser.line(line); err != nil {
+			return false, err
 		}
-		if strings.HasPrefix(line, "[") {
-			end := strings.IndexByte(line, ']')
-			if end < 0 {
-				return unmodeledGitConfig()
-			}
-			trailing := strings.TrimSpace(line[end+1:])
-			if trailing != "" && !strings.HasPrefix(trailing, "#") && !strings.HasPrefix(trailing, ";") {
-				return unmodeledGitConfig()
-			}
-			section = strings.ToLower(strings.TrimSpace(line[1:end]))
-			if unmodeledGitSection(section) {
-				return unmodeledGitConfig()
-			}
-			continue
-		}
-		key, _, _ := strings.Cut(line, "=")
-		key, _, _ = strings.Cut(key, "#")
-		key, _, _ = strings.Cut(key, ";")
-		key = strings.ToLower(strings.TrimSpace(key))
-		if unmodeledGitKey(section, key) {
+	}
+	return parser.requiresModernGit, nil
+}
+
+type profileGitConfigParser struct {
+	section           string
+	requiresModernGit bool
+}
+
+func (parser *profileGitConfigParser) line(line string) error {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+		return nil
+	}
+	if strings.HasPrefix(line, "[") {
+		section, err := profileGitSection(line)
+		parser.section = section
+		return err
+	}
+	rawKey, value, assigned := strings.Cut(line, "=")
+	key, _, _ := strings.Cut(rawKey, "#")
+	key, _, _ = strings.Cut(key, ";")
+	key = strings.ToLower(strings.TrimSpace(key))
+	if parser.section == profileGitCoreSection && key == profileGitFSMonitorKey {
+		if !assigned || strings.ContainsAny(rawKey, "#;") || strings.TrimSpace(value) != "false" ||
+			parser.requiresModernGit {
 			return unmodeledGitConfig()
 		}
+		parser.requiresModernGit = true
+		return nil
+	}
+	if unmodeledGitKey(parser.section, key) {
+		return unmodeledGitConfig()
 	}
 	return nil
+}
+
+func profileGitSection(line string) (string, error) {
+	end := strings.IndexByte(line, ']')
+	if end < 0 {
+		return "", unmodeledGitConfig()
+	}
+	trailing := strings.TrimSpace(line[end+1:])
+	if trailing != "" && !strings.HasPrefix(trailing, "#") && !strings.HasPrefix(trailing, ";") {
+		return "", unmodeledGitConfig()
+	}
+	section := strings.ToLower(strings.TrimSpace(line[1:end]))
+	if unmodeledGitSection(section) {
+		return "", unmodeledGitConfig()
+	}
+	return section, nil
 }
 
 func unmodeledGitSection(section string) bool {
@@ -262,9 +290,9 @@ func unmodeledGitKey(section, key string) bool {
 	if section == "extensions" && key == "worktreeconfig" {
 		return true
 	}
-	if section == "core" {
+	if section == profileGitCoreSection {
 		switch key {
-		case "hookspath", "fsmonitor", "sshcommand", "gitproxy", "worktree":
+		case "hookspath", profileGitFSMonitorKey, "sshcommand", "gitproxy", "worktree":
 			return true
 		}
 	}

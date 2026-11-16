@@ -240,25 +240,27 @@ type ownerInspection struct {
 }
 
 type ownerInspectionIdentity struct {
-	ProviderID       string                      `json:"ProviderID"`
-	Prefix           string                      `json:"Prefix"`
-	Repository       string                      `json:"Repository"`
-	Executable       string                      `json:"Executable"`
-	UserConfigHome   string                      `json:"UserConfigHome"`
-	Profile          string                      `json:"Profile"`
-	CodeDigest       string                      `json:"CodeDigest"`
-	ReviewDigest     string                      `json:"ReviewDigest"`
-	ConfigDigest     string                      `json:"ConfigDigest"`
-	Release          string                      `json:"Release"`
-	CredentialsKnown bool                        `json:"CredentialsKnown"`
-	ControlsReviewed bool                        `json:"ControlsReviewed"`
-	UID              uint32                      `json:"UID"`
-	GID              uint32                      `json:"GID"`
-	PrefixObject     ownerInspectionFileIdentity `json:"PrefixObject"`
-	RepositoryObject ownerInspectionFileIdentity `json:"RepositoryObject"`
-	ExecutableObject ownerInspectionFileIdentity `json:"ExecutableObject"`
-	ManifestEntries  uint32                      `json:"ManifestEntries"`
-	ManifestBytes    uint64                      `json:"ManifestBytes"`
+	ProviderID        string                      `json:"ProviderID"`
+	Prefix            string                      `json:"Prefix"`
+	Repository        string                      `json:"Repository"`
+	Executable        string                      `json:"Executable"`
+	UserConfigHome    string                      `json:"UserConfigHome"`
+	Profile           string                      `json:"Profile"`
+	CodeDigest        string                      `json:"CodeDigest"`
+	ReviewDigest      string                      `json:"ReviewDigest"`
+	ConfigDigest      string                      `json:"ConfigDigest"`
+	Release           string                      `json:"Release"`
+	CredentialsKnown  bool                        `json:"CredentialsKnown"`
+	ControlsReviewed  bool                        `json:"ControlsReviewed"`
+	RequiresModernGit bool                        `json:"RequiresModernGit"`
+	GitValidated      bool                        `json:"GitValidated"`
+	UID               uint32                      `json:"UID"`
+	GID               uint32                      `json:"GID"`
+	PrefixObject      ownerInspectionFileIdentity `json:"PrefixObject"`
+	RepositoryObject  ownerInspectionFileIdentity `json:"RepositoryObject"`
+	ExecutableObject  ownerInspectionFileIdentity `json:"ExecutableObject"`
+	ManifestEntries   uint32                      `json:"ManifestEntries"`
+	ManifestBytes     uint64                      `json:"ManifestBytes"`
 }
 
 type ownerInspectionFileIdentity struct {
@@ -276,25 +278,27 @@ type ownerInspectionFileIdentity struct {
 
 func projectOwnerInspection(identity *homebrewexec.Identity) ownerInspectionIdentity {
 	return ownerInspectionIdentity{
-		ProviderID:       identity.ProviderID,
-		Prefix:           identity.Prefix,
-		Repository:       identity.Repository,
-		Executable:       identity.Executable,
-		UserConfigHome:   identity.UserConfigHome,
-		Profile:          identity.Profile,
-		CodeDigest:       identity.CodeDigest,
-		ReviewDigest:     identity.ReviewDigest,
-		ConfigDigest:     identity.ConfigDigest,
-		Release:          identity.Release,
-		CredentialsKnown: identity.CredentialsKnown,
-		ControlsReviewed: identity.ControlsReviewed,
-		UID:              identity.UID,
-		GID:              identity.GID,
-		PrefixObject:     projectOwnerInspectionFile(&identity.PrefixObject),
-		RepositoryObject: projectOwnerInspectionFile(&identity.RepositoryObject),
-		ExecutableObject: projectOwnerInspectionFile(&identity.ExecutableObject),
-		ManifestEntries:  identity.ManifestEntries,
-		ManifestBytes:    identity.ManifestBytes,
+		ProviderID:        identity.ProviderID,
+		Prefix:            identity.Prefix,
+		Repository:        identity.Repository,
+		Executable:        identity.Executable,
+		UserConfigHome:    identity.UserConfigHome,
+		Profile:           identity.Profile,
+		CodeDigest:        identity.CodeDigest,
+		ReviewDigest:      identity.ReviewDigest,
+		ConfigDigest:      identity.ConfigDigest,
+		Release:           identity.Release,
+		CredentialsKnown:  identity.CredentialsKnown,
+		ControlsReviewed:  identity.ControlsReviewed,
+		RequiresModernGit: identity.RequiresModernGit,
+		GitValidated:      identity.Git.Known,
+		UID:               identity.UID,
+		GID:               identity.GID,
+		PrefixObject:      projectOwnerInspectionFile(&identity.PrefixObject),
+		RepositoryObject:  projectOwnerInspectionFile(&identity.RepositoryObject),
+		ExecutableObject:  projectOwnerInspectionFile(&identity.ExecutableObject),
+		ManifestEntries:   identity.ManifestEntries,
+		ManifestBytes:     identity.ManifestBytes,
 	}
 }
 

@@ -89,9 +89,10 @@ func inspectNativeIdentity(ctx context.Context, config *Config) (Identity, error
 		RepositoryObject: profileObjectIdentity(
 			&repository.stamp,
 		),
-		ExecutableObject: profileObjectIdentity(&repository.brewStamp),
-		ManifestEntries:  code.entries,
-		ManifestBytes:    code.bytes,
+		ExecutableObject:  profileObjectIdentity(&repository.brewStamp),
+		ManifestEntries:   code.entries,
+		ManifestBytes:     code.bytes,
+		RequiresModernGit: code.requiresModernGit || configuration.requiresModernGit,
 	}, nil
 }
 

@@ -146,9 +146,9 @@ func TestNativeEnvironmentDoesNotInheritAuthorityOrSecrets(t *testing.T) {
 
 func TestGitConfigurationRejectsExternalCodeAndIncludes(t *testing.T) {
 	t.Parallel()
-	if err := validateProfileGitConfig(
+	if required, err := validateProfileGitConfig(
 		[]byte("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/Homebrew/brew\n"),
-	); err != nil {
+	); err != nil || required {
 		t.Fatal(err)
 	}
 	for _, content := range []string{
@@ -159,7 +159,7 @@ func TestGitConfigurationRejectsExternalCodeAndIncludes(t *testing.T) {
 		"[filter \"custom\"]\nprocess = /other\n", "[credential]\nhelper = /other\n",
 		"[core]\nhooksPath = /one\\\n/other\n",
 	} {
-		if err := validateProfileGitConfig([]byte(content)); err == nil {
+		if _, err := validateProfileGitConfig([]byte(content)); err == nil {
 			t.Fatal("accepted unmanifested Git code/configuration")
 		}
 	}

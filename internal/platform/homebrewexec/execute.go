@@ -58,6 +58,9 @@ func (engine *Engine) Upgrade(selection *Selection, output Output) (ExecutionRes
 	if !engine.identity.ControlsReviewed {
 		return result, errors.New("native Homebrew execution requires a reviewed command profile")
 	}
+	if !engine.identity.Git.Known {
+		return result, errNativeGitUnvalidated
+	}
 	selected, err := copyNativeSelection(selection)
 	if err != nil {
 		return result, err

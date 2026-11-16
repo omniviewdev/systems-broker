@@ -55,6 +55,10 @@ Execution requires a reviewed native control profile independently of matching d
 
 Unknown or modified control profiles remain inspection-only. Do not downgrade a production package manager merely to satisfy a fingerprint. Inventory and public catalogs remain useful while a newer profile awaits review and native acceptance. Existing receipts must remain accessible even when current native enrollment fails.
 
+Inspection remains execution-free, including Git helpers. The CLI reports whether a configuration requires modern Git separately from whether selected-Git evidence has been validated. A native query grant permits enrollment/revalidation to run only fixed, bounded developer-directory, Git-version and selection-key probes before Homebrew execution. Their selected executable, contents, kernel identity, version and semantic selection evidence bind the execution identity; a cold-to-warm cache with the same meaning is not identity drift.
+
+Homebrew-generated `core.fsmonitor=false` requires the actual selected Git to understand boolean monitor settings. Git through 2.35.1 can instead treat `false` as a hook pathname; the native profile therefore requires Git 2.36 or later for that configuration, rather than blindly allowing the text or silently choosing a different Git. Active, arbitrary-path and ambiguous monitor configuration stays unsupported. These checks do not establish a helper signature or sandbox. See [Git's filesystem-monitor compatibility warning](https://git-scm.com/docs/git-config#Documentation/git-config.txt-corefsmonitor).
+
 ## What approval means
 
 The user explicitly selected the **native current-policy effect envelope**, rather than the earlier strict complete-changeset requirement. This is a scoped product decision, not a claim that Homebrew gained a frozen solver plan or atomic commit fence.
@@ -84,6 +88,8 @@ Catalog refreshes use fixed official aggregate URLs, no environment proxies/cred
 Each source admits at most 65,536 entries, 96 MiB decoded input and 16 MiB conservatively charged projection. Formula/cask current plus staging projections cap at 64 MiB. Pages default to 50, max 128, with a 512 KiB ceiling reduced for transport. Queries cap at 256 UTF-8 bytes and eight terms.
 
 The owner bounds connections, active handlers, native workers, pending proposals, retained receipts and diagnostics independently. Output keeps draining/discarding after retention pressure rather than blocking a native writer. Ambiguous workers and barriers remain charged. These bounds do not promise finite runtime or containment for arbitrary trusted native code.
+
+[Component profiling](evidence/package-catalogue-native.json) and [real child-Broker/SDK acceptance](evidence/package-catalogue-wire-native.json) record separate observed public-catalogue generations. Neither proves native update execution or installability.
 
 ## Native references
 

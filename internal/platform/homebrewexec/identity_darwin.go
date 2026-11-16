@@ -51,25 +51,26 @@ const (
 )
 
 type profileManifest struct {
-	ctx             context.Context
-	config          *Config
-	root            *os.File
-	rootPath        string
-	digest          profileDigest
-	fileDigest      hash.Hash
-	buffer          []byte
-	limits          profileLimits
-	entries         uint32
-	bytes           uint64
-	pathBytes       int
-	listedBytes     int
-	listedEntries   uint32
-	linkEntries     uint32
-	resolutionSteps uint32
-	requiredSources uint8
-	coreRecords     []profileCoreRecord
-	coreOverflow    bool
-	code            bool
+	ctx               context.Context
+	config            *Config
+	root              *os.File
+	rootPath          string
+	digest            profileDigest
+	fileDigest        hash.Hash
+	buffer            []byte
+	limits            profileLimits
+	entries           uint32
+	bytes             uint64
+	pathBytes         int
+	listedBytes       int
+	listedEntries     uint32
+	linkEntries       uint32
+	resolutionSteps   uint32
+	requiredSources   uint8
+	coreRecords       []profileCoreRecord
+	coreOverflow      bool
+	code              bool
+	requiresModernGit bool
 }
 
 func newProfileManifest(
@@ -310,7 +311,9 @@ func (manifest *profileManifest) validateContents(content []byte, kind profileFi
 	case profileEnvironmentFile:
 		return validateBrewEnvironment(manifest.config, content)
 	case profileGitConfigurationFile:
-		return validateProfileGitConfig(content)
+		required, err := validateProfileGitConfig(content)
+		manifest.requiresModernGit = manifest.requiresModernGit || required
+		return err
 	case profileOpaqueFile:
 		return nil
 	default:

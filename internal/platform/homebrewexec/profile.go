@@ -46,6 +46,11 @@ func Open(ctx context.Context, config *Config) (*Engine, error) {
 			"Homebrew command/control profile is unsupported; matching code identity does not establish native semantics",
 		)
 	}
+	git, err := enrollProfileGit(ctx, &engine.config, identity.Repository)
+	if err != nil {
+		return nil, err
+	}
+	identity.Git = git
 	engine.identity = identity
 	engine.gate = make(chan struct{}, 1)
 	return engine, nil
@@ -54,6 +59,7 @@ func Open(ctx context.Context, config *Config) (*Engine, error) {
 // Inspect fingerprints native code and effective configuration without enrolling or executing it.
 // Unreviewed controls remain best-effort, even when an operator explicitly approves the digest.
 // A code digest is local evidence, not an upstream signature or current release assertion.
+// Inspect executes no helper, even with AllowQueries set; selected Git capability remains unknown.
 func Inspect(ctx context.Context, config *Config) (Identity, error) {
 	if err := ctx.Err(); err != nil {
 		return Identity{}, err
@@ -117,8 +123,22 @@ func (engine *Engine) Revalidate(ctx context.Context) (Identity, error) {
 		}
 		return Identity{}, fmt.Errorf("%w: %w", staleNativeIdentity(), err)
 	}
+	// Inspect has no selected-helper authority. Compare all read-only evidence before any enrolled probe.
+	current.Git = engine.identity.Git
 	if current != engine.identity {
 		return Identity{}, staleNativeIdentity()
+	}
+	if engine.identity.Git.Known {
+		current.Git, err = enrollProfileGit(ctx, &engine.config, current.Repository)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Identity{}, ctx.Err()
+			}
+			return Identity{}, fmt.Errorf("%w: %w", staleNativeIdentity(), err)
+		}
+		if current != engine.identity {
+			return Identity{}, staleNativeIdentity()
+		}
 	}
 	return current, nil
 }
