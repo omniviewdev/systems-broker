@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
@@ -114,6 +116,15 @@ func TestDiskStatsUses512ByteSectors(t *testing.T) {
 			d.GetReadBytes() != 51200 || d.GetWriteBytes() != 102400 || d.GetIoTimeMs() != 55 {
 			t.Fatalf("wrong disk conversion: %v", d)
 		}
+		if d.GetTimingSource() != v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS ||
+			d.GetReadTimeNs() != 3_000_000 || d.GetWriteTimeNs() != 4_000_000 ||
+			d.InFlight == nil || *d.InFlight != 0 {
+			t.Fatalf("wrong disk timing conversion: %v", d)
+		}
+	}
+	d, err := parseDiskStats("8 0 sda 10 1 100 0 20 2 200 0 7 55 60")
+	if err != nil || d.GetInFlight() != 7 || d.ReadTimeNs == nil || *d.ReadTimeNs != 0 {
+		t.Fatalf("lost native in-flight gauge or zero read time: %v, %v", d, err)
 	}
 }
 

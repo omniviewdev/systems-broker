@@ -30,6 +30,10 @@ const (
 
 type interfaceCounters struct {
 	rxBytes, txBytes, rxPackets, txPackets, rxErrors, txErrors uint64
+	rxDrops, txDrops                                         uint64
+	hasDrops                                                 bool
+	linkState                                                *string
+	linkSpeedBits                                            *uint64
 }
 
 func collectInterfaces(
@@ -78,7 +82,11 @@ func collectInterfaces(
 		if c, ok := counters[entry.GetIndex()]; ok {
 			entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
 			entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets
-			entry.RxErrors, entry.TxErrors = c.rxErrors, c.txErrors
+			entry.RxErrors, entry.TxErrors = new(c.rxErrors), new(c.txErrors)
+			if c.hasDrops {
+				entry.RxDrops, entry.TxDrops = new(c.rxDrops), new(c.txDrops)
+			}
+			entry.LinkState, entry.LinkSpeedBitsPerSecond = c.linkState, c.linkSpeedBits
 		} else {
 			notes.add("counters unavailable for one or more native interfaces")
 		}

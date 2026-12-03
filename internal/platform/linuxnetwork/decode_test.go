@@ -36,14 +36,15 @@ func testPayload(headerSize int, attributes ...[]byte) []byte {
 }
 
 func testLinkPayload() []byte {
-	stats := make([]byte, 48)
-	for i := range 6 {
+	stats := make([]byte, 64)
+	for i := range 8 {
 		binary.NativeEndian.PutUint64(stats[i*8:], (1<<40)+uint64(i))
 	}
 	out := testPayload(16,
 		testAttribute(3, []byte("eth0\x00")),
 		testAttribute(1, []byte{0, 1, 2, 3, 4, 5}),
 		testAttribute(4, testU32(1500)),
+		testAttribute(16, []byte{5}),
 		testAttribute(23, stats),
 	)
 	binary.NativeEndian.PutUint32(out[4:], 7)
@@ -109,14 +110,18 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	if link.GetRxPackets() != 1<<40 || link.GetTxPackets() != (1<<40)+1 || link.GetRxBytes() != (1<<40)+2 ||
 		link.GetTxBytes() != (1<<40)+3 ||
 		link.GetRxErrors() != (1<<40)+4 ||
-		link.GetTxErrors() != (1<<40)+5 {
+		link.GetTxErrors() != (1<<40)+5 || link.GetRxDrops() != (1<<40)+6 || link.GetTxDrops() != (1<<40)+7 {
 		t.Fatalf("64-bit counters lost: %v", link)
+	}
+	if link.GetLinkState() != "dormant" || !link.GetUp() {
+		t.Fatalf("operational state was replaced by administrative flags: %v", link)
 	}
 	withoutStats := testPayload(16, testAttribute(3, []byte("lo\x00")))
 	binary.NativeEndian.PutUint32(withoutStats[4:], 1)
 	missing, present, missingErr := decodeLink(withoutStats, "net:[42]")
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() ||
-		missing.GetName() != "lo" {
+		missing.GetName() != "lo" || missing.RxErrors != nil || missing.TxErrors != nil ||
+		missing.RxDrops != nil || missing.TxDrops != nil || missing.LinkState != nil {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
 	}
 	truncated := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, []byte{1})...)
@@ -126,14 +131,17 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	}
 	idle := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, make([]byte, 48))...)
 	zero, present, idleErr := decodeLink(idle, "net:[42]")
-	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 {
+	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 ||
+		zero.RxErrors == nil || zero.TxErrors == nil || zero.RxDrops != nil || zero.TxDrops != nil {
 		t.Fatalf("idle interface counters mistaken for unavailable: %v %v", zero, idleErr)
 	}
-	stats := make([]byte, 24)
+	stats := make([]byte, 32)
 	binary.NativeEndian.PutUint32(stats, 4294967295)
+	binary.NativeEndian.PutUint32(stats[28:], 123)
 	withoutStats = append(withoutStats, testAttribute(7, stats)...)
 	legacy, legacyPresent, legacyErr := decodeLink(withoutStats, "net:[42]")
-	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 {
+	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 ||
+		legacy.RxDrops == nil || legacy.GetRxDrops() != 0 || legacy.GetTxDrops() != 123 {
 		t.Fatalf("32-bit statistics: %v %t %v", legacy, legacyPresent, legacyErr)
 	}
 }

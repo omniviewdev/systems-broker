@@ -52,11 +52,12 @@ const (
 	interfaceFlagUp   = 1
 	interfaceNameSize = 16
 
-	iflaAddress = 1
-	iflaIfName  = 3
-	iflaMTU     = 4
-	iflaStats   = 7
-	iflaStats64 = 23
+	iflaAddress   = 1
+	iflaIfName    = 3
+	iflaMTU       = 4
+	iflaStats     = 7
+	iflaOperState = 16
+	iflaStats64   = 23
 
 	ifAddrSize        = 8
 	ifAddrIndexOffset = 4
@@ -106,6 +107,13 @@ const (
 	linkRxErrors
 	linkTxErrors
 	linkCounterCount
+)
+
+// The drop counters follow the required traffic/error counters in
+// rtnl_link_stats and rtnl_link_stats64.
+const (
+	linkRxDrops = linkCounterCount + iota
+	linkTxDrops
 )
 
 var (
@@ -253,6 +261,10 @@ func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
 			var err error
 			out.Mtu, err = nativeU32(value)
 			return err
+		case iflaOperState:
+			if len(value) == 1 {
+				out.LinkState = decodeLinkState(value[0])
+			}
 		case iflaStats:
 			if len(value) >= linkCounterCount*nativeU32Size {
 				stats32 = value
@@ -268,21 +280,50 @@ func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
 		return false, decodeErr
 	}
 	if stats64 != nil {
-		out.RxPackets = binary.NativeEndian.Uint64(stats64[linkRxPackets*nativeU64Size:])
-		out.TxPackets = binary.NativeEndian.Uint64(stats64[linkTxPackets*nativeU64Size:])
-		out.RxBytes = binary.NativeEndian.Uint64(stats64[linkRxBytes*nativeU64Size:])
-		out.TxBytes = binary.NativeEndian.Uint64(stats64[linkTxBytes*nativeU64Size:])
-		out.RxErrors = binary.NativeEndian.Uint64(stats64[linkRxErrors*nativeU64Size:])
-		out.TxErrors = binary.NativeEndian.Uint64(stats64[linkTxErrors*nativeU64Size:])
+		decodeLinkStats(out, stats64, nativeU64Size)
 	} else if stats32 != nil {
-		out.RxPackets = uint64(binary.NativeEndian.Uint32(stats32[linkRxPackets*nativeU32Size:]))
-		out.TxPackets = uint64(binary.NativeEndian.Uint32(stats32[linkTxPackets*nativeU32Size:]))
-		out.RxBytes = uint64(binary.NativeEndian.Uint32(stats32[linkRxBytes*nativeU32Size:]))
-		out.TxBytes = uint64(binary.NativeEndian.Uint32(stats32[linkTxBytes*nativeU32Size:]))
-		out.RxErrors = uint64(binary.NativeEndian.Uint32(stats32[linkRxErrors*nativeU32Size:]))
-		out.TxErrors = uint64(binary.NativeEndian.Uint32(stats32[linkTxErrors*nativeU32Size:]))
+		decodeLinkStats(out, stats32, nativeU32Size)
 	}
 	return stats64 != nil || stats32 != nil, nil
+}
+
+func decodeLinkStats(out *v1.Interface, stats []byte, width int) {
+	count := func(index int) uint64 {
+		field := stats[index*width:]
+		if width == nativeU64Size {
+			return binary.NativeEndian.Uint64(field)
+		}
+		return uint64(binary.NativeEndian.Uint32(field))
+	}
+	out.RxPackets, out.TxPackets = count(linkRxPackets), count(linkTxPackets)
+	out.RxBytes, out.TxBytes = count(linkRxBytes), count(linkTxBytes)
+	out.RxErrors, out.TxErrors = new(count(linkRxErrors)), new(count(linkTxErrors))
+	if len(stats) >= (linkRxDrops+1)*width {
+		out.RxDrops = new(count(linkRxDrops))
+	}
+	if len(stats) >= (linkTxDrops+1)*width {
+		out.TxDrops = new(count(linkTxDrops))
+	}
+}
+
+func decodeLinkState(state byte) *string {
+	// Values are Linux IF_OPER_* in if.h, not administrative IFF_UP.
+	switch state {
+	case 1:
+		return new("notPresent")
+	case 2:
+		return new("down")
+	case 3:
+		return new("lowerLayerDown")
+	case 4:
+		return new("testing")
+	case 5:
+		return new("dormant")
+	case 6:
+		return new("up")
+	default:
+		return nil
+	}
 }
 
 func decodeInterfaceName(value []byte) (string, error) {

@@ -217,7 +217,7 @@ func nativeFacilities(id string) []string {
 	case processProbe:
 		return []string{"sysctl kern.proc", "libproc proc_pidinfo", "libproc proc_pidpath", "sysctl kern.procargs2"}
 	case interfaceProbe:
-		return []string{"net.Interfaces native getifaddrs", "routing sysctl NET_RT_IFLIST2"}
+		return []string{"net.Interfaces native getifaddrs", "routing sysctl NET_RT_IFLIST2", "SIOCGIFMEDIA"}
 	case socketProbe:
 		return []string{"libproc PROC_PIDLISTFDS", "libproc PROC_PIDFDSOCKETINFO"}
 	case routeProbe, neighborProbe:

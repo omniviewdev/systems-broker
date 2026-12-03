@@ -185,6 +185,57 @@ func TestIOCountRatesUseNativeDeltasAndFenceResets(t *testing.T) {
 	}
 }
 
+func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
+	const base = uint64(1 << 55)
+	for _, sys := range []struct {
+		name, source, projected string
+		kind                    v1.DiskTimingSource
+		readDelta               uint64
+	}{
+		{"vda", "linux:procfs", "linuxDiskstats", v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS, 3_000_000},
+		{"disk0", "darwin:iokit", "darwinIOKit", v1.DiskTimingSource_DISK_TIMING_SOURCE_DARWIN_IOKIT, 300_000},
+	} {
+		t.Run(sys.projected, func(t *testing.T) {
+			s := ioSampler{demand: Disk}
+			project := func(at time.Duration, readTime, reads, writes, inFlight uint64) ioDevice {
+				r := testDisk(sys.name, base, base)
+				d := r.GetDisk()
+				d.TimingSource, d.ReadTimeNs, d.WriteTimeNs, d.InFlight = sys.kind, &readTime, new(base), &inFlight
+				d.Reads, d.Writes = reads, writes
+				b := testIOBatch(Disk, at, r)
+				b.Metadata.Source = sys.source
+				return requireIOFrame(t, &s, b).Devices[0]
+			}
+			first := project(0, base, base, base, 0)
+			if first.Timing == nil || first.Timing.Source != sys.projected || first.Timing.ReadMs != nil || first.Timing.WriteMs != nil {
+				t.Fatalf("first cut has no timing interval: %+v", first.Timing)
+			}
+			active := project(time.Second, base+sys.readDelta, base+3, base+1, 7)
+			timing := active.Timing
+			if active.ID != first.ID || timing.ReadMs == nil || *timing.ReadMs != float64(sys.readDelta)/3e6 ||
+				timing.WriteMs == nil || *timing.WriteMs != 0 {
+				t.Fatalf("timed reads and zero-duration write not kept: %+v", timing)
+			}
+			idle := project(2*time.Second, base+sys.readDelta, base+3, base+1, 0)
+			if idle.Timing.ReadMs != nil || idle.Timing.WriteMs != nil {
+				t.Fatalf("idle cut invented a timing measurement: %+v", idle.Timing)
+			}
+			if sys.projected == "linuxDiskstats" {
+				if timing.InFlight == nil || *timing.InFlight != 7 || idle.Timing.InFlight == nil || *idle.Timing.InFlight != 0 {
+					t.Fatal("in-flight gauge became a counter or disappeared at zero")
+				}
+			} else if timing.InFlight != nil || idle.Timing.InFlight != nil {
+				t.Fatal("Darwin must not report an in-flight gauge")
+			}
+			reset := project(3*time.Second, 0, base+4, base+1, 0)
+			requireIOGap(t, reset)
+			if reset.ID == idle.ID || reset.Timing.ReadMs != nil || reset.Timing.WriteMs != nil {
+				t.Fatal("time counter reset reused an old device lifetime")
+			}
+		})
+	}
+}
+
 func TestIORatesTrackDiskLifetimes(t *testing.T) {
 	const base = 1 << 55
 	s := ioSampler{demand: Disk}

@@ -586,6 +586,59 @@ func (InterfaceKind) EnumDescriptor() ([]byte, []int) {
 	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{7}
 }
 
+// DiskTimingSource identifies the semantics of the per-direction timing counters.
+type DiskTimingSource int32
+
+const (
+	// DISK_TIMING_SOURCE_UNSPECIFIED means no per-direction timing source is known.
+	DiskTimingSource_DISK_TIMING_SOURCE_UNSPECIFIED DiskTimingSource = 0
+	// DISK_TIMING_SOURCE_LINUX_DISKSTATS measures cumulative block-request time.
+	DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS DiskTimingSource = 1
+	// DISK_TIMING_SOURCE_DARWIN_IOKIT measures cumulative IOBlockStorageDriver request time.
+	DiskTimingSource_DISK_TIMING_SOURCE_DARWIN_IOKIT DiskTimingSource = 2
+)
+
+// Enum value maps for DiskTimingSource.
+var (
+	DiskTimingSource_name = map[int32]string{
+		0: "DISK_TIMING_SOURCE_UNSPECIFIED",
+		1: "DISK_TIMING_SOURCE_LINUX_DISKSTATS",
+		2: "DISK_TIMING_SOURCE_DARWIN_IOKIT",
+	}
+	DiskTimingSource_value = map[string]int32{
+		"DISK_TIMING_SOURCE_UNSPECIFIED":     0,
+		"DISK_TIMING_SOURCE_LINUX_DISKSTATS": 1,
+		"DISK_TIMING_SOURCE_DARWIN_IOKIT":    2,
+	}
+)
+
+func (x DiskTimingSource) Enum() *DiskTimingSource {
+	p := new(DiskTimingSource)
+	*p = x
+	return p
+}
+
+func (x DiskTimingSource) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DiskTimingSource) Descriptor() protoreflect.EnumDescriptor {
+	return file_api_proto_broker_v1_broker_proto_enumTypes[8].Descriptor()
+}
+
+func (DiskTimingSource) Type() protoreflect.EnumType {
+	return &file_api_proto_broker_v1_broker_proto_enumTypes[8]
+}
+
+func (x DiskTimingSource) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DiskTimingSource.Descriptor instead.
+func (DiskTimingSource) EnumDescriptor() ([]byte, []int) {
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{8}
+}
+
 // CapabilityStatus reports availability without treating zero as unspecified.
 // Existing labels are fixed v1 generated and JSON API names.
 type CapabilityStatus int32
@@ -658,11 +711,11 @@ func (x CapabilityStatus) String() string {
 }
 
 func (CapabilityStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_proto_broker_v1_broker_proto_enumTypes[8].Descriptor()
+	return file_api_proto_broker_v1_broker_proto_enumTypes[9].Descriptor()
 }
 
 func (CapabilityStatus) Type() protoreflect.EnumType {
-	return &file_api_proto_broker_v1_broker_proto_enumTypes[8]
+	return &file_api_proto_broker_v1_broker_proto_enumTypes[9]
 }
 
 func (x CapabilityStatus) Number() protoreflect.EnumNumber {
@@ -671,7 +724,7 @@ func (x CapabilityStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CapabilityStatus.Descriptor instead.
 func (CapabilityStatus) EnumDescriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{8}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{9}
 }
 
 // EventKind distinguishes snapshot boundaries, deltas, and stream control observations.
@@ -746,11 +799,11 @@ func (x EventKind) String() string {
 }
 
 func (EventKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_proto_broker_v1_broker_proto_enumTypes[9].Descriptor()
+	return file_api_proto_broker_v1_broker_proto_enumTypes[10].Descriptor()
 }
 
 func (EventKind) Type() protoreflect.EnumType {
-	return &file_api_proto_broker_v1_broker_proto_enumTypes[9]
+	return &file_api_proto_broker_v1_broker_proto_enumTypes[10]
 }
 
 func (x EventKind) Number() protoreflect.EnumNumber {
@@ -759,7 +812,7 @@ func (x EventKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EventKind.Descriptor instead.
 func (EventKind) EnumDescriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{9}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{10}
 }
 
 // SyncState describes stream continuity separately from field-level availability.
@@ -809,11 +862,11 @@ func (x SyncState) String() string {
 }
 
 func (SyncState) Descriptor() protoreflect.EnumDescriptor {
-	return file_api_proto_broker_v1_broker_proto_enumTypes[10].Descriptor()
+	return file_api_proto_broker_v1_broker_proto_enumTypes[11].Descriptor()
 }
 
 func (SyncState) Type() protoreflect.EnumType {
-	return &file_api_proto_broker_v1_broker_proto_enumTypes[10]
+	return &file_api_proto_broker_v1_broker_proto_enumTypes[11]
 }
 
 func (x SyncState) Number() protoreflect.EnumNumber {
@@ -822,7 +875,7 @@ func (x SyncState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SyncState.Descriptor instead.
 func (SyncState) EnumDescriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{10}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{11}
 }
 
 // Error carries a stable error code and a human-readable explanation.
@@ -2950,6 +3003,134 @@ func (x *CPU) GetStealNs() uint64 {
 	return 0
 }
 
+// PressureLine holds native Linux PSI rolling stall percentages and cumulative stall time.
+type PressureLine struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// avg10 is the rolling percentage over 10 seconds.
+	Avg10 float64 `protobuf:"fixed64,1,opt,name=avg10,proto3" json:"avg10,omitempty"`
+	// avg60 is the rolling percentage over 60 seconds.
+	Avg60 float64 `protobuf:"fixed64,2,opt,name=avg60,proto3" json:"avg60,omitempty"`
+	// avg300 is the rolling percentage over 300 seconds.
+	Avg300 float64 `protobuf:"fixed64,3,opt,name=avg300,proto3" json:"avg300,omitempty"`
+	// total_us is cumulative stall time in microseconds.
+	TotalUs       uint64 `protobuf:"varint,4,opt,name=total_us,json=totalUs,proto3" json:"total_us,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PressureLine) Reset() {
+	*x = PressureLine{}
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PressureLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PressureLine) ProtoMessage() {}
+
+func (x *PressureLine) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PressureLine.ProtoReflect.Descriptor instead.
+func (*PressureLine) Descriptor() ([]byte, []int) {
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *PressureLine) GetAvg10() float64 {
+	if x != nil {
+		return x.Avg10
+	}
+	return 0
+}
+
+func (x *PressureLine) GetAvg60() float64 {
+	if x != nil {
+		return x.Avg60
+	}
+	return 0
+}
+
+func (x *PressureLine) GetAvg300() float64 {
+	if x != nil {
+		return x.Avg300
+	}
+	return 0
+}
+
+func (x *PressureLine) GetTotalUs() uint64 {
+	if x != nil {
+		return x.TotalUs
+	}
+	return 0
+}
+
+// Pressure describes Linux Pressure Stall Information for one host-wide resource.
+type Pressure struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// some reports stalls affecting at least one task.
+	Some *PressureLine `protobuf:"bytes,1,opt,name=some,proto3" json:"some,omitempty"`
+	// full reports stalls affecting all non-idle tasks, when meaningful.
+	Full          *PressureLine `protobuf:"bytes,2,opt,name=full,proto3" json:"full,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Pressure) Reset() {
+	*x = Pressure{}
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Pressure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Pressure) ProtoMessage() {}
+
+func (x *Pressure) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Pressure.ProtoReflect.Descriptor instead.
+func (*Pressure) Descriptor() ([]byte, []int) {
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *Pressure) GetSome() *PressureLine {
+	if x != nil {
+		return x.Some
+	}
+	return nil
+}
+
+func (x *Pressure) GetFull() *PressureLine {
+	if x != nil {
+		return x.Full
+	}
+	return nil
+}
+
 // Host describes machine capacity and counters visible to the native collector.
 type Host struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2993,14 +3174,16 @@ type Host struct {
 	// swap_in_bytes is cumulative bytes brought in from swap, not general page-ins.
 	SwapInBytes *uint64 `protobuf:"varint,19,opt,name=swap_in_bytes,json=swapInBytes,proto3,oneof" json:"swap_in_bytes,omitempty"`
 	// swap_out_bytes is cumulative bytes sent to swap, not general page-outs.
-	SwapOutBytes  *uint64 `protobuf:"varint,20,opt,name=swap_out_bytes,json=swapOutBytes,proto3,oneof" json:"swap_out_bytes,omitempty"`
+	SwapOutBytes *uint64 `protobuf:"varint,20,opt,name=swap_out_bytes,json=swapOutBytes,proto3,oneof" json:"swap_out_bytes,omitempty"`
+	// cpu_pressure reports host-wide CPU stall information when available.
+	CpuPressure   *Pressure `protobuf:"bytes,21,opt,name=cpu_pressure,json=cpuPressure,proto3" json:"cpu_pressure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Host) Reset() {
 	*x = Host{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[21]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3012,7 +3195,7 @@ func (x *Host) String() string {
 func (*Host) ProtoMessage() {}
 
 func (x *Host) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[21]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3025,7 +3208,7 @@ func (x *Host) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Host.ProtoReflect.Descriptor instead.
 func (*Host) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{21}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Host) GetHostname() string {
@@ -3168,6 +3351,13 @@ func (x *Host) GetSwapOutBytes() uint64 {
 	return 0
 }
 
+func (x *Host) GetCpuPressure() *Pressure {
+	if x != nil {
+		return x.CpuPressure
+	}
+	return nil
+}
+
 // Filesystem describes one visible mounted filesystem and its capacity.
 type Filesystem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3195,7 +3385,7 @@ type Filesystem struct {
 
 func (x *Filesystem) Reset() {
 	*x = Filesystem{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[22]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3207,7 +3397,7 @@ func (x *Filesystem) String() string {
 func (*Filesystem) ProtoMessage() {}
 
 func (x *Filesystem) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[22]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3220,7 +3410,7 @@ func (x *Filesystem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Filesystem.ProtoReflect.Descriptor instead.
 func (*Filesystem) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{22}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Filesystem) GetDevice() string {
@@ -3302,7 +3492,7 @@ type DiskVolume struct {
 
 func (x *DiskVolume) Reset() {
 	*x = DiskVolume{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[23]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3314,7 +3504,7 @@ func (x *DiskVolume) String() string {
 func (*DiskVolume) ProtoMessage() {}
 
 func (x *DiskVolume) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[23]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3327,7 +3517,7 @@ func (x *DiskVolume) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskVolume.ProtoReflect.Descriptor instead.
 func (*DiskVolume) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{23}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DiskVolume) GetMount() string {
@@ -3371,7 +3561,7 @@ type DiskDetails struct {
 
 func (x *DiskDetails) Reset() {
 	*x = DiskDetails{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[24]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3383,7 +3573,7 @@ func (x *DiskDetails) String() string {
 func (*DiskDetails) ProtoMessage() {}
 
 func (x *DiskDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[24]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3396,7 +3586,7 @@ func (x *DiskDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiskDetails.ProtoReflect.Descriptor instead.
 func (*DiskDetails) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{24}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DiskDetails) GetName() string {
@@ -3449,7 +3639,7 @@ type InterfaceDetails struct {
 
 func (x *InterfaceDetails) Reset() {
 	*x = InterfaceDetails{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[25]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3461,7 +3651,7 @@ func (x *InterfaceDetails) String() string {
 func (*InterfaceDetails) ProtoMessage() {}
 
 func (x *InterfaceDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[25]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3474,7 +3664,7 @@ func (x *InterfaceDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterfaceDetails.ProtoReflect.Descriptor instead.
 func (*InterfaceDetails) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{25}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *InterfaceDetails) GetIndex() uint32 {
@@ -3512,14 +3702,22 @@ type Disk struct {
 	// writes is cumulative completed write operations.
 	Writes uint64 `protobuf:"varint,5,opt,name=writes,proto3" json:"writes,omitempty"`
 	// io_time_ms is cumulative native I/O time in milliseconds.
-	IoTimeMs      uint64 `protobuf:"varint,6,opt,name=io_time_ms,json=ioTimeMs,proto3" json:"io_time_ms,omitempty"`
+	IoTimeMs uint64 `protobuf:"varint,6,opt,name=io_time_ms,json=ioTimeMs,proto3" json:"io_time_ms,omitempty"`
+	// timing_source identifies the native accounting basis, which varies by platform.
+	TimingSource DiskTimingSource `protobuf:"varint,7,opt,name=timing_source,json=timingSource,proto3,enum=broker.v1.DiskTimingSource" json:"timing_source,omitempty"`
+	// read_time_ns is cumulative native read request time in nanoseconds when available.
+	ReadTimeNs *uint64 `protobuf:"varint,8,opt,name=read_time_ns,json=readTimeNs,proto3,oneof" json:"read_time_ns,omitempty"`
+	// write_time_ns is cumulative native write request time in nanoseconds when available.
+	WriteTimeNs *uint64 `protobuf:"varint,9,opt,name=write_time_ns,json=writeTimeNs,proto3,oneof" json:"write_time_ns,omitempty"`
+	// in_flight is the current number of I/Os in progress when reported by the native collector.
+	InFlight      *uint64 `protobuf:"varint,10,opt,name=in_flight,json=inFlight,proto3,oneof" json:"in_flight,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Disk) Reset() {
 	*x = Disk{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[26]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3531,7 +3729,7 @@ func (x *Disk) String() string {
 func (*Disk) ProtoMessage() {}
 
 func (x *Disk) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[26]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3544,7 +3742,7 @@ func (x *Disk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disk.ProtoReflect.Descriptor instead.
 func (*Disk) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{26}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Disk) GetName() string {
@@ -3589,6 +3787,34 @@ func (x *Disk) GetIoTimeMs() uint64 {
 	return 0
 }
 
+func (x *Disk) GetTimingSource() DiskTimingSource {
+	if x != nil {
+		return x.TimingSource
+	}
+	return DiskTimingSource_DISK_TIMING_SOURCE_UNSPECIFIED
+}
+
+func (x *Disk) GetReadTimeNs() uint64 {
+	if x != nil && x.ReadTimeNs != nil {
+		return *x.ReadTimeNs
+	}
+	return 0
+}
+
+func (x *Disk) GetWriteTimeNs() uint64 {
+	if x != nil && x.WriteTimeNs != nil {
+		return *x.WriteTimeNs
+	}
+	return 0
+}
+
+func (x *Disk) GetInFlight() uint64 {
+	if x != nil && x.InFlight != nil {
+		return *x.InFlight
+	}
+	return 0
+}
+
 // Interface describes one visible network interface and cumulative traffic counters.
 type Interface struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3613,21 +3839,29 @@ type Interface struct {
 	// tx_packets is cumulative transmitted packets.
 	TxPackets uint64 `protobuf:"varint,10,opt,name=tx_packets,json=txPackets,proto3" json:"tx_packets,omitempty"`
 	// rx_errors is cumulative receive errors.
-	RxErrors uint64 `protobuf:"varint,11,opt,name=rx_errors,json=rxErrors,proto3" json:"rx_errors,omitempty"`
+	RxErrors *uint64 `protobuf:"varint,11,opt,name=rx_errors,json=rxErrors,proto3,oneof" json:"rx_errors,omitempty"`
 	// tx_errors is cumulative transmit errors.
-	TxErrors uint64 `protobuf:"varint,12,opt,name=tx_errors,json=txErrors,proto3" json:"tx_errors,omitempty"`
+	TxErrors *uint64 `protobuf:"varint,12,opt,name=tx_errors,json=txErrors,proto3,oneof" json:"tx_errors,omitempty"`
 	// namespace scopes the native interface index.
 	Namespace string `protobuf:"bytes,13,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// counters_available qualifies the traffic counters when the native
 	// collector can report their presence. Absence is legacy/unspecified.
 	CountersAvailable *bool `protobuf:"varint,14,opt,name=counters_available,json=countersAvailable,proto3,oneof" json:"counters_available,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// link_state is the observed operational state when the native provider reports it.
+	LinkState *string `protobuf:"bytes,15,opt,name=link_state,json=linkState,proto3,oneof" json:"link_state,omitempty"`
+	// link_speed_bits_per_second is the current native link speed when known.
+	LinkSpeedBitsPerSecond *uint64 `protobuf:"varint,16,opt,name=link_speed_bits_per_second,json=linkSpeedBitsPerSecond,proto3,oneof" json:"link_speed_bits_per_second,omitempty"`
+	// rx_drops is the cumulative receive drop count when available.
+	RxDrops *uint64 `protobuf:"varint,17,opt,name=rx_drops,json=rxDrops,proto3,oneof" json:"rx_drops,omitempty"`
+	// tx_drops is the cumulative transmit drop count when available.
+	TxDrops       *uint64 `protobuf:"varint,18,opt,name=tx_drops,json=txDrops,proto3,oneof" json:"tx_drops,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Interface) Reset() {
 	*x = Interface{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[27]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3639,7 +3873,7 @@ func (x *Interface) String() string {
 func (*Interface) ProtoMessage() {}
 
 func (x *Interface) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[27]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3652,7 +3886,7 @@ func (x *Interface) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Interface.ProtoReflect.Descriptor instead.
 func (*Interface) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{27}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Interface) GetIndex() uint32 {
@@ -3726,15 +3960,15 @@ func (x *Interface) GetTxPackets() uint64 {
 }
 
 func (x *Interface) GetRxErrors() uint64 {
-	if x != nil {
-		return x.RxErrors
+	if x != nil && x.RxErrors != nil {
+		return *x.RxErrors
 	}
 	return 0
 }
 
 func (x *Interface) GetTxErrors() uint64 {
-	if x != nil {
-		return x.TxErrors
+	if x != nil && x.TxErrors != nil {
+		return *x.TxErrors
 	}
 	return 0
 }
@@ -3751,6 +3985,34 @@ func (x *Interface) GetCountersAvailable() bool {
 		return *x.CountersAvailable
 	}
 	return false
+}
+
+func (x *Interface) GetLinkState() string {
+	if x != nil && x.LinkState != nil {
+		return *x.LinkState
+	}
+	return ""
+}
+
+func (x *Interface) GetLinkSpeedBitsPerSecond() uint64 {
+	if x != nil && x.LinkSpeedBitsPerSecond != nil {
+		return *x.LinkSpeedBitsPerSecond
+	}
+	return 0
+}
+
+func (x *Interface) GetRxDrops() uint64 {
+	if x != nil && x.RxDrops != nil {
+		return *x.RxDrops
+	}
+	return 0
+}
+
+func (x *Interface) GetTxDrops() uint64 {
+	if x != nil && x.TxDrops != nil {
+		return *x.TxDrops
+	}
+	return 0
 }
 
 // Route describes one native route in the observed network namespace.
@@ -3776,7 +4038,7 @@ type Route struct {
 
 func (x *Route) Reset() {
 	*x = Route{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[28]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3788,7 +4050,7 @@ func (x *Route) String() string {
 func (*Route) ProtoMessage() {}
 
 func (x *Route) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[28]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3801,7 +4063,7 @@ func (x *Route) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Route.ProtoReflect.Descriptor instead.
 func (*Route) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{28}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Route) GetDestination() string {
@@ -3872,7 +4134,7 @@ type Neighbor struct {
 
 func (x *Neighbor) Reset() {
 	*x = Neighbor{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[29]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3884,7 +4146,7 @@ func (x *Neighbor) String() string {
 func (*Neighbor) ProtoMessage() {}
 
 func (x *Neighbor) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[29]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3897,7 +4159,7 @@ func (x *Neighbor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Neighbor.ProtoReflect.Descriptor instead.
 func (*Neighbor) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{29}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Neighbor) GetAddress() string {
@@ -3969,7 +4231,7 @@ type Socket struct {
 
 func (x *Socket) Reset() {
 	*x = Socket{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[30]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3981,7 +4243,7 @@ func (x *Socket) String() string {
 func (*Socket) ProtoMessage() {}
 
 func (x *Socket) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[30]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3994,7 +4256,7 @@ func (x *Socket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Socket.ProtoReflect.Descriptor instead.
 func (*Socket) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{30}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Socket) GetProtocol() string {
@@ -4110,7 +4372,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[31]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4122,7 +4384,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[31]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4135,7 +4397,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{31}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Identity) GetUserId() string {
@@ -4238,7 +4500,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[32]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4250,7 +4512,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[32]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4263,7 +4525,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{32}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Service) GetName() string {
@@ -4373,7 +4635,7 @@ type Descriptor struct {
 
 func (x *Descriptor) Reset() {
 	*x = Descriptor{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[33]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4385,7 +4647,7 @@ func (x *Descriptor) String() string {
 func (*Descriptor) ProtoMessage() {}
 
 func (x *Descriptor) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[33]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4660,7 @@ func (x *Descriptor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Descriptor.ProtoReflect.Descriptor instead.
 func (*Descriptor) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{33}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Descriptor) GetId() string {
@@ -4520,7 +4782,7 @@ type Capability struct {
 
 func (x *Capability) Reset() {
 	*x = Capability{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[34]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4532,7 +4794,7 @@ func (x *Capability) String() string {
 func (*Capability) ProtoMessage() {}
 
 func (x *Capability) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[34]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4545,7 +4807,7 @@ func (x *Capability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capability.ProtoReflect.Descriptor instead.
 func (*Capability) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{34}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Capability) GetDescriptor_() *Descriptor {
@@ -4631,7 +4893,7 @@ type Diagnostics struct {
 
 func (x *Diagnostics) Reset() {
 	*x = Diagnostics{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[35]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4643,7 +4905,7 @@ func (x *Diagnostics) String() string {
 func (*Diagnostics) ProtoMessage() {}
 
 func (x *Diagnostics) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[35]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4656,7 +4918,7 @@ func (x *Diagnostics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Diagnostics.ProtoReflect.Descriptor instead.
 func (*Diagnostics) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{35}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Diagnostics) GetGoroutines() uint64 {
@@ -4802,7 +5064,7 @@ type Trace struct {
 
 func (x *Trace) Reset() {
 	*x = Trace{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[36]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4814,7 +5076,7 @@ func (x *Trace) String() string {
 func (*Trace) ProtoMessage() {}
 
 func (x *Trace) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[36]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4827,7 +5089,7 @@ func (x *Trace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Trace.ProtoReflect.Descriptor instead.
 func (*Trace) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{36}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *Trace) GetKind() string {
@@ -4941,7 +5203,7 @@ type Record struct {
 
 func (x *Record) Reset() {
 	*x = Record{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[37]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4953,7 +5215,7 @@ func (x *Record) String() string {
 func (*Record) ProtoMessage() {}
 
 func (x *Record) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[37]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4966,7 +5228,7 @@ func (x *Record) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Record.ProtoReflect.Descriptor instead.
 func (*Record) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{37}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Record) GetId() string {
@@ -5311,13 +5573,15 @@ type Batch struct {
 	// collection_end_monotonic_ns uses the same clock as the start bound.
 	// Compare only within the same instance and collector lifetime.
 	CollectionEndMonotonicNs uint64 `protobuf:"varint,22,opt,name=collection_end_monotonic_ns,json=collectionEndMonotonicNs,proto3" json:"collection_end_monotonic_ns,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// io_pressure reports host-wide I/O stalls observed during a Linux disk capture, not per-device stalls.
+	IoPressure    *Pressure `protobuf:"bytes,23,opt,name=io_pressure,json=ioPressure,proto3" json:"io_pressure,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Batch) Reset() {
 	*x = Batch{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[38]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5329,7 +5593,7 @@ func (x *Batch) String() string {
 func (*Batch) ProtoMessage() {}
 
 func (x *Batch) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[38]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5342,7 +5606,7 @@ func (x *Batch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Batch.ProtoReflect.Descriptor instead.
 func (*Batch) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{38}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *Batch) GetMetadata() *Metadata {
@@ -5497,6 +5761,13 @@ func (x *Batch) GetCollectionEndMonotonicNs() uint64 {
 		return x.CollectionEndMonotonicNs
 	}
 	return 0
+}
+
+func (x *Batch) GetIoPressure() *Pressure {
+	if x != nil {
+		return x.IoPressure
+	}
+	return nil
 }
 
 var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
@@ -5752,7 +6023,15 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x06irq_ns\x18\a \x01(\x04R\x05irqNs\x12\x1d\n" +
 	"\n" +
 	"softirq_ns\x18\b \x01(\x04R\tsoftirqNs\x12\x19\n" +
-	"\bsteal_ns\x18\t \x01(\x04R\astealNs\"\xa0\a\n" +
+	"\bsteal_ns\x18\t \x01(\x04R\astealNs\"m\n" +
+	"\fPressureLine\x12\x14\n" +
+	"\x05avg10\x18\x01 \x01(\x01R\x05avg10\x12\x14\n" +
+	"\x05avg60\x18\x02 \x01(\x01R\x05avg60\x12\x16\n" +
+	"\x06avg300\x18\x03 \x01(\x01R\x06avg300\x12\x19\n" +
+	"\btotal_us\x18\x04 \x01(\x04R\atotalUs\"d\n" +
+	"\bPressure\x12+\n" +
+	"\x04some\x18\x01 \x01(\v2\x17.broker.v1.PressureLineR\x04some\x12+\n" +
+	"\x04full\x18\x02 \x01(\v2\x17.broker.v1.PressureLineR\x04full\"\xd8\a\n" +
 	"\x04Host\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -5774,7 +6053,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x14memory_full_stall_us\x18\x11 \x01(\x04H\x04R\x11memoryFullStallUs\x88\x01\x01\x12W\n" +
 	"\x15memory_pressure_level\x18\x12 \x01(\x0e2\x1e.broker.v1.MemoryPressureLevelH\x05R\x13memoryPressureLevel\x88\x01\x01\x12'\n" +
 	"\rswap_in_bytes\x18\x13 \x01(\x04H\x06R\vswapInBytes\x88\x01\x01\x12)\n" +
-	"\x0eswap_out_bytes\x18\x14 \x01(\x04H\aR\fswapOutBytes\x88\x01\x01B\b\n" +
+	"\x0eswap_out_bytes\x18\x14 \x01(\x04H\aR\fswapOutBytes\x88\x01\x01\x126\n" +
+	"\fcpu_pressure\x18\x15 \x01(\v2\x13.broker.v1.PressureR\vcpuPressureB\b\n" +
 	"\x06_load1B\b\n" +
 	"\x06_load5B\t\n" +
 	"\a_load15B\x17\n" +
@@ -5814,7 +6094,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x10InterfaceDetails\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x18.broker.v1.InterfaceKindR\x04kind\"\xa6\x01\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x18.broker.v1.InterfaceKindR\x04kind\"\x8b\x03\n" +
 	"\x04Disk\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -5824,7 +6104,17 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x05reads\x18\x04 \x01(\x04R\x05reads\x12\x16\n" +
 	"\x06writes\x18\x05 \x01(\x04R\x06writes\x12\x1c\n" +
 	"\n" +
-	"io_time_ms\x18\x06 \x01(\x04R\bioTimeMs\"\xb7\x03\n" +
+	"io_time_ms\x18\x06 \x01(\x04R\bioTimeMs\x12@\n" +
+	"\rtiming_source\x18\a \x01(\x0e2\x1b.broker.v1.DiskTimingSourceR\ftimingSource\x12%\n" +
+	"\fread_time_ns\x18\b \x01(\x04H\x00R\n" +
+	"readTimeNs\x88\x01\x01\x12'\n" +
+	"\rwrite_time_ns\x18\t \x01(\x04H\x01R\vwriteTimeNs\x88\x01\x01\x12 \n" +
+	"\tin_flight\x18\n" +
+	" \x01(\x04H\x02R\binFlight\x88\x01\x01B\x0f\n" +
+	"\r_read_time_nsB\x10\n" +
+	"\x0e_write_time_nsB\f\n" +
+	"\n" +
+	"_in_flight\"\xca\x05\n" +
 	"\tInterface\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12)\n" +
@@ -5838,12 +6128,25 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"rx_packets\x18\t \x01(\x04R\trxPackets\x12\x1d\n" +
 	"\n" +
 	"tx_packets\x18\n" +
-	" \x01(\x04R\ttxPackets\x12\x1b\n" +
-	"\trx_errors\x18\v \x01(\x04R\brxErrors\x12\x1b\n" +
-	"\ttx_errors\x18\f \x01(\x04R\btxErrors\x12\x1c\n" +
+	" \x01(\x04R\ttxPackets\x12 \n" +
+	"\trx_errors\x18\v \x01(\x04H\x00R\brxErrors\x88\x01\x01\x12 \n" +
+	"\ttx_errors\x18\f \x01(\x04H\x01R\btxErrors\x88\x01\x01\x12\x1c\n" +
 	"\tnamespace\x18\r \x01(\tR\tnamespace\x122\n" +
-	"\x12counters_available\x18\x0e \x01(\bH\x00R\x11countersAvailable\x88\x01\x01B\x15\n" +
-	"\x13_counters_available\"\xd4\x01\n" +
+	"\x12counters_available\x18\x0e \x01(\bH\x02R\x11countersAvailable\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"link_state\x18\x0f \x01(\tH\x03R\tlinkState\x88\x01\x01\x12?\n" +
+	"\x1alink_speed_bits_per_second\x18\x10 \x01(\x04H\x04R\x16linkSpeedBitsPerSecond\x88\x01\x01\x12\x1e\n" +
+	"\brx_drops\x18\x11 \x01(\x04H\x05R\arxDrops\x88\x01\x01\x12\x1e\n" +
+	"\btx_drops\x18\x12 \x01(\x04H\x06R\atxDrops\x88\x01\x01B\f\n" +
+	"\n" +
+	"_rx_errorsB\f\n" +
+	"\n" +
+	"_tx_errorsB\x15\n" +
+	"\x13_counters_availableB\r\n" +
+	"\v_link_stateB\x1d\n" +
+	"\x1b_link_speed_bits_per_secondB\v\n" +
+	"\t_rx_dropsB\v\n" +
+	"\t_tx_drops\"\xd4\x01\n" +
 	"\x05Route\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12'\n" +
@@ -5998,7 +6301,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x10package_provider\x18\x10 \x01(\v2\x1a.broker.v1.PackageProviderH\x00R\x0fpackageProvider\x12;\n" +
 	"\fdisk_details\x18\x11 \x01(\v2\x16.broker.v1.DiskDetailsH\x00R\vdiskDetails\x12J\n" +
 	"\x11interface_details\x18\x12 \x01(\v2\x1b.broker.v1.InterfaceDetailsH\x00R\x10interfaceDetailsB\a\n" +
-	"\x05value\"\x9f\t\n" +
+	"\x05value\"\xd5\t\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
 	"\arecords\x18\x02 \x03(\v2\x11.broker.v1.RecordR\arecords\x12\x1f\n" +
@@ -6029,7 +6332,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x11process_inventory\x18\x13 \x01(\v2\x1b.broker.v1.ProcessInventoryR\x10processInventory\x12B\n" +
 	"\rprocess_icons\x18\x14 \x01(\v2\x1d.broker.v1.ProcessIconsResultR\fprocessIcons\x12A\n" +
 	"\x1dcollection_start_monotonic_ns\x18\x15 \x01(\x04R\x1acollectionStartMonotonicNs\x12=\n" +
-	"\x1bcollection_end_monotonic_ns\x18\x16 \x01(\x04R\x18collectionEndMonotonicNs*\xad\x02\n" +
+	"\x1bcollection_end_monotonic_ns\x18\x16 \x01(\x04R\x18collectionEndMonotonicNs\x124\n" +
+	"\vio_pressure\x18\x17 \x01(\v2\x13.broker.v1.PressureR\n" +
+	"ioPressure*\xad\x02\n" +
 	"\x04Code\x12\x06\n" +
 	"\x02OK\x10\x00\x12\x14\n" +
 	"\x10INVALID_ARGUMENT\x10\x01\x12\x0f\n" +
@@ -6092,7 +6397,11 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x17INTERFACE_KIND_ETHERNET\x10\x02\x12\x1b\n" +
 	"\x17INTERFACE_KIND_LOOPBACK\x10\x03\x12\x19\n" +
 	"\x15INTERFACE_KIND_BRIDGE\x10\x04\x12\x19\n" +
-	"\x15INTERFACE_KIND_TUNNEL\x10\x05*\xbb\x01\n" +
+	"\x15INTERFACE_KIND_TUNNEL\x10\x05*\x83\x01\n" +
+	"\x10DiskTimingSource\x12\"\n" +
+	"\x1eDISK_TIMING_SOURCE_UNSPECIFIED\x10\x00\x12&\n" +
+	"\"DISK_TIMING_SOURCE_LINUX_DISKSTATS\x10\x01\x12#\n" +
+	"\x1fDISK_TIMING_SOURCE_DARWIN_IOKIT\x10\x02*\xbb\x01\n" +
 	"\x10CapabilityStatus\x12\r\n" +
 	"\tAVAILABLE\x10\x00\x12\x12\n" +
 	"\x0eUNSUPPORTED_OS\x10\x01\x12\x16\n" +
@@ -6135,8 +6444,8 @@ func file_api_proto_broker_v1_broker_proto_rawDescGZIP() []byte {
 	return file_api_proto_broker_v1_broker_proto_rawDescData
 }
 
-var file_api_proto_broker_v1_broker_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_api_proto_broker_v1_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_api_proto_broker_v1_broker_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
+var file_api_proto_broker_v1_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(Code)(0),                        // 0: broker.v1.Code
 	(Operation)(0),                   // 1: broker.v1.Operation
@@ -6146,137 +6455,145 @@ var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(DiskLocation)(0),                // 5: broker.v1.DiskLocation
 	(DiskMedium)(0),                  // 6: broker.v1.DiskMedium
 	(InterfaceKind)(0),               // 7: broker.v1.InterfaceKind
-	(CapabilityStatus)(0),            // 8: broker.v1.CapabilityStatus
-	(EventKind)(0),                   // 9: broker.v1.EventKind
-	(SyncState)(0),                   // 10: broker.v1.SyncState
-	(*Error)(nil),                    // 11: broker.v1.Error
-	(*Hello)(nil),                    // 12: broker.v1.Hello
-	(*Welcome)(nil),                  // 13: broker.v1.Welcome
-	(*Request)(nil),                  // 14: broker.v1.Request
-	(*Filter)(nil),                   // 15: broker.v1.Filter
-	(*Action)(nil),                   // 16: broker.v1.Action
-	(*Metadata)(nil),                 // 17: broker.v1.Metadata
-	(*ProcessRef)(nil),               // 18: broker.v1.ProcessRef
-	(*ProcessDetailRequest)(nil),     // 19: broker.v1.ProcessDetailRequest
-	(*ProcessDetail)(nil),            // 20: broker.v1.ProcessDetail
-	(*ProcessCgroupDetail)(nil),      // 21: broker.v1.ProcessCgroupDetail
-	(*ProcessInventoryRequest)(nil),  // 22: broker.v1.ProcessInventoryRequest
-	(*ProcessInventory)(nil),         // 23: broker.v1.ProcessInventory
-	(*ProcessFile)(nil),              // 24: broker.v1.ProcessFile
-	(*ProcessConnection)(nil),        // 25: broker.v1.ProcessConnection
-	(*ProcessThread)(nil),            // 26: broker.v1.ProcessThread
-	(*ProcessIconsRequest)(nil),      // 27: broker.v1.ProcessIconsRequest
-	(*ProcessIconsResult)(nil),       // 28: broker.v1.ProcessIconsResult
-	(*ProcessIcon)(nil),              // 29: broker.v1.ProcessIcon
-	(*Process)(nil),                  // 30: broker.v1.Process
-	(*CPU)(nil),                      // 31: broker.v1.CPU
-	(*Host)(nil),                     // 32: broker.v1.Host
-	(*Filesystem)(nil),               // 33: broker.v1.Filesystem
-	(*DiskVolume)(nil),               // 34: broker.v1.DiskVolume
-	(*DiskDetails)(nil),              // 35: broker.v1.DiskDetails
-	(*InterfaceDetails)(nil),         // 36: broker.v1.InterfaceDetails
-	(*Disk)(nil),                     // 37: broker.v1.Disk
-	(*Interface)(nil),                // 38: broker.v1.Interface
-	(*Route)(nil),                    // 39: broker.v1.Route
-	(*Neighbor)(nil),                 // 40: broker.v1.Neighbor
-	(*Socket)(nil),                   // 41: broker.v1.Socket
-	(*Identity)(nil),                 // 42: broker.v1.Identity
-	(*Service)(nil),                  // 43: broker.v1.Service
-	(*Descriptor)(nil),               // 44: broker.v1.Descriptor
-	(*Capability)(nil),               // 45: broker.v1.Capability
-	(*Diagnostics)(nil),              // 46: broker.v1.Diagnostics
-	(*Trace)(nil),                    // 47: broker.v1.Trace
-	(*Record)(nil),                   // 48: broker.v1.Record
-	(*Batch)(nil),                    // 49: broker.v1.Batch
-	(*FilesystemRequest)(nil),        // 50: broker.v1.FilesystemRequest
-	(*ServiceControlRequest)(nil),    // 51: broker.v1.ServiceControlRequest
-	(*FilesystemObserveRequest)(nil), // 52: broker.v1.FilesystemObserveRequest
-	(*PackageManagementRequest)(nil), // 53: broker.v1.PackageManagementRequest
-	(*InstalledPackage)(nil),         // 54: broker.v1.InstalledPackage
-	(*PackageProvider)(nil),          // 55: broker.v1.PackageProvider
-	(*FilesystemResult)(nil),         // 56: broker.v1.FilesystemResult
-	(*ServiceControlResult)(nil),     // 57: broker.v1.ServiceControlResult
-	(*FilesystemObservation)(nil),    // 58: broker.v1.FilesystemObservation
-	(*PackageManagementResult)(nil),  // 59: broker.v1.PackageManagementResult
+	(DiskTimingSource)(0),            // 8: broker.v1.DiskTimingSource
+	(CapabilityStatus)(0),            // 9: broker.v1.CapabilityStatus
+	(EventKind)(0),                   // 10: broker.v1.EventKind
+	(SyncState)(0),                   // 11: broker.v1.SyncState
+	(*Error)(nil),                    // 12: broker.v1.Error
+	(*Hello)(nil),                    // 13: broker.v1.Hello
+	(*Welcome)(nil),                  // 14: broker.v1.Welcome
+	(*Request)(nil),                  // 15: broker.v1.Request
+	(*Filter)(nil),                   // 16: broker.v1.Filter
+	(*Action)(nil),                   // 17: broker.v1.Action
+	(*Metadata)(nil),                 // 18: broker.v1.Metadata
+	(*ProcessRef)(nil),               // 19: broker.v1.ProcessRef
+	(*ProcessDetailRequest)(nil),     // 20: broker.v1.ProcessDetailRequest
+	(*ProcessDetail)(nil),            // 21: broker.v1.ProcessDetail
+	(*ProcessCgroupDetail)(nil),      // 22: broker.v1.ProcessCgroupDetail
+	(*ProcessInventoryRequest)(nil),  // 23: broker.v1.ProcessInventoryRequest
+	(*ProcessInventory)(nil),         // 24: broker.v1.ProcessInventory
+	(*ProcessFile)(nil),              // 25: broker.v1.ProcessFile
+	(*ProcessConnection)(nil),        // 26: broker.v1.ProcessConnection
+	(*ProcessThread)(nil),            // 27: broker.v1.ProcessThread
+	(*ProcessIconsRequest)(nil),      // 28: broker.v1.ProcessIconsRequest
+	(*ProcessIconsResult)(nil),       // 29: broker.v1.ProcessIconsResult
+	(*ProcessIcon)(nil),              // 30: broker.v1.ProcessIcon
+	(*Process)(nil),                  // 31: broker.v1.Process
+	(*CPU)(nil),                      // 32: broker.v1.CPU
+	(*PressureLine)(nil),             // 33: broker.v1.PressureLine
+	(*Pressure)(nil),                 // 34: broker.v1.Pressure
+	(*Host)(nil),                     // 35: broker.v1.Host
+	(*Filesystem)(nil),               // 36: broker.v1.Filesystem
+	(*DiskVolume)(nil),               // 37: broker.v1.DiskVolume
+	(*DiskDetails)(nil),              // 38: broker.v1.DiskDetails
+	(*InterfaceDetails)(nil),         // 39: broker.v1.InterfaceDetails
+	(*Disk)(nil),                     // 40: broker.v1.Disk
+	(*Interface)(nil),                // 41: broker.v1.Interface
+	(*Route)(nil),                    // 42: broker.v1.Route
+	(*Neighbor)(nil),                 // 43: broker.v1.Neighbor
+	(*Socket)(nil),                   // 44: broker.v1.Socket
+	(*Identity)(nil),                 // 45: broker.v1.Identity
+	(*Service)(nil),                  // 46: broker.v1.Service
+	(*Descriptor)(nil),               // 47: broker.v1.Descriptor
+	(*Capability)(nil),               // 48: broker.v1.Capability
+	(*Diagnostics)(nil),              // 49: broker.v1.Diagnostics
+	(*Trace)(nil),                    // 50: broker.v1.Trace
+	(*Record)(nil),                   // 51: broker.v1.Record
+	(*Batch)(nil),                    // 52: broker.v1.Batch
+	(*FilesystemRequest)(nil),        // 53: broker.v1.FilesystemRequest
+	(*ServiceControlRequest)(nil),    // 54: broker.v1.ServiceControlRequest
+	(*FilesystemObserveRequest)(nil), // 55: broker.v1.FilesystemObserveRequest
+	(*PackageManagementRequest)(nil), // 56: broker.v1.PackageManagementRequest
+	(*InstalledPackage)(nil),         // 57: broker.v1.InstalledPackage
+	(*PackageProvider)(nil),          // 58: broker.v1.PackageProvider
+	(*FilesystemResult)(nil),         // 59: broker.v1.FilesystemResult
+	(*ServiceControlResult)(nil),     // 60: broker.v1.ServiceControlResult
+	(*FilesystemObservation)(nil),    // 61: broker.v1.FilesystemObservation
+	(*PackageManagementResult)(nil),  // 62: broker.v1.PackageManagementResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,  // 0: broker.v1.Error.code:type_name -> broker.v1.Code
 	1,  // 1: broker.v1.Request.operation:type_name -> broker.v1.Operation
-	15, // 2: broker.v1.Request.filter:type_name -> broker.v1.Filter
-	16, // 3: broker.v1.Request.action:type_name -> broker.v1.Action
-	50, // 4: broker.v1.Request.filesystem:type_name -> broker.v1.FilesystemRequest
-	51, // 5: broker.v1.Request.service_control:type_name -> broker.v1.ServiceControlRequest
-	52, // 6: broker.v1.Request.filesystem_observe:type_name -> broker.v1.FilesystemObserveRequest
-	53, // 7: broker.v1.Request.package_management:type_name -> broker.v1.PackageManagementRequest
-	19, // 8: broker.v1.Request.process_detail:type_name -> broker.v1.ProcessDetailRequest
-	22, // 9: broker.v1.Request.process_inventory:type_name -> broker.v1.ProcessInventoryRequest
-	27, // 10: broker.v1.Request.process_icons:type_name -> broker.v1.ProcessIconsRequest
-	18, // 11: broker.v1.Action.process:type_name -> broker.v1.ProcessRef
-	18, // 12: broker.v1.ProcessDetailRequest.ref:type_name -> broker.v1.ProcessRef
-	18, // 13: broker.v1.ProcessDetail.ref:type_name -> broker.v1.ProcessRef
+	16, // 2: broker.v1.Request.filter:type_name -> broker.v1.Filter
+	17, // 3: broker.v1.Request.action:type_name -> broker.v1.Action
+	53, // 4: broker.v1.Request.filesystem:type_name -> broker.v1.FilesystemRequest
+	54, // 5: broker.v1.Request.service_control:type_name -> broker.v1.ServiceControlRequest
+	55, // 6: broker.v1.Request.filesystem_observe:type_name -> broker.v1.FilesystemObserveRequest
+	56, // 7: broker.v1.Request.package_management:type_name -> broker.v1.PackageManagementRequest
+	20, // 8: broker.v1.Request.process_detail:type_name -> broker.v1.ProcessDetailRequest
+	23, // 9: broker.v1.Request.process_inventory:type_name -> broker.v1.ProcessInventoryRequest
+	28, // 10: broker.v1.Request.process_icons:type_name -> broker.v1.ProcessIconsRequest
+	19, // 11: broker.v1.Action.process:type_name -> broker.v1.ProcessRef
+	19, // 12: broker.v1.ProcessDetailRequest.ref:type_name -> broker.v1.ProcessRef
+	19, // 13: broker.v1.ProcessDetail.ref:type_name -> broker.v1.ProcessRef
 	0,  // 14: broker.v1.ProcessDetail.executable_status:type_name -> broker.v1.Code
 	0,  // 15: broker.v1.ProcessDetail.virtual_status:type_name -> broker.v1.Code
 	0,  // 16: broker.v1.ProcessDetail.rusage_status:type_name -> broker.v1.Code
 	0,  // 17: broker.v1.ProcessDetail.cpu_status:type_name -> broker.v1.Code
 	0,  // 18: broker.v1.ProcessDetail.smaps_status:type_name -> broker.v1.Code
-	21, // 19: broker.v1.ProcessDetail.cgroup:type_name -> broker.v1.ProcessCgroupDetail
+	22, // 19: broker.v1.ProcessDetail.cgroup:type_name -> broker.v1.ProcessCgroupDetail
 	0,  // 20: broker.v1.ProcessCgroupDetail.memory_current_status:type_name -> broker.v1.Code
 	0,  // 21: broker.v1.ProcessCgroupDetail.memory_max_status:type_name -> broker.v1.Code
 	0,  // 22: broker.v1.ProcessCgroupDetail.cpu_status:type_name -> broker.v1.Code
-	18, // 23: broker.v1.ProcessInventoryRequest.ref:type_name -> broker.v1.ProcessRef
+	19, // 23: broker.v1.ProcessInventoryRequest.ref:type_name -> broker.v1.ProcessRef
 	2,  // 24: broker.v1.ProcessInventoryRequest.section:type_name -> broker.v1.ProcessInventorySection
-	18, // 25: broker.v1.ProcessInventory.ref:type_name -> broker.v1.ProcessRef
+	19, // 25: broker.v1.ProcessInventory.ref:type_name -> broker.v1.ProcessRef
 	2,  // 26: broker.v1.ProcessInventory.section:type_name -> broker.v1.ProcessInventorySection
-	24, // 27: broker.v1.ProcessInventory.files:type_name -> broker.v1.ProcessFile
-	25, // 28: broker.v1.ProcessInventory.connections:type_name -> broker.v1.ProcessConnection
-	26, // 29: broker.v1.ProcessInventory.threads:type_name -> broker.v1.ProcessThread
+	25, // 27: broker.v1.ProcessInventory.files:type_name -> broker.v1.ProcessFile
+	26, // 28: broker.v1.ProcessInventory.connections:type_name -> broker.v1.ProcessConnection
+	27, // 29: broker.v1.ProcessInventory.threads:type_name -> broker.v1.ProcessThread
 	3,  // 30: broker.v1.ProcessFile.access_mode:type_name -> broker.v1.ProcessFileAccessMode
-	29, // 31: broker.v1.ProcessIconsResult.icons:type_name -> broker.v1.ProcessIcon
-	18, // 32: broker.v1.Process.ref:type_name -> broker.v1.ProcessRef
-	18, // 33: broker.v1.Process.parent:type_name -> broker.v1.ProcessRef
-	31, // 34: broker.v1.Host.cpus:type_name -> broker.v1.CPU
-	4,  // 35: broker.v1.Host.memory_pressure_level:type_name -> broker.v1.MemoryPressureLevel
-	5,  // 36: broker.v1.DiskDetails.location:type_name -> broker.v1.DiskLocation
-	6,  // 37: broker.v1.DiskDetails.medium:type_name -> broker.v1.DiskMedium
-	34, // 38: broker.v1.DiskDetails.volumes:type_name -> broker.v1.DiskVolume
-	7,  // 39: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
-	18, // 40: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
-	1,  // 41: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
-	44, // 42: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
-	8,  // 43: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
-	30, // 44: broker.v1.Record.process:type_name -> broker.v1.Process
-	32, // 45: broker.v1.Record.host:type_name -> broker.v1.Host
-	33, // 46: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
-	37, // 47: broker.v1.Record.disk:type_name -> broker.v1.Disk
-	38, // 48: broker.v1.Record.interface:type_name -> broker.v1.Interface
-	39, // 49: broker.v1.Record.route:type_name -> broker.v1.Route
-	40, // 50: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
-	41, // 51: broker.v1.Record.socket:type_name -> broker.v1.Socket
-	42, // 52: broker.v1.Record.identity:type_name -> broker.v1.Identity
-	43, // 53: broker.v1.Record.service:type_name -> broker.v1.Service
-	45, // 54: broker.v1.Record.capability:type_name -> broker.v1.Capability
-	46, // 55: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
-	47, // 56: broker.v1.Record.trace:type_name -> broker.v1.Trace
-	54, // 57: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
-	55, // 58: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
-	35, // 59: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
-	36, // 60: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
-	17, // 61: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	48, // 62: broker.v1.Batch.records:type_name -> broker.v1.Record
-	9,  // 63: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	10, // 64: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	56, // 65: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
-	57, // 66: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
-	58, // 67: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
-	59, // 68: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
-	20, // 69: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
-	23, // 70: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
-	28, // 71: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
-	72, // [72:72] is the sub-list for method output_type
-	72, // [72:72] is the sub-list for method input_type
-	72, // [72:72] is the sub-list for extension type_name
-	72, // [72:72] is the sub-list for extension extendee
-	0,  // [0:72] is the sub-list for field type_name
+	30, // 31: broker.v1.ProcessIconsResult.icons:type_name -> broker.v1.ProcessIcon
+	19, // 32: broker.v1.Process.ref:type_name -> broker.v1.ProcessRef
+	19, // 33: broker.v1.Process.parent:type_name -> broker.v1.ProcessRef
+	33, // 34: broker.v1.Pressure.some:type_name -> broker.v1.PressureLine
+	33, // 35: broker.v1.Pressure.full:type_name -> broker.v1.PressureLine
+	32, // 36: broker.v1.Host.cpus:type_name -> broker.v1.CPU
+	4,  // 37: broker.v1.Host.memory_pressure_level:type_name -> broker.v1.MemoryPressureLevel
+	34, // 38: broker.v1.Host.cpu_pressure:type_name -> broker.v1.Pressure
+	5,  // 39: broker.v1.DiskDetails.location:type_name -> broker.v1.DiskLocation
+	6,  // 40: broker.v1.DiskDetails.medium:type_name -> broker.v1.DiskMedium
+	37, // 41: broker.v1.DiskDetails.volumes:type_name -> broker.v1.DiskVolume
+	7,  // 42: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
+	8,  // 43: broker.v1.Disk.timing_source:type_name -> broker.v1.DiskTimingSource
+	19, // 44: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
+	1,  // 45: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
+	47, // 46: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
+	9,  // 47: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
+	31, // 48: broker.v1.Record.process:type_name -> broker.v1.Process
+	35, // 49: broker.v1.Record.host:type_name -> broker.v1.Host
+	36, // 50: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
+	40, // 51: broker.v1.Record.disk:type_name -> broker.v1.Disk
+	41, // 52: broker.v1.Record.interface:type_name -> broker.v1.Interface
+	42, // 53: broker.v1.Record.route:type_name -> broker.v1.Route
+	43, // 54: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
+	44, // 55: broker.v1.Record.socket:type_name -> broker.v1.Socket
+	45, // 56: broker.v1.Record.identity:type_name -> broker.v1.Identity
+	46, // 57: broker.v1.Record.service:type_name -> broker.v1.Service
+	48, // 58: broker.v1.Record.capability:type_name -> broker.v1.Capability
+	49, // 59: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
+	50, // 60: broker.v1.Record.trace:type_name -> broker.v1.Trace
+	57, // 61: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
+	58, // 62: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
+	38, // 63: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
+	39, // 64: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
+	18, // 65: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	51, // 66: broker.v1.Batch.records:type_name -> broker.v1.Record
+	10, // 67: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	11, // 68: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	59, // 69: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	60, // 70: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
+	61, // 71: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
+	62, // 72: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
+	21, // 73: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
+	24, // 74: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
+	29, // 75: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
+	34, // 76: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
+	77, // [77:77] is the sub-list for method output_type
+	77, // [77:77] is the sub-list for method input_type
+	77, // [77:77] is the sub-list for extension type_name
+	77, // [77:77] is the sub-list for extension extendee
+	0,  // [0:77] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -6296,11 +6613,12 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[14].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[15].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[19].OneofWrappers = []any{}
-	file_api_proto_broker_v1_broker_proto_msgTypes[21].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[23].OneofWrappers = []any{}
-	file_api_proto_broker_v1_broker_proto_msgTypes[27].OneofWrappers = []any{}
-	file_api_proto_broker_v1_broker_proto_msgTypes[35].OneofWrappers = []any{}
-	file_api_proto_broker_v1_broker_proto_msgTypes[37].OneofWrappers = []any{
+	file_api_proto_broker_v1_broker_proto_msgTypes[25].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[28].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[29].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[37].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[39].OneofWrappers = []any{
 		(*Record_Process)(nil),
 		(*Record_Host)(nil),
 		(*Record_Filesystem)(nil),
@@ -6324,8 +6642,8 @@ func file_api_proto_broker_v1_broker_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_broker_v1_broker_proto_rawDesc), len(file_api_proto_broker_v1_broker_proto_rawDesc)),
-			NumEnums:      11,
-			NumMessages:   39,
+			NumEnums:      12,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

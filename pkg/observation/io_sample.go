@@ -24,6 +24,7 @@ type ioFrame struct {
 	Truncated   bool       `json:"truncated"`
 	Demand      Demand     `json:"demand"`
 	Devices     []ioDevice `json:"devices"`
+	IOPressure  *pressure  `json:"ioPressure,omitempty"`
 }
 
 type ioDevice struct {
@@ -34,6 +35,53 @@ type ioDevice struct {
 	FirstCountPerSecond  *float64         `json:"firstCountPerSecond,omitempty"`
 	SecondCountPerSecond *float64         `json:"secondCountPerSecond,omitempty"`
 	Details              *ioDeviceDetails `json:"details,omitempty"`
+	Timing               *diskTiming      `json:"timing,omitempty"`
+	Health               *networkHealth   `json:"health,omitempty"`
+}
+
+type diskTiming struct {
+	Source   string   `json:"source"`
+	ReadMs   *float64 `json:"readMs,omitempty"`
+	WriteMs  *float64 `json:"writeMs,omitempty"`
+	InFlight *uint64  `json:"inFlight,omitempty"`
+}
+
+type diskTimingCounters struct {
+	source          v1.DiskTimingSource
+	readNS, writeNS *uint64
+}
+
+func readDiskTiming(d *v1.Disk, linux bool) (diskTimingCounters, *diskTiming) {
+	c := diskTimingCounters{source: d.GetTimingSource(), readNS: d.ReadTimeNs, writeNS: d.WriteTimeNs}
+	switch {
+	case linux && c.source == v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS:
+		timing := &diskTiming{Source: "linuxDiskstats"}
+		if d.GetInFlight() <= maxSafeInt {
+			timing.InFlight = d.InFlight
+		}
+		return c, timing
+	case !linux && c.source == v1.DiskTimingSource_DISK_TIMING_SOURCE_DARWIN_IOKIT:
+		return c, &diskTiming{Source: "darwinIOKit"}
+	default:
+		return diskTimingCounters{}, nil
+	}
+}
+
+func (c diskTimingCounters) resetSince(old diskTimingCounters) bool {
+	return c.source != 0 && old.source != 0 && (c.source != old.source ||
+		counterDecreased(c.readNS, old.readNS) || counterDecreased(c.writeNS, old.writeNS))
+}
+
+func counterDecreased(current, old *uint64) bool {
+	return current != nil && old != nil && *current < *old
+}
+
+func meanDiskTime(dst *float64, current, old *uint64, completed uint64) *float64 {
+	if completed == 0 || current == nil || old == nil {
+		return nil
+	}
+	*dst = float64(*current-*old) / (float64(completed) * float64(time.Millisecond))
+	return dst
 }
 
 type ioMetricsClient interface {
@@ -69,6 +117,8 @@ type ioPoint struct {
 	id                      string
 	first, second           uint64
 	firstCount, secondCount uint64
+	diskTiming              diskTimingCounters
+	networkHealth           networkHealthCounters
 	known                   bool
 }
 
@@ -217,15 +267,19 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 	out := ioFrame{Epoch: route.instance, Sequence: s.sequence + 1, SampledAtMs: sampledAt,
 		IntervalMs: cadence, Partial: nativePartial || !usable || truncated, Truncated: truncated,
 		Demand: s.demand, Devices: make([]ioDevice, 0, len(records))}
+	if s.demand == Disk && linux && fresh {
+		out.IOPressure = projectPressure(batch.GetIoPressure())
+	}
 	current := slices.Grow(s.scratch[:0], len(records))
 	previous := s.devices
-	var rates [][4]float64
+	var rates [][6]float64
 	for i, r := range records {
 		k := keyOf(r)
 		if i > 0 && k != (ioKey{}) && k.compare(keyOf(records[i-1])) == 0 {
 			return ioFrame{}, errCut
 		}
 		p := ioPoint{key: k, known: usable}
+		device := ioDevice{Name: k.name}
 		if s.demand == Disk {
 			d := r.GetDisk()
 			validName := diskName(k.name)
@@ -239,6 +293,9 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			// The collectors already convert native sectors to bytes.
 			p.first, p.second = d.GetReadBytes(), d.GetWriteBytes()
 			p.firstCount, p.secondCount = d.GetReads(), d.GetWrites()
+			if p.known {
+				p.diskTiming, device.Timing = readDiskTiming(d, linux)
+			}
 		} else {
 			n := r.GetInterface()
 			validName := k.index <= math.MaxUint16 && interfaceName(k.name)
@@ -252,30 +309,38 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			}
 			p.first, p.second = n.GetRxBytes(), n.GetTxBytes()
 			p.firstCount, p.secondCount = n.GetRxPackets(), n.GetTxPackets()
+			if usable {
+				p.networkHealth, device.Health = readNetworkHealth(n)
+			}
 		}
 		out.Partial = out.Partial || !p.known
-		device := ioDevice{Name: k.name}
 		for len(previous) != 0 && previous[0].key.compare(k) < 0 {
 			previous = previous[1:]
 		}
 		if len(previous) != 0 && previous[0].key == k {
 			old := previous[0]
 			if !p.known || !old.known || (p.first >= old.first && p.second >= old.second &&
-				p.firstCount >= old.firstCount && p.secondCount >= old.secondCount) {
+				p.firstCount >= old.firstCount && p.secondCount >= old.secondCount && !p.diskTiming.resetSince(old.diskTiming)) {
 				p.id = old.id
 				if elapsed > 0 && p.known && old.known {
 					if rates == nil {
-						rates = make([][4]float64, len(records))
+						rates = make([][6]float64, len(records))
 					}
 					rate := &rates[i]
 					// Subtract integers before converting even large lifetime counters.
 					seconds := elapsed.Seconds()
 					rate[0] = float64(p.first-old.first) / seconds
 					rate[1] = float64(p.second-old.second) / seconds
-					rate[2] = float64(p.firstCount-old.firstCount) / seconds
-					rate[3] = float64(p.secondCount-old.secondCount) / seconds
+					firstCount, secondCount := p.firstCount-old.firstCount, p.secondCount-old.secondCount
+					rate[2] = float64(firstCount) / seconds
+					rate[3] = float64(secondCount) / seconds
 					device.FirstBytesPerSecond, device.SecondBytesPerSecond = &rate[0], &rate[1]
 					device.FirstCountPerSecond, device.SecondCountPerSecond = &rate[2], &rate[3]
+					if device.Timing != nil && p.diskTiming.source == old.diskTiming.source {
+						device.Timing.ReadMs = meanDiskTime(&rate[4], p.diskTiming.readNS, old.diskTiming.readNS, firstCount)
+						device.Timing.WriteMs = meanDiskTime(&rate[5], p.diskTiming.writeNS, old.diskTiming.writeNS, secondCount)
+					}
+					device.Health.compare(p.networkHealth, old.networkHealth)
 				}
 			}
 		}

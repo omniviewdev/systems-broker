@@ -94,6 +94,7 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	if ctx.Err() != nil {
 		return
 	}
+	h.CpuPressure = readPressure("/proc/pressure/cpu", false)
 	raw, err := readSmall("/proc/loadavg")
 	fields := strings.Fields(raw)
 	if err != nil || len(fields) < 3 {
@@ -400,8 +401,8 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	if _, err := strconv.ParseUint(f[1], 10, 32); err != nil {
 		return nil, err
 	}
-	values := [5]uint64{}
-	for i, at := range [...]int{3, 7, 5, 9, 12} {
+	values := [8]uint64{}
+	for i, at := range [...]int{3, 7, 5, 9, 12, 6, 10, 11} {
 		n, err := strconv.ParseUint(f[at], 10, 64)
 		if err != nil {
 			return nil, err
@@ -413,13 +414,22 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	if !okRead || !okWrite {
 		return nil, errors.New("disk sector byte conversion overflow")
 	}
+	readNS, okRead := multiply(values[5], 1_000_000) // Linux reports whole milliseconds.
+	writeNS, okWrite := multiply(values[6], 1_000_000)
+	if !okRead || !okWrite {
+		return nil, errors.New("disk time conversion overflow")
+	}
 	return &v1.Disk{
-		Name:       f[2],
-		Reads:      values[0],
-		Writes:     values[1],
-		ReadBytes:  readBytes,
-		WriteBytes: writeBytes,
-		IoTimeMs:   values[4],
+		Name:         f[2],
+		Reads:        values[0],
+		Writes:       values[1],
+		ReadBytes:    readBytes,
+		WriteBytes:   writeBytes,
+		IoTimeMs:     values[4],
+		TimingSource: v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS,
+		ReadTimeNs:   &readNS,
+		WriteTimeNs:  &writeNS,
+		InFlight:     &values[7],
 	}, nil
 }
 
@@ -453,5 +463,8 @@ func collectDisks(ctx context.Context, b *v1.Batch) error {
 		enumerationGap(b.GetMetadata(), "disk scan reached 16MiB byte cap")
 	}
 	sortRecords(b)
+	if ctx.Err() == nil {
+		b.IoPressure = readPressure("/proc/pressure/io", true)
+	}
 	return nil
 }

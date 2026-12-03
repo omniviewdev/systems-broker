@@ -527,6 +527,26 @@ enum MemoryPressureLevel {
   MEMORY_PRESSURE_LEVEL_CRITICAL = 3;
 }
 
+// PressureLine holds native Linux PSI rolling stall percentages and cumulative stall time.
+message PressureLine {
+  // avg10 is the rolling percentage over 10 seconds.
+  double avg10 = 1;
+  // avg60 is the rolling percentage over 60 seconds.
+  double avg60 = 2;
+  // avg300 is the rolling percentage over 300 seconds.
+  double avg300 = 3;
+  // total_us is cumulative stall time in microseconds.
+  uint64 total_us = 4;
+}
+
+// Pressure describes Linux Pressure Stall Information for one host-wide resource.
+message Pressure {
+  // some reports stalls affecting at least one task.
+  PressureLine some = 1;
+  // full reports stalls affecting all non-idle tasks, when meaningful.
+  PressureLine full = 2;
+}
+
 // Host describes machine capacity and counters visible to the native collector.
 message Host {
   // hostname is the operating-system host name, not a stable machine identity.
@@ -570,6 +590,8 @@ message Host {
   optional uint64 swap_in_bytes = 19;
   // swap_out_bytes is cumulative bytes sent to swap, not general page-outs.
   optional uint64 swap_out_bytes = 20;
+  // cpu_pressure reports host-wide CPU stall information when available.
+  Pressure cpu_pressure = 21;
 }
 
 // Filesystem describes one visible mounted filesystem and its capacity.
@@ -666,6 +688,16 @@ message InterfaceDetails {
   InterfaceKind kind = 3;
 }
 
+// DiskTimingSource identifies the semantics of the per-direction timing counters.
+enum DiskTimingSource {
+  // DISK_TIMING_SOURCE_UNSPECIFIED means no per-direction timing source is known.
+  DISK_TIMING_SOURCE_UNSPECIFIED = 0;
+  // DISK_TIMING_SOURCE_LINUX_DISKSTATS measures cumulative block-request time.
+  DISK_TIMING_SOURCE_LINUX_DISKSTATS = 1;
+  // DISK_TIMING_SOURCE_DARWIN_IOKIT measures cumulative IOBlockStorageDriver request time.
+  DISK_TIMING_SOURCE_DARWIN_IOKIT = 2;
+}
+
 // Disk holds cumulative native block-device I/O counters.
 message Disk {
   // name is the native device name.
@@ -680,6 +712,14 @@ message Disk {
   uint64 writes = 5;
   // io_time_ms is cumulative native I/O time in milliseconds.
   uint64 io_time_ms = 6;
+  // timing_source identifies the native accounting basis, which varies by platform.
+  DiskTimingSource timing_source = 7;
+  // read_time_ns is cumulative native read request time in nanoseconds when available.
+  optional uint64 read_time_ns = 8;
+  // write_time_ns is cumulative native write request time in nanoseconds when available.
+  optional uint64 write_time_ns = 9;
+  // in_flight is the current number of I/Os in progress when reported by the native collector.
+  optional uint64 in_flight = 10;
 }
 
 // Interface describes one visible network interface and cumulative traffic counters.
@@ -705,14 +745,22 @@ message Interface {
   // tx_packets is cumulative transmitted packets.
   uint64 tx_packets = 10;
   // rx_errors is cumulative receive errors.
-  uint64 rx_errors = 11;
+  optional uint64 rx_errors = 11;
   // tx_errors is cumulative transmit errors.
-  uint64 tx_errors = 12;
+  optional uint64 tx_errors = 12;
   // namespace scopes the native interface index.
   string namespace = 13;
   // counters_available qualifies the traffic counters when the native
   // collector can report their presence. Absence is legacy/unspecified.
   optional bool counters_available = 14;
+  // link_state is the observed operational state when the native provider reports it.
+  optional string link_state = 15;
+  // link_speed_bits_per_second is the current native link speed when known.
+  optional uint64 link_speed_bits_per_second = 16;
+  // rx_drops is the cumulative receive drop count when available.
+  optional uint64 rx_drops = 17;
+  // tx_drops is the cumulative transmit drop count when available.
+  optional uint64 tx_drops = 18;
 }
 
 // Route describes one native route in the observed network namespace.
@@ -1114,4 +1162,6 @@ message Batch {
   // collection_end_monotonic_ns uses the same clock as the start bound.
   // Compare only within the same instance and collector lifetime.
   uint64 collection_end_monotonic_ns = 22;
+  // io_pressure reports host-wide I/O stalls observed during a Linux disk capture, not per-device stalls.
+  Pressure io_pressure = 23;
 }

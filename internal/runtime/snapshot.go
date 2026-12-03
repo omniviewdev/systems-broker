@@ -31,6 +31,7 @@ func copyEnvelope(batch *v1.Batch) *v1.Batch {
 		CollectionEndMonotonicNs:   batch.GetCollectionEndMonotonicNs(),
 		IntervalMs:                 batch.GetIntervalMs(),
 		SourceType:                 batch.GetSourceType(),
+		IoPressure:                 batch.GetIoPressure(),
 	}
 	if batch != nil {
 		out.ProtoReflect().SetUnknown(batch.ProtoReflect().GetUnknown())

@@ -62,6 +62,10 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfa
 	if err != nil {
 		return nil, err
 	}
+	mediaFD, _ := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	if mediaFD >= 0 {
+		defer unix.Close(mediaFD)
+	}
 	result := make(map[uint32]interfaceCounters)
 	for offset := 0; offset < len(buffer); {
 		if contextErr := ctx.Err(); contextErr != nil {
@@ -79,11 +83,17 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfa
 				return nil, errors.New("short native interface counter record")
 			}
 			header := (*unix.IfMsghdr2)(unsafe.Pointer(&buffer[offset]))
-			result[uint32(header.Index)] = interfaceCounters{
+			counters := interfaceCounters{
 				rxBytes: header.Data.Ibytes, txBytes: header.Data.Obytes,
 				rxPackets: header.Data.Ipackets, txPackets: header.Data.Opackets,
 				rxErrors: header.Data.Ierrors, txErrors: header.Data.Oerrors,
+				rxDrops: header.Data.Iqdrops, txDrops: uint64(uint32(header.Snd_drops)), hasDrops: true,
 			}
+			if mediaFD >= 0 {
+				addresses, _ := darwinRouteAddresses(buffer[offset+int(unsafe.Sizeof(*header)):offset+size], header.Addrs)
+				counters.linkState, counters.linkSpeedBits = darwinLinkHealth(mediaFD, header, addresses[unix.RTAX_IFP])
+			}
+			result[uint32(header.Index)] = counters
 		}
 		offset += size
 	}

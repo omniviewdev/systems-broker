@@ -262,6 +262,7 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 		matches := !filter.address.IsValid() && !filter.prefix.IsValid() ||
 			slices.ContainsFunc(item.GetAddresses(), filter.matchesAddress)
 		if matches {
+			item.LinkSpeedBitsPerSecond = linuxLinkSpeed("/sys/class/net", item)
 			out = append(out, &v1.Record{
 				Id:    c.metadata.GetNamespace() + "/interface/" + strconv.FormatUint(uint64(item.GetIndex()), 10),
 				Value: &v1.Record_Interface{Interface: item},

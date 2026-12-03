@@ -23,6 +23,7 @@ type hostMetrics struct {
 	MemorySomeStallPercent *float64     `json:"memorySomeStallPercent"`
 	MemoryFullStallPercent *float64     `json:"memoryFullStallPercent"`
 	MemoryPressureLevel    *string      `json:"memoryPressureLevel"`
+	CPUPressure            *pressure    `json:"cpuPressure,omitempty"`
 }
 
 type coreSample struct {
@@ -131,6 +132,11 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 
 	n := min(len(cpus), maxHostCores)
 	out := hostMetrics{hostSample: hostGauges(m, h), Cores: make([]coreSample, n)}
+	if h.GetOs() == "linux" {
+		if some := projectPressureLine(h.GetCpuPressure().GetSome()); some != nil {
+			out.CPUPressure = &pressure{Some: some}
+		}
+	}
 	if aggregate != nil && s.hasAggregate {
 		out.CPUPercent = cpuRate(s.baseline, point)
 	}
