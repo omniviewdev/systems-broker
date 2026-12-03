@@ -3,6 +3,7 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"unicode/utf16"
 
 	"google.golang.org/protobuf/proto"
@@ -47,7 +49,11 @@ func classifyResponseError(err error) error {
 	}, err)
 }
 
-type Client struct{ wire *protocol.Client }
+type Client struct {
+	wire                *protocol.Client
+	observationEpoch    string
+	observationRevision atomic.Uint64
+}
 type Subscription struct{ stream *protocol.Stream }
 
 // Dial takes ownership of stream, including on negotiation failure.
@@ -57,7 +63,7 @@ func Dial(ctx context.Context, stream io.ReadWriteCloser, options Options) (*Cli
 		_ = stream.Close()
 		return nil, err
 	}
-	return &Client{wire: wire}, nil
+	return &Client{wire: wire, observationEpoch: rand.Text()}, nil
 }
 func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT || q.GetPackageManagement() != nil {
@@ -108,6 +114,34 @@ func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error
 }
 func (c *Client) Close() error       { return c.wire.Close() }
 func (c *Client) InstanceID() string { return c.wire.InstanceID() }
+
+// ObservationEpoch identifies this negotiated connection, not the broker runtime.
+func (c *Client) ObservationEpoch() string { return c.observationEpoch }
+
+// NextObservationRevision stamps capability evidence changes on this connection.
+func (c *Client) NextObservationRevision() uint64 { return c.observationRevision.Add(1) }
+
+// CapabilityDeclaration reads one operation declaration without collecting native evidence.
+// A nil declaration and nil error means the peer predates this query.
+func (c *Client) CapabilityDeclaration(ctx context.Context, id string) (*v1.Capability, error) {
+	if c.wire.CapabilityDeclarationVersion() != 1 {
+		return nil, nil
+	}
+	b, err := c.Call(ctx, &v1.Request{Probe: "capabilities", Operation: v1.Operation_GET,
+		Id: id, CapabilityDeclaration: true})
+	if err != nil {
+		return nil, err
+	}
+	if len(b.GetRecords()) != 1 || b.GetRecords()[0].GetId() != id {
+		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid capability declaration result"}
+	}
+	declaration := b.GetRecords()[0].GetCapability()
+	if declaration.GetDescriptor_().GetId() != id {
+		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid capability declaration descriptor"}
+	}
+	return declaration, nil
+}
+
 func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) {
 	batch, err := s.stream.Recv(ctx)
 	if err == nil && batch.GetFilesystemObservation() != nil {

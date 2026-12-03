@@ -16,6 +16,13 @@ type Probe interface {
 	Collect(context.Context, *v1.Request) (*v1.Batch, error)
 }
 
+// CapabilityAssessor can cheaply rule out a probe before collecting records.
+// It must not enumerate, read a selected object, or claim availability from
+// declaration or successful access to the API endpoint alone.
+type CapabilityAssessor interface {
+	AssessCapability(context.Context) (v1.CapabilityStatus, string)
+}
+
 // MembershipProbe can prove individual removals despite incomplete enumeration.
 // ConfirmAbsent receives immutable prior records missing from the current snapshot
 // and the same immutable collection request. It returns only candidate IDs whose

@@ -133,6 +133,11 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 			Description: "Open files, connections or threads of one verified process lifetime", Mode: "unary",
 			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_INVENTORY}, Platforms: []string{"darwin", "linux"},
 			Sensitivity: "open file paths, socket endpoints and native thread information",
+			OperationCapabilities: []*v1.OperationCapabilityDeclaration{
+				processInventoryDeclaration("process.files", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES),
+				processInventoryDeclaration("process.connections", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS),
+				processInventoryDeclaration("process.threads", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS),
+			},
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
 		Reason:      "Process inventory disabled by server policy",
@@ -149,4 +154,12 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 		}
 	}
 	return capability
+}
+
+func processInventoryDeclaration(id string, section v1.ProcessInventorySection) *v1.OperationCapabilityDeclaration {
+	return &v1.OperationCapabilityDeclaration{
+		Id: id, Operation: v1.Operation_OPERATION_PROCESS_INVENTORY, ProcessInventorySection: section,
+		Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS,
+		Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+	}
 }

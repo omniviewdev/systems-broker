@@ -29,15 +29,16 @@ var errCut = errors.New("incomplete or discontinuous observation")
 // This is an explicit allowlist. Never serialize a broker record, metadata,
 // diagnostic, executable, command line, environment or machine identifier.
 type frame[H any] struct {
-	Epoch       string      `json:"epoch"`
-	Sequence    int64       `json:"sequence"`
-	SampledAtMs int64       `json:"sampledAtMs"`
-	IntervalMs  int32       `json:"intervalMs"`
-	Partial     bool        `json:"partial"`
-	Truncated   bool        `json:"truncated"`
-	Host        H           `json:"host"`
-	Rows        []row       `json:"rows"`
-	Icons       []iconAsset `json:"icons,omitempty"`
+	Epoch        string              `json:"epoch"`
+	Sequence     int64               `json:"sequence"`
+	SampledAtMs  int64               `json:"sampledAtMs"`
+	IntervalMs   int32               `json:"intervalMs"`
+	Partial      bool                `json:"partial"`
+	Truncated    bool                `json:"truncated"`
+	Host         H                   `json:"host"`
+	Rows         []row               `json:"rows"`
+	Icons        []iconAsset         `json:"icons,omitempty"`
+	Capabilities *CapabilitySnapshot `json:"capabilities,omitempty"`
 
 	// True only when every verified lifetime in a complete native enumeration was admitted.
 	EnumerationComplete bool `json:"enumerationComplete,omitempty"`
@@ -89,7 +90,9 @@ func (s hostSource) key(ref *v1.ProcessRef) (lifetime, bool) {
 }
 
 func text(s string, limit int) string {
-	if p := strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' }); p >= 0 {
+	if p := strings.IndexFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
+	}); p >= 0 {
 		s = strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
 				return '\ufffd'
@@ -134,14 +137,14 @@ type processCut struct {
 // Take exactly one initial watch snapshot for this credit. LIST pagination can
 // cross scans. Closing the watch at END leaves no active native poll, while the
 // session retains the broker's monotonic CPU baseline for the next credit.
-func processes(ctx context.Context, c *client.Client, interval int32, allowIcons bool) (processCut, error) {
+func processes(ctx context.Context, c *client.Client, interval int32, allowIcons, fresh bool) (processCut, error) {
 	fields := []string{"cpu_cores"}
 	if allowIcons {
 		fields = append(fields, client.ProcessIconField)
 	}
 	watch, err := c.Watch(ctx, &v1.Request{
 		Probe: "processes", Operation: v1.Operation_WATCH,
-		Fields: fields, IntervalMs: uint32(interval),
+		Fields: fields, IntervalMs: uint32(interval), RequireFresh: fresh,
 	})
 	if err != nil {
 		return processCut{}, err
@@ -242,7 +245,7 @@ func (c *processCut) accept(instance string, b *v1.Batch) error {
 				r.CPUPercent = new(p.GetCpuCores() * 100)
 			}
 			if p.GetStartUnixNano() > 0 {
-				r.StartedAtMs = new(p.GetStartUnixNano()/int64(time.Millisecond))
+				r.StartedAtMs = new(p.GetStartUnixNano() / int64(time.Millisecond))
 			}
 			// A first CPU interval is warming, not partial. Distinguish native
 			// permissions from irrelevant limitations (e.g. unrequested disk I/O).
@@ -349,7 +352,7 @@ func projectHost(b *v1.Batch, route hostSource, previous cpuPoint) (hostSample, 
 }
 
 func hostGauges(m *v1.Metadata, h *v1.Host) hostSample {
-	out := hostSample{SampledAtMs: m.GetObservedUnixNano()/int64(time.Millisecond)}
+	out := hostSample{SampledAtMs: m.GetObservedUnixNano() / int64(time.Millisecond)}
 	if h.GetLogicalCpus() > 0 {
 		out.LogicalCPUs = &h.LogicalCpus
 	}
@@ -371,6 +374,8 @@ type sampler struct {
 	client     *client.Client
 	selection  *processSelection
 	allowIcons bool
+	listOnly   bool
+	owner      *Sampler
 	source     hostSource
 	hostSource hostSource
 	sequence   int64
@@ -381,26 +386,49 @@ type sampler struct {
 func (s *sampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
-	cut, err := processes(ctx, s.client, cadence, s.allowIcons)
-	if err != nil {
-		return nil, err
+	var capSnapshot *CapabilitySnapshot
+	if s.owner != nil {
+		capSnapshot = s.owner.capabilitySnapshot(ctx, Process)
 	}
-	if s.sequence == maxSafeInt || s.sequence != 0 && s.source != cut.hostSource {
+	cut, err := processes(ctx, s.client, cadence, s.allowIcons, false)
+	if err != nil && s.selection != nil {
+		s.selection.clear()
+	}
+	if capSnapshot != nil && ctx.Err() == nil {
+		s.owner.updateCapability(capSnapshot, capabilityOutcome(CapabilityProcessList, cut.partial || cut.truncated, err))
+	}
+	if err != nil {
+		if capSnapshot == nil || !recoverableObservationError(err) || ctx.Err() != nil || s.sequence == maxSafeInt {
+			return nil, err
+		}
+		s.sequence++
+		s.baseline = cpuPoint{}
+		now := time.Now().UnixMilli()
+		return json.Marshal(frame[hostSample]{Epoch: s.client.InstanceID(), Sequence: s.sequence, SampledAtMs: now,
+			IntervalMs: cadence, Host: hostSample{SampledAtMs: now}, Partial: true, Rows: []row{}, Capabilities: capSnapshot})
+	}
+	if s.sequence == maxSafeInt || s.source != (hostSource{}) && s.source != cut.hostSource {
 		return nil, errCut
 	}
-	h, err := s.client.HostMetrics(ctx)
-	if err != nil {
-		return nil, err
+	host := hostSample{SampledAtMs: cut.sampledAt}
+	partial := cut.partial || cut.truncated
+	if !s.listOnly {
+		h, err := s.client.HostMetrics(ctx)
+		if err != nil {
+			return nil, err
+		}
+		projected, baseline, route, err := projectHost(h, cut.hostSource, s.baseline)
+		if err != nil || s.hostSource != (hostSource{}) && route != s.hostSource {
+			return nil, errCut
+		}
+		host, s.hostSource, s.baseline = projected, route, baseline
+		partial = partial || host.MemoryTotalBytes == nil || host.LogicalCPUs == nil ||
+			host.Load1 == nil || host.Load5 == nil || host.Load15 == nil || baseline.mono == 0 || baseline.skew < 0
 	}
-	host, baseline, hostSource, err := projectHost(h, cut.hostSource, s.baseline)
-	if err != nil || s.sequence != 0 && hostSource != s.hostSource {
-		return nil, errCut
-	}
-	s.source, s.hostSource, s.baseline = cut.hostSource, hostSource, baseline
+	s.source = cut.hostSource
 	s.sequence++
-	f := frame[hostSample]{Epoch: cut.instance, Sequence: s.sequence, SampledAtMs: cut.sampledAt, IntervalMs: cadence, Host: host, Truncated: cut.truncated,
-		Partial: cut.partial || cut.truncated || host.MemoryTotalBytes == nil || host.LogicalCPUs == nil ||
-			host.Load1 == nil || host.Load5 == nil || host.Load15 == nil || baseline.mono == 0 || baseline.skew < 0}
+	f := frame[hostSample]{Epoch: cut.instance, Sequence: s.sequence, SampledAtMs: cut.sampledAt,
+		IntervalMs: cadence, Host: host, Truncated: cut.truncated, Partial: partial, Capabilities: capSnapshot}
 	if s.allowIcons {
 		f.Icons = s.icons.fetch(ctx, s.client, cut.rows)
 	}

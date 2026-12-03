@@ -144,6 +144,16 @@ func validate(q *v1.Request) error {
 	if err := validateRequestDomain(q); err != nil {
 		return err
 	}
+	if q.GetCapabilityDeclaration() &&
+		(q.GetProbe() != capabilitiesProbeID || q.GetOperation() != v1.Operation_GET || q.GetId() == "" ||
+			q.GetLimit() != 0 || q.GetCursor() != "" || len(q.GetFields()) != 0 || q.GetFilter() != nil ||
+			q.GetAction() != nil || q.GetIntervalMs() != 0) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "declarations require one unfiltered capability GET")
+	}
+	if q.GetRequireFresh() && (q.GetOperation() != v1.Operation_LIST && q.GetOperation() != v1.Operation_WATCH ||
+		q.GetCursor() != "" || resumeRequest(q)) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "fresh polling requires a new LIST or WATCH")
+	}
 	for _, field := range q.GetFields() {
 		if !validText(field, maxEnrichmentBytes) {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid enrichment field")
@@ -329,6 +339,7 @@ func canonical(q *v1.Request) (string, *v1.Request) {
 	request.SourceGeneration = ""
 	request.Action = nil
 	request.TimeoutMs = 0
+	request.RequireFresh = false
 	slices.Sort(request.GetFields())
 	request.Fields = slices.Compact(request.GetFields())
 

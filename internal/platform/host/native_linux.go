@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 	mountEscapeDigits      = 3
 	diskStatsMinimumFields = 14
 	diskSectorBytes        = 512
+	diskStatsPath          = "/proc/diskstats"
 )
 
 func nativeSource() string { return "linux:procfs,sysfs,uname,clock_gettime,statfs" }
@@ -432,9 +434,39 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	}, nil
 }
 
+// AssessCapability checks endpoint access without reading counters or mounts.
+func (p *probe) AssessCapability(ctx context.Context) (v1.CapabilityStatus, string) {
+	if p.kind != disksKind || ctx.Err() != nil {
+		return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+	}
+	fd, err := unix.Open(diskStatsPath, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err == nil {
+		if unix.Close(fd) == nil {
+			return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+		}
+		return v1.CapabilityStatus_FAILED, "Closing native disk statistics endpoint failed"
+	}
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return v1.CapabilityStatus_CAP_PERMISSION_DENIED, "Native disk statistics endpoint is not readable"
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, unix.ENODEV), errors.Is(err, unix.ENOSYS):
+		return v1.CapabilityStatus_CAP_API_MISSING, "Native disk statistics endpoint is absent"
+	case errors.Is(err, unix.EMFILE), errors.Is(err, unix.ENFILE), errors.Is(err, unix.ENOMEM):
+		return v1.CapabilityStatus_RESOURCE_LIMIT, "Native disk statistics endpoint could not be opened within resource limits"
+	default:
+		return v1.CapabilityStatus_FAILED, "Opening native disk statistics endpoint failed"
+	}
+}
+
 func collectDisks(ctx context.Context, b *v1.Batch) error {
-	f, err := os.Open("/proc/diskstats")
+	f, err := os.Open(diskStatsPath)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENODEV) || errors.Is(err, unix.ENOSYS) {
+			return extension.Status(v1.Code_NOT_FOUND, "native disk statistics endpoint is absent")
+		}
+		if errors.Is(err, unix.EMFILE) || errors.Is(err, unix.ENFILE) || errors.Is(err, unix.ENOMEM) {
+			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native disk statistics endpoint resource limit")
+		}
 		return err
 	}
 	defer closeNativeFile(f, b.GetMetadata())

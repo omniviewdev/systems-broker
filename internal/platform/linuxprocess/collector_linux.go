@@ -98,6 +98,37 @@ func contextError(ctx context.Context) error {
 
 func (p *probe) Descriptor() *v1.Descriptor { return descriptor() }
 
+// AssessCapability verifies access to the proc directory without enumerating PIDs.
+func (p *probe) AssessCapability(ctx context.Context) (v1.CapabilityStatus, string) {
+	if ctx.Err() != nil {
+		return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+	}
+	if p.clockErr != nil {
+		return v1.CapabilityStatus_UNSUPPORTED_KERNEL, "Native process clock ticks unavailable"
+	}
+	root, proc, err := p.openRoots()
+	if err == nil {
+		defer root.Close()
+		defer proc.Close()
+		var fd *os.File
+		fd, err = proc.Open(".")
+		if err == nil {
+			if fd.Close() == nil {
+				return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+			}
+			return v1.CapabilityStatus_FAILED, "Closing native process directory failed"
+		}
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ENODEV):
+		return v1.CapabilityStatus_CAP_API_MISSING, "Native process directory is absent"
+	case errors.Is(err, unix.EMFILE), errors.Is(err, unix.ENFILE), errors.Is(err, unix.ENOMEM):
+		return v1.CapabilityStatus_RESOURCE_LIMIT, "Native process directory could not be opened within resource limits"
+	default:
+		return capabilityFailure(err), "Native process directory is not accessible"
+	}
+}
+
 func (p *probe) Capability(ctx context.Context) *v1.Capability {
 	capability := &v1.Capability{
 		Descriptor_: p.Descriptor(),
@@ -382,6 +413,9 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	started := p.now()
 	root, proc, err := p.openRoots()
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENODEV) {
+			return nil, extension.Status(v1.Code_NOT_FOUND, "native process directory is absent")
+		}
 		return nil, nativeError(ctx, err, "open procfs")
 	}
 	defer root.Close()

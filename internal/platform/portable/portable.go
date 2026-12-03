@@ -89,7 +89,7 @@ func (p *probe) Descriptor() *v1.Descriptor {
 	if p.id == processProbe {
 		domain = "process"
 	}
-	return &v1.Descriptor{
+	d := &v1.Descriptor{
 		Id: p.id, Version: "1", Description: "Native sampled " + p.id,
 		Domain: domain, Platforms: []string{"darwin", "windows"},
 		Operations: []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
@@ -99,6 +99,14 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "none; inaccessible native data is reported as partial or unsupported",
 	}
+	if p.id == processProbe {
+		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
+			Id: "process.list", Operation: v1.Operation_WATCH,
+			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
+			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+		}}
+	}
+	return d
 }
 
 func (p *probe) Capability(ctx context.Context) *v1.Capability {

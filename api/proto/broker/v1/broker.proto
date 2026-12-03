@@ -99,6 +99,8 @@ message Welcome {
   string instance_id = 4;
   // implementation identifies server software.
   string implementation = 5;
+  // capability_declaration_version advertises non-collecting capability GET support.
+  uint32 capability_declaration_version = 6;
 }
 
 // Operation selects a request domain and action; LIST is the intentional proto3 default.
@@ -178,6 +180,10 @@ message Request {
   ProcessInventoryRequest process_inventory = 20;
   // process_icons reads only keys that the target minted from native app icons.
   ProcessIconsRequest process_icons = 21;
+  // capability_declaration reads a single capabilities descriptor without native collection.
+  bool capability_declaration = 22;
+  // require_fresh bypasses a completed cached polling snapshot on a new LIST or WATCH.
+  bool require_fresh = 23;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -968,6 +974,12 @@ enum CapabilityStatus {
   // FAILED means the capability's operation failed.
   // buf:lint:ignore ENUM_VALUE_PREFIX
   FAILED = 8;
+  // CAP_NOT_ASSESSED means native availability needs an operation or target.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_NOT_ASSESSED = 9;
+  // CAP_API_MISSING means a required native API or pseudo-file is absent.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_API_MISSING = 10;
 }
 
 // Descriptor describes a probe contract independently of current host availability.
@@ -1000,6 +1012,45 @@ message Descriptor {
   repeated string dependencies = 13;
   // fallback describes an alternate native collection strategy, if any.
   string fallback = 14;
+  // operation_capabilities declares distinct assessable operations of this probe.
+  repeated OperationCapabilityDeclaration operation_capabilities = 15;
+}
+
+// CapabilityEvidenceScope indicates which object an assessment describes.
+enum CapabilityEvidenceScope {
+  // CAPABILITY_EVIDENCE_SCOPE_UNSPECIFIED leaves the assessment scope unknown.
+  CAPABILITY_EVIDENCE_SCOPE_UNSPECIFIED = 0;
+  // CAPABILITY_EVIDENCE_SCOPE_STREAM applies to operations on the current source.
+  CAPABILITY_EVIDENCE_SCOPE_STREAM = 1;
+  // CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS applies to one verified process lifetime.
+  CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS = 2;
+}
+
+// CapabilityCoverage describes the boundary of visible data, not authorization.
+enum CapabilityCoverage {
+  // CAPABILITY_COVERAGE_UNSPECIFIED does not assert a visibility boundary.
+  CAPABILITY_COVERAGE_UNSPECIFIED = 0;
+  // CAPABILITY_COVERAGE_NATIVE_VISIBLE is limited to the provider's current native view.
+  CAPABILITY_COVERAGE_NATIVE_VISIBLE = 1;
+  // CAPABILITY_COVERAGE_OWN_ONLY is limited to resources owned by the collecting identity.
+  CAPABILITY_COVERAGE_OWN_ONLY = 2;
+  // CAPABILITY_COVERAGE_HOST is whole-host coverage verified by the provider.
+  CAPABILITY_COVERAGE_HOST = 3;
+}
+
+// OperationCapabilityDeclaration identifies an assessable operation. Coverage
+// describes the provider's scope when a read succeeds; it is not proof of a read.
+message OperationCapabilityDeclaration {
+  // id is a stable capability identifier within the broker API.
+  string id = 1;
+  // operation is the wire operation that can assess this capability.
+  Operation operation = 2;
+  // scope identifies the subject of evidence returned by the operation.
+  CapabilityEvidenceScope scope = 3;
+  // coverage bounds possible data visibility when the operation succeeds.
+  CapabilityCoverage coverage = 4;
+  // process_inventory_section further specifies a process inventory operation.
+  ProcessInventorySection process_inventory_section = 5;
 }
 
 // Capability pairs a probe descriptor with current availability and remediation.

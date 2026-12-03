@@ -68,7 +68,7 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		"Native mount and filesystem statistics",
 		"Native cumulative disk I/O counters",
 	}
-	return &v1.Descriptor{
+	d := &v1.Descriptor{
 		Id:             ids[p.kind],
 		Version:        "1",
 		Description:    descriptions[p.kind],
@@ -82,6 +82,14 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "none",
 	}
+	if p.kind == disksKind {
+		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
+			Id: "disk.io", Operation: v1.Operation_LIST,
+			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
+			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+		}}
+	}
+	return d
 }
 
 func (p *probe) Capability(ctx context.Context) *v1.Capability {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
@@ -27,6 +28,8 @@ type Options struct {
 	ProcessDetail    bool
 	ProcessInventory bool
 	DeviceDetails    bool
+	// ProcessListOnly omits the independent host metrics read in process frames.
+	ProcessListOnly bool
 }
 
 var (
@@ -42,21 +45,26 @@ type collector interface {
 // Sampler owns one observation stream, including its source and rate baselines.
 // Only one Sample may run at a time. Selected process reads may run concurrently.
 type Sampler struct {
-	life      context.Context
-	broker    *client.Client
-	options   Options
-	demand    Demand
-	collector collector
-	selection *processSelection
-	workers   sync.WaitGroup
+	life                context.Context
+	broker              *client.Client
+	options             Options
+	demand              Demand
+	collector           collector
+	selection           *processSelection
+	workers             sync.WaitGroup
+	capabilityGate      chan struct{}
+	processCapabilities *CapabilitySnapshot
+	processRevision     atomic.Uint64
+	diskCapabilities    *CapabilitySnapshot
+	emptyCapabilities   *CapabilitySnapshot
 }
 
 // New binds a sampler to a stream lifetime and authenticated broker client.
 // The caller owns both; cancel the stream and call Wait at retirement.
 func New(life context.Context, broker *client.Client, options Options) *Sampler {
-	s := &Sampler{life: life, broker: broker, options: options}
+	s := &Sampler{life: life, broker: broker, options: options, capabilityGate: make(chan struct{}, 1)}
 	if options.ProcessDetail || options.ProcessInventory {
-		s.selection = &processSelection{life: life, slot: make(chan struct{}, 1)}
+		s.selection = &processSelection{life: life, slot: make(chan struct{}, 1), owner: s}
 	}
 	return s
 }
@@ -64,6 +72,11 @@ func New(life context.Context, broker *client.Client, options Options) *Sampler 
 // Sample collects one credit and encodes a JSON frame. The first credit fixes
 // the stream demand. The caller paces credits and retires the stream on error.
 func (s *Sampler) Sample(ctx context.Context, demand Demand, cadenceMs int32) ([]byte, error) {
+	leave, err := s.enterCapability(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	if cadenceMs != 1000 && cadenceMs != 2000 && cadenceMs != 5000 || s.demand != "" && s.demand != demand {
 		return nil, ErrInvalidRequest
 	}
@@ -73,11 +86,15 @@ func (s *Sampler) Sample(ctx context.Context, demand Demand, cadenceMs int32) ([
 	if s.collector == nil {
 		switch demand {
 		case Process:
-			s.collector = &sampler{client: s.broker, selection: s.selection, allowIcons: s.options.ProcessIcons}
+			s.collector = &sampler{client: s.broker, selection: s.selection, allowIcons: s.options.ProcessIcons,
+				listOnly: s.options.ProcessListOnly, owner: s}
 		case Host:
 			s.collector = &hostSampler{client: s.broker}
 		case Disk, Network:
 			io := &ioSampler{client: s.broker, demand: demand, life: s.life}
+			if demand == Disk {
+				io.owner = s
+			}
 			if s.options.DeviceDetails {
 				io.details = &ioEnrichment{workers: &s.workers}
 			}

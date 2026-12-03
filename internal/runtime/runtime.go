@@ -283,6 +283,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 
 	output := r.countOutput(ctx, emit)
+	if q.GetCapabilityDeclaration() {
+		return r.capabilityDeclaration(ctx, q.GetId(), output)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || processicon.Requested(q) {
 		if !r.opts.AllowProcessIcons {
 			return extension.Status(v1.Code_POLICY_DENIED, "process icons disabled by server policy")
@@ -339,6 +342,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		return r.execute(ctx, q, probe, output)
 	}
 	nativeEvents := isEventSource(probe)
+	if nativeEvents && q.GetRequireFresh() {
+		return extension.Status(v1.Code_UNSUPPORTED, "fresh polling snapshots require a polling provider")
+	}
 	if err = r.validateStream(q, nativeEvents); err != nil {
 		return err
 	}

@@ -16,15 +16,16 @@ import (
 const maxIODevices = 256
 
 type ioFrame struct {
-	Epoch       string     `json:"epoch"`
-	Sequence    int64      `json:"sequence"`
-	SampledAtMs int64      `json:"sampledAtMs"`
-	IntervalMs  int32      `json:"intervalMs"`
-	Partial     bool       `json:"partial"`
-	Truncated   bool       `json:"truncated"`
-	Demand      Demand     `json:"demand"`
-	Devices     []ioDevice `json:"devices"`
-	IOPressure  *pressure  `json:"ioPressure,omitempty"`
+	Epoch        string              `json:"epoch"`
+	Sequence     int64               `json:"sequence"`
+	SampledAtMs  int64               `json:"sampledAtMs"`
+	IntervalMs   int32               `json:"intervalMs"`
+	Partial      bool                `json:"partial"`
+	Truncated    bool                `json:"truncated"`
+	Demand       Demand              `json:"demand"`
+	Devices      []ioDevice          `json:"devices"`
+	IOPressure   *pressure           `json:"ioPressure,omitempty"`
+	Capabilities *CapabilitySnapshot `json:"capabilities,omitempty"`
 }
 
 type ioDevice struct {
@@ -147,13 +148,14 @@ type ioSampler struct {
 	devices  []ioPoint
 	scratch  []ioPoint
 	details  *ioEnrichment
+	owner    *Sampler
 }
 
 func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	var probe string
 	switch s.demand {
 	case Disk:
-		probe = "host.disks"
+		probe = diskIOProbe
 	case Network:
 		probe = "network.interfaces"
 	default:
@@ -161,17 +163,34 @@ func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	}
 	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
+	var capSnapshot *CapabilitySnapshot
+	if s.owner != nil && ctx.Err() == nil {
+		capSnapshot = s.owner.capabilitySnapshot(scanCtx, Disk)
+	}
 	batch, err := s.client.Call(scanCtx, &v1.Request{Probe: probe, Limit: maxIODevices})
+	var f ioFrame
 	if err != nil {
-		return nil, err
+		if capSnapshot == nil || !recoverableObservationError(err) || scanCtx.Err() != nil || s.sequence == maxSafeInt {
+			return nil, err
+		}
+		s.owner.updateCapability(capSnapshot, diskCapability(nil, err))
+		s.sequence++
+		s.usable, s.devices = false, s.devices[:0]
+		f = ioFrame{Epoch: s.client.InstanceID(), Sequence: s.sequence, SampledAtMs: time.Now().UnixMilli(),
+			IntervalMs: cadence, Partial: true, Demand: Disk, Devices: []ioDevice{}}
+	} else {
+		f, err = s.project(s.client.InstanceID(), batch, cadence)
+		if err != nil {
+			return nil, err
+		}
+		if capSnapshot != nil {
+			s.owner.updateCapability(capSnapshot, diskCapability(batch, nil))
+		}
+		if s.details != nil {
+			s.details.add(s.life, s, &f, time.Now())
+		}
 	}
-	f, err := s.project(s.client.InstanceID(), batch, cadence)
-	if err != nil {
-		return nil, err
-	}
-	if s.details != nil {
-		s.details.add(s.life, s, &f, time.Now())
-	}
+	f.Capabilities = capSnapshot
 	data, err := json.Marshal(f)
 	if len(data) > maxFrameBytes {
 		return nil, errCut
@@ -233,7 +252,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 	sampledAt := m.GetObservedUnixNano() / int64(time.Millisecond)
 	state := batch.GetSyncState()
 	if !route.valid(instance, batch) || sampledAt <= 0 || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
-		s.sequence == maxSafeInt || s.sequence != 0 && s.source != route {
+		s.sequence == maxSafeInt || s.source != (hostSource{}) && s.source != route {
 		return ioFrame{}, errCut
 	}
 

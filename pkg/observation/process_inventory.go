@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	maxInventoryReply    = 800 << 10 // 128 KiB protobuf, worst-case JSON escaping and row overhead.
-	maxInventoryRows     = 128
-	maxInventoryPath     = 4096
-	maxInventoryLabel    = 64
-	maxThreadName        = 256
+	maxInventoryReply = 800 << 10 // 128 KiB protobuf, worst-case JSON escaping and row overhead.
+	maxInventoryRows  = 128
+	maxInventoryPath  = 4096
+	maxInventoryLabel = 64
+	maxThreadName     = 256
 )
 
 var processFileAccessModes = [...]string{
@@ -26,13 +26,16 @@ var processFileAccessModes = [...]string{
 
 type processInventoryRequest struct {
 	processSelectionRequest
-	Section string `json:"section"`
+	Section            string `json:"section"`
+	CapabilityEpoch    string `json:"capabilityEpoch,omitempty"`
+	CapabilityRevision uint64 `json:"capabilityRevision,omitempty"`
 }
 
 type processInventoryReply struct {
 	processInventoryRequest
-	State  string                  `json:"state"`
-	Sample *processInventorySample `json:"sample,omitempty"`
+	State      string                  `json:"state"`
+	Sample     *processInventorySample `json:"sample,omitempty"`
+	Capability *OperationCapability    `json:"capability,omitempty"`
 }
 
 type processInventorySample struct {
@@ -104,7 +107,7 @@ func projectProcessInventory(
 	}
 	out := &processInventorySample{
 		SampledAtMS: observed / int64(time.Millisecond),
-		Partial: batch.GetMetadata().GetPartial(), Truncated: inventory.GetTruncated(), Skipped: inventory.GetSkipped(),
+		Partial:     batch.GetMetadata().GetPartial(), Truncated: inventory.GetTruncated(), Skipped: inventory.GetSkipped(),
 	}
 	switch section {
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES:

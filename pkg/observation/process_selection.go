@@ -111,10 +111,11 @@ func (c *processSelectionCut) lookup(in processSelectionRequest) (lifetime, bool
 }
 
 type processSelection struct {
-	life context.Context
-	slot chan struct{}
-	mu   sync.RWMutex
-	cut  processSelectionCut
+	life  context.Context
+	slot  chan struct{}
+	mu    sync.RWMutex
+	cut   processSelectionCut
+	owner *Sampler
 }
 
 func (s *processSelection) accept(client processDetailClient, from hostSource, rows []row) {
@@ -143,16 +144,16 @@ func (s *processSelection) current(in processSelectionRequest, from hostSource, 
 
 func (s *processSelection) observe(
 	ctx context.Context, in processSelectionRequest, section v1.ProcessInventorySection,
-) (*v1.Batch, hostSource, lifetime, string, error) {
+) (*v1.Batch, hostSource, lifetime, string, CapabilityReason, error) {
 	if s.life.Err() != nil {
-		return nil, hostSource{}, lifetime{}, "", context.Canceled
+		return nil, hostSource{}, lifetime{}, "", "", context.Canceled
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, hostSource{}, lifetime{}, "", err
+		return nil, hostSource{}, lifetime{}, "", "", err
 	}
 	broker, cutSource, key, ok := s.lookup(in)
 	if !ok {
-		return nil, hostSource{}, lifetime{}, "unavailable", nil
+		return nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection, nil
 	}
 	route := cutSource.target
 	ref := &v1.ProcessRef{HostId: route.host, BootId: route.boot, Namespace: route.namespace, Pid: key.pid, StartToken: key.birth}
@@ -163,21 +164,21 @@ func (s *processSelection) observe(
 	} else if inventory, ok := broker.(processInventoryClient); ok {
 		batch, err = inventory.ProcessInventory(ctx, ref, section)
 	} else {
-		return nil, hostSource{}, lifetime{}, "unsupported", nil
+		return nil, cutSource, key, "unsupported", CapabilityUnsupported, nil
 	}
 	if s.life.Err() != nil {
-		return nil, hostSource{}, lifetime{}, "", context.Canceled
+		return nil, hostSource{}, lifetime{}, "", "", context.Canceled
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, hostSource{}, lifetime{}, "", err
+		return nil, hostSource{}, lifetime{}, "", "", err
 	}
 	if !s.current(in, cutSource, key) {
-		return nil, hostSource{}, lifetime{}, "unavailable", nil
+		return nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection, nil
 	}
 	if err != nil {
-		return nil, hostSource{}, lifetime{}, selectionErrorState(err), nil
+		return nil, cutSource, key, selectionErrorState(err), capabilityOutcome(CapabilityProcessFiles, false, err).Reason, nil
 	}
-	return batch, cutSource, key, "unavailable", nil
+	return batch, cutSource, key, "unavailable", CapabilityFailed, nil
 }
 
 func selectionErrorState(err error) string {
@@ -383,6 +384,11 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	if !validSelectionID(in.Epoch) || !validSelectionID(in.RowID) {
 		return nil, ErrInvalidRequest
 	}
+	conditional := in.CapabilityEpoch != "" || in.CapabilityRevision != 0
+	if conditional && (section != v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES ||
+		!validSelectionID(in.CapabilityEpoch) || in.CapabilityRevision == 0 || s.owner == nil) {
+		return nil, ErrInvalidRequest
+	}
 	ctx, cancel := context.WithTimeout(ctx, selectionTimeout)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
@@ -392,14 +398,21 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	batch, from, key, state, err := s.observe(ctx, in.processSelectionRequest, section)
+	currentCapability := func() bool {
+		return !conditional || s.owner.broker.ObservationEpoch() == in.CapabilityEpoch &&
+			s.owner.processRevision.Load() == in.CapabilityRevision
+	}
+	if !currentCapability() {
+		return encodeSelection(in, section, nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection)
+	}
+	batch, from, key, state, reason, err := s.observe(ctx, in.processSelectionRequest, section)
 	if err != nil {
 		return nil, err
 	}
-	data, err := encodeSelection(in, section, batch, from, key, state)
-	if err == nil && batch != nil && !s.current(in.processSelectionRequest, from, key) {
-		// The table can advance during inventory projection or JSON encoding.
-		data, err = encodeSelection(in, section, nil, hostSource{}, lifetime{}, "unavailable")
+	data, err := encodeSelection(in, section, batch, from, key, state, reason)
+	if err == nil && (!currentCapability() || key != (lifetime{}) && !s.current(in.processSelectionRequest, from, key)) {
+		// The capability or table can advance during collection or encoding.
+		data, err = encodeSelection(in, section, nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection)
 	}
 	if err != nil {
 		return nil, err
@@ -416,7 +429,7 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	return data, nil
 }
 
-func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySection, batch *v1.Batch, from hostSource, key lifetime, state string) ([]byte, error) {
+func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySection, batch *v1.Batch, from hostSource, key lifetime, state string, reason CapabilityReason) ([]byte, error) {
 	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
 		out := processSelectionReply{processSelectionRequest: in.processSelectionRequest, State: state}
 		if sample := projectProcessSelection(batch, from, key); sample != nil {
@@ -427,6 +440,13 @@ func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySect
 	out := processInventoryReply{processInventoryRequest: in, State: state}
 	if sample := projectProcessInventory(batch, from, key, section); sample != nil {
 		out.State, out.Sample = "available", sample
+	}
+	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES {
+		entry := capability(CapabilityProcessFiles, CapabilityUnavailable, reason)
+		if out.Sample != nil {
+			entry = capabilityOutcome(CapabilityProcessFiles, out.Sample.Partial || out.Sample.Truncated || out.Sample.Skipped != 0, nil)
+		}
+		out.Capability = &entry
 	}
 	return json.Marshal(out)
 }

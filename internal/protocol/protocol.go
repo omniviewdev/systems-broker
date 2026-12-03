@@ -183,9 +183,10 @@ func decodeStatus(p []byte, allowOK bool) (*Error, error) {
 }
 
 type negotiated struct {
-	maximum  uint32
-	window   uint64
-	instance string
+	maximum            uint32
+	window             uint64
+	instance           string
+	declarationVersion uint32
 }
 
 func handshake(ctx context.Context, rw io.ReadWriteCloser, o Options, server bool) (_ negotiated, err error) {
@@ -239,7 +240,8 @@ func clientHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 		len(w.GetInstanceId()) > maxInstanceIDBytes || w.GetInstanceId() == "" {
 		return negotiated{}, invalid("invalid negotiated parameters")
 	}
-	return negotiated{maximum: w.GetMaxFrame(), window: w.GetInitialWindow(), instance: w.GetInstanceId()}, nil
+	return negotiated{maximum: w.GetMaxFrame(), window: w.GetInitialWindow(), instance: w.GetInstanceId(),
+		declarationVersion: w.GetCapabilityDeclarationVersion()}, nil
 }
 func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 	var n negotiated
@@ -285,7 +287,8 @@ func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 		n.instance = hex.EncodeToString(id[:])
 	}
 	p, marshalErr := proto.Marshal(&v1.Welcome{Version: wireVersion, MaxFrame: n.maximum,
-		InitialWindow: n.window, InstanceId: n.instance, Implementation: implementation})
+		InitialWindow: n.window, InstanceId: n.instance, Implementation: implementation,
+		CapabilityDeclarationVersion: 1})
 	if marshalErr != nil {
 		return n, marshalErr
 	}
@@ -300,7 +303,10 @@ func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 type Handler func(context.Context, *v1.Request, func(*v1.Batch) error) error
 
 // Client multiplexes bounded operations over an owned bidirectional transport.
-type Client struct{ session *session }
+type Client struct {
+	session            *session
+	declarationVersion uint32
+}
 
 // Dial negotiates version 1. Dial owns rw, including when negotiation fails.
 func Dial(ctx context.Context, rw io.ReadWriteCloser, options Options) (*Client, error) {
@@ -317,7 +323,7 @@ func Dial(ctx context.Context, rw io.ReadWriteCloser, options Options) (*Client,
 	}
 	c := newSession(ctx, rw, o, n, nil)
 	c.start()
-	return &Client{session: c}, nil
+	return &Client{session: c, declarationVersion: n.declarationVersion}, nil
 }
 
 // Serve negotiates version 1 and serves until cancellation, GOAWAY, or transport failure.
@@ -350,6 +356,8 @@ func Serve(ctx context.Context, rw io.ReadWriteCloser, options Options, handler 
 }
 
 func (c *Client) InstanceID() string { return c.session.instance }
+
+func (c *Client) CapabilityDeclarationVersion() uint32 { return c.declarationVersion }
 
 // Close sends GOAWAY when the transport is writable and always releases the transport promptly.
 func (c *Client) Close() error {

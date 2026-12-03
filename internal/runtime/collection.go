@@ -36,7 +36,7 @@ func (r *Runtime) acquire(q *v1.Request, probe extension.Probe) (*group, error) 
 		existing.refs++
 		existing.lastUsed = now
 		if !existing.eventSource && q.GetOperation() != v1.Operation_HISTORY {
-			r.refreshLocked(existing, now)
+			r.refreshLocked(existing, now, q.GetRequireFresh())
 		}
 
 		return existing, nil
@@ -71,13 +71,13 @@ func (r *Runtime) acquire(q *v1.Request, probe extension.Probe) (*group, error) 
 	return g, nil
 }
 
-func (r *Runtime) refreshLocked(g *group, now time.Time) {
+func (r *Runtime) refreshLocked(g *group, now time.Time, force bool) {
 	if g.running && !g.stopping {
 		return
 	}
 	stale := g.latest == nil || g.latest.err != nil ||
 		now.Sub(time.Unix(0, g.latest.batch.GetCollectionEndUnixNano())) > r.opts.MinInterval
-	if !stale && !g.stopping {
+	if !force && !stale && !g.stopping {
 		return
 	}
 	select {
