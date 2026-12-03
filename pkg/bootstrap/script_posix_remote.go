@@ -61,6 +61,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("package_policy", o.PackagePolicy)
 	assign("process_control", strconv.FormatBool(o.ProcessControl))
 	assign("device_details", strconv.FormatBool(o.DeviceDetails))
+	assign("process_detail", strconv.FormatBool(o.ProcessDetail))
 	bases := `/tmp "${HOME:-}"`
 	if len(o.RemoteDirs) != 0 {
 		quoted := make([]string, len(o.RemoteDirs))
@@ -262,6 +263,9 @@ if [ -n "$package_policy" ]; then
 fi
 if [ "$process_control" = true ]; then
     set -- "$@" --allow-process-control
+fi
+if [ "$process_detail" = true ]; then
+    set -- "$@" --allow-process-detail
 fi
 if [ "$device_details" = true ]; then
     set -- "$@" --allow-device-details

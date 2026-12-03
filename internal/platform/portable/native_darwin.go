@@ -45,6 +45,7 @@ type darwinAPI struct {
 	pidinfo      func(int32, int32, uint64, unsafe.Pointer, int32) int32
 	pidfdinfo    func(int32, int32, int32, unsafe.Pointer, int32) int32
 	pidpath      func(int32, unsafe.Pointer, uint32) int32
+	pidRusage    func(int32, int32, unsafe.Pointer) int32
 	errno        func() *int32
 }
 
@@ -79,6 +80,10 @@ func newDarwinAPI() (*darwinAPI, error) {
 			return nil, errors.Join(fmt.Errorf("native symbol %s: %w", binding.name, symbolErr), purego.Dlclose(handle))
 		}
 		purego.RegisterFunc(binding.target, address)
+	}
+	// Process detail is optional; a missing symbol must not disable inventory.
+	if address, symbolErr := purego.Dlsym(handle, "proc_pid_rusage"); symbolErr == nil {
+		purego.RegisterFunc(&api.pidRusage, address)
 	}
 	return api, nil
 }

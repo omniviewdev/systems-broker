@@ -19,6 +19,7 @@ const (
 	diagnosticsProbeID  = "diagnostics"
 	processesProbeID    = "processes"
 	processControlID    = "process.control"
+	processDetailID     = "process-detail"
 	filesystemProbeID   = "filesystem"
 	filesystemObserveID = "filesystem.observe"
 	serviceControlID    = "service.control"
@@ -135,7 +136,7 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_DETAIL {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -161,11 +162,18 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
+		return validateProcessDetailDomain(q)
+	}
+	if q.GetProcessDetail() != nil || q.GetProbe() == processDetailID ||
+		opaqueDomainField(q.ProtoReflect().GetUnknown(), processDetailRequestField) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "process detail requires its dedicated operation")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return validatePackageManagementDomain(q)
 	}
 	if q.GetPackageManagement() != nil || q.GetProbe() == packageManagementID ||
-		opaqueManagementField(q.ProtoReflect().GetUnknown(), packageManagementRequestField) {
+		opaqueDomainField(q.ProtoReflect().GetUnknown(), packageManagementRequestField) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "package management payload requires its dedicated operation")
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {

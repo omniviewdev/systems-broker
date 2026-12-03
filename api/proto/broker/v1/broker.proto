@@ -128,6 +128,8 @@ enum Operation {
   OPERATION_FILESYSTEM_OBSERVE = 7;
   // OPERATION_PACKAGE_MANAGEMENT executes explicitly granted durable package operations outside inventory.
   OPERATION_PACKAGE_MANAGEMENT = 8;
+  // OPERATION_PROCESS_DETAIL reads one verified lifetime outside telemetry and history.
+  OPERATION_PROCESS_DETAIL = 9;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -166,6 +168,8 @@ message Request {
   FilesystemObserveRequest filesystem_observe = 17;
   // package_management selects versioned durable package management outside inventory and history.
   PackageManagementRequest package_management = 18;
+  // process_detail selects an independently opted-in single-process read.
+  ProcessDetailRequest process_detail = 19;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -225,6 +229,44 @@ message ProcessRef {
   uint32 pid = 4;
   // start_token is the opaque native creation token, not a portable timestamp.
   uint64 start_token = 5;
+}
+
+// ProcessDetailRequest selects one process lifetime, never a PID alone.
+message ProcessDetailRequest {
+  // ref must match the collecting host, boot, namespace and native creation identity.
+  ProcessRef ref = 1;
+}
+
+// ProcessDetail is a Darwin-only unary observation. Unavailable values are absent,
+// never measured zero. Details do not enter process lists, watches or history.
+message ProcessDetail {
+  // ref was verified before and after the reads.
+  ProcessRef ref = 1;
+  // executable is the source host's executable path, not an executable object identity.
+  optional string executable = 2;
+  // cpu_user_ns is cumulative user CPU time in nanoseconds.
+  optional uint64 cpu_user_ns = 3;
+  // cpu_system_ns is cumulative system CPU time in nanoseconds.
+  optional uint64 cpu_system_ns = 4;
+  // virtual_bytes is the native virtual address-space size.
+  optional uint64 virtual_bytes = 5;
+  // rss_bytes is resident memory, not the physical footprint.
+  optional uint64 rss_bytes = 6;
+  // physical_footprint_bytes is Darwin's physical-footprint accounting.
+  optional uint64 physical_footprint_bytes = 7;
+  // disk_read_bytes is cumulative Darwin rusage disk I/O, not logical read bytes.
+  optional uint64 disk_read_bytes = 8;
+  // disk_write_bytes is cumulative Darwin rusage disk I/O, not logical write bytes.
+  optional uint64 disk_write_bytes = 9;
+  // executable_status reports availability of executable.
+  // Non-OK facility codes are PERMISSION_DENIED, UNSUPPORTED or INTERNAL (unavailable).
+  Code executable_status = 10;
+  // virtual_status reports availability of virtual_bytes.
+  Code virtual_status = 11;
+  // rusage_status reports availability of resident memory, footprint and disk I/O.
+  Code rusage_status = 12;
+  // cpu_status reports availability of both cumulative CPU counters, including timebase conversion.
+  Code cpu_status = 13;
 }
 
 // Process describes one observed process lifetime and cumulative resource counters.
@@ -851,4 +893,6 @@ message Batch {
   FilesystemObservation filesystem_observation = 16;
   // package_management carries bounded durable management evidence outside telemetry and history.
   PackageManagementResult package_management = 17;
+  // process_detail carries a single verified process observation outside telemetry and history.
+  ProcessDetail process_detail = 18;
 }

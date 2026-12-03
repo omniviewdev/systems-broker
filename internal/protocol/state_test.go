@@ -748,7 +748,7 @@ func TestUnknownObservationOperationRejectsBeforeHandler(t *testing.T) {
 			return echoHandler(ctx, request, emit)
 		})
 	request := filesystemObservationRequest()
-	request.Operation = v1.Operation_OPERATION_PACKAGE_MANAGEMENT + 1
+	request.Operation = v1.Operation(255)
 	sendRequest(t, peer, 1, request)
 	f := readWire(t, peer)
 	if f.typ != frameError || f.stream != 1 {

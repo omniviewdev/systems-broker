@@ -363,12 +363,14 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		service       bool
 		process       bool
 		deviceDetails bool
+		processDetail bool
 		packagePolicy packagecontrol.Policy
 	}{
 		{name: "empty-stdio-only"},
 		{name: "services-only", service: true},
 		{name: "process-only", process: true},
 		{name: "device-details-only", deviceDetails: true},
+		{name: "process-detail-only", processDetail: true},
 		{name: "catalogue-only", packagePolicy: packagecontrol.Policy{AllowCatalogue: true}},
 		{name: "owner-lookup-only", packagePolicy: packagecontrol.Policy{OwnerSocket: "/private/package-owner.sock"}},
 		{
@@ -386,6 +388,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options.RemoteDirs = []string{base}
 			options.AllowProcessControl = test.process
 			options.AllowDeviceDetails = test.deviceDetails
+			options.AllowProcessDetail = test.processDetail
 			options.PackageManagement = test.packagePolicy
 			if test.filesystem {
 				options.FilesystemRoots = []filesystem.RootGrant{{
@@ -432,6 +435,10 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		args = append(args, "--allow-process-control")
 	}
 	options.AllowProcessControl = !options.AllowProcessControl
+	if options.AllowProcessDetail {
+		args = append(args, "--allow-process-detail")
+	}
+	options.AllowProcessDetail = !options.AllowProcessDetail
 	if options.AllowDeviceDetails {
 		args = append(args, "--allow-device-details")
 	}

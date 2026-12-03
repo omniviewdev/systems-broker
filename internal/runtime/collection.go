@@ -214,6 +214,9 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 			err: extension.Status(v1.Code_INTERNAL, "package management cannot enter a telemetry snapshot"),
 		}
 	}
+	if hasProcessDetailBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process detail cannot enter a telemetry snapshot")}
+	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
 	}

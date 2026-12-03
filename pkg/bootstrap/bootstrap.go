@@ -98,6 +98,9 @@ type Options struct {
 	// AllowDeviceDetails opts into read-only device classification and mounted
 	// volume metadata on the target. It grants no filesystem browsing rights.
 	AllowDeviceDetails bool
+	// AllowProcessDetail permits read-only inspection of a selected process
+	// lifetime on supported targets. It does not authorize process control.
+	AllowProcessDetail bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -124,6 +127,7 @@ type normalizedOptions struct {
 	PackagePolicy      string
 	ProcessControl     bool
 	DeviceDetails      bool
+	ProcessDetail      bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -538,6 +542,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
+		ProcessDetail: options.AllowProcessDetail,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

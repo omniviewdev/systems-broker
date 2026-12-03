@@ -44,6 +44,8 @@ For an agent, dial the caller-selected agent socket with a context-aware local d
 
 Set `Options.AllowDeviceDetails` only when the caller authorizes target-side device descriptions and volume mount paths. The default is false. This option forwards `--allow-device-details` to the verified target executable; it does not grant directory browsing, file contents, or process control. Check the connected broker's advertised probes before requesting details. A successful SSH connection proves neither collector support nor access to every device.
 
+`Options.AllowProcessDetail` separately grants read-only inspection of one identified process lifetime on supported targets. It defaults to false, forwards `--allow-process-detail`, and does not authorize signals or executable file reads. A desktop must request this information from the broker on the observed target, never resolve a remote PID or executable on the viewing machine.
+
 `Connect` requires a non-nil `*Options`; a nil argument wraps `os.ErrInvalid`. It snapshots validated manifest records, deployment directories, and SSH configuration slices rather than copying the whole options value through each deployment stage. Do not mutate the options or referenced values concurrently with `Connect`. Later caller edits cannot change the selected deployment snapshot.
 
 ## Release manifest and verification

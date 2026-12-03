@@ -37,6 +37,7 @@ type localPolicyTestAuthority struct {
 	grants         []servicecontrol.Grant
 	packagePolicy  packagecontrol.Policy
 	processControl bool
+	processDetail  bool
 }
 
 func serveLocalPolicyTestProcess() int {
@@ -83,6 +84,10 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 		authority.processControl = true
 		args = args[1:]
 	}
+	if len(args) > 0 && args[0] == "--allow-process-detail" {
+		authority.processDetail = true
+		args = args[1:]
+	}
 	if len(args) != 0 {
 		return authority, os.ErrInvalid
 	}
@@ -120,6 +125,11 @@ func (a *localPolicyTestAuthority) handle(
 			return err
 		}
 		return emit(&v1.Batch{Metadata: &v1.Metadata{Limitations: []string{encoded}}})
+	case request.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL:
+		if !a.processDetail {
+			return &protocol.Error{Code: v1.Code_POLICY_DENIED, Message: "process detail disabled"}
+		}
+		return emit(detailFixtureBatch(request.GetProcessDetail().GetRef()))
 	default:
 		return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "unexpected launch fixture request"}
 	}

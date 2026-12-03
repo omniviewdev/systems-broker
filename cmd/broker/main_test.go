@@ -29,18 +29,22 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 		name        string
 		args        []string
 		wantProcess bool
+		wantDetail  bool
 		wantGrants  []servicecontrol.Grant
 	}{
 		{name: "default"},
 		{name: "process only", args: []string{"--allow-process-control"}, wantProcess: true},
+		{name: "detail only", args: []string{"--allow-process-detail"}, wantDetail: true},
 		{name: "service only", args: []string{"--service-control-policy", encoded}, wantGrants: grants},
 		{
 			name: "both explicit", args: []string{"--service-control-policy", encoded, "--allow-process-control"},
 			wantProcess: true, wantGrants: grants,
 		},
 		{
-			name:       "explicit false",
-			args:       []string{"--service-control-policy", encoded, "--allow-process-control=false"},
+			name: "explicit false",
+			args: []string{
+				"--service-control-policy", encoded, "--allow-process-control=false", "--allow-process-detail=false",
+			},
 			wantGrants: grants,
 		},
 	}
@@ -53,6 +57,9 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 			}
 			if options.allowProcessControl != test.wantProcess {
 				t.Fatal("service policy changed independent process authority")
+			}
+			if options.allowProcessDetail != test.wantDetail {
+				t.Fatal("another authority changed the independent process detail grant")
 			}
 			if len(options.filesystemRoots) != 0 {
 				t.Fatal("management flags created implicit filesystem authority")

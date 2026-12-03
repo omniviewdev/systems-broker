@@ -222,6 +222,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign("PackagePolicy", o.PackagePolicy)
 	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
 	b.WriteString("$DeviceDetails=$" + strconv.FormatBool(o.DeviceDetails) + "\n")
+	b.WriteString("$ProcessDetail=$" + strconv.FormatBool(o.ProcessDetail) + "\n")
 	assign("CacheRequested", o.Cache.Directory)
 	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	b.WriteString("$StaleLimit=" + strconv.Itoa(o.StaleLimit) + "\n")
@@ -362,6 +363,7 @@ function New-BrokerStartInfo([string]$Path){
     if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
     if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}
     if($ProcessControl){$Info.Arguments+=' --allow-process-control'}
+    if($ProcessDetail){$Info.Arguments+=' --allow-process-detail'}
     if($DeviceDetails){$Info.Arguments+=' --allow-device-details'}
     # ProcessStartInfo quotes FileName; also count the separator and terminating NUL.
     if(($Path.Length+$Info.Arguments.Length+4) -gt 32767){

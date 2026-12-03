@@ -383,9 +383,9 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 	return 0
 }
 
-func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management bool) bool {
+func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail bool) bool {
 	count := 0
-	for _, present := range [...]bool{filesystem, serviceControl, observation, management} {
+	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail} {
 		if present {
 			count++
 		}
@@ -402,20 +402,22 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 		return operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
 	case management:
 		return operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+	case detail:
+		return operation == v1.Operation_OPERATION_PROCESS_DETAIL
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
-		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT && operation != v1.Operation_OPERATION_PROCESS_DETAIL
 	}
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
 	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		request.GetOperation() > v1.Operation_OPERATION_PROCESS_DETAIL {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
-		request.GetPackageManagement() != nil) {
+		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil) {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
 	}
 	if request.GetPackageManagement() == nil {
@@ -455,7 +457,7 @@ func managementRequestEnvelope(message protoreflect.Message) bool {
 func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
-		batch.GetPackageManagement() != nil) {
+		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil) {
 		return invalid("response contains a missing or mixed domain payload")
 	}
 	management := batch.GetPackageManagement()

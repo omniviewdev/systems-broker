@@ -28,6 +28,7 @@ import (
 // Zero-valued limits select bounded defaults.
 type Options struct {
 	AllowProcessControl bool
+	AllowProcessDetail  bool
 	FilesystemRoots     []filesystempolicy.RootGrant
 	ServiceGrants       []servicepolicy.Grant
 	PackageManagement   packagepolicy.Policy
@@ -106,6 +107,7 @@ type Runtime struct {
 	active            atomic.Int64
 	encoded           atomic.Uint64
 	actions           chan struct{}
+	detailWorkers     chan struct{}
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
@@ -139,6 +141,9 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 		groups:   make(map[string]*group),
 		workers:  make(chan struct{}, collectionWorkers),
 		actions:  make(chan struct{}, actionWorkers),
+	}
+	if owned.AllowProcessDetail {
+		r.detailWorkers = make(chan struct{}, processDetailWorkers)
 	}
 	if err := r.register(probes); err != nil {
 		cancel()
@@ -186,7 +191,7 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID ||
+			id == processDetailID || id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID ||
 			id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
@@ -259,6 +264,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 
 	output := r.countOutput(ctx, emit)
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
+		return r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
 	}
@@ -266,6 +274,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	output = func(batch *v1.Batch) error {
 		if hasPackageManagementBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "package management result cannot enter another runtime domain")
+		}
+		if hasProcessDetailBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process detail cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}
@@ -419,7 +430,7 @@ func (r *Runtime) execute(
 	if q.GetAction().GetProcess() == nil {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "stable process identity required")
 	}
-	if err := r.acquireAction(); err != nil {
+	if err := r.acquireNativeWork(r.actions, "action concurrency limit"); err != nil {
 		return err
 	}
 	defer func() {
@@ -442,20 +453,20 @@ func (r *Runtime) execute(
 	return emit(batch)
 }
 
-func (r *Runtime) acquireAction() error {
+func (r *Runtime) acquireNativeWork(workers chan struct{}, limitMessage string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return extension.Status(v1.Code_CANCELLED, "runtime closed")
 	}
 	select {
-	case r.actions <- struct{}{}:
+	case workers <- struct{}{}:
 		// Close cannot start waiting until all admitted native work is counted.
 		r.wg.Add(1)
 
 		return nil
 	default:
-		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "action concurrency limit")
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "%s", limitMessage)
 	}
 }
 

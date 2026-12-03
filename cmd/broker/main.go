@@ -37,6 +37,7 @@ const (
 
 type brokerOptions struct {
 	allowProcessControl bool
+	allowProcessDetail  bool
 	allowDeviceDetails  bool
 	tracingEnabled      bool
 	lifetime            time.Duration
@@ -98,6 +99,8 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	useStdio := flags.Bool("stdio", true, "Serve binary protocol over stdin/stdout (only transport)")
 	flags.BoolVar(&options.allowProcessControl, "allow-process-control", false,
 		"Explicitly authorize typed process signals as the current OS identity")
+	flags.BoolVar(&options.allowProcessDetail, "allow-process-detail", false,
+		"Explicitly authorize reads for individual verified Darwin process lifetimes")
 	flags.BoolVar(&options.allowDeviceDetails, "allow-device-details", false,
 		"Explicitly authorize bounded native device details, including verified local mount points")
 	flags.BoolVar(&options.tracingEnabled, "enable-tracing", false,
@@ -155,6 +158,7 @@ func serve(ctx context.Context, options *brokerOptions) error {
 	}
 	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl: options.allowProcessControl,
+		AllowProcessDetail:  options.allowProcessDetail,
 		FilesystemRoots:     options.filesystemRoots,
 		ServiceGrants:       options.serviceGrants,
 		PackageManagement:   options.packageManagement,
