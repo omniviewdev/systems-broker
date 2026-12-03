@@ -237,7 +237,7 @@ func (*unitInventory) WatchInventory(ctx context.Context, emit func(*v1.Batch) e
 	setup, cancel := context.WithTimeout(ctx, collectionTimeout)
 	defer cancel()
 	signals := &unitSignals{ctx: ctx, queue: make(chan unitInvalidation, unitSignalQueue), lost: make(chan struct{})}
-	conn, err := openServiceBus(ctx, setup, signals)
+	conn, err := openServiceBus(ctx, setup, signals, nil)
 	if err != nil {
 		return err
 	}

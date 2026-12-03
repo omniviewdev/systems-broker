@@ -10,6 +10,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -50,6 +51,9 @@ func (c *session) handleRequest(f frame) error {
 	if request.GetProcessIcons() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields"))
 	}
+	if request.GetServiceProcesses() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields"))
+	}
 	budget := c.responseBudget(len(f.payload))
 	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		budget = min(budget, managementMaxResponseBytes)
@@ -64,6 +68,12 @@ func (c *session) handleRequest(f frame) error {
 		budget = min(budget, processicon.MaxResponseBytes)
 		if budget <= 0 {
 			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response"))
+		}
+	}
+	if request.GetServiceProcesses() != nil {
+		budget = min(budget, serviceprocesses.MaxResponseBytes)
+		if budget <= 0 {
+			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for service process response"))
 		}
 	}
 	reservation := 0

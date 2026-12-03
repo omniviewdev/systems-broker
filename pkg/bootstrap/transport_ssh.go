@@ -48,6 +48,7 @@ type Options struct {
 	AllowProcessDetail    bool
 	AllowProcessInventory bool
 	AllowProcessIcons     bool
+	AllowServiceProcesses bool
 	PackageManagement     packagecontrol.Policy
 	// DialContext supports caller-owned routing, such as a proxy dialer.
 	DialContext func(context.Context, string, string) (net.Conn, error)
@@ -110,6 +111,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		AllowProcessControl: options.AllowProcessControl, AllowDeviceDetails: options.AllowDeviceDetails,
 		AllowProcessDetail: options.AllowProcessDetail, AllowProcessInventory: options.AllowProcessInventory,
 		AllowProcessIcons: options.AllowProcessIcons, PackageManagement: options.PackageManagement,
+		AllowServiceProcesses: options.AllowServiceProcesses,
 	})
 }
 

@@ -18,6 +18,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/procfs"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -555,7 +556,7 @@ func (s *scan) processAt(
 		return nil, sample, err
 	}
 	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
-	id := stableID(identity.host, identity.boot, identity.namespace, pid, last.start)
+	id := resourceid.Process(value.Ref)
 	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
 }
 
@@ -580,14 +581,4 @@ func nativeError(ctx context.Context, err error, operation string) error {
 		code = v1.Code_STALE_IDENTITY
 	}
 	return extension.Status(code, "Cannot %s: %s", operation, code.String())
-}
-
-func stableID(host, boot, namespace string, pid uint32, start uint64) string {
-	return host + "/" + boot + "/" + namespace + "/" + strconv.FormatUint(
-		uint64(pid),
-		10,
-	) + "/" + strconv.FormatUint(
-		start,
-		10,
-	)
 }

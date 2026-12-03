@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -539,7 +540,7 @@ func appendDarwinNeighbor(
 		Namespace:       identity.namespace,
 	}
 	record := &v1.Record{
-		Id: resourceID("neighbor", identity.host, identity.boot, identity.namespace,
+		Id: resourceid.Hash("neighbor", identity.host, identity.boot, identity.namespace,
 			strconv.Itoa(int(header.Index)), entry.GetAddress()),
 		Value: &v1.Record_Neighbor{Neighbor: entry},
 	}
@@ -603,7 +604,7 @@ func appendDarwinRoute(
 		entry.Gateway = gatewayIP.String()
 	}
 	record := &v1.Record{
-		Id: resourceID("route", identity.host, identity.boot, identity.namespace,
+		Id: resourceid.Hash("route", identity.host, identity.boot, identity.namespace,
 			entry.GetDestination(), entry.GetGateway(), strconv.Itoa(int(header.Index)),
 			strconv.FormatInt(int64(header.Flags), 10)),
 		Value: &v1.Record_Route{Route: entry},

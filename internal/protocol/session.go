@@ -13,6 +13,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 )
 
 const (
@@ -695,6 +696,9 @@ func (c *session) handleBatch(f frame) error {
 	if s.domain.operation == v1.Operation_OPERATION_PROCESS_ICONS && len(f.payload) > processicon.MaxResponseBytes {
 		return invalid("process icons response exceeds byte limit")
 	}
+	if s.domain.operation == v1.Operation_OPERATION_SERVICE_PROCESSES && len(f.payload) > serviceprocesses.MaxResponseBytes {
+		return invalid("service process response exceeds byte limit")
+	}
 	var batch v1.Batch
 	if err := proto.Unmarshal(f.payload, &batch); err != nil {
 		return invalid("malformed batch protobuf")
@@ -723,6 +727,9 @@ func (c *session) handleBatch(f frame) error {
 	}
 	if batch.GetProcessIcons() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
 		return invalid("process icon response contains duplicate wire fields")
+	}
+	if batch.GetServiceProcesses() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("service process response contains duplicate wire fields")
 	}
 	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(

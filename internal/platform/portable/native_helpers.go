@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -96,7 +97,7 @@ func collectInterfaces(
 		records = append(
 			records,
 			&v1.Record{
-				Id: resourceID(
+				Id: resourceid.Hash(
 					"interface",
 					identity.host,
 					identity.boot,

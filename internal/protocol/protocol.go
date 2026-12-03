@@ -19,6 +19,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -377,6 +378,7 @@ type responseDomain struct {
 	managementAction protoreflect.FieldNumber
 	inventorySection v1.ProcessInventorySection
 	iconKeys         []string
+	serviceProcesses *v1.ServiceProcessesRequest
 }
 
 func responseDomainForRequest(request *v1.Request) responseDomain {
@@ -386,6 +388,7 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 	}
 	domain.inventorySection = request.GetProcessInventory().GetSection()
 	domain.iconKeys = request.GetProcessIcons().GetKeys()
+	domain.serviceProcesses = request.GetServiceProcesses()
 	return domain
 }
 
@@ -397,9 +400,9 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 	return 0
 }
 
-func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail, inventory, icons bool) bool {
+func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail, inventory, icons, membership bool) bool {
 	count := 0
-	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons} {
+	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons, membership} {
 		if present {
 			count++
 		}
@@ -422,23 +425,29 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 		return operation == v1.Operation_OPERATION_PROCESS_INVENTORY
 	case icons:
 		return operation == v1.Operation_OPERATION_PROCESS_ICONS
+	case membership:
+		return operation == v1.Operation_OPERATION_SERVICE_PROCESSES
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
 		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT && operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
-			operation != v1.Operation_OPERATION_PROCESS_INVENTORY && operation != v1.Operation_OPERATION_PROCESS_ICONS
+			operation != v1.Operation_OPERATION_PROCESS_INVENTORY && operation != v1.Operation_OPERATION_PROCESS_ICONS &&
+			operation != v1.Operation_OPERATION_SERVICE_PROCESSES
 	}
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
 	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_PROCESS_ICONS {
+		request.GetOperation() > v1.Operation_OPERATION_SERVICE_PROCESSES {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
 		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil, request.GetProcessInventory() != nil,
-		request.GetProcessIcons() != nil) {
+		request.GetProcessIcons() != nil, request.GetServiceProcesses() != nil) {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
+	}
+	if request.GetServiceProcesses() != nil && !serviceprocesses.ValidRequest(request, size) {
+		return status(v1.Code_INVALID_ARGUMENT, "service processes require a dedicated request for one exact native service")
 	}
 	if request.GetProcessIcons() != nil && !processicon.ValidRequest(request, size) {
 		return status(v1.Code_INVALID_ARGUMENT, "process icons require a bounded set of distinct opaque keys")
@@ -486,8 +495,11 @@ func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) er
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
 		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil,
-		batch.GetProcessIcons() != nil) {
+		batch.GetProcessIcons() != nil, batch.GetServiceProcesses() != nil) {
 		return invalid("response contains a missing or mixed domain payload")
+	}
+	if batch.GetServiceProcesses() != nil && !serviceprocesses.ValidBatch(batch, size, domain.serviceProcesses) {
+		return invalid("service process response exceeds bounds or does not match the selected service")
 	}
 	if batch.GetProcessIcons() != nil && !processicon.ValidResult(batch, size, domain.iconKeys) {
 		return invalid("process icons response exceeds bounds or does not match the requested keys")

@@ -136,6 +136,9 @@ type ExecOptions struct {
 	AllowProcessInventory bool
 	// AllowProcessIcons permits application icon keys and bounded target-rendered artwork.
 	AllowProcessIcons bool
+	// AllowServiceProcesses permits native process membership for a selected service.
+	// It grants no process inspection, process control, or service mutation rights.
+	AllowServiceProcesses bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -164,6 +167,7 @@ type normalizedOptions struct {
 	ProcessDetail      bool
 	ProcessInventory   bool
 	ProcessIcons       bool
+	ServiceProcesses   bool
 }
 
 // Platform is bootstrap discovery data, not runtime capability attestation.
@@ -557,6 +561,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		ProcessDetail: options.AllowProcessDetail,
 		ProcessInventory: options.AllowProcessInventory,
 		ProcessIcons:     options.AllowProcessIcons,
+		ServiceProcesses: options.AllowServiceProcesses,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

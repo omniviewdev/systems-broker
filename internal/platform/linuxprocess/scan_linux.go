@@ -15,12 +15,17 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 )
 
 var errProcPIDNamespace = errors.New("procfs PID values do not belong to the broker PID namespace")
 
 func (s *scan) verifyProcPID(proc *os.Root) error {
-	data, err := s.read(proc, "self/status", maxFileBytes)
+	return s.verifyNamespacePID(proc, "self/status", uint32(os.Getpid()))
+}
+
+func (s *scan) verifyNamespacePID(proc *os.Root, status string, expected uint32) error {
+	data, err := s.read(proc, status, maxFileBytes)
 	if err != nil {
 		return err
 	}
@@ -32,7 +37,7 @@ func (s *scan) verifyProcPID(proc *os.Root) error {
 		// The first PID is relative to this procfs mount. More than one
 		// means the mount belongs to an ancestor PID namespace.
 		pid, parseErr := decimal32(bytes.TrimSpace(value))
-		if parseErr == nil && pid == uint32(os.Getpid()) {
+		if parseErr == nil && pid == expected {
 			return nil
 		}
 		break
@@ -248,8 +253,7 @@ func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidat
 func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candidate *v1.Record, visible bool) bool {
 	reference := candidate.GetProcess().GetRef()
 	if reference == nil || reference.GetPid() == 0 ||
-		candidate.GetId() != stableID(reference.GetHostId(), reference.GetBootId(), reference.GetNamespace(),
-			reference.GetPid(), reference.GetStartToken()) {
+		candidate.GetId() != resourceid.Process(reference) {
 		return false
 	}
 	if pid != 0 && reference.GetPid() != pid {

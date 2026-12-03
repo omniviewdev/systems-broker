@@ -44,6 +44,8 @@ type launchdBudget struct {
 // malformed native values and ownership without invoking the service manager.
 type launchdAPI struct {
 	copyAllJobs     func(uintptr) uintptr
+	copyJob         func(uintptr, uintptr) uintptr
+	createString    func(uintptr, string, uint32) uintptr
 	typeID          func(uintptr) uintptr
 	arrayCount      func(uintptr) int64
 	arrayValue      func(uintptr, int64) uintptr

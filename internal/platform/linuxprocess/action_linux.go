@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -116,13 +117,7 @@ func validateAction(request *v1.Request) (*v1.ProcessRef, error) {
 			"A complete process reference and signal in 1..64 are required",
 		)
 	}
-	id := stableID(
-		reference.GetHostId(),
-		reference.GetBootId(),
-		reference.GetNamespace(),
-		reference.GetPid(),
-		reference.GetStartToken(),
-	)
+	id := resourceid.Process(reference)
 	if request.GetId() != "" && request.GetId() != id {
 		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "Request ID does not match the process reference")
 	}

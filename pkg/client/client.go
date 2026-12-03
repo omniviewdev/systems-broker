@@ -81,6 +81,9 @@ func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || q.GetProcessIcons() != nil {
 		return nil, invalidProcessIconsRequest("process icons require ProcessIcons")
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
+		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
+	}
 	batch, err := c.wire.Call(ctx, q)
 	if err == nil && batch.GetFilesystemObservation() != nil {
 		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
@@ -105,6 +108,9 @@ func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || q.GetProcessIcons() != nil {
 		return nil, invalidProcessIconsRequest("process icons require ProcessIcons")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
+		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
 	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
@@ -200,6 +206,8 @@ type LocalOptions struct {
 	AllowProcessInventory bool
 	// AllowProcessIcons independently enables bounded native application art from Darwin process watches.
 	AllowProcessIcons bool
+	// AllowServiceProcesses independently enables one selected native service membership read.
+	AllowServiceProcesses bool
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
@@ -246,6 +254,9 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	}
 	if settings.AllowProcessIcons {
 		args = append(args, "--allow-process-icons")
+	}
+	if settings.AllowServiceProcesses {
+		args = append(args, "--allow-service-processes")
 	}
 	stream, err := startProcess(ctx, path, args...)
 	if err != nil {
@@ -436,7 +447,7 @@ func (v *View) applyBatch(batch *v1.Batch) error {
 func (v *View) validateBatch(batch *v1.Batch) error {
 	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil ||
 		batch.GetPackageManagement() != nil || batch.GetProcessDetail() != nil || batch.GetProcessInventory() != nil ||
-		batch.GetProcessIcons() != nil {
+		batch.GetProcessIcons() != nil || batch.GetServiceProcesses() != nil {
 		return ErrResync
 	}
 	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {

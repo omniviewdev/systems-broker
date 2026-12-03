@@ -13,14 +13,15 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 func TestProcessIdentityIncludesEveryLifetimeDimension(t *testing.T) {
 	t.Parallel()
 	original := &v1.ProcessRef{HostId: "host", BootId: "boot", Namespace: "native", Pid: 42, StartToken: 123456789}
-	identity := processID(original)
-	if identity != processID(proto.Clone(original).(*v1.ProcessRef)) {
+	identity := resourceid.Process(original)
+	if identity != resourceid.Process(proto.Clone(original).(*v1.ProcessRef)) {
 		t.Fatal("equal process identities have different record IDs")
 	}
 	changes := []struct {
@@ -38,7 +39,7 @@ func TestProcessIdentityIncludesEveryLifetimeDimension(t *testing.T) {
 			t.Parallel()
 			ref := proto.Clone(original).(*v1.ProcessRef)
 			test.change(ref)
-			if identity == processID(ref) {
+			if identity == resourceid.Process(ref) {
 				t.Fatal("identity dimension did not change record ID")
 			}
 		})
@@ -47,7 +48,7 @@ func TestProcessIdentityIncludesEveryLifetimeDimension(t *testing.T) {
 
 func TestResourceIdentitySeparatesComponents(t *testing.T) {
 	t.Parallel()
-	if resourceID("test", "a/b", "c") == resourceID("test", "a", "b/c") {
+	if resourceid.Hash("test", "a/b", "c") == resourceid.Hash("test", "a", "b/c") {
 		t.Fatal("identity separators caused a collision")
 	}
 }

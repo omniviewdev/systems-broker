@@ -5,8 +5,6 @@ package portable
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"runtime"
 	"slices"
@@ -15,6 +13,7 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -234,16 +233,6 @@ func processEnrichmentBytes(process *v1.Process) int {
 	return size
 }
 
-func resourceID(kind string, parts ...string) string {
-	hash := sha256.New()
-	for _, part := range parts {
-		hash.Write([]byte(strconv.Itoa(len(part))))
-		hash.Write([]byte{':'})
-		hash.Write([]byte(part))
-	}
-	return kind + ":" + hex.EncodeToString(hash.Sum(nil))
-}
-
 func processRef(identity nativeIdentity, pid uint32, token uint64) *v1.ProcessRef {
 	return &v1.ProcessRef{
 		HostId:     identity.host,
@@ -254,13 +243,8 @@ func processRef(identity nativeIdentity, pid uint32, token uint64) *v1.ProcessRe
 	}
 }
 
-func processID(ref *v1.ProcessRef) string {
-	return resourceID("process", ref.GetHostId(), ref.GetBootId(), ref.GetNamespace(),
-		strconv.FormatUint(uint64(ref.GetPid()), 10), strconv.FormatUint(ref.GetStartToken(), 10))
-}
-
 func processRecord(process *v1.Process) *v1.Record {
-	return &v1.Record{Id: processID(process.GetRef()), Value: &v1.Record_Process{Process: process}}
+	return &v1.Record{Id: resourceid.Process(process.GetRef()), Value: &v1.Record_Process{Process: process}}
 }
 
 func attachParents(records []*v1.Record) {
@@ -332,7 +316,7 @@ func socketRecord(identity nativeIdentity, socket *v1.Socket, nativeKey string) 
 		return cmp.Compare(a.GetStartToken(), b.GetStartToken())
 	})
 	return &v1.Record{
-		Id:    resourceID("socket", identity.host, identity.boot, identity.namespace, nativeKey),
+		Id:    resourceid.Hash("socket", identity.host, identity.boot, identity.namespace, nativeKey),
 		Value: &v1.Record_Socket{Socket: socket},
 	}
 }

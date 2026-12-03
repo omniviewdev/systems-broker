@@ -13,6 +13,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -138,7 +139,7 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_ICONS {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_SERVICE_PROCESSES {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -174,6 +175,16 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES {
+		if !serviceprocesses.ValidRequest(q, proto.Size(q)) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "service processes require a dedicated request for one exact native service")
+		}
+		return nil
+	}
+	if q.GetServiceProcesses() != nil || q.GetProbe() == serviceprocesses.Probe ||
+		opaqueDomainField(q.ProtoReflect().GetUnknown(), serviceprocesses.RequestField) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "service processes require their dedicated operation")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
 		if !processicon.ValidRequest(q, proto.Size(q)) {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "process icons require distinct opaque keys in a dedicated unary request")

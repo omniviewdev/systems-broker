@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/godbus/dbus/v5"
+	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -123,10 +124,10 @@ func (c *busTransport) Write(p []byte) (int, error) {
 }
 
 func connectSystemBus(ctx context.Context) (*dbus.Conn, error) {
-	return openServiceBus(ctx, ctx, nil)
+	return openServiceBus(ctx, ctx, nil, nil)
 }
 
-func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler) (*dbus.Conn, error) {
+func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peerPID *uint32) (*dbus.Conn, error) {
 	// Ignore DBUS_* environment variables: telemetry must not autolaunch a bus
 	// process or send account/service queries to an environment-selected host.
 	socket, err := (&net.Dialer{}).DialContext(setup, "unix", "/run/dbus/system_bus_socket")
@@ -138,6 +139,17 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler) (*db
 			)
 		}
 		return nil, busError(setup, err, "connect local system bus")
+	}
+	if peerPID != nil {
+		credentials, err := serviceBusCredentials(socket.(*net.UnixConn))
+		if err != nil {
+			return nil, closeBusOnError(setup, socket, err, "identify system bus peer")
+		}
+		if credentials.Pid <= 0 {
+			_ = socket.Close()
+			return nil, extension.Status(v1.Code_UNSUPPORTED, "system bus peer is outside the collector's PID namespace")
+		}
+		*peerPID = uint32(credentials.Pid)
 	}
 	stop := context.AfterFunc(setup, func() { _ = socket.Close() })
 	defer stop()
@@ -169,6 +181,22 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler) (*db
 		}
 	}
 	return conn, nil
+}
+
+func serviceBusCredentials(socket *net.UnixConn) (*unix.Ucred, error) {
+	control, err := socket.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var credentials *unix.Ucred
+	var nativeErr error
+	err = control.Control(func(fd uintptr) {
+		credentials, nativeErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return credentials, nativeErr
 }
 
 func closeBusOnError(ctx context.Context, closer io.Closer, err error, operation string) error {

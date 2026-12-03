@@ -122,6 +122,9 @@ func (r *Runtime) publishEvent(ctx context.Context, g *group, original *v1.Batch
 	if hasProcessIconsBatch(original) {
 		return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry journal")
 	}
+	if hasServiceProcessesBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry journal")
+	}
 	for _, record := range original.GetRecords() {
 		if record.GetProcess().GetIconKey() != "" {
 			return extension.Status(v1.Code_INTERNAL, "process icon keys require a fresh process snapshot")

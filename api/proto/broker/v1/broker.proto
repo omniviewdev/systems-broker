@@ -137,6 +137,8 @@ enum Operation {
   OPERATION_PROCESS_INVENTORY = 10;
   // OPERATION_PROCESS_ICONS reads bounded icon data for keys from a process watch.
   OPERATION_PROCESS_ICONS = 11;
+  // OPERATION_SERVICE_PROCESSES reads processes for one explicitly selected native service.
+  OPERATION_SERVICE_PROCESSES = 12;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -185,6 +187,8 @@ message Request {
   bool capability_declaration = 22;
   // require_fresh bypasses a completed cached polling snapshot on a new LIST or WATCH.
   bool require_fresh = 23;
+  // service_processes selects one service for a read outside telemetry and history.
+  ServiceProcessesRequest service_processes = 24;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -948,6 +952,82 @@ message Service {
   string scope = 10;
 }
 
+// ServiceProcessesRequest selects one canonical service in its native manager scope.
+message ServiceProcessesRequest {
+  // manager identifies the native manager, systemd or launchd.
+  string manager = 1;
+  // scope selects the system manager or caller's launchd user domain.
+  string scope = 2;
+  // name is the exact canonical unit name or launchd label, never a pattern.
+  string name = 3;
+  // manager_generation optionally pins the observed systemd manager lifetime.
+  // It must be empty for launchd.
+  string manager_generation = 4;
+}
+
+// ServiceProcessSource qualifies what membership means on the source host.
+enum ServiceProcessSource {
+  // SERVICE_PROCESS_SOURCE_UNSPECIFIED is not membership evidence.
+  SERVICE_PROCESS_SOURCE_UNSPECIFIED = 0;
+  // SERVICE_PROCESS_SOURCE_SYSTEMD_CGROUP covers the unit's cgroup v2 subtree.
+  SERVICE_PROCESS_SOURCE_SYSTEMD_CGROUP = 1;
+  // SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN covers only the verified main process.
+  SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN = 2;
+}
+
+// ServiceProcessMember describes one verified lifetime, not an observed numeric PID.
+message ServiceProcessMember {
+  // ref is the same native lifetime reference used by process observations.
+  ProcessRef ref = 1;
+  // row_id is the matching process-stream record ID. It does not authorize inspection.
+  string row_id = 2;
+  // name is the observed process name, not command-line arguments.
+  string name = 3;
+  // parent qualifies the parent only if that lifetime is also in this snapshot.
+  ProcessRef parent = 4;
+  // parent_row_id is the matching parent member's process-stream record ID.
+  string parent_row_id = 5;
+  // cpu_time_ns is cumulative own user and system CPU time, excluding children.
+  optional uint64 cpu_time_ns = 6;
+  // resident_bytes is this process's resident memory, not a group charge.
+  optional uint64 resident_bytes = 7;
+}
+
+// ServiceProcessCgroup carries counters for one verified systemd cgroup v2 subtree.
+message ServiceProcessCgroup {
+  // generation identifies the native group and service invocation for rate comparisons.
+  string generation = 1;
+  // cpu_time_ns is cumulative CPU time charged to the cgroup and its descendants.
+  optional uint64 cpu_time_ns = 2;
+  // memory_current_bytes is the memory charge of the cgroup and its descendants,
+  // not the sum of the members' resident memory.
+  optional uint64 memory_current_bytes = 3;
+}
+
+// ServiceProcessesSnapshot is a bounded native observation of one selected service.
+message ServiceProcessesSnapshot {
+  // manager, scope and name identify the exact selected service.
+  string manager = 1;
+  // scope identifies the native manager scope.
+  string scope = 2;
+  // name is the canonical name in that manager scope.
+  string name = 3;
+  // manager_generation is the verified systemd manager lifetime; absent for launchd.
+  string manager_generation = 4;
+  // source qualifies the membership coverage.
+  ServiceProcessSource source = 5;
+  // processes contains only verified member lifetimes; there is no continuation.
+  repeated ServiceProcessMember processes = 6;
+  // cgroup contains separately attributed group counters on Linux, when a group exists.
+  ServiceProcessCgroup cgroup = 7;
+  // partial means some native evidence was unavailable or exceeded bounds.
+  bool partial = 8;
+  // limitations reports bounded reasons for partial visibility.
+  repeated string limitations = 9;
+  // sampled_monotonic_ns is a boot-monotonic sample time for counter rates.
+  uint64 sampled_monotonic_ns = 10;
+}
+
 // CapabilityStatus reports availability without treating zero as unspecified.
 // Existing labels are fixed v1 generated and JSON API names.
 enum CapabilityStatus {
@@ -1286,4 +1366,6 @@ message Batch {
   uint64 collection_end_monotonic_ns = 22;
   // io_pressure reports host-wide I/O stalls observed during a Linux disk capture, not per-device stalls.
   Pressure io_pressure = 23;
+  // service_processes carries one selected service membership snapshot outside telemetry and history.
+  ServiceProcessesSnapshot service_processes = 24;
 }

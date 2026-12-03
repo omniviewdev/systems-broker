@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
 	packagepolicy "github.com/omniviewdev/systems-broker/pkg/packagecontrol"
@@ -34,6 +35,7 @@ type Options struct {
 	AllowProcessDetail    bool
 	AllowProcessInventory bool
 	AllowProcessIcons     bool
+	AllowServiceProcesses bool
 	FilesystemRoots       []filesystempolicy.RootGrant
 	ServiceGrants         []servicepolicy.Grant
 	PackageManagement     packagepolicy.Policy
@@ -119,6 +121,8 @@ type Runtime struct {
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
+
+	serviceProcessesWorkers chan struct{}
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -157,6 +161,9 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	if owned.AllowProcessInventory {
 		r.inventoryWorkers = make(chan struct{}, processInventoryWorkers)
+	}
+	if owned.AllowServiceProcesses {
+		r.serviceProcessesWorkers = make(chan struct{}, serviceProcessesWorkers)
 	}
 	if owned.AllowProcessIcons && goruntime.GOOS == "darwin" {
 		r.processIcons = processicon.NewStore()
@@ -208,6 +215,7 @@ func (r *Runtime) register(probes []extension.Probe) error {
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
 			id == processDetailID || id == processinventory.Probe || id == processicon.Probe ||
+			id == serviceprocesses.Probe ||
 			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
@@ -303,6 +311,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {
 		return r.handleProcessInventory(ctx, q.GetProcessInventory(), output)
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES {
+		return r.handleServiceProcesses(ctx, q.GetServiceProcesses(), output)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
 	}
@@ -319,6 +330,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		}
 		if hasProcessIconsBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter another runtime domain")
+		}
+		if hasServiceProcessesBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}

@@ -227,6 +227,9 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	if hasProcessIconsBatch(original) {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry snapshot")}
 	}
+	if hasServiceProcessesBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry snapshot")}
+	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
 	}
