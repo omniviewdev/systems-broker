@@ -36,6 +36,14 @@ Windows enumerates volume GUIDs and their drive-letter or directory mount paths.
 
 The schema does not provide optional scalar capacity, inode, CPU, or disk-counter fields. Consumers must inspect batch limitations before interpreting zero as a measured zero. `metadata.partial`, `sync_state=PARTIAL`, and bounded limitation messages distinguish unavailable fields from complete measurements; no synthetic values replace missing telemetry. Host snapshots set optional `metadata.enumeration_complete=true` when the record scan is complete, even with field caveats. Caps, malformed records, and omitted native entries set it to false. Complete scans can therefore delete removed records during watches without field limitations retaining stale disks or mounts.
 
+## Optional device descriptions
+
+Counter reads do not require or implicitly request device descriptions. On supported Darwin targets, launch the broker with `--allow-device-details` and request a bare `LIST` on `host.disk-details` or `network.interface-details`. These typed records are target observations, not properties of the client machine. Treat an absent probe or absent detail as unavailable; the rate stream remains usable. Fetch inventory less often than counters, and discard it when the target, broker instance or observed device identity changes.
+
+Disk descriptions report verified location and medium separately. Associated local mounts carry individual mount paths and caller-available and total filesystem bytes when known. The Darwin collector walks IOKit provider relationships, including APFS snapshots; it does not match BSD-name prefixes. Ambiguous or unverified backing devices are not assigned mounts. Capacity uses cached `getfsstat(MNT_NOWAIT)` observations: it is not the physical disk's capacity and must not be summed across APFS volumes. The reply contains mount metadata, not browsing authority.
+
+Interface classes are fixed categories, not descriptions parsed from adapter names. A consumer can display a generic network icon when the target cannot verify a specialized category. The detail probes do not return user-assigned network names, SSIDs, hardware addresses or serial numbers. A remote client must not substitute metadata collected on the viewing machine.
+
 ## Disk counters
 
 Disk records contain cumulative bytes, read/write operation counts, and `io_time_ms` in milliseconds. They do not describe complete physical storage topology. Disk identities and counters can reset or be reused across device removal and boot changes.

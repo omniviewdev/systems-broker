@@ -349,6 +349,75 @@ message Filesystem {
   bool read_only = 9;
 }
 
+// DiskLocation identifies a verified physical device's native attachment.
+enum DiskLocation {
+  // DISK_LOCATION_UNSPECIFIED leaves unavailable or ambiguous attachment unknown.
+  DISK_LOCATION_UNSPECIFIED = 0;
+  // DISK_LOCATION_INTERNAL means the OS identifies an internal attachment.
+  DISK_LOCATION_INTERNAL = 1;
+  // DISK_LOCATION_EXTERNAL means the OS identifies an external attachment.
+  DISK_LOCATION_EXTERNAL = 2;
+}
+
+// DiskMedium describes the medium of a verified physical device.
+enum DiskMedium {
+  // DISK_MEDIUM_UNSPECIFIED leaves unavailable or ambiguous media unknown.
+  DISK_MEDIUM_UNSPECIFIED = 0;
+  // DISK_MEDIUM_SSD means solid state storage.
+  DISK_MEDIUM_SSD = 1;
+  // DISK_MEDIUM_HDD means rotating storage.
+  DISK_MEDIUM_HDD = 2;
+}
+
+// DiskVolume describes one verified local volume mounted on a physical device.
+message DiskVolume {
+  // mount is the bounded absolute mount point. No labels or backing paths are sent.
+  string mount = 1;
+  // available_bytes is filesystem capacity available to unprivileged users.
+  // Absence means unavailable. Zero is a measured value.
+  optional uint64 available_bytes = 2;
+  // total_bytes is capacity reported by the mounted filesystem, not the disk.
+  optional uint64 total_bytes = 3;
+}
+
+// DiskDetails describes a whole disk observed independently of its I/O counters.
+message DiskDetails {
+  // name is the native whole-disk name used to join host.disks.
+  string name = 1;
+  // location is unspecified when the native attachment cannot be determined.
+  DiskLocation location = 2;
+  // medium is unspecified when the native medium cannot be determined.
+  DiskMedium medium = 3;
+  // volumes lists verified local mounts. The capacities must not be summed.
+  repeated DiskVolume volumes = 4;
+}
+
+// InterfaceKind identifies a network interface from native link evidence.
+enum InterfaceKind {
+  // INTERFACE_KIND_UNSPECIFIED leaves unavailable or ambiguous link kinds unknown.
+  INTERFACE_KIND_UNSPECIFIED = 0;
+  // INTERFACE_KIND_WIFI means an IEEE 802.11 link.
+  INTERFACE_KIND_WIFI = 1;
+  // INTERFACE_KIND_ETHERNET means a verified Ethernet link.
+  INTERFACE_KIND_ETHERNET = 2;
+  // INTERFACE_KIND_LOOPBACK means a host loopback link.
+  INTERFACE_KIND_LOOPBACK = 3;
+  // INTERFACE_KIND_BRIDGE means a native bridge link.
+  INTERFACE_KIND_BRIDGE = 4;
+  // INTERFACE_KIND_TUNNEL means a native tunnel link.
+  INTERFACE_KIND_TUNNEL = 5;
+}
+
+// InterfaceDetails describes a link independently of its traffic counters.
+message InterfaceDetails {
+  // index is the native interface index in the batch's namespace.
+  uint32 index = 1;
+  // name and index together identify the corresponding network.interfaces row.
+  string name = 2;
+  // kind is unspecified when no supported native link kind is verified.
+  InterfaceKind kind = 3;
+}
+
 // Disk holds cumulative native block-device I/O counters.
 message Disk {
   // name is the native device name.
@@ -685,6 +754,10 @@ message Record {
     InstalledPackage installed_package = 15;
     // package_provider describes one native installed-metadata provider scope and field contract.
     PackageProvider package_provider = 16;
+    // disk_details describes one whole disk without reading I/O counters.
+    DiskDetails disk_details = 17;
+    // interface_details classifies one interface without reading traffic counters.
+    InterfaceDetails interface_details = 18;
   }
 }
 

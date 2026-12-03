@@ -95,6 +95,9 @@ type Options struct {
 	// AllowProcessControl enables independent PID-based process actions.
 	// It defaults to false, including when ServiceGrants is nonempty.
 	AllowProcessControl bool
+	// AllowDeviceDetails opts into read-only device classification and mounted
+	// volume metadata on the target. It grants no filesystem browsing rights.
+	AllowDeviceDetails bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -120,6 +123,7 @@ type normalizedOptions struct {
 	ServicePolicy      string
 	PackagePolicy      string
 	ProcessControl     bool
+	DeviceDetails      bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -533,7 +537,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache, DialContext: options.DialContext,
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
-		PackagePolicy: packagePolicy,
+		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

@@ -362,11 +362,13 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		filesystem    bool
 		service       bool
 		process       bool
+		deviceDetails bool
 		packagePolicy packagecontrol.Policy
 	}{
 		{name: "empty-stdio-only"},
 		{name: "services-only", service: true},
 		{name: "process-only", process: true},
+		{name: "device-details-only", deviceDetails: true},
 		{name: "catalogue-only", packagePolicy: packagecontrol.Policy{AllowCatalogue: true}},
 		{name: "owner-lookup-only", packagePolicy: packagecontrol.Policy{OwnerSocket: "/private/package-owner.sock"}},
 		{
@@ -383,6 +385,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options := testOptions()
 			options.RemoteDirs = []string{base}
 			options.AllowProcessControl = test.process
+			options.AllowDeviceDetails = test.deviceDetails
 			options.PackageManagement = test.packagePolicy
 			if test.filesystem {
 				options.FilesystemRoots = []filesystem.RootGrant{{
@@ -429,6 +432,10 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		args = append(args, "--allow-process-control")
 	}
 	options.AllowProcessControl = !options.AllowProcessControl
+	if options.AllowDeviceDetails {
+		args = append(args, "--allow-device-details")
+	}
+	options.AllowDeviceDetails = !options.AllowDeviceDetails
 	var fixture strings.Builder
 	fixture.WriteString("#!/bin/sh\nset -eu\n[ \"$#\" = " + strconv.Itoa(len(args)) + " ] || exit 90\n")
 	for _, arg := range args {

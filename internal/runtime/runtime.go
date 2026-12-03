@@ -282,6 +282,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	if err != nil {
 		return err
 	}
+	if deviceDetailsProbe(q.GetProbe()) {
+		return r.collectDeviceDetails(ctx, q, probe, output)
+	}
 	if q.GetOperation() == v1.Operation_EXECUTE {
 		return r.execute(ctx, q, probe, output)
 	}

@@ -37,6 +37,7 @@ const (
 
 type brokerOptions struct {
 	allowProcessControl bool
+	allowDeviceDetails  bool
 	tracingEnabled      bool
 	lifetime            time.Duration
 	filesystemRoots     []filesystem.RootGrant
@@ -97,6 +98,8 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	useStdio := flags.Bool("stdio", true, "Serve binary protocol over stdin/stdout (only transport)")
 	flags.BoolVar(&options.allowProcessControl, "allow-process-control", false,
 		"Explicitly authorize typed process signals as the current OS identity")
+	flags.BoolVar(&options.allowDeviceDetails, "allow-device-details", false,
+		"Explicitly authorize bounded native device details, including verified local mount points")
 	flags.BoolVar(&options.tracingEnabled, "enable-tracing", false,
 		"Explicitly activate optional native tracing; never elevate privileges")
 	flags.DurationVar(&options.lifetime, "max-lifetime", defaultSessionLifetime, "Maximum session lifetime")
@@ -146,12 +149,16 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 }
 
 func serve(ctx context.Context, options *brokerOptions) error {
+	probes := nativeProbes(options.tracingEnabled)
+	if options.allowDeviceDetails {
+		probes = appendDeviceDetails(probes)
+	}
 	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl: options.allowProcessControl,
 		FilesystemRoots:     options.filesystemRoots,
 		ServiceGrants:       options.serviceGrants,
 		PackageManagement:   options.packageManagement,
-	}, nativeProbes(options.tracingEnabled)...)
+	}, probes...)
 	if err != nil {
 		return fmt.Errorf("initialize native runtime: %w", err)
 	}
