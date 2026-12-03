@@ -201,6 +201,6 @@ func nativeProbes(tracingEnabled bool) []extension.Probe {
 	probes = append(probes, host.New()...)
 	probes = append(probes, identity.New()...)
 	inventory := packages.New(packages.Options{})
-	probes = append(probes, services.New(), inventory, packages.NewProviderProbe(inventory))
+	probes = append(probes, services.New(), services.NewUnitInventory(), inventory, packages.NewProviderProbe(inventory))
 	return append(probes, tracing.New(tracingEnabled)...)
 }

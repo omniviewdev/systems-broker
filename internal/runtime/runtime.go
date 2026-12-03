@@ -336,6 +336,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		_, err = unavailableDeviceDetails(q.GetProbe(), err)
 		return err
 	}
+	if inventory, ok := probe.(extension.NativeInventoryProbe); ok {
+		return r.handleNativeInventory(ctx, q, inventory, output)
+	}
 	if deviceDetailsProbe(q.GetProbe()) {
 		return r.collectDeviceDetails(ctx, q, probe, output)
 	}

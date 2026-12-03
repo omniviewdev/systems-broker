@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 
@@ -38,6 +39,7 @@ type busTransport struct {
 	net.Conn
 
 	framed                  atomic.Bool
+	persistent              bool
 	header                  [busHeaderBytes]byte
 	headerPos               int
 	remaining               int
@@ -77,10 +79,12 @@ func (c *busTransport) Read(p []byte) (int, error) {
 			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
 		}
 		frameBytes := int(total)
-		if frameBytes > maxBusRead-c.readBytes {
-			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+		if !c.persistent {
+			if frameBytes > maxBusRead-c.readBytes {
+				return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+			}
+			c.readBytes += frameBytes
 		}
-		c.readBytes += frameBytes
 		c.remaining = frameBytes - busHeaderBytes
 	}
 	if c.headerPos < busHeaderBytes {
@@ -101,21 +105,31 @@ func (c *busTransport) Read(p []byte) (int, error) {
 }
 
 func (c *busTransport) Write(p []byte) (int, error) {
-	if len(p) > maxBusWrite-c.writtenBytes {
+	if c.persistent {
+		if err := c.SetWriteDeadline(time.Now().Add(collectionTimeout)); err != nil {
+			return 0, err
+		}
+	} else if len(p) > maxBusWrite-c.writtenBytes {
 		return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus collection write limit reached")
 	}
 	if bytes.Equal(p, []byte("BEGIN\r\n")) {
 		c.framed.Store(true)
 	}
 	n, err := c.Conn.Write(p)
-	c.writtenBytes += n
+	if !c.persistent {
+		c.writtenBytes += n
+	}
 	return n, err
 }
 
 func connectSystemBus(ctx context.Context) (*dbus.Conn, error) {
+	return openServiceBus(ctx, ctx, nil)
+}
+
+func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler) (*dbus.Conn, error) {
 	// Ignore DBUS_* environment variables: telemetry must not autolaunch a bus
 	// process or send account/service queries to an environment-selected host.
-	socket, err := (&net.Dialer{}).DialContext(ctx, "unix", "/run/dbus/system_bus_socket")
+	socket, err := (&net.Dialer{}).DialContext(setup, "unix", "/run/dbus/system_bus_socket")
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 			return nil, extension.Status(
@@ -123,22 +137,36 @@ func connectSystemBus(ctx context.Context) (*dbus.Conn, error) {
 				"Local system bus is unavailable; systemd service collection requires /run/dbus/system_bus_socket",
 			)
 		}
-		return nil, busError(ctx, err, "connect local system bus")
+		return nil, busError(setup, err, "connect local system bus")
 	}
-	if deadline, ok := ctx.Deadline(); ok {
+	stop := context.AfterFunc(setup, func() { _ = socket.Close() })
+	defer stop()
+	if deadline, ok := setup.Deadline(); ok {
 		if deadlineErr := socket.SetDeadline(deadline); deadlineErr != nil {
-			return nil, closeBusOnError(ctx, socket, deadlineErr, "set system bus deadline")
+			return nil, closeBusOnError(setup, socket, deadlineErr, "set system bus deadline")
 		}
 	}
-	conn, err := dbus.NewConn(&busTransport{Conn: socket}, dbus.WithContext(ctx))
+	options := []dbus.ConnOption{dbus.WithContext(ctx)}
+	if signals != nil {
+		options = append(options, dbus.WithSignalHandler(signals))
+	}
+	conn, err := dbus.NewConn(&busTransport{Conn: socket, persistent: signals != nil}, options...)
 	if err != nil {
-		return nil, closeBusOnError(ctx, socket, err, "open local system bus")
+		return nil, closeBusOnError(setup, socket, err, "open local system bus")
 	}
 	if authErr := conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Geteuid()))}); authErr != nil {
-		return nil, closeBusOnError(ctx, conn, authErr, "authenticate local system bus")
+		return nil, closeBusOnError(setup, conn, authErr, "authenticate local system bus")
 	}
 	if helloErr := conn.Hello(); helloErr != nil {
-		return nil, closeBusOnError(ctx, conn, helloErr, "register local system bus client")
+		return nil, closeBusOnError(setup, conn, helloErr, "register local system bus client")
+	}
+	if signals != nil {
+		if !stop() {
+			return nil, closeBusOnError(setup, conn, setup.Err(), "register local system bus client")
+		}
+		if err := socket.SetDeadline(time.Time{}); err != nil {
+			return nil, closeBusOnError(setup, conn, err, "clear system bus setup deadline")
+		}
 	}
 	return conn, nil
 }

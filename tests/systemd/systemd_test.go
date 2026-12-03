@@ -117,6 +117,9 @@ func TestSystemdNativeServices(t *testing.T) {
 
 	assertWatchChanges(t, ctx, bus, broker, units, native)
 	t.Logf("SDK proved List/GET/MainPID/Requires/Wants and watch active -> inactive -> active for %s", name)
+	t.Run("native unit inventory", func(t *testing.T) {
+		assertUnitInventory(t, ctx, bus, broker, units)
+	})
 }
 
 func createUnits(t *testing.T, ctx context.Context, bus *dbus.Conn) testUnits {

@@ -8,6 +8,7 @@ import "broker/v1/filesystem_observe.proto";
 import "broker/v1/package_management.proto";
 import "broker/v1/packages.proto";
 import "broker/v1/service_control.proto";
+import "broker/v1/service_units.proto";
 
 option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
 
@@ -1176,6 +1177,8 @@ message Record {
     DiskDetails disk_details = 17;
     // interface_details classifies one interface without reading traffic counters.
     InterfaceDetails interface_details = 18;
+    // service_unit describes one loaded system-manager service or timer.
+    ServiceUnit service_unit = 19;
   }
 }
 

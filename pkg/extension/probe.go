@@ -45,6 +45,15 @@ type EventProbe interface {
 	Run(context.Context, *v1.Request, func(*v1.Batch) error) error
 }
 
+// NativeInventoryProbe publishes one complete SNAPSHOT followed by native
+// CREATE, UPDATE, and DELETE batches for a single attachment. A source owns
+// its subscription until WatchInventory returns. Loss must end the stream
+// explicitly; a new attachment must acquire its own fresh cut.
+type NativeInventoryProbe interface {
+	Probe
+	WatchInventory(context.Context, func(*v1.Batch) error) error
+}
+
 // Error carries a safe protocol status.
 type Error struct {
 	Code    v1.Code

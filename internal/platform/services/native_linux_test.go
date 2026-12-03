@@ -53,22 +53,24 @@ func TestBusFrameGuardPreservesFragmentedFrames(t *testing.T) {
 	for _, order := range []binary.ByteOrder{binary.LittleEndian, binary.BigEndian} {
 		for _, readSize := range []int{1, 3, 16, 1024} {
 			input := append(frame(order, 37, 11), frame(order, 0, 0)...)
-			transport := &busTransport{Conn: &bufferConn{reader: bytes.NewReader(input)}}
-			transport.framed.Store(true)
-			var got bytes.Buffer
-			buffer := make([]byte, readSize)
-			for {
-				n, err := transport.Read(buffer)
-				got.Write(buffer[:n])
-				if errors.Is(err, io.EOF) {
-					break
+			for _, persistent := range []bool{false, true} {
+				transport := &busTransport{Conn: &bufferConn{reader: bytes.NewReader(input)}, persistent: persistent}
+				transport.framed.Store(true)
+				var got bytes.Buffer
+				buffer := make([]byte, readSize)
+				for {
+					n, err := transport.Read(buffer)
+					got.Write(buffer[:n])
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
 				}
-				if err != nil {
-					t.Fatal(err)
+				if !bytes.Equal(got.Bytes(), input) {
+					t.Fatalf("frame changed at read size %d (persistent=%t)", readSize, persistent)
 				}
-			}
-			if !bytes.Equal(got.Bytes(), input) {
-				t.Fatalf("frame changed at read size %d", readSize)
 			}
 		}
 	}
