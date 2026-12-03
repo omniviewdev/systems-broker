@@ -10,9 +10,11 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 )
 
@@ -66,6 +68,51 @@ func TestDarwinAppIconInstalledFinder(t *testing.T) {
 		}
 	}
 	t.Logf("Finder (PID %d): decoded 32×32 installed application icon (%d PNG bytes)", pid, len(pngData))
+}
+
+func TestDarwinAppIconFinderAcrossCuts(t *testing.T) {
+	if os.Getenv("BROKER_NATIVE_APP_ICON") != "1" {
+		t.Skip("set BROKER_NATIVE_APP_ICON=1 in a logged-in macOS session with Finder running")
+	}
+	pid, _ := installedFinder(t)
+	api, err := loadDarwin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := processicon.NewStore()
+	start := time.Now()
+	var key string
+	const cuts = 30
+	for cut := range cuts {
+		// Five-second cadence, without sleeping through the old cache deadlines.
+		now := start.Add(time.Duration(cut) * 5 * time.Second)
+		ctx := processicon.WithScan(t.Context(), store, now)
+		records, err := api.processes(ctx, nativeIdentity{}, nil, new(limitations), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(records, func(record *v1.Record) bool {
+			return record.GetProcess().GetRef().GetPid() == uint32(pid)
+		})
+		if i < 0 {
+			t.Fatal("Finder disappeared from the verified native process table")
+		}
+		got := records[i].GetProcess().GetIconKey()
+		if key == "" {
+			if got == "" {
+				continue
+			}
+			key = got
+			assertFinderRaster(t, store.Asset(now, got))
+		}
+		if key != got || len(store.Asset(now, got)) == 0 {
+			t.Fatalf("cut %d lost Finder's verified icon", cut)
+		}
+	}
+	if key == "" {
+		t.Fatal("the native process stream never discovered Finder artwork")
+	}
+	t.Logf("Finder (PID %d) retained verified art across %d native cuts", pid, cuts)
 }
 
 func installedFinder(t *testing.T) (int32, string) {

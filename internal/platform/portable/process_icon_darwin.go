@@ -12,43 +12,46 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 )
 
-func (api *darwinAPI) observeDarwinAppIcon(
-	ctx context.Context, info *unix.KinfoProc, process *v1.Process, executable darwinExecutable,
-) {
+func darwinIconScope(ctx context.Context) (*processicon.Scan, uint32) {
 	scan := processicon.FromContext(ctx)
 	if scan == nil {
-		return
+		return nil, 0
 	}
 	uid := os.Getuid()
-	if uid == 0 || uid != os.Geteuid() || !darwinIconOwner(info, uint32(uid)) {
-		return
+	if uid == 0 || uid != os.Geteuid() {
+		return nil, 0
 	}
-	pid := info.Proc.P_pid
+	return scan, uint32(uid)
+}
+
+func (api *darwinAPI) observeDarwinAppIcon(
+	ctx context.Context, scan *processicon.Scan, uid uint32, process *v1.Process, executable darwinExecutable,
+) {
 	ref := process.GetRef()
+	pid := int32(ref.GetPid())
 	readImage := func() processicon.Image {
-		current, err := api.processInfo(ctx, pid)
-		if err != nil || !darwinIconOwner(current, uint32(uid)) {
-			return processicon.Image{}
-		}
-		if token, err := darwinToken(current); err != nil || token != ref.GetStartToken() {
-			return processicon.Image{}
-		}
 		image := api.darwinProcessImage(pid)
 		return processicon.Image{UniqueID: image.uniqueID, Version: image.version}
 	}
-	process.IconKey = scan.Resolve(ref, uint32(uid), darwinAppPIDHints, readImage,
+	process.IconKey = scan.Resolve(ref, uid, darwinAppPIDHints, readImage,
 		func(image processicon.Image) string {
 			generation := darwinProcessImage{uniqueID: image.UniqueID, version: image.Version}
-			if executable.image != generation {
-				executable = api.resolveDarwinExecutable(pid, generation)
+			if executable.image == generation && executable.path != "" {
+				return executable.path
 			}
-			if executable.image != generation {
-				return ""
-			}
-			return executable.path
+			// A cached, denied basename lookup must not block icon discovery.
+			path, _ := api.processExecutable(pid)
+			return path
 		},
 		func(path string, cached []byte) ([]byte, bool) { return lookupDarwinAppIcon(pid, path, cached) },
-		func(image processicon.Image) bool { return readImage() == image },
+		func(image processicon.Image) bool {
+			current, err := api.processInfo(ctx, pid)
+			if err != nil || !darwinIconOwner(current, uid) {
+				return false
+			}
+			token, err := darwinToken(current)
+			return err == nil && token == ref.GetStartToken() && readImage() == image
+		},
 	)
 }
 

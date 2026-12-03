@@ -8,24 +8,20 @@ import (
 	"encoding/hex"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 const (
-	maxLifetimes      = 1024
-	maxApps           = 128
-	maxAssets         = 128
-	maxHintedLookups  = 24
-	maxSpareLookups   = 4
-	spareBuckets      = 32
-	maxHints          = 256
-	positiveLifetime  = 20 * time.Second
-	negativeLifetime  = 8 * time.Second
-	appLifetime       = time.Minute
-	assetLifetime     = 2 * time.Minute
+	maxMisses        = 1024
+	maxApps          = 128
+	maxHintedLookups = 24
+	maxSpareLookups  = 4
+	maxChangeLookups = 4
+	maxHints         = 256
+	negativeLifetime = 8 * time.Second
+	assetLifetime    = 2 * time.Minute
 )
 
 // Image identifies an exec generation, including same-name execs within a PID
@@ -41,38 +37,37 @@ type lifetime struct {
 	uid                   uint32
 }
 
-type app struct {
-	host, boot, namespace string
-	path                  string
-	uid                   uint32
+type observedApp struct {
+	lifetime
+	image     Image
+	path, key string
+	cut       uint64
 }
 
-type memo struct {
+type miss struct {
 	lifetime
 	image   Image
-	key     string
-	expires time.Time
-}
-
-type appIcon struct {
-	key     string
+	hinted  bool
 	expires time.Time
 }
 
 type asset struct {
 	png     []byte
 	expires time.Time
+	refs    int
 }
 
 // Store belongs to one explicitly granted broker runtime; it never retains
 // paths in asset keys or supplies pixels to a different runtime.
 type Store struct {
-	mu        sync.Mutex
-	secret    [sha256.Size]byte
-	rotation  atomic.Uint32
-	lifetimes fifo[uint32, memo]
-	apps      fifo[app, appIcon]
-	assets    fifo[string, asset]
+	mu         sync.Mutex
+	secret     [sha256.Size]byte
+	rotation   uint64
+	finished   uint64
+	spareAfter uint32
+	apps       map[uint32]observedApp
+	misses     fifo[uint32, miss]
+	assets     map[string]asset
 }
 
 func NewStore() *Store {
@@ -84,20 +79,18 @@ func NewStore() *Store {
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lifetimes = fifo[uint32, memo]{}
-	s.apps = fifo[app, appIcon]{}
-	s.assets = fifo[string, asset]{}
+	s.finished = s.rotation
+	s.spareAfter = 0
+	s.apps = nil
+	s.misses = fifo[uint32, miss]{}
+	s.assets = nil
 }
 
 // Asset returns immutable pixels from an observed app, not a native lookup.
 func (s *Store) Asset(now time.Time, key string) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.asset(now, key)
-}
-
-func (s *Store) asset(now time.Time, key string) []byte {
-	entry := s.assets.values[key]
+	entry := s.assets[key]
 	if now.Before(entry.expires) {
 		return entry.png
 	}
@@ -111,17 +104,23 @@ type scanContextKey struct{}
 type Scan struct {
 	store      *Store
 	now        time.Time
-	bucket     uint32
+	cut        uint64
 	hinted     int
 	spare      int
+	changed    int
 	hints      []int32
 	haveHints  bool
+	spareAfter uint32
+	sparePIDs  [maxSpareLookups]uint32
+	spareCount int
 }
 
 func WithScan(ctx context.Context, store *Store, now time.Time) context.Context {
-	return context.WithValue(ctx, scanContextKey{}, &Scan{
-		store: store, now: now, bucket: store.rotation.Add(1) % spareBuckets,
-	})
+	store.mu.Lock()
+	store.rotation++
+	scan := &Scan{store: store, now: now, cut: store.rotation, spareAfter: store.spareAfter}
+	store.mu.Unlock()
+	return context.WithValue(ctx, scanContextKey{}, scan)
 }
 
 func FromContext(ctx context.Context) *Scan {
@@ -129,106 +128,215 @@ func FromContext(ctx context.Context) *Scan {
 	return s
 }
 
-// Resolve binds an icon to a current native image before remembering it. Hints
-// are only a work priority: a rotating spare budget reaches apps they miss.
-func (s *Scan) Resolve(
-	ref *v1.ProcessRef, uid uint32, hints func() []int32, image func() Image,
-	path func(Image) string, lookup func(string, []byte) ([]byte, bool), verify func(Image) bool,
-) string {
+// ScheduleSpare admits the next few PIDs in cyclic PID order, independent of
+// process-table churn or AppKit's potentially stale headless hint snapshot.
+func (s *Scan) ScheduleSpare(pid uint32) {
+	distance := pid - s.spareAfter - 1
+	i := slices.IndexFunc(s.sparePIDs[:s.spareCount], func(old uint32) bool {
+		return distance < old-s.spareAfter-1
+	})
+	if i < 0 {
+		i = s.spareCount
+	}
+	if i == len(s.sparePIDs) {
+		return
+	}
+	s.spareCount = min(s.spareCount+1, len(s.sparePIDs))
+	copy(s.sparePIDs[i+1:s.spareCount], s.sparePIDs[i:s.spareCount-1])
+	s.sparePIDs[i] = pid
+}
+
+func (s *Scan) hint(pid uint32, hints func() []int32) (hinted, scheduled bool) {
 	if !s.haveHints {
 		pids := hints()
 		s.hints = pids[:min(len(pids), maxHints)]
 		slices.Sort(s.hints)
 		s.haveHints = true
 	}
+	i, hinted := slices.BinarySearch(s.hints, int32(pid))
+	if !hinted || len(s.hints) <= maxHintedLookups {
+		return hinted, hinted
+	}
+	n := len(s.hints)
+	start := int((s.cut - 1) * maxHintedLookups % uint64(n))
+	return true, (i+n-start)%n < maxHintedLookups
+}
+
+// Resolve rechecks registration and the native image on every cut. Those
+// checks have a separate budget from discovery and never redraw a warm icon.
+func (s *Scan) Resolve(
+	ref *v1.ProcessRef, uid uint32, hints func() []int32, image func() Image,
+	path func(Image) string, lookup func(string, []byte) ([]byte, bool), verify func(Image) bool,
+) string {
 	pid := ref.GetPid()
-	_, hinted := slices.BinarySearch(s.hints, int32(pid))
 	life := lifetime{ref.GetHostId(), ref.GetBootId(), ref.GetNamespace(), ref.GetStartToken(), uid}
-	prior := s.memo(pid, life)
-	if prior.key == "" && !hinted && pid%spareBuckets != s.bucket {
+	prior, cached := s.observed(pid)
+	wasObserved := prior.key != "" || (prior.cut != 0 && prior.lifetime == life)
+	var generation Image
+	if prior.key != "" && prior.lifetime == life {
+		generation = image()
+		if generation == prior.image {
+			_, isApp := lookup(prior.path, cached)
+			if isApp && verify(generation) && s.keep(pid, prior) {
+				return prior.key
+			}
+			s.invalidate(pid, life)
+			return ""
+		}
+		s.invalidate(pid, life)
+		if generation.UniqueID == 0 {
+			return ""
+		}
+	} else if prior.key != "" {
+		s.invalidate(pid, life)
+	}
+	hinted, scheduled := s.hint(pid, hints)
+	var budget *int
+	switch {
+	case wasObserved && s.changed < maxChangeLookups:
+		budget = &s.changed
+	case scheduled && s.hinted < maxHintedLookups:
+		budget = &s.hinted
+	case s.spare < maxSpareLookups && slices.Contains(s.sparePIDs[:s.spareCount], pid):
+		budget = &s.spare
+	default:
 		return ""
 	}
-	generation := image()
+	if generation.UniqueID == 0 {
+		generation = image()
+	}
 	if generation.UniqueID == 0 {
 		return ""
 	}
-	if generation == prior.image {
-		return prior.key
+	if !wasObserved && s.knownMiss(pid, life, generation, hinted) {
+		return ""
 	}
-	if hinted || prior.key != "" {
-		if s.hinted >= maxHintedLookups {
-			return ""
-		}
-		s.hinted++
-	} else {
-		if s.spare >= maxSpareLookups {
-			return ""
-		}
-		s.spare++
-	}
-	outcome := memo{lifetime: life, image: generation, expires: s.now.Add(negativeLifetime)}
+	(*budget)++
 	executable := path(generation)
 	if executable != "" {
-		a := app{life.host, life.boot, life.namespace, executable, uid}
-		key, cached := s.appIcon(a)
-		fresh, isApp := lookup(executable, cached)
+		// A new lifetime or exec at the same path must supply new pixels.
+		fresh, isApp := lookup(executable, nil)
 		if !verify(generation) {
 			return ""
 		}
-		if isApp {
-			switch {
-			case len(cached) != 0:
-				outcome.key = key
-			case ValidPNG(fresh):
-				outcome.key = s.saveIcon(a, fresh)
-			}
+		if isApp && ValidPNG(fresh) {
+			return s.saveIcon(pid, life, generation, executable, fresh)
 		}
 	}
-	if outcome.key != "" {
-		outcome.expires = s.now.Add(positiveLifetime)
-	}
 	s.store.mu.Lock()
-	s.store.lifetimes.put(pid, outcome, maxLifetimes)
+	if s.cut > s.store.finished {
+		s.store.misses.put(pid, miss{life, generation, hinted, s.now.Add(negativeLifetime)}, maxMisses)
+	}
 	s.store.mu.Unlock()
-	return outcome.key
+	return ""
 }
 
-func (s *Scan) memo(pid uint32, life lifetime) memo {
+func (s *Scan) observed(pid uint32) (observedApp, []byte) {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	prior := s.store.lifetimes.values[pid]
-	if prior.lifetime != life {
-		return memo{}
-	}
-	if !s.now.Before(prior.expires) || (prior.key != "" && s.store.asset(s.now, prior.key) == nil) {
-		// Keep only the candidate hint; never reuse an expired image proof.
-		return memo{key: prior.key}
-	}
-	return prior
+	prior := s.store.apps[pid]
+	return prior, s.store.assets[prior.key].png
 }
 
-func (s *Scan) appIcon(a app) (string, []byte) {
+func (s *Scan) knownMiss(pid uint32, life lifetime, image Image, hinted bool) bool {
 	s.store.mu.Lock()
 	defer s.store.mu.Unlock()
-	entry := s.store.apps.values[a]
-	if !s.now.Before(entry.expires) {
-		return "", nil
-	}
-	return entry.key, s.store.asset(s.now, entry.key)
+	prior := s.store.misses.values[pid]
+	return prior.lifetime == life && prior.image == image && (!hinted || prior.hinted) && s.now.Before(prior.expires)
 }
 
-func (s *Scan) saveIcon(a app, png []byte) string {
-	hash := hmac.New(sha256.New, s.store.secret[:])
+func (s *Scan) keep(pid uint32, prior observedApp) bool {
+	store := s.store
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	current := store.apps[pid]
+	if s.cut <= store.finished || current.cut > s.cut || current.lifetime != prior.lifetime ||
+		current.image != prior.image || current.key != prior.key {
+		return false
+	}
+	prior.cut = s.cut
+	store.apps[pid] = prior
+	pixels := store.assets[prior.key]
+	pixels.expires = s.now.Add(assetLifetime)
+	store.assets[prior.key] = pixels
+	return true
+}
+
+func (s *Scan) invalidate(pid uint32, life lifetime) {
+	store := s.store
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if prior, ok := store.apps[pid]; ok && prior.cut <= s.cut && s.cut > store.finished {
+		store.retire(pid, prior.key)
+		// Prioritize one more observation, without carrying image proof or pixels.
+		store.apps[pid] = observedApp{lifetime: life, cut: s.cut}
+	}
+}
+
+// Finish retires artwork not reverified in this complete collection pass.
+// An incomplete native enumeration can retain a row, but not its icon proof.
+func (s *Scan) Finish() {
+	store := s.store
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if s.cut <= store.finished {
+		return
+	}
+	for pid, app := range store.apps {
+		if app.cut < s.cut {
+			store.retire(pid, app.key)
+		}
+	}
+	if s.spareCount != 0 {
+		store.spareAfter = s.sparePIDs[s.spareCount-1]
+	}
+	store.finished = s.cut
+}
+
+func (s *Store) retire(pid uint32, key string) {
+	delete(s.apps, pid)
+	if key == "" {
+		return
+	}
+	pixels := s.assets[key]
+	if pixels.refs == 1 {
+		delete(s.assets, key)
+	} else {
+		pixels.refs--
+		s.assets[key] = pixels
+	}
+}
+
+func (s *Scan) saveIcon(pid uint32, life lifetime, image Image, executable string, png []byte) string {
+	store := s.store
+	hash := hmac.New(sha256.New, store.secret[:])
 	hash.Write(png)
 	var sum [sha256.Size]byte
 	key := hex.EncodeToString(hash.Sum(sum[:0]))
-	s.store.mu.Lock()
-	defer s.store.mu.Unlock()
-	if cached := s.store.asset(s.now, key); cached != nil {
-		png = cached
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	prior, exists := store.apps[pid]
+	if s.cut <= store.finished || prior.cut > s.cut || (!exists && len(store.apps) == maxApps) {
+		return ""
 	}
-	s.store.assets.put(key, asset{png, s.now.Add(assetLifetime)}, maxAssets)
-	s.store.apps.put(a, appIcon{key, s.now.Add(appLifetime)}, maxApps)
+	if exists {
+		store.retire(pid, prior.key)
+	}
+	if store.apps == nil {
+		store.apps = make(map[uint32]observedApp)
+		store.assets = make(map[string]asset)
+	}
+	pixels := store.assets[key]
+	if pixels.refs == 0 {
+		pixels.png = png
+	}
+	pixels.refs++
+	pixels.expires = s.now.Add(assetLifetime)
+	store.assets[key] = pixels
+	store.apps[pid] = observedApp{life, image, executable, key, s.cut}
+	if _, missed := store.misses.values[pid]; missed {
+		store.misses.values[pid] = miss{}
+	}
 	return key
 }
 

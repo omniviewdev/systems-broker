@@ -105,6 +105,15 @@ func (api *darwinAPI) processes(
 	records := make([]*v1.Record, 0, len(table))
 	var gaps darwinProcessGaps
 	enrichmentBytes := 0
+	scan, iconUID := darwinIconScope(ctx)
+	if scan != nil {
+		for i := range table {
+			info := &table[i]
+			if info.Proc.P_pid > 0 && darwinIconOwner(info, iconUID) {
+				scan.ScheduleSpare(uint32(info.Proc.P_pid))
+			}
+		}
+	}
 	for i := range table {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
@@ -129,10 +138,13 @@ func (api *darwinAPI) processes(
 		}
 		sampledAt := sampling.now()
 		executable := api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, wantExecutable, wantArguments, &gaps)
-		if !api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps) {
+		current := api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps)
+		if current == nil {
 			continue
 		}
-		api.observeDarwinAppIcon(ctx, info, entry, executable)
+		if scan != nil && darwinIconOwner(info, iconUID) && darwinIconOwner(current, iconUID) {
+			api.observeDarwinAppIcon(ctx, scan, iconUID, entry, executable)
+		}
 		sampling.capture(entry, sampledAt)
 		enrichmentBytes += processEnrichmentBytes(entry)
 		if enrichmentBytes > maxNativeBytes {
@@ -142,6 +154,9 @@ func (api *darwinAPI) processes(
 			)
 		}
 		records = append(records, processRecord(entry))
+	}
+	if scan != nil {
+		scan.Finish()
 	}
 	gaps.report(notes)
 	complete := len(records) > 0 && gaps.enumerationComplete()
@@ -311,15 +326,19 @@ func (api *darwinAPI) revalidateDarwinProcess(
 	pid int32,
 	token uint64,
 	gaps *darwinProcessGaps,
-) bool {
-	currentToken, err := api.processToken(ctx, pid)
+) *unix.KinfoProc {
+	current, err := api.processInfo(ctx, pid)
+	var currentToken uint64
+	if err == nil {
+		currentToken, err = darwinToken(current)
+	}
 	if err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ENOENT) {
 		gaps.inaccessible++
-		return false
+		return nil
 	}
 	if err != nil || currentToken != token {
 		gaps.raced++
-		return false
+		return nil
 	}
-	return true
+	return current
 }
