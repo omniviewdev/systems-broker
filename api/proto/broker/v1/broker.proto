@@ -284,6 +284,40 @@ message ProcessDetail {
   optional uint64 idle_wakeups = 16;
   // interrupt_wakeups counts cumulative native Darwin interrupt wakeups.
   optional uint64 interrupt_wakeups = 17;
+  // pss_bytes is Linux proportional resident memory from smaps_rollup.
+  optional uint64 pss_bytes = 18;
+  // private_resident_bytes sums the Linux smaps_rollup private clean and dirty resident bytes.
+  optional uint64 private_resident_bytes = 19;
+  // smaps_status reports availability of the Linux selected-process memory breakdown.
+  optional Code smaps_status = 20;
+  // cgroup reports the Linux process's memory and CPU group limits, not process usage.
+  ProcessCgroupDetail cgroup = 21;
+}
+
+// ProcessCgroupDetail describes the Linux process's native controller groups.
+message ProcessCgroupDetail {
+  // memory_current_bytes is current usage of the selected memory controller group.
+  optional uint64 memory_current_bytes = 1;
+  // memory_max_bytes is the group's configured hard memory limit, when finite.
+  optional uint64 memory_max_bytes = 2;
+  // cpu_quota_us is the finite CPU quota of the group in microseconds per period.
+  optional uint64 cpu_quota_us = 3;
+  // cpu_period_us is the group's CPU quota period in microseconds.
+  optional uint64 cpu_period_us = 4;
+  // memory_unlimited reports an explicitly observed unlimited memory limit.
+  bool memory_unlimited = 5;
+  // cpu_unlimited reports an explicitly observed unlimited CPU quota.
+  bool cpu_unlimited = 6;
+  // memory_version is the native memory controller version, "v1" or "v2".
+  string memory_version = 7;
+  // cpu_version is the native CPU controller version, "v1" or "v2".
+  string cpu_version = 8;
+  // memory_current_status reports availability of the current group usage.
+  Code memory_current_status = 9;
+  // memory_max_status reports availability of the group limit.
+  Code memory_max_status = 10;
+  // cpu_status reports availability of the CPU quota and period.
+  Code cpu_status = 11;
 }
 
 // ProcessInventorySection selects exactly one native enumeration.
@@ -481,6 +515,18 @@ message CPU {
   uint64 steal_ns = 9;
 }
 
+// MemoryPressureLevel describes the native macOS pressure state, not capacity or stall time.
+enum MemoryPressureLevel {
+  // MEMORY_PRESSURE_LEVEL_UNSPECIFIED means no pressure state is known.
+  MEMORY_PRESSURE_LEVEL_UNSPECIFIED = 0;
+  // MEMORY_PRESSURE_LEVEL_NORMAL is the native normal state.
+  MEMORY_PRESSURE_LEVEL_NORMAL = 1;
+  // MEMORY_PRESSURE_LEVEL_WARNING is the native warning state.
+  MEMORY_PRESSURE_LEVEL_WARNING = 2;
+  // MEMORY_PRESSURE_LEVEL_CRITICAL is the native critical state.
+  MEMORY_PRESSURE_LEVEL_CRITICAL = 3;
+}
+
 // Host describes machine capacity and counters visible to the native collector.
 message Host {
   // hostname is the operating-system host name, not a stable machine identity.
@@ -514,6 +560,16 @@ message Host {
   // monotonic_ns is a native monotonic clock in nanoseconds, not a Unix timestamp.
   // Resolution and suspend behavior vary; never compare across hosts or boots.
   uint64 monotonic_ns = 15;
+  // memory_some_stall_us is Linux PSI cumulative time with at least one task stalled on memory.
+  optional uint64 memory_some_stall_us = 16;
+  // memory_full_stall_us is Linux PSI cumulative time with all non-idle tasks stalled on memory.
+  optional uint64 memory_full_stall_us = 17;
+  // memory_pressure_level is the native macOS pressure state when observable.
+  optional MemoryPressureLevel memory_pressure_level = 18;
+  // swap_in_bytes is cumulative bytes brought in from swap, not general page-ins.
+  optional uint64 swap_in_bytes = 19;
+  // swap_out_bytes is cumulative bytes sent to swap, not general page-outs.
+  optional uint64 swap_out_bytes = 20;
 }
 
 // Filesystem describes one visible mounted filesystem and its capacity.

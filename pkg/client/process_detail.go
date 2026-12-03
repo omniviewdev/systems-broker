@@ -62,11 +62,38 @@ func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.Proces
 		return false
 	}
 	if processinventory.IsLinuxNamespace(ref.GetNamespace()) {
-		return !footprint && !extraUsage && processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
+		return !footprint && !extraUsage && validLinuxMemoryDetail(detail) && processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
 			processDetailPresence(ioStatus, read, write)
 	}
-	return processDetailPresence(detail.GetVirtualStatus(), virtual) &&
+	return detail.SmapsStatus == nil && detail.PssBytes == nil && detail.PrivateResidentBytes == nil &&
+		detail.GetCgroup() == nil && processDetailPresence(detail.GetVirtualStatus(), virtual) &&
 		(!extraUsage || ioStatus == v1.Code_OK) && processDetailPresence(ioStatus, rss, footprint, read, write)
+}
+
+func validLinuxMemoryDetail(detail *v1.ProcessDetail) bool {
+	pss, private := detail.PssBytes != nil, detail.PrivateResidentBytes != nil
+	if detail.SmapsStatus == nil && (pss || private) ||
+		detail.SmapsStatus != nil && !processDetailPresence(detail.GetSmapsStatus(), pss, private) {
+		return false
+	}
+	group := detail.GetCgroup()
+	if group == nil {
+		return true
+	}
+	memory, cpu := group.GetMemoryVersion(), group.GetCpuVersion()
+	maximum, quota := group.MemoryMaxBytes != nil, group.CpuQuotaUs != nil
+	return validCgroupVersion(memory) && validCgroupVersion(cpu) &&
+		(memory != "" || group.GetMemoryCurrentStatus() != v1.Code_OK && group.GetMemoryMaxStatus() != v1.Code_OK) &&
+		(cpu != "" || group.GetCpuStatus() != v1.Code_OK) &&
+		!(maximum && group.GetMemoryUnlimited()) && !(quota && group.GetCpuUnlimited()) &&
+		(!quota || group.GetCpuQuotaUs() > 0) && (group.CpuPeriodUs == nil || group.GetCpuPeriodUs() > 0) &&
+		processDetailPresence(group.GetMemoryCurrentStatus(), group.MemoryCurrentBytes != nil) &&
+		processDetailPresence(group.GetMemoryMaxStatus(), maximum || group.GetMemoryUnlimited()) &&
+		processDetailPresence(group.GetCpuStatus(), quota || group.GetCpuUnlimited(), group.CpuPeriodUs != nil)
+}
+
+func validCgroupVersion(version string) bool {
+	return version == "" || version == "v1" || version == "v2"
 }
 
 func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.ProcessRef) bool {

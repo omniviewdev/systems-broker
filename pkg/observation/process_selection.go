@@ -34,24 +34,42 @@ type processSelectionReply struct {
 }
 
 type processSelectionSample struct {
-	SampledAtMS      int64   `json:"sampledAtMs"`
-	Executable       *string `json:"executable"`
-	ExecutableState  string  `json:"executableState"`
-	CPUUserNS        *uint64 `json:"cpuUserNs"`
-	CPUSystemNS      *uint64 `json:"cpuSystemNs"`
-	CPUState         string  `json:"cpuState"`
-	RSSBytes         *uint64 `json:"rssBytes"`
-	VirtualBytes     *uint64 `json:"virtualBytes"`
-	VirtualState     string  `json:"virtualState"`
-	FootprintBytes   *uint64 `json:"footprintBytes"`
-	ReadBytes        *uint64 `json:"readBytes"`
-	WriteBytes       *uint64 `json:"writeBytes"`
-	RusageState      string  `json:"rusageState"`
-	IOKind           *string `json:"ioKind"`
-	PageFaults       *uint64 `json:"pageFaults"`
-	PageIns          *uint64 `json:"pageIns"`
-	IdleWakeups      *uint64 `json:"idleWakeups"`
-	InterruptWakeups *uint64 `json:"interruptWakeups"`
+	SampledAtMS          int64                  `json:"sampledAtMs"`
+	Executable           *string                `json:"executable"`
+	ExecutableState      string                 `json:"executableState"`
+	CPUUserNS            *uint64                `json:"cpuUserNs"`
+	CPUSystemNS          *uint64                `json:"cpuSystemNs"`
+	CPUState             string                 `json:"cpuState"`
+	RSSBytes             *uint64                `json:"rssBytes"`
+	VirtualBytes         *uint64                `json:"virtualBytes"`
+	VirtualState         string                 `json:"virtualState"`
+	FootprintBytes       *uint64                `json:"footprintBytes"`
+	ReadBytes            *uint64                `json:"readBytes"`
+	WriteBytes           *uint64                `json:"writeBytes"`
+	RusageState          string                 `json:"rusageState"`
+	IOKind               *string                `json:"ioKind"`
+	PageFaults           *uint64                `json:"pageFaults"`
+	PageIns              *uint64                `json:"pageIns"`
+	IdleWakeups          *uint64                `json:"idleWakeups"`
+	InterruptWakeups     *uint64                `json:"interruptWakeups"`
+	PSSBytes             *uint64                `json:"pssBytes,omitempty"`
+	PrivateResidentBytes *uint64                `json:"privateResidentBytes,omitempty"`
+	SmapsState           string                 `json:"smapsState,omitempty"`
+	Cgroup               *processSelectionGroup `json:"cgroup,omitempty"`
+}
+
+type processSelectionGroup struct {
+	MemoryVersion      string  `json:"memoryVersion"`
+	CPUVersion         string  `json:"cpuVersion"`
+	MemoryCurrentBytes *uint64 `json:"memoryCurrentBytes"`
+	MemoryMaxBytes     *uint64 `json:"memoryMaxBytes"`
+	MemoryUnlimited    bool    `json:"memoryUnlimited"`
+	CPUQuotaUS         *uint64 `json:"cpuQuotaUs"`
+	CPUPeriodUS        *uint64 `json:"cpuPeriodUs"`
+	CPUUnlimited       bool    `json:"cpuUnlimited"`
+	MemoryCurrentState string  `json:"memoryCurrentState"`
+	MemoryMaxState     string  `json:"memoryMaxState"`
+	CPUState           string  `json:"cpuState"`
 }
 
 type processDetailClient interface {
@@ -183,6 +201,19 @@ func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *proces
 		}
 	}
 	linux := from.collector == linuxProcessSource
+	if linux && d.SmapsStatus != nil {
+		out.SmapsState = selectionFieldState(d.GetSmapsStatus())
+		if out.SmapsState == "available" {
+			out.PSSBytes, out.PrivateResidentBytes = safeCounter(d.PssBytes), safeCounter(d.PrivateResidentBytes)
+			if out.PSSBytes == nil || out.PrivateResidentBytes == nil {
+				out.SmapsState = "unavailable"
+				out.PSSBytes, out.PrivateResidentBytes = nil, nil
+			}
+		}
+	}
+	if linux && d.GetCgroup() != nil {
+		out.Cgroup = projectProcessCgroup(d.GetCgroup())
+	}
 	if out.CPUState == "available" {
 		out.CPUUserNS, out.CPUSystemNS = safeCounter(d.CpuUserNs), safeCounter(d.CpuSystemNs)
 	}
@@ -200,6 +231,36 @@ func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *proces
 		out.ReadBytes, out.WriteBytes = safeCounter(d.DiskReadBytes), safeCounter(d.DiskWriteBytes)
 		if out.ReadBytes != nil || out.WriteBytes != nil {
 			out.IOKind = new("disk")
+		}
+	}
+	return out
+}
+
+func projectProcessCgroup(group *v1.ProcessCgroupDetail) *processSelectionGroup {
+	out := &processSelectionGroup{
+		MemoryVersion: group.GetMemoryVersion(), CPUVersion: group.GetCpuVersion(),
+		MemoryCurrentState: selectionFieldState(group.GetMemoryCurrentStatus()),
+		MemoryMaxState: selectionFieldState(group.GetMemoryMaxStatus()),
+		CPUState: selectionFieldState(group.GetCpuStatus()),
+	}
+	if out.MemoryCurrentState == "available" {
+		out.MemoryCurrentBytes = safeCounter(group.MemoryCurrentBytes)
+		if out.MemoryCurrentBytes == nil {
+			out.MemoryCurrentState = "unavailable"
+		}
+	}
+	if out.MemoryMaxState == "available" {
+		out.MemoryMaxBytes, out.MemoryUnlimited = safeCounter(group.MemoryMaxBytes), group.GetMemoryUnlimited()
+		if out.MemoryMaxBytes == nil && !out.MemoryUnlimited {
+			out.MemoryMaxState = "unavailable"
+		}
+	}
+	if out.CPUState == "available" {
+		out.CPUQuotaUS, out.CPUPeriodUS = safeCounter(group.CpuQuotaUs), safeCounter(group.CpuPeriodUs)
+		out.CPUUnlimited = group.GetCpuUnlimited()
+		if out.CPUPeriodUS == nil || (out.CPUQuotaUS == nil && !out.CPUUnlimited) {
+			out.CPUState = "unavailable"
+			out.CPUQuotaUS, out.CPUPeriodUS, out.CPUUnlimited = nil, nil, false
 		}
 	}
 	return out

@@ -176,6 +176,64 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 	}
 }
 
+func TestHostMemoryRatesKeepIndependentContinuity(t *testing.T) {
+	t.Parallel()
+	var s hostSampler
+	project := func(second int, some, full, in, out *uint64) hostMetrics {
+		t.Helper()
+		batch := hostMetricsCut(second)
+		h := batch.GetRecords()[0].GetHost()
+		h.Os = "linux"
+		h.MemorySomeStallUs, h.MemoryFullStallUs = some, full
+		h.SwapInBytes, h.SwapOutBytes = in, out
+		f, err := s.project("instance", batch, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Host
+	}
+	require := func(host hostMetrics, some, full, in, out *float64) {
+		t.Helper()
+		got := [4]*float64{host.MemorySomeStallPercent, host.MemoryFullStallPercent, host.SwapInBytesPerSecond, host.SwapOutBytesPerSecond}
+		for i, want := range [4]*float64{some, full, in, out} {
+			if (got[i] == nil) != (want == nil) || want != nil && *got[i] != *want {
+				t.Fatalf("field %d: got %v, want %v", i, got[i], want)
+			}
+		}
+	}
+	const large = uint64(1 << 54)
+	require(project(1, new(uint64(0)), new(uint64(0)), new(large), new(large)), nil, nil, nil, nil)
+	require(project(2, new(uint64(250_000)), new(uint64(100_000)), new(large), new(large+3)), new(25.0), new(10.0), new(0.0), new(3.0))
+	require(project(3, nil, new(uint64(100_000)), new(uint64(4)), new(large+6)), nil, new(0.0), nil, new(3.0))
+	require(project(4, new(uint64(300_000)), new(uint64(100_000)), new(uint64(8)), new(large+6)), nil, new(0.0), new(4.0), new(0.0))
+	require(project(6, new(uint64(310_000)), new(uint64(100_000)), new(uint64(12)), new(large+9)), nil, nil, nil, nil)
+	require(project(7, new(uint64(310_000)), new(uint64(100_000)), new(uint64(12)), new(large+9)), new(0.0), new(0.0), new(0.0), new(0.0))
+}
+
+func TestHostDarwinPressureIsAGauge(t *testing.T) {
+	t.Parallel()
+	var s hostSampler
+	for i, tc := range []struct {
+		level *v1.MemoryPressureLevel
+		want  *string
+	}{
+		{new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_NORMAL), new("normal")},
+		{new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_WARNING), new("warning")},
+		{new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_CRITICAL), new("critical")},
+		{nil, nil},
+		{new(v1.MemoryPressureLevel(255)), nil},
+	} {
+		cut := hostMetricsCut(i + 1)
+		cut.GetRecords()[0].GetHost().MemoryPressureLevel = tc.level
+		f, err := s.project("instance", cut, 1000)
+		got := f.Host.MemoryPressureLevel
+		if err != nil || (got == nil) != (tc.want == nil) || tc.want != nil && *got != *tc.want ||
+			f.Host.MemorySomeStallPercent != nil || f.Host.MemoryFullStallPercent != nil {
+			t.Fatalf("macOS pressure was misreported at cut %d: %+v, %v", i+1, f.Host, err)
+		}
+	}
+}
+
 func TestHostObservationFencesTarget(t *testing.T) {
 	var s hostSampler
 	if _, err := s.project("instance", hostMetricsCut(1), 1000); err != nil {

@@ -34,7 +34,7 @@ func collectCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata) error {
 }
 
 func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
-	total, available, memoryErr := nativePhysicalMemory(ctx, m)
+	total, available, memoryErr := nativePhysicalMemory(ctx, h, m)
 	if memoryErr != nil {
 		limitation(m, "physical memory counters unavailable")
 	} else {

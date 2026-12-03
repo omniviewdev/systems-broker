@@ -84,6 +84,35 @@ func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
 	}
 }
 
+func TestSelectedLinuxMemoryProjection(t *testing.T) {
+	from := testSelectionSource
+	from.collector = linuxProcessSource
+	batch := testDetailBatch()
+	batch.Metadata.Source = linuxProcessSource
+	d := batch.GetProcessDetail()
+	d.SmapsStatus, d.PssBytes, d.PrivateResidentBytes = new(v1.Code_OK), new(uint64(8192)), new(uint64(0))
+	d.Cgroup = &v1.ProcessCgroupDetail{MemoryVersion: "v1", CpuVersion: "v2", MemoryCurrentBytes: new(uint64(4 << 20)),
+		MemoryUnlimited: true, CpuStatus: v1.Code_PERMISSION_DENIED}
+	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
+	s.accept(detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) { return batch, nil }),
+		from, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+	out := testReadSelection(t, s, testSelectionRequest).Sample
+	if out == nil || out.SmapsState != "available" || out.PSSBytes == nil || *out.PSSBytes != 8192 ||
+		out.PrivateResidentBytes == nil || *out.PrivateResidentBytes != 0 || out.FootprintBytes != nil {
+		t.Fatalf("Linux process memory misprojected: %+v", out)
+	}
+	g := out.Cgroup
+	if g == nil || g.MemoryVersion != "v1" || g.CPUVersion != "v2" || g.MemoryCurrentBytes == nil || *g.MemoryCurrentBytes != 4<<20 ||
+		!g.MemoryUnlimited || g.MemoryMaxState != "available" || g.MemoryMaxBytes != nil ||
+		g.CPUState != "denied" || g.CPUQuotaUS != nil || g.CPUPeriodUS != nil || g.CPUUnlimited {
+		t.Fatalf("Linux cgroup state misprojected: %+v", g)
+	}
+	batch.Metadata.HostId = "different-host"
+	if got := testReadSelection(t, s, testSelectionRequest); got.State != "unavailable" || got.Sample != nil {
+		t.Fatalf("wrong host produced memory metrics: %+v", got)
+	}
+}
+
 func TestSelectedProcessFencesNativeReply(t *testing.T) {
 	for _, change := range []string{"broker instance", "native source", "returned ref", "clock", "generation", "omitted row", "reused PID", "ended", "denied"} {
 		t.Run(change, func(t *testing.T) {

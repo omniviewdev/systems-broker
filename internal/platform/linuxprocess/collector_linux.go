@@ -185,6 +185,10 @@ func readNative(ctx context.Context, root *os.Root, name string, limit int, buff
 		return nil, err
 	}
 	defer file.Close()
+	return readNativeFile(ctx, file, limit, buffer)
+}
+
+func readNativeFile(ctx context.Context, file *os.File, limit int, buffer []byte) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err

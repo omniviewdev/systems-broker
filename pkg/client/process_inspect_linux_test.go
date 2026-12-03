@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -46,6 +48,106 @@ type linuxInspectReady struct {
 	OpenPathFD      uint32
 	WriteBytes      uint64
 	Connections     []linuxInspectConnection
+}
+
+// TestNativeLinuxSelectedCgroup uses an administrator-provisioned service with
+// 48 MiB MemoryMax and 25% CPUQuota, plus the SSH session, init, and kthreadd.
+func TestNativeLinuxSelectedCgroup(t *testing.T) {
+	binary, pidText := os.Getenv("BROKER_LINUX_INSPECT_BINARY"), os.Getenv("BROKER_LINUX_CGROUP_PID")
+	if binary == "" || pidText == "" || os.Geteuid() == 0 {
+		t.Skip("set BROKER_LINUX_INSPECT_BINARY and BROKER_LINUX_CGROUP_PID as a nonroot Linux user")
+	}
+	pid, err := strconv.ParseUint(pidText, 10, 32)
+	if err != nil || pid <= 1 {
+		t.Fatalf("invalid service PID: %q", pidText)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	sdk, err := client.Local(ctx, binary, &client.LocalOptions{AllowProcessDetail: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sdk.Close()
+	read := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(data))
+	}
+	sample := func(pid uint32) *v1.ProcessDetail {
+		t.Helper()
+		list, err := sdk.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: pid}})
+		if err != nil || len(list.GetRecords()) != 1 {
+			t.Fatalf("get process %d: %v, %v", pid, list, err)
+		}
+		batch, err := sdk.ProcessDetail(ctx, list.GetRecords()[0].GetProcess().GetRef())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch.GetProcessDetail()
+	}
+	proc := fmt.Sprintf("/proc/%d/", pid)
+	membership, ok := strings.CutPrefix(read(proc+"cgroup"), "0::/")
+	if !ok || membership == "" || strings.Contains(membership, "\n") {
+		t.Fatalf("expected non-root v2 membership, got %q", membership)
+	}
+	groupPath := "/sys/fs/cgroup/" + membership + "/"
+	const maxBytes = 48 << 20
+	const quota, period = 25_000, 100_000
+	if max := read(groupPath + "memory.max"); max != strconv.Itoa(maxBytes) || read(groupPath+"cpu.max") != "25000 100000" {
+		t.Fatal("service must have 48 MiB MemoryMax and 25% CPUQuota at 100 ms")
+	}
+	current, err := strconv.ParseUint(read(groupPath+"memory.current"), 10, 64)
+	if err != nil || current == 0 {
+		t.Fatalf("invalid kernel memory.current: %d, %v", current, err)
+	}
+	var pss, private uint64
+	for line := range strings.SplitSeq(read(proc+"smaps_rollup"), "\n") {
+		switch fields := strings.Fields(line); {
+		case len(fields) != 3 || fields[2] != "kB":
+			continue
+		case fields[0] == "Pss:":
+			_, _ = fmt.Sscan(fields[1], &pss)
+		case fields[0] == "Private_Clean:" || fields[0] == "Private_Dirty:" || fields[0] == "Private_Hugetlb:":
+			var n uint64
+			_, _ = fmt.Sscan(fields[1], &n)
+			private += n
+		}
+	}
+	detail := sample(uint32(pid))
+	group := detail.GetCgroup()
+	delta := func(a, b uint64) uint64 { return max(a, b) - min(a, b) }
+	t.Logf("pid=%d kernel pss=%d private=%d current=%d max=%d cpu=%d/%d; broker pss=%d private=%d current=%d max=%d cpu=%d/%d",
+		pid, pss*1024, private*1024, current, maxBytes, quota, period, detail.GetPssBytes(), detail.GetPrivateResidentBytes(),
+		group.GetMemoryCurrentBytes(), group.GetMemoryMaxBytes(), group.GetCpuQuotaUs(), group.GetCpuPeriodUs())
+	if pss == 0 || private == 0 || detail.GetPssBytes() == 0 || detail.GetPrivateResidentBytes() == 0 ||
+		delta(detail.GetPssBytes(), pss*1024) > 1<<20 || delta(detail.GetPrivateResidentBytes(), private*1024) > 1<<20 ||
+		delta(group.GetMemoryCurrentBytes(), current) > 1<<20 || group.GetMemoryMaxBytes() != maxBytes ||
+		group.GetCpuQuotaUs() != quota || group.GetCpuPeriodUs() != period ||
+		group.GetMemoryVersion() != "v2" || group.GetCpuVersion() != "v2" {
+		t.Fatalf("selected cgroup or process counters differ from native references: %v", detail)
+	}
+	self := sample(uint32(os.Getpid())).GetCgroup()
+	if !self.GetMemoryUnlimited() || !self.GetCpuUnlimited() || self.MemoryMaxBytes != nil || self.CpuQuotaUs != nil {
+		t.Fatalf("unlimited session limits did not remain unlimited: %v", self)
+	}
+	t.Logf("unlimited session: memory=max cpu=max/%d", self.GetCpuPeriodUs())
+	init := sample(1)
+	if init.GetSmapsStatus() != v1.Code_PERMISSION_DENIED || init.PssBytes != nil || init.PrivateResidentBytes != nil {
+		t.Fatalf("PID 1 denial produced process memory metrics: %v", init)
+	}
+	if read("/proc/2/cgroup") != "0::/" {
+		t.Fatal("expected kthreadd in the root cgroup")
+	}
+	rootGroup := sample(2).GetCgroup()
+	if rootGroup.GetMemoryCurrentStatus() != v1.Code_UNSUPPORTED || rootGroup.GetMemoryMaxStatus() != v1.Code_UNSUPPORTED ||
+		rootGroup.GetCpuStatus() != v1.Code_UNSUPPORTED || rootGroup.GetMemoryUnlimited() || rootGroup.GetCpuUnlimited() {
+		t.Fatalf("missing root controls produced cgroup metrics: %v", rootGroup)
+	}
+	t.Logf("pid=1 smaps=%s; root cgroup memory.current=%s memory.max=%s cpu.max=%s", init.GetSmapsStatus(),
+		rootGroup.GetMemoryCurrentStatus(), rootGroup.GetMemoryMaxStatus(), rootGroup.GetCpuStatus())
 }
 
 // TestNativeLinuxSelectedProcess uses a separate, opt-in real broker and a
@@ -100,11 +202,12 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	ref := list.GetRecords()[0].GetProcess().GetRef()
 	batch, err := sdk.ProcessDetail(ctx, ref)
 	detail := batch.GetProcessDetail()
-	if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" || batch.GetMetadata().GetPartial() ||
+	if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" ||
 		detail.GetExecutable() != ready.Exe || detail.GetRssBytes() == 0 || detail.GetVirtualBytes() < detail.GetRssBytes() ||
 		detail.CpuUserNs == nil || detail.CpuSystemNs == nil || detail.GetPageFaults() == 0 ||
 		detail.DiskReadBytes == nil || detail.DiskWriteBytes == nil || detail.GetDiskWriteBytes() != ready.WriteBytes ||
 		detail.PhysicalFootprintBytes != nil ||
+		detail.SmapsStatus == nil || detail.GetSmapsStatus() != v1.Code_OK || detail.GetPssBytes() == 0 || detail.GetPrivateResidentBytes() == 0 ||
 		detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil {
 		t.Fatalf("native Linux detail unavailable or invalid: %v, %v", batch, err)
 	}
@@ -141,6 +244,11 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
 	batch, err = sdk.ProcessInventory(ctx, stale, threads)
 	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
+	foreign := proto.CloneOf(ref)
+	foreign.HostId = strings.Repeat("0", 32)
+	batch, err = sdk.ProcessDetail(ctx, foreign)
+	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
+	t.Log("selected PID kept its source host and rejected a foreign host reference")
 
 	if _, err = io.WriteString(in, "d"); err != nil {
 		t.Fatal(err)
@@ -153,7 +261,8 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	detail = batch.GetProcessDetail()
 	if err != nil || !batch.GetMetadata().GetPartial() || detail.GetExecutableStatus() != v1.Code_PERMISSION_DENIED ||
 		detail.GetRusageStatus() != v1.Code_PERMISSION_DENIED || detail.Executable != nil ||
-		detail.DiskReadBytes != nil || detail.DiskWriteBytes != nil || detail.RssBytes == nil || detail.CpuUserNs == nil {
+		detail.DiskReadBytes != nil || detail.DiskWriteBytes != nil || detail.RssBytes == nil || detail.CpuUserNs == nil ||
+		detail.GetSmapsStatus() != v1.Code_PERMISSION_DENIED || detail.PssBytes != nil || detail.PrivateResidentBytes != nil {
 		t.Fatalf("native denial hid available memory/CPU or reported denied fields: %v, %v", batch, err)
 	}
 	for _, section := range []v1.ProcessInventorySection{files, sockets} {

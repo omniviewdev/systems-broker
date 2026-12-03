@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
@@ -14,9 +15,14 @@ const maxHostCores = 256
 
 type hostMetrics struct {
 	hostSample
-	Cores          []coreSample `json:"cores"`
-	SwapTotalBytes *uint64      `json:"swapTotalBytes"`
-	SwapFreeBytes  *uint64      `json:"swapFreeBytes"`
+	Cores                  []coreSample `json:"cores"`
+	SwapTotalBytes         *uint64      `json:"swapTotalBytes"`
+	SwapFreeBytes          *uint64      `json:"swapFreeBytes"`
+	SwapInBytesPerSecond   *float64     `json:"swapInBytesPerSecond"`
+	SwapOutBytesPerSecond  *float64     `json:"swapOutBytesPerSecond"`
+	MemorySomeStallPercent *float64     `json:"memorySomeStallPercent"`
+	MemoryFullStallPercent *float64     `json:"memoryFullStallPercent"`
+	MemoryPressureLevel    *string      `json:"memoryPressureLevel"`
 }
 
 type coreSample struct {
@@ -71,11 +77,17 @@ type corePoint struct {
 	counters cpuCounters
 }
 
+type memoryCounters struct {
+	someStall, fullStall *uint64
+	swapIn, swapOut      *uint64
+}
+
 type hostSampler struct {
 	client       hostMetricsClient
 	source       hostSource
 	sequence     int64
 	baseline     cpuPoint
+	memory       memoryCounters
 	hasAggregate bool
 	lanes        []corePoint
 	scratch      []corePoint
@@ -152,6 +164,24 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		}
 	}
 
+	memory := memoryCounters{h.MemorySomeStallUs, h.MemoryFullStallUs, h.SwapInBytes, h.SwapOutBytes}
+	if h.GetOs() == "darwin" {
+		out.MemoryPressureLevel = pressureLevel(h.GetMemoryPressureLevel())
+	}
+	if continuous {
+		elapsed := time.Duration(point.mono - s.baseline.mono)
+		// Match the history gap; never average counters across a missing cut.
+		if elapsed <= time.Duration(cadence)*time.Millisecond*7/4 {
+			perSecond := 1 / elapsed.Seconds()
+			out.SwapInBytesPerSecond = hostCounterRate(s.memory.swapIn, memory.swapIn, perSecond)
+			out.SwapOutBytesPerSecond = hostCounterRate(s.memory.swapOut, memory.swapOut, perSecond)
+			if h.GetOs() == "linux" {
+				out.MemorySomeStallPercent = stallPercent(s.memory.someStall, memory.someStall, perSecond)
+				out.MemoryFullStallPercent = stallPercent(s.memory.fullStall, memory.fullStall, perSecond)
+			}
+		}
+	}
+	s.memory = memory
 	s.baseline, s.hasAggregate = point, aggregate != nil
 	s.lanes, s.scratch = current, s.lanes
 	s.source = route
@@ -163,6 +193,36 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		aggregate == nil || point.mono == 0 || point.skew < 0
 	return frame[hostMetrics]{Epoch: route.instance, Sequence: s.sequence, SampledAtMs: out.SampledAtMs,
 		IntervalMs: cadence, Partial: partial, Truncated: truncated, Host: out, Rows: []row{}}, nil
+}
+
+func pressureLevel(level v1.MemoryPressureLevel) *string {
+	switch level {
+	case v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_NORMAL:
+		return new("normal")
+	case v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_WARNING:
+		return new("warning")
+	case v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_CRITICAL:
+		return new("critical")
+	default:
+		return nil
+	}
+}
+
+func hostCounterRate(previous, current *uint64, scale float64) *float64 {
+	if previous == nil || current == nil || *current < *previous {
+		return nil
+	}
+	return new(float64(*current-*previous) * scale)
+}
+
+func stallPercent(previous, current *uint64, perSecond float64) *float64 {
+	rate := hostCounterRate(previous, current, perSecond/10_000)
+	if rate != nil {
+		// PSI totals and the host clock are read separately. Bound small timing
+		// differences near saturation to the physical 100% limit.
+		*rate = min(100, *rate)
+	}
+	return rate
 }
 
 func swapCapacity(m *v1.Metadata, h *v1.Host) (total, free *uint64) {

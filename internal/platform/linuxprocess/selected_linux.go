@@ -34,7 +34,7 @@ func ReadDetail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDetail, err
 
 func (p *probe) detail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDetail, error) {
 	detail := &v1.ProcessDetail{}
-	err := p.withSelected(ctx, ref, func(s *scan, target *os.Root, stat processStat) error {
+	err := p.withSelected(ctx, ref, func(s *scan, root, proc, target *os.Root, stat processStat) error {
 		path, err := s.link(target, "exe")
 		if err == nil {
 			if path == "" || !utf8.ValidString(path) {
@@ -55,6 +55,8 @@ func (p *probe) detail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDeta
 			}
 		}
 		detail.RusageStatus = selectedFieldStatus(err)
+		s.detailSmaps(target, detail)
+		detail.Cgroup = s.detailCgroup(root, proc, target)
 		return nil
 	})
 	if err != nil {
@@ -110,7 +112,7 @@ func selectedFieldStatus(err error) v1.Code {
 }
 
 func (p *probe) withSelected(
-	ctx context.Context, ref *v1.ProcessRef, read func(*scan, *os.Root, processStat) error,
+	ctx context.Context, ref *v1.ProcessRef, read func(*scan, *os.Root, *os.Root, *os.Root, processStat) error,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, selectedProcTime)
 	defer cancel()
@@ -155,7 +157,7 @@ func (p *probe) withSelected(
 	if err != nil {
 		return err
 	}
-	readErr := read(s, target, first)
+	readErr := read(s, root, proc, target, first)
 	if err := ctx.Err(); err != nil {
 		return err
 	}

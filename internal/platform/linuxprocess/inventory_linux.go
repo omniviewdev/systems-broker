@@ -30,7 +30,7 @@ func (p *probe) inventory(
 		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "invalid process inventory section or limit")
 	}
 	result := &v1.ProcessInventory{Section: section}
-	err := p.withSelected(ctx, ref, func(s *scan, target *os.Root, _ processStat) error {
+	err := p.withSelected(ctx, ref, func(s *scan, _, _, target *os.Root, _ processStat) error {
 		if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS {
 			return s.inventoryThreads(target, result, limit)
 		}

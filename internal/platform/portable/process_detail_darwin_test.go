@@ -286,7 +286,8 @@ func nativeDetailSample(t *testing.T, ref *v1.ProcessRef) (*v1.ProcessDetail, un
 	if !proto.Equal(detail.GetRef(), ref) || detail.Executable == nil || detail.CpuUserNs == nil ||
 		detail.CpuSystemNs == nil || detail.VirtualBytes == nil || detail.RssBytes == nil ||
 		detail.PhysicalFootprintBytes == nil || detail.DiskReadBytes == nil || detail.DiskWriteBytes == nil ||
-		detail.PageFaults == nil || detail.PageIns == nil || detail.IdleWakeups == nil || detail.InterruptWakeups == nil {
+		detail.PageFaults == nil || detail.PageIns == nil || detail.IdleWakeups == nil || detail.InterruptWakeups == nil ||
+		detail.PssBytes != nil || detail.PrivateResidentBytes != nil || detail.SmapsStatus != nil || detail.GetCgroup() != nil {
 		t.Fatal("same-user process detail omitted verified identity or native fields")
 	}
 	var usage unix.Rusage
@@ -333,6 +334,7 @@ func assertNativeDetailCounters(t *testing.T, api *darwinAPI, pid int32, detail 
 		math.Abs(float64(detail.GetPhysicalFootprintBytes())-float64(raw[9])) > memoryTolerance {
 		t.Fatal("native virtual, resident or footprint bytes differ from the selected process")
 	}
+	t.Logf("Darwin libproc reference: resident=%dB footprint=%dB", raw[8], raw[9])
 	if detail.GetDiskReadBytes() > raw[18] || detail.GetDiskWriteBytes() > raw[19] {
 		t.Fatal("cumulative disk counts exceed newer Darwin rusage counts")
 	}

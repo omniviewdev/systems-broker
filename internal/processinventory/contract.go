@@ -55,7 +55,14 @@ func ValidRef(ref *v1.ProcessRef) bool {
 // DetailPartial means at least one native metric group could not be read.
 func DetailPartial(detail *v1.ProcessDetail) bool {
 	return detail.GetExecutableStatus() != v1.Code_OK || detail.GetVirtualStatus() != v1.Code_OK ||
-		detail.GetRusageStatus() != v1.Code_OK || detail.GetCpuStatus() != v1.Code_OK
+		detail.GetRusageStatus() != v1.Code_OK || detail.GetCpuStatus() != v1.Code_OK ||
+		detail.SmapsStatus != nil && detail.GetSmapsStatus() != v1.Code_OK ||
+		cgroupPartial(detail.GetCgroup())
+}
+
+func cgroupPartial(group *v1.ProcessCgroupDetail) bool {
+	return group != nil && (group.GetMemoryCurrentStatus() != v1.Code_OK ||
+		group.GetMemoryMaxStatus() != v1.Code_OK || group.GetCpuStatus() != v1.Code_OK)
 }
 
 func validIdentity(s string) bool {

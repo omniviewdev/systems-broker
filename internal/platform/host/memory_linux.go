@@ -4,6 +4,7 @@ package host
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -23,9 +24,12 @@ const (
 const maxMeminfoBytes = 64 << 10
 
 func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
+	h.MemorySomeStallUs, h.MemoryFullStallUs = readMemoryCounters(ctx, "/proc/pressure/memory", "some", "full", psiTotal)
+	h.SwapInBytes, h.SwapOutBytes = readMemoryCounters(ctx, "/proc/vmstat", "pswpin", "pswpout", swapPages)
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {
-		limitation(m, "native physical memory and swap counters unavailable")
+		limitation(m, "native physical memory counters unavailable")
+		limitation(m, "swap counters unavailable")
 		return
 	}
 	defer closeNativeFile(f, m)
@@ -44,7 +48,7 @@ func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	if valid&(1<<swapTotal|1<<swapFree) == 1<<swapTotal|1<<swapFree && values[swapFree] <= values[swapTotal] {
 		h.SwapTotalBytes, h.SwapFreeBytes = values[swapTotal], values[swapFree]
 	} else {
-		limitation(m, "native swap counters unavailable or invalid")
+		limitation(m, "swap counters unavailable")
 	}
 }
 
@@ -84,4 +88,76 @@ func scanMemoryCounters(ctx context.Context, s *bufio.Scanner) ([4]uint64, uint8
 		}
 	}
 	return values, valid
+}
+
+// Each counter remains optional independently, even if its peer is unavailable.
+func readMemoryCounters(ctx context.Context, path, first, second string, parse func(string) *uint64) (*uint64, *uint64) {
+	if ctx.Err() != nil {
+		return nil, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil
+	}
+	defer func() { _ = f.Close() }()
+	r := &io.LimitedReader{R: f, N: maxMeminfoBytes + 1}
+	s := bufio.NewScanner(r)
+	in, out := scanMemoryPair(ctx, s, first, second, parse)
+	if s.Err() != nil || r.N <= 0 || ctx.Err() != nil {
+		return nil, nil
+	}
+	return in, out
+}
+
+func scanMemoryPair(ctx context.Context, s *bufio.Scanner, first, second string, parse func(string) *uint64) (*uint64, *uint64) {
+	var values [2]*uint64
+	var seen [2]bool
+	for s.Scan() && ctx.Err() == nil {
+		key, rest, _ := bytes.Cut(s.Bytes(), []byte(" "))
+		var index int
+		switch string(key) {
+		case first:
+			index = 0
+		case second:
+			index = 1
+		default:
+			continue
+		}
+		if seen[index] {
+			values[index] = nil
+		} else {
+			seen[index], values[index] = true, parse(string(rest))
+		}
+	}
+	return values[0], values[1]
+}
+
+func psiTotal(fields string) *uint64 {
+	var total uint64
+	var found bool
+	for field := range strings.FieldsSeq(fields) {
+		if raw, ok := strings.CutPrefix(field, "total="); ok {
+			us, err := strconv.ParseUint(raw, 10, 64)
+			if err != nil || found {
+				return nil
+			}
+			total, found = us, true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return &total
+}
+
+func swapPages(raw string) *uint64 {
+	pages, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64)
+	if err != nil {
+		return nil
+	}
+	bytes, ok := multiply(pages, uint64(os.Getpagesize()))
+	if !ok {
+		return nil
+	}
+	return &bytes
 }
