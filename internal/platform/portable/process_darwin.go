@@ -93,6 +93,8 @@ func (api *darwinAPI) processes(
 	if err != nil {
 		return nil, err
 	}
+	api.executables.trim(table)
+	wantExecutable, wantArguments := wants(request, "executable"), wants(request, "arguments")
 	// XNU fill_taskprocinfo exports raw Mach timebase counters. The public
 	// 64-bit hw.tbfrequency is the kernel hardware scale, including when this
 	// collector runs translated. Do not truncate a numer/denom ratio first.
@@ -126,10 +128,11 @@ func (api *darwinAPI) processes(
 			gaps.noMetrics++
 		}
 		sampledAt := sampling.now()
-		api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, request, &gaps)
+		executable := api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, wantExecutable, wantArguments, &gaps)
 		if !api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps) {
 			continue
 		}
+		api.observeDarwinAppIcon(ctx, info, entry, executable)
 		sampling.capture(entry, sampledAt)
 		enrichmentBytes += processEnrichmentBytes(entry)
 		if enrichmentBytes > maxNativeBytes {
@@ -149,7 +152,7 @@ func (api *darwinAPI) processes(
 }
 
 type darwinProcessGaps struct {
-	inaccessible, raced, noIdentity, noMetrics, noExecutable, noArguments int
+	inaccessible, raced, noIdentity, noMetrics, noFullName, noExecutable, noArguments int
 }
 
 func (g *darwinProcessGaps) report(notes *limitations) {
@@ -157,6 +160,7 @@ func (g *darwinProcessGaps) report(notes *limitations) {
 	notes.addCount(g.inaccessible, " native processes omitted because identity could not be revalidated")
 	notes.addCount(g.raced, " native processes exited or reused a PID during collection")
 	notes.addCount(g.noMetrics, " processes have unavailable native task metrics; numeric metric fields are unknown")
+	notes.addCount(g.noFullName, " process names may be truncated because native executable names were unavailable")
 	notes.addCount(g.noExecutable, " processes have unavailable native executable paths")
 	notes.addCount(g.noArguments, " processes have unavailable native arguments")
 }
@@ -218,18 +222,10 @@ func (api *darwinAPI) enrichDarwinProcess(
 	ctx context.Context,
 	pid int32,
 	entry *v1.Process,
-	request *v1.Request,
+	wantExecutable, wantArguments bool,
 	gaps *darwinProcessGaps,
-) {
-	if wants(request, "executable") {
-		path, err := api.processExecutable(pid)
-		if err != nil {
-			gaps.noExecutable++
-		} else {
-			entry.Executable = &path
-		}
-	}
-	if wants(request, "arguments") {
+) darwinExecutable {
+	if wantArguments {
 		args, err := api.processArguments(ctx, pid)
 		if err != nil {
 			gaps.noArguments++
@@ -237,6 +233,44 @@ func (api *darwinAPI) enrichDarwinProcess(
 			entry.Arguments = args
 		}
 	}
+	// Check the raw byte length before repairing a possible split UTF-8 rune.
+	needsName := len(entry.GetName()) >= darwinCommLimit
+	var executable darwinExecutable
+	switch {
+	case wantExecutable:
+		executable = api.enrichDarwinPath(pid, entry, gaps, needsName)
+	case needsName:
+		executable = api.resolveDarwinExecutable(pid, api.darwinProcessImage(pid))
+	}
+	if needsName {
+		if executable.name != "" {
+			entry.Name = executable.name
+		} else {
+			gaps.noFullName++
+		}
+	}
+	entry.Name = strings.ToValidUTF8(entry.GetName(), "\uFFFD")
+	return executable
+}
+
+func (api *darwinAPI) enrichDarwinPath(
+	pid int32, entry *v1.Process, gaps *darwinProcessGaps, needsName bool,
+) darwinExecutable {
+	// Explicit paths remain fresh. Reuse that read for name recovery when needed.
+	var image darwinProcessImage
+	if needsName {
+		image = api.darwinProcessImage(pid)
+	}
+	path, err := api.processExecutable(pid)
+	if err != nil {
+		gaps.noExecutable++
+		return darwinExecutable{}
+	}
+	entry.Executable = &path
+	if image == (darwinProcessImage{}) || api.darwinProcessImage(pid) != image {
+		return darwinExecutable{}
+	}
+	return darwinExecutableFromPath(path, image)
 }
 
 func (api *darwinAPI) processExecutable(pid int32) (string, error) {

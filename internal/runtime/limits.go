@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -137,7 +138,7 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_INVENTORY {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_ICONS {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -163,6 +164,19 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
+		if !processicon.ValidRequest(q, proto.Size(q)) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "process icons require distinct opaque keys in a dedicated unary request")
+		}
+		return nil
+	}
+	if q.GetProcessIcons() != nil || q.GetProbe() == processicon.Probe ||
+		opaqueDomainField(q.ProtoReflect().GetUnknown(), processicon.RequestField) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "process icons require their dedicated operation")
+	}
+	if processicon.Requested(q) && (q.GetProbe() != processesProbeID || q.GetOperation() != v1.Operation_WATCH || resumeRequest(q)) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "icon keys require a fresh process watch")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {
 		return validateProcessInventoryDomain(q)
 	}

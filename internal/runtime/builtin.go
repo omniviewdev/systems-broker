@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -71,6 +72,10 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 	out.Records = append(out.Records, &v1.Record{
 		Id:    processinventory.Probe,
 		Value: &v1.Record_Capability{Capability: processInventoryCapability(p.runtime.opts.AllowProcessInventory)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    processicon.Probe,
+		Value: &v1.Record_Capability{Capability: processIconsCapability(p.runtime.opts.AllowProcessIcons)},
 	})
 	out.Records = append(out.GetRecords(), &v1.Record{
 		Id:    filesystemProbeID,

@@ -47,6 +47,7 @@ type darwinAPI struct {
 	pidpath      func(int32, unsafe.Pointer, uint32) int32
 	pidRusage    func(int32, int32, unsafe.Pointer) int32
 	errno        func() *int32
+	executables  darwinExecutableCache
 }
 
 // A single cached loader retains native function pointers and their library for

@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -41,10 +42,13 @@ func (c *session) handleRequest(f frame) error {
 		return c.rejectRequestLocked(f.stream, err)
 	}
 	if request.GetPackageManagement() != nil &&
-		!strictManagementWire(f.payload, request.ProtoReflect().Descriptor()) {
+		!strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
 		return c.rejectRequestLocked(
 			f.stream, status(v1.Code_INVALID_ARGUMENT, "package management contains duplicate or mixed wire fields"),
 		)
+	}
+	if request.GetProcessIcons() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields"))
 	}
 	budget := c.responseBudget(len(f.payload))
 	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
@@ -54,6 +58,12 @@ func (c *session) handleRequest(f frame) error {
 		budget = min(budget, processinventory.MaxResponseBytes)
 		if budget <= 0 {
 			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response"))
+		}
+	}
+	if request.GetProcessIcons() != nil {
+		budget = min(budget, processicon.MaxResponseBytes)
+		if budget <= 0 {
+			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response"))
 		}
 	}
 	reservation := 0

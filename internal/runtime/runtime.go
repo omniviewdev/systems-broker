@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	goruntime "runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
 	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -31,6 +33,7 @@ type Options struct {
 	AllowProcessControl   bool
 	AllowProcessDetail    bool
 	AllowProcessInventory bool
+	AllowProcessIcons     bool
 	FilesystemRoots       []filesystempolicy.RootGrant
 	ServiceGrants         []servicepolicy.Grant
 	PackageManagement     packagepolicy.Policy
@@ -111,6 +114,7 @@ type Runtime struct {
 	actions           chan struct{}
 	detailWorkers     chan struct{}
 	inventoryWorkers  chan struct{}
+	processIcons      *processicon.Store
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
@@ -150,6 +154,9 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	if owned.AllowProcessInventory {
 		r.inventoryWorkers = make(chan struct{}, processInventoryWorkers)
+	}
+	if owned.AllowProcessIcons && goruntime.GOOS == "darwin" {
+		r.processIcons = processicon.NewStore()
 	}
 	if err := r.register(probes); err != nil {
 		cancel()
@@ -197,8 +204,8 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == processDetailID || id == processinventory.Probe || id == filesystemProbeID ||
-			id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
+			id == processDetailID || id == processinventory.Probe || id == processicon.Probe ||
+			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -233,6 +240,9 @@ func (r *Runtime) Close() error {
 	packageManagementErr := r.packageManagement.Close()
 
 	r.wg.Wait()
+	if r.processIcons != nil {
+		r.processIcons.Clear()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, g := range r.groups {
@@ -270,6 +280,17 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 
 	output := r.countOutput(ctx, emit)
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || processicon.Requested(q) {
+		if !r.opts.AllowProcessIcons {
+			return extension.Status(v1.Code_POLICY_DENIED, "process icons disabled by server policy")
+		}
+		if r.processIcons == nil {
+			return extension.Status(v1.Code_UNSUPPORTED, "native process icons require Darwin")
+		}
+		if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
+			return r.handleProcessIcons(ctx, q.GetProcessIcons(), output)
+		}
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
 		return r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
 	}
@@ -289,6 +310,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		}
 		if hasProcessInventoryBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "process inventory cannot enter another runtime domain")
+		}
+		if hasProcessIconsBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}

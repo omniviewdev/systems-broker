@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 )
 
 const (
@@ -691,6 +692,9 @@ func (c *session) handleBatch(f frame) error {
 		len(f.payload) > managementMaxResponseBytes {
 		return invalid("package management response exceeds byte limit")
 	}
+	if s.domain.operation == v1.Operation_OPERATION_PROCESS_ICONS && len(f.payload) > processicon.MaxResponseBytes {
+		return invalid("process icons response exceeds byte limit")
+	}
 	var batch v1.Batch
 	if err := proto.Unmarshal(f.payload, &batch); err != nil {
 		return invalid("malformed batch protobuf")
@@ -714,8 +718,11 @@ func (c *session) handleBatch(f frame) error {
 		return err
 	}
 	if batch.GetPackageManagement() != nil &&
-		!strictManagementWire(f.payload, batch.ProtoReflect().Descriptor()) {
+		!strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
 		return invalid("package management response contains duplicate or mixed wire fields")
+	}
+	if batch.GetProcessIcons() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("process icon response contains duplicate wire fields")
 	}
 	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(

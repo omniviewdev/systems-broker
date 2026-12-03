@@ -386,6 +386,7 @@ func TestDarwinProcessEnumerationCompletenessTracksIdentityGaps(t *testing.T) {
 		{name: "complete", complete: true},
 		{name: "metrics omitted", gaps: darwinProcessGaps{noMetrics: 1}, complete: true},
 		{name: "executable omitted", gaps: darwinProcessGaps{noExecutable: 1}, complete: true},
+		{name: "full name unavailable", gaps: darwinProcessGaps{noFullName: 1}, complete: true},
 		{name: "arguments omitted", gaps: darwinProcessGaps{noArguments: 1}, complete: true},
 		{
 			name:     "all fields omitted",

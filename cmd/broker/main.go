@@ -39,6 +39,7 @@ type brokerOptions struct {
 	allowProcessControl   bool
 	allowProcessDetail    bool
 	allowProcessInventory bool
+	allowProcessIcons     bool
 	allowDeviceDetails    bool
 	tracingEnabled        bool
 	lifetime              time.Duration
@@ -104,6 +105,8 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		"Explicitly authorize reads for individual verified Darwin process lifetimes")
 	flags.BoolVar(&options.allowProcessInventory, "allow-process-inventory", false,
 		"Explicitly authorize selected native files, connections and threads for verified Darwin process lifetimes")
+	flags.BoolVar(&options.allowProcessIcons, "allow-process-icons", false,
+		"Explicitly authorize source-native application icons for observed Darwin processes")
 	flags.BoolVar(&options.allowDeviceDetails, "allow-device-details", false,
 		"Explicitly authorize bounded native device details, including verified local mount points")
 	flags.BoolVar(&options.tracingEnabled, "enable-tracing", false,
@@ -163,6 +166,7 @@ func serve(ctx context.Context, options *brokerOptions) error {
 		AllowProcessControl:   options.allowProcessControl,
 		AllowProcessDetail:    options.allowProcessDetail,
 		AllowProcessInventory: options.allowProcessInventory,
+		AllowProcessIcons:     options.allowProcessIcons,
 		FilesystemRoots:       options.filesystemRoots,
 		ServiceGrants:         options.serviceGrants,
 		PackageManagement:     options.packageManagement,

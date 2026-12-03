@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -179,6 +180,9 @@ func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *gro
 	defer cancel()
 
 	start := time.Now()
+	if r.processIcons != nil && processicon.Requested(g.request) {
+		ctx = processicon.WithScan(ctx, r.processIcons, start)
+	}
 	batch, err := g.probe.Collect(ctx, g.request)
 	r.collections.Add(1)
 	if err == nil {
@@ -220,6 +224,9 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	if hasProcessInventoryBatch(original) {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process inventory cannot enter a telemetry snapshot")}
 	}
+	if hasProcessIconsBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry snapshot")}
+	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
 	}
@@ -243,12 +250,12 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	}
 
 	current := &snapshot{batch: batch, state: make(map[string]*v1.Record, len(batch.GetRecords()))}
-	current.err = indexSnapshot(current)
+	current.err = indexSnapshot(current, r.processIcons != nil && processicon.Requested(g.request))
 
 	return current
 }
 
-func indexSnapshot(current *snapshot) error {
+func indexSnapshot(current *snapshot, allowIcons bool) error {
 	batch := current.batch
 	envelopeBytes := proto.Size(copyEnvelope(batch))
 	current.bytes = envelopeBytes
@@ -256,6 +263,9 @@ func indexSnapshot(current *snapshot) error {
 		return extension.Status(v1.Code_RESYNC_REQUIRED, "native snapshot reports a coverage gap")
 	}
 	for _, record := range batch.GetRecords() {
+		if key := record.GetProcess().GetIconKey(); key != "" && (!allowIcons || !processicon.ValidKey(key)) {
+			return extension.Status(v1.Code_INTERNAL, "probe returned an ungranted or invalid icon key")
+		}
 		id := record.GetId()
 		if id == "" || !validText(id, maxIdentityBytes) {
 			return extension.Status(v1.Code_INTERNAL, "probe returned invalid identity")

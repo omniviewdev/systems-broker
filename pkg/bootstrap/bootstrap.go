@@ -104,6 +104,8 @@ type Options struct {
 	// AllowProcessInventory permits open-file, connection and thread inspection
 	// for one verified lifetime on the target. Neither detail nor control implies it.
 	AllowProcessInventory bool
+	// AllowProcessIcons permits application icon keys and bounded target-rendered artwork.
+	AllowProcessIcons bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -132,6 +134,7 @@ type normalizedOptions struct {
 	DeviceDetails      bool
 	ProcessDetail      bool
 	ProcessInventory   bool
+	ProcessIcons       bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -548,6 +551,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
 		ProcessDetail: options.AllowProcessDetail,
 		ProcessInventory: options.AllowProcessInventory,
+		ProcessIcons:     options.AllowProcessIcons,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

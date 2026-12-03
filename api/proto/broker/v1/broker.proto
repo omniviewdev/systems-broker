@@ -132,6 +132,8 @@ enum Operation {
   OPERATION_PROCESS_DETAIL = 9;
   // OPERATION_PROCESS_INVENTORY reads one independently granted section for one verified lifetime.
   OPERATION_PROCESS_INVENTORY = 10;
+  // OPERATION_PROCESS_ICONS reads bounded icon data for keys from a process watch.
+  OPERATION_PROCESS_ICONS = 11;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -174,6 +176,8 @@ message Request {
   ProcessDetailRequest process_detail = 19;
   // process_inventory selects one independently opted-in process inventory section.
   ProcessInventoryRequest process_inventory = 20;
+  // process_icons reads only keys that the target minted from native app icons.
+  ProcessIconsRequest process_icons = 21;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -386,13 +390,33 @@ message ProcessThread {
   optional int32 base_priority = 7;
 }
 
+// ProcessIconsRequest selects up to eight distinct opaque keys from a fresh watch.
+message ProcessIconsRequest {
+  // keys contains no path, process selector, or URL.
+  repeated string keys = 1;
+}
+
+// ProcessIconsResult preserves request order; expired or unavailable keys are omitted.
+message ProcessIconsResult {
+  // icons contains at most 64 KiB of PNG data.
+  repeated ProcessIcon icons = 1;
+}
+
+// ProcessIcon is bounded static raster art produced on the observed machine.
+message ProcessIcon {
+  // key is an opaque runtime-scoped key (64 lowercase hexadecimal digits).
+  string key = 1;
+  // png is an eight-bit RGB or RGBA PNG, at most 32 pixels per side and 16 KiB.
+  bytes png = 2;
+}
+
 // Process describes one observed process lifetime and cumulative resource counters.
 message Process {
   // ref is the stable lifetime identity.
   ProcessRef ref = 1;
   // parent_pid is the observed parent PID, not proof of a stable parent identity.
   uint32 parent_pid = 2;
-  // name is the native short process name.
+  // name is the native process name or an observed executable basename.
   string name = 3;
   // state is the native process-state label.
   string state = 4;
@@ -427,6 +451,9 @@ message Process {
   int64 start_unix_nano = 18;
   // parent is present only when a stable parent lifetime identity was established.
   ProcessRef parent = 19;
+  // icon_key is present only in a granted watch that requests the icon_key field.
+  // Its image lives outside telemetry and can expire independently of a snapshot.
+  string icon_key = 20;
 }
 
 // CPU holds cumulative per-logical-CPU time counters in nanoseconds.
@@ -1014,4 +1041,6 @@ message Batch {
   ProcessDetail process_detail = 18;
   // process_inventory carries one verified inventory section outside telemetry and history.
   ProcessInventory process_inventory = 19;
+  // process_icons carries bounded keyed art outside telemetry and history.
+  ProcessIconsResult process_icons = 20;
 }

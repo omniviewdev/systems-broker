@@ -119,6 +119,14 @@ func (r *Runtime) publishEvent(ctx context.Context, g *group, original *v1.Batch
 	if hasProcessInventoryBatch(original) {
 		return extension.Status(v1.Code_INTERNAL, "process inventory cannot enter a telemetry journal")
 	}
+	if hasProcessIconsBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry journal")
+	}
+	for _, record := range original.GetRecords() {
+		if record.GetProcess().GetIconKey() != "" {
+			return extension.Status(v1.Code_INTERNAL, "process icon keys require a fresh process snapshot")
+		}
+	}
 	batch := copyEnvelope(original)
 	batch.Records = original.GetRecords()
 	batch.NextCursor = original.GetNextCursor()

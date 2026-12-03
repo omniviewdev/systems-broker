@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -362,11 +363,12 @@ func streamingOperation(operation v1.Operation) bool {
 		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
 }
 
-// responseDomain keeps only domain discriminators, not request references.
+// responseDomain keeps bounded selectors needed to verify the typed reply.
 type responseDomain struct {
 	operation        v1.Operation
 	managementAction protoreflect.FieldNumber
 	inventorySection v1.ProcessInventorySection
+	iconKeys         []string
 }
 
 func responseDomainForRequest(request *v1.Request) responseDomain {
@@ -375,6 +377,7 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 		domain.managementAction = managementBranch(management.ProtoReflect(), "action")
 	}
 	domain.inventorySection = request.GetProcessInventory().GetSection()
+	domain.iconKeys = request.GetProcessIcons().GetKeys()
 	return domain
 }
 
@@ -386,9 +389,9 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 	return 0
 }
 
-func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail, inventory bool) bool {
+func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail, inventory, icons bool) bool {
 	count := 0
-	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory} {
+	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons} {
 		if present {
 			count++
 		}
@@ -409,22 +412,28 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 		return operation == v1.Operation_OPERATION_PROCESS_DETAIL
 	case inventory:
 		return operation == v1.Operation_OPERATION_PROCESS_INVENTORY
+	case icons:
+		return operation == v1.Operation_OPERATION_PROCESS_ICONS
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
 		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT && operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
-			operation != v1.Operation_OPERATION_PROCESS_INVENTORY
+			operation != v1.Operation_OPERATION_PROCESS_INVENTORY && operation != v1.Operation_OPERATION_PROCESS_ICONS
 	}
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
 	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_PROCESS_INVENTORY {
+		request.GetOperation() > v1.Operation_OPERATION_PROCESS_ICONS {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
-		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil, request.GetProcessInventory() != nil) {
+		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil, request.GetProcessInventory() != nil,
+		request.GetProcessIcons() != nil) {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
+	}
+	if request.GetProcessIcons() != nil && !processicon.ValidRequest(request, size) {
+		return status(v1.Code_INVALID_ARGUMENT, "process icons require a bounded set of distinct opaque keys")
 	}
 	if inventory := request.GetProcessInventory(); inventory != nil &&
 		(request.GetProbe() != processinventory.Probe || !processinventory.ValidSection(inventory.GetSection()) ||
@@ -468,8 +477,12 @@ func managementRequestEnvelope(message protoreflect.Message) bool {
 func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
-		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil) {
+		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil,
+		batch.GetProcessIcons() != nil) {
 		return invalid("response contains a missing or mixed domain payload")
+	}
+	if batch.GetProcessIcons() != nil && !processicon.ValidResult(batch, size, domain.iconKeys) {
+		return invalid("process icons response exceeds bounds or does not match the requested keys")
 	}
 	if inventory := batch.GetProcessInventory(); inventory != nil &&
 		(size > processinventory.MaxResponseBytes || !processinventory.MatchesSection(inventory, domain.inventorySection)) {
@@ -560,9 +573,9 @@ func strictManagementScalar(field protoreflect.FieldDescriptor, value protorefle
 	}
 }
 
-// strictManagementWire rejects duplicate singular fields and mixed oneofs before
+// strictDomainWire rejects duplicate singular fields and mixed oneofs before
 // protobuf's merge and last-one-wins rules can erase the conflicting evidence.
-func strictManagementWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
+func strictDomainWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
 	if descriptor.Fields().Len() > strictMessageMaxFields ||
 		descriptor.Oneofs().Len() > strictMessageMaxFields {
 		return false
@@ -583,7 +596,7 @@ func strictManagementWire(raw []byte, descriptor protoreflect.MessageDescriptor)
 				return false
 			}
 			nested, consumed := protowire.ConsumeBytes(raw[tagBytes:])
-			if consumed < 0 || !strictManagementWire(nested, field.Message()) {
+			if consumed < 0 || !strictDomainWire(nested, field.Message()) {
 				return false
 			}
 		}
