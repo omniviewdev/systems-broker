@@ -85,6 +85,84 @@ func observedHost(instance string, b *v1.Batch) (hostSource, *v1.Host) {
 	}
 }
 
+// Availability describes the native input, not whether two samples can form a rate.
+func hostCapabilities(batch *v1.Batch, err error) [7]OperationCapability {
+	ids := [...]CapabilityID{
+		CapabilityHostCPU, CapabilityHostCPUTopology, CapabilityHostCPUPressure,
+		CapabilityHostMemory, CapabilityHostMemoryPressure, CapabilityHostSwapCapacity, CapabilityHostSwapActivity,
+	}
+	var evidence [len(ids)]OperationCapability
+	m := batch.GetMetadata()
+	_, h := observedHost(batch.GetInstanceId(), batch)
+	if err != nil || h == nil {
+		if err == nil {
+			err = errCut
+		}
+		for i, id := range ids {
+			evidence[i] = capabilityOutcome(id, false, err)
+		}
+		return evidence
+	}
+	observed := func(i int, any, complete bool, absent CapabilityReason) {
+		if !any {
+			evidence[i] = capability(ids[i], CapabilityUnavailable, absent)
+			return
+		}
+		evidence[i] = capabilityOutcome(ids[i], !complete, nil)
+		evidence[i].Coverage = CapabilityCoverageHost
+	}
+	gauges := hostGauges(m, h)
+	point := hostCPUPoint(batch, h)
+	var lanes, aggregates int
+	for _, cpu := range h.GetCpus() {
+		if cpu == nil {
+			continue
+		}
+		if cpu.GetIndex() == math.MaxUint32 {
+			aggregates++
+		} else {
+			lanes++
+		}
+	}
+	hasLoad := gauges.Load1 != nil && gauges.Load5 != nil && gauges.Load15 != nil
+	observed(0, aggregates+lanes != 0 || gauges.LogicalCPUs != nil || gauges.Load1 != nil || gauges.Load5 != nil || gauges.Load15 != nil,
+		aggregates == 1 && uint32(lanes) == h.GetLogicalCpus() && lanes > 0 && lanes <= maxHostCores &&
+			m.GetEnumerationComplete() && point.mono != 0 && point.skew >= 0 && hasLoad, CapabilityFailed)
+	topology := hostTopology(h)
+	observed(1, topology != nil, topology != nil, CapabilityFailed)
+	linux := h.GetOs() == "linux"
+	cpuPressure := linux && projectPressureLine(h.GetCpuPressure().GetSome()) != nil
+	cpuPressureAbsent := CapabilityFailed
+	if !linux {
+		cpuPressureAbsent = CapabilityUnsupported
+	}
+	observed(2, cpuPressure, cpuPressure, cpuPressureAbsent)
+	physical := gauges.MemoryTotalBytes != nil
+	observed(3, physical, physical, CapabilityFailed)
+	if linux {
+		observed(4, h.MemorySomeStallUs != nil || h.MemoryFullStallUs != nil,
+			h.MemorySomeStallUs != nil && h.MemoryFullStallUs != nil, CapabilityFailed)
+	} else {
+		hasLevel := pressureLevel(h.GetMemoryPressureLevel()) != nil
+		observed(4, hasLevel, hasLevel, CapabilityFailed)
+	}
+	swap, _ := swapCapacity(m, h)
+	observed(5, swap != nil, swap != nil, CapabilityFailed)
+	observed(6, h.SwapInBytes != nil || h.SwapOutBytes != nil, h.SwapInBytes != nil && h.SwapOutBytes != nil, CapabilityFailed)
+	return evidence
+}
+
+func hostTopology(h *v1.Host) *v1.CPUTopology {
+	t := h.GetCpuTopology()
+	if t == nil || t.GetLogicalCpus() != h.GetLogicalCpus() || h.GetLogicalCpus() == 0 {
+		return nil
+	}
+	if t.PhysicalCores != nil || len(t.GetLanes()) != 0 || len(t.GetPerformanceLevels()) != 0 {
+		return t
+	}
+	return nil
+}
+
 type corePoint struct {
 	index    uint32
 	counters cpuCounters
@@ -96,6 +174,7 @@ type memoryCounters struct {
 }
 
 type hostSampler struct {
+	owner        *Sampler
 	client       hostMetricsClient
 	source       hostSource
 	sequence     int64
@@ -106,16 +185,86 @@ type hostSampler struct {
 	scratch      []corePoint
 }
 
+// A recheck can observe a gap between credits. Drop invalid inputs without
+// advancing the remaining baselines outside the sample cadence.
+func (s *hostSampler) invalidateRecheck(batch *v1.Batch) {
+	if batch == nil {
+		s.baseline, s.memory, s.hasAggregate = cpuPoint{}, memoryCounters{}, false
+		s.lanes = s.lanes[:0]
+		return
+	}
+	host := batch.GetRecords()[0].GetHost()
+	point := hostCPUPoint(batch, host)
+	if point.mono == 0 || point.mono <= s.baseline.mono || point.skew < 0 {
+		s.invalidateRecheck(nil)
+		return
+	}
+	keep := func(before, recheck *uint64) *uint64 {
+		if before != nil && recheck != nil && *recheck >= *before {
+			return before
+		}
+		return nil
+	}
+	s.memory.someStall = keep(s.memory.someStall, host.MemorySomeStallUs)
+	s.memory.fullStall = keep(s.memory.fullStall, host.MemoryFullStallUs)
+	s.memory.swapIn = keep(s.memory.swapIn, host.SwapInBytes)
+	s.memory.swapOut = keep(s.memory.swapOut, host.SwapOutBytes)
+	cpus := host.GetCpus()
+	slices.SortFunc(cpus, func(a, b *v1.CPU) int { return cmp.Compare(a.GetIndex(), b.GetIndex()) })
+	noReset := func(prior cpuCounters, cpu *v1.CPU) bool {
+		for i, value := range hostCounters(host.GetOs(), cpu) {
+			if value < prior[i] {
+				return false
+			}
+		}
+		return true
+	}
+	s.hasAggregate = s.hasAggregate && point.cores == s.baseline.cores && len(cpus) > 0 &&
+		cpus[len(cpus)-1].GetIndex() == math.MaxUint32 && noReset(s.baseline.counters, cpus[len(cpus)-1])
+	retained := s.lanes[:0]
+	for _, lane := range s.lanes {
+		for len(cpus) > 0 && cpus[0].GetIndex() < lane.index {
+			cpus = cpus[1:]
+		}
+		if len(cpus) > 0 && cpus[0] != nil && cpus[0].GetIndex() == lane.index && noReset(lane.counters, cpus[0]) {
+			retained = append(retained, lane)
+		}
+	}
+	s.lanes = retained
+}
+
 func (s *hostSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
 	batch, err := s.client.HostMetrics(ctx)
-	if err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	f, err := s.project(s.client.InstanceID(), batch, cadence)
+	var f frame[hostMetrics]
 	if err != nil {
-		return nil, err
+		if s.owner == nil || !recoverableObservationError(err) || s.sequence == maxSafeInt {
+			return nil, err
+		}
+		s.sequence++
+		s.invalidateRecheck(nil)
+		now := time.Now().UnixMilli()
+		f = frame[hostMetrics]{Epoch: s.client.InstanceID(), Sequence: s.sequence, SampledAtMs: now,
+			IntervalMs: cadence, Partial: true, Host: hostMetrics{hostSample: hostSample{SampledAtMs: now}, Cores: []coreSample{}}, Rows: []row{}}
+	} else {
+		var projectErr error
+		f, projectErr = s.project(s.client.InstanceID(), batch, cadence)
+		if projectErr != nil {
+			return nil, projectErr
+		}
+	}
+	if s.owner != nil {
+		f.Capabilities = s.owner.capabilitySnapshot(ctx, Host)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		for _, entry := range hostCapabilities(batch, err) {
+			s.owner.updateCapability(f.Capabilities, entry)
+		}
 	}
 	return json.Marshal(f)
 }
@@ -123,7 +272,7 @@ func (s *hostSampler) sample(ctx context.Context, cadence int32) ([]byte, error)
 func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (frame[hostMetrics], error) {
 	m := batch.GetMetadata()
 	route, h := observedHost(instance, batch)
-	if h == nil || s.sequence == maxSafeInt || s.sequence != 0 && route != s.source {
+	if h == nil || s.sequence == maxSafeInt || s.source != (hostSource{}) && route != s.source {
 		return frame[hostMetrics]{}, errCut
 	}
 
@@ -150,7 +299,7 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		}
 	}
 	var topologyLanes []*v1.CPUTopologyLane
-	if t := h.GetCpuTopology(); t != nil && t.GetLogicalCpus() == h.GetLogicalCpus() && h.GetLogicalCpus() != 0 {
+	if t := hostTopology(h); t != nil {
 		out.PhysicalCores = t.PhysicalCores
 		for _, level := range t.GetPerformanceLevels() {
 			out.PerformanceLevels = append(out.PerformanceLevels, performanceLevel{level.GetName(), level.LogicalCpus, level.PhysicalCores})
@@ -224,7 +373,7 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 	truncated := len(cpus) > n
 	partial := truncated || !m.GetEnumerationComplete() || uint32(len(cpus)) != h.GetLogicalCpus() ||
 		out.LogicalCPUs == nil || out.Load1 == nil || out.Load5 == nil || out.Load15 == nil ||
-		out.MemoryTotalBytes == nil || out.SwapTotalBytes == nil ||
+		out.MemoryTotalBytes == nil ||
 		aggregate == nil || point.mono == 0 || point.skew < 0
 	return frame[hostMetrics]{Epoch: route.instance, Sequence: s.sequence, SampledAtMs: out.SampledAtMs,
 		IntervalMs: cadence, Partial: partial, Truncated: truncated, Host: out, Rows: []row{}}, nil

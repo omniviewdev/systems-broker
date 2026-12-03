@@ -58,9 +58,12 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 			return nil, ctx.Err()
 		case <-release:
 		}
+		wifi := interfaceDetailFixture(2, "en0", v1.InterfaceKind_INTERFACE_KIND_WIFI)
+		wifi.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(250_000_000))
+		ethernet := interfaceDetailFixture(3, "en1", v1.InterfaceKind_INTERFACE_KIND_ETHERNET)
+		ethernet.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(1_000_000_000))
 		return detailFixtureBatch(
-			interfaceDetailFixture(2, "en0", v1.InterfaceKind_INTERFACE_KIND_WIFI),
-			interfaceDetailFixture(3, "en1", v1.InterfaceKind_INTERFACE_KIND_ETHERNET),
+			wifi, ethernet,
 			interfaceDetailFixture(2, "en9", v1.InterfaceKind_INTERFACE_KIND_BRIDGE),
 		), nil
 	})}
@@ -96,7 +99,10 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 	next := step(3*time.Second, 2, 140)
 	requireIORate(t, next.Devices[0], 1, 1)
 	requireIORate(t, next.Devices[1], 0, 0)
-	if next.Devices[0].Details != nil || next.Devices[1].Details == nil || next.Devices[1].Details.Kind != "ethernet" {
+	if next.Devices[0].Details != nil || next.Devices[0].Health != nil ||
+		next.Devices[1].Details == nil || next.Devices[1].Details.Kind != "ethernet" ||
+		next.Devices[1].Health == nil || next.Devices[1].Health.LinkSpeedBitsPerSecond == nil ||
+		*next.Devices[1].Health.LinkSpeedBitsPerSecond != 1_000_000_000 {
 		t.Fatal("late metadata was lost for the stable device or attached to the replacement")
 	}
 
@@ -127,6 +133,54 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 	}
 }
 
+func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
+	for _, keepSecond := range []bool{false, true} {
+		t.Run(strconv.FormatBool(keepSecond), func(t *testing.T) {
+			active := &ioSampler{demand: Disk}
+			before := projectTestIO(t, active, 0, testDisk("disk0", 100, 100), testDisk("disk1", 200, 200))
+			now := time.Now()
+			old := ioDetailCut{source: active.source, expires: now.Add(ioDetailsRefresh),
+				byID: map[string]*ioDeviceDetails{
+					before.Devices[0].ID: {Kind: "disk", Volumes: []ioVolume{{Mount: "/retired"}}},
+					before.Devices[1].ID: {Kind: "disk", Volumes: []ioVolume{{Mount: "/same"}}},
+				},
+				evidence: capabilityOutcome(CapabilityDiskMetadata, false, nil)}
+			pending := make(chan ioDetailCut, 1)
+			pending <- old
+			active.details = &ioEnrichment{pending: pending, cached: old, next: now.Add(ioDetailsRefresh)}
+
+			var present []*v1.Record
+			if keepSecond {
+				present = append(present, testDisk("disk1", 210, 210))
+			}
+			recheck := &ioSampler{demand: Disk, source: active.source, clock: active.clock, devices: active.devices, sequence: active.sequence}
+			projectTestIO(t, recheck, time.Second, present...)
+			active.retainRecheckedDevices(recheck, nil)
+
+			after := projectTestIO(t, active, 2*time.Second, testDisk("disk0", 130, 130), testDisk("disk1", 230, 230))
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel() // Deliver the in-flight cut without scheduling another collection.
+			active.details.add(ctx, active, &after, now.Add(time.Second))
+			reappeared, second := after.Devices[0], after.Devices[1]
+			requireIOGap(t, reappeared)
+			if reappeared.ID == before.Devices[0].ID || !reappeared.Warming || reappeared.Details != nil {
+				t.Fatal("a missing disk reused its previous identity or mounts")
+			}
+			if keepSecond {
+				requireIORate(t, second, 15, 15)
+				if second.ID != before.Devices[1].ID || second.Details == nil || second.Details.Volumes[0].Mount != "/same" {
+					t.Fatal("the stable disk lost its mounts or rate baseline")
+				}
+			} else {
+				requireIOGap(t, second)
+				if second.ID == before.Devices[1].ID || second.Details != nil {
+					t.Fatal("an empty recheck reused retired disk evidence")
+				}
+			}
+		})
+	}
+}
+
 func TestIODetailResultRequiresMatchingFreshProvenance(t *testing.T) {
 	route := hostSource{target: target{"private-machine", "private-boot", "host"}, instance: ioTestInstance, generation: "current"}
 	ids := map[ioKey]string{{index: 2, name: "en0"}: "id"}
@@ -149,8 +203,10 @@ func TestIODetailResultRequiresMatchingFreshProvenance(t *testing.T) {
 				test.change(b)
 				return b, nil
 			})
-			details := readIODetails(t.Context(), c, Network, route, ids, uint64(time.Minute))["id"]
-			if (details != nil) != test.want || (details != nil && details.Kind != "wifi") {
+			cut := readIODetails(t.Context(), c, Network, route, ids, uint64(time.Minute))
+			details := cut.byID["id"]
+			if (details != nil) != test.want || (details != nil && details.Kind != "wifi") ||
+				(cut.evidence.Availability == CapabilityUnavailable) == test.want {
 				t.Fatal("unexpected network details provenance")
 			}
 		})
@@ -199,8 +255,9 @@ func TestIODiskDetailsKeepOnlyBoundedMountsAndSafeCapacities(t *testing.T) {
 			{Mount: "/unknown", AvailableBytes: new(uint64(10)), TotalBytes: new(uint64(9))},
 			{Mount: "/too-large", AvailableBytes: new(uint64(42)), TotalBytes: new(uint64(maxSafeInt + 1))},
 		}}
-	out := projectIODetails([]*v1.Record{diskDetailFixture(disk)}, Disk, map[ioKey]string{{name: "disk0"}: "a"})["a"]
-	if out == nil || out.Kind != "disk" || out.Location != "external" || out.Medium != "ssd" || len(out.Volumes) != 3 {
+	items, partial, err := projectIODetails([]*v1.Record{diskDetailFixture(disk)}, Disk, map[ioKey]string{{name: "disk0"}: "a"})
+	out := items["a"]
+	if err != nil || !partial || out == nil || out.Kind != "disk" || out.Location != "external" || out.Medium != "ssd" || len(out.Volumes) != 3 {
 		t.Fatal("selected disk did not receive its sanitized metadata")
 	}
 	data, err := json.Marshal(out)
@@ -227,7 +284,10 @@ func TestIODetailsWorstCasePathsFitFrame(t *testing.T) {
 		records = append(records, diskDetailFixture(&v1.DiskDetails{Name: name, Volumes: volumes}))
 		out.Devices = append(out.Devices, ioDevice{ID: id, Name: name})
 	}
-	byID := projectIODetails(records, Disk, ids)
+	byID, partial, err := projectIODetails(records, Disk, ids)
+	if err != nil || !partial {
+		t.Fatal("mount projection failed to report its output bound")
+	}
 	total := 0
 	for i := range out.Devices {
 		details := byID[out.Devices[i].ID]

@@ -4124,9 +4124,13 @@ type InterfaceDetails struct {
 	// name and index together identify the corresponding network.interfaces row.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// kind is unspecified when no supported native link kind is verified.
-	Kind          InterfaceKind `protobuf:"varint,3,opt,name=kind,proto3,enum=broker.v1.InterfaceKind" json:"kind,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Kind InterfaceKind `protobuf:"varint,3,opt,name=kind,proto3,enum=broker.v1.InterfaceKind" json:"kind,omitempty"`
+	// link_state is the reported operational state; omission means not reported.
+	LinkState *string `protobuf:"bytes,4,opt,name=link_state,json=linkState,proto3,oneof" json:"link_state,omitempty"`
+	// link_speed_bits_per_second is reported capacity, not traffic throughput.
+	LinkSpeedBitsPerSecond *uint64 `protobuf:"varint,5,opt,name=link_speed_bits_per_second,json=linkSpeedBitsPerSecond,proto3,oneof" json:"link_speed_bits_per_second,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *InterfaceDetails) Reset() {
@@ -4178,6 +4182,20 @@ func (x *InterfaceDetails) GetKind() InterfaceKind {
 		return x.Kind
 	}
 	return InterfaceKind_INTERFACE_KIND_UNSPECIFIED
+}
+
+func (x *InterfaceDetails) GetLinkState() string {
+	if x != nil && x.LinkState != nil {
+		return *x.LinkState
+	}
+	return ""
+}
+
+func (x *InterfaceDetails) GetLinkSpeedBitsPerSecond() uint64 {
+	if x != nil && x.LinkSpeedBitsPerSecond != nil {
+		return *x.LinkSpeedBitsPerSecond
+	}
+	return 0
 }
 
 // Disk holds cumulative native block-device I/O counters.
@@ -6725,11 +6743,16 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\blocation\x18\x02 \x01(\x0e2\x17.broker.v1.DiskLocationR\blocation\x12-\n" +
 	"\x06medium\x18\x03 \x01(\x0e2\x15.broker.v1.DiskMediumR\x06medium\x12/\n" +
 	"\avolumes\x18\x04 \x03(\v2\x15.broker.v1.DiskVolumeR\avolumes\x12%\n" +
-	"\x0evirtual_device\x18\x05 \x01(\bR\rvirtualDevice\"j\n" +
+	"\x0evirtual_device\x18\x05 \x01(\bR\rvirtualDevice\"\xfd\x01\n" +
 	"\x10InterfaceDetails\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x18.broker.v1.InterfaceKindR\x04kind\"\x8b\x03\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x18.broker.v1.InterfaceKindR\x04kind\x12\"\n" +
+	"\n" +
+	"link_state\x18\x04 \x01(\tH\x00R\tlinkState\x88\x01\x01\x12?\n" +
+	"\x1alink_speed_bits_per_second\x18\x05 \x01(\x04H\x01R\x16linkSpeedBitsPerSecond\x88\x01\x01B\r\n" +
+	"\v_link_stateB\x1d\n" +
+	"\x1b_link_speed_bits_per_second\"\x8b\x03\n" +
 	"\x04Disk\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -7290,6 +7313,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[25].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[26].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[28].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[30].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[31].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[32].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[41].OneofWrappers = []any{}

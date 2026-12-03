@@ -54,6 +54,7 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 		if link.GetKind() == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED {
 			c.issues.add("some link kinds are not verified by native link attributes")
 		}
+		link.LinkSpeedBitsPerSecond = linuxLinkSpeed("/sys/class/net", link)
 		b.Records = append(b.GetRecords(), &v1.Record{
 			Id:    strconv.FormatUint(uint64(link.GetIndex()), 10),
 			Value: &v1.Record_InterfaceDetails{InterfaceDetails: link},
@@ -87,6 +88,10 @@ func decodeInterfaceDetails(data []byte) (*v1.InterfaceDetails, error) {
 			var err error
 			out.Name, err = decodeInterfaceName(value)
 			return err
+		case iflaOperState:
+			if len(value) == 1 {
+				out.LinkState = decodeLinkState(value[0])
+			}
 		case unix.IFLA_LINKINFO:
 			return walkAttributes(value, func(kind uint16, value []byte) error {
 				if kind == unix.IFLA_INFO_KIND {

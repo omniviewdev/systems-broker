@@ -218,7 +218,7 @@ func familyName(family byte) string {
 	return "ipv6"
 }
 
-func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
+func decodeLink(data []byte, namespace string, includeMetadata bool) (*v1.Interface, bool, error) {
 	if len(data) < ifInfoSize {
 		return nil, false, errMalformed
 	}
@@ -228,10 +228,10 @@ func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
 	}
 	out := &v1.Interface{
 		Index:     index,
-		Up:        binary.NativeEndian.Uint32(data[ifInfoFlagsOffset:])&interfaceFlagUp != 0,
+		Up:        includeMetadata && binary.NativeEndian.Uint32(data[ifInfoFlagsOffset:])&interfaceFlagUp != 0,
 		Namespace: namespace,
 	}
-	hasStats, err := decodeLinkAttributes(data[ifInfoSize:], out)
+	hasStats, err := decodeLinkAttributes(data[ifInfoSize:], out, includeMetadata)
 	if err != nil {
 		return nil, false, err
 	}
@@ -242,11 +242,14 @@ func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
 	return out, hasStats, nil
 }
 
-func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
+func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) (bool, error) {
 	var stats32, stats64 []byte
 	decodeErr := walkAttributes(data, func(kind uint16, value []byte) error {
 		switch kind {
 		case iflaAddress:
+			if !includeMetadata {
+				return nil
+			}
 			if len(value) > maxHardwareAddrSize {
 				return errMalformed
 			}
@@ -258,11 +261,14 @@ func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
 			}
 			out.Name = name
 		case iflaMTU:
+			if !includeMetadata {
+				return nil
+			}
 			var err error
 			out.Mtu, err = nativeU32(value)
 			return err
 		case iflaOperState:
-			if len(value) == 1 {
+			if includeMetadata && len(value) == 1 {
 				out.LinkState = decodeLinkState(value[0])
 			}
 		case iflaStats:

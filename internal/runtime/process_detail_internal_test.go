@@ -57,6 +57,38 @@ func TestProcessDetailPolicyAndRequestScope(t *testing.T) {
 	}
 }
 
+func TestProcessDetailDeclarationsAreGrantFilteredAndUnassessed(t *testing.T) {
+	for _, allowed := range []bool{false, true} {
+		processes := newRuntimeTestProbe(processesProbeID)
+		engine := runtimeTestNew(t, &Options{AllowProcessDetail: allowed}, processes)
+		batch := runtimeTestUnary(t, runtimeTestStart(t, engine, &v1.Request{
+			Probe: capabilitiesProbeID, Operation: v1.Operation_GET, Id: processDetailID, CapabilityDeclaration: true,
+		}))
+		declared := batch.GetRecords()[0].GetCapability()
+		status := v1.CapabilityStatus_CAP_POLICY_DENIED
+		if allowed {
+			status = v1.CapabilityStatus_UNSUPPORTED_OS
+			if goruntime.GOOS == "linux" || goruntime.GOOS == "darwin" {
+				status = v1.CapabilityStatus_CAP_NOT_ASSESSED
+			}
+		}
+		operations := declared.GetDescriptor_().GetOperationCapabilities()
+		want := []string{"process.overview"}
+		if goruntime.GOOS == "linux" {
+			want = append(want, "process.group-counters")
+		}
+		if declared.GetStatus() != status || len(operations) != len(want) || processes.collections.Load() != 0 {
+			t.Fatalf("selected declaration assumed native visibility or scanned processes: %v", declared)
+		}
+		for i, op := range operations {
+			if op.GetId() != want[i] || op.GetOperation() != v1.Operation_OPERATION_PROCESS_DETAIL ||
+				op.GetScope() != v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS {
+				t.Fatalf("wrong operation evidence scope: %v", op)
+			}
+		}
+	}
+}
+
 func TestProcessDetailCannotEnterTelemetry(t *testing.T) {
 	t.Parallel()
 	engine := runtimeTestNew(t, nil)

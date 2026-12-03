@@ -333,6 +333,7 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 	probe, err := r.lookup(q.GetProbe())
 	if err != nil {
+		_, err = unavailableDeviceDetails(q.GetProbe(), err)
 		return err
 	}
 	if deviceDetailsProbe(q.GetProbe()) {

@@ -8,6 +8,7 @@ import (
 	"path"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -23,14 +24,18 @@ const (
 )
 
 type processSelectionRequest struct {
-	Epoch string `json:"epoch"`
-	RowID string `json:"rowId"`
+	Epoch              string `json:"epoch"`
+	RowID              string `json:"rowId"`
+	CapabilityEpoch    string `json:"capabilityEpoch,omitempty"`
+	CapabilityRevision uint64 `json:"capabilityRevision,omitempty"`
 }
 
 type processSelectionReply struct {
 	processSelectionRequest
-	State  string                  `json:"state"`
-	Sample *processSelectionSample `json:"sample,omitempty"`
+	State           string                  `json:"state"`
+	Sample          *processSelectionSample `json:"sample,omitempty"`
+	Capability      *OperationCapability    `json:"capability"`
+	GroupCapability *OperationCapability    `json:"groupCapability,omitempty"`
 }
 
 type processSelectionSample struct {
@@ -111,11 +116,12 @@ func (c *processSelectionCut) lookup(in processSelectionRequest) (lifetime, bool
 }
 
 type processSelection struct {
-	life  context.Context
-	slot  chan struct{}
-	mu    sync.RWMutex
-	cut   processSelectionCut
-	owner *Sampler
+	life       context.Context
+	slot       chan struct{}
+	mu         sync.RWMutex
+	cut        processSelectionCut
+	owner      *Sampler
+	needsStamp atomic.Bool
 }
 
 func (s *processSelection) accept(client processDetailClient, from hostSource, rows []row) {
@@ -176,7 +182,7 @@ func (s *processSelection) observe(
 		return nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection, nil
 	}
 	if err != nil {
-		return nil, cutSource, key, selectionErrorState(err), capabilityOutcome(CapabilityProcessFiles, false, err).Reason, nil
+		return nil, cutSource, key, selectionErrorState(err), capabilityOutcome(selectedOperation(section), false, err).Reason, nil
 	}
 	return batch, cutSource, key, "unavailable", CapabilityFailed, nil
 }
@@ -253,6 +259,16 @@ func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *proces
 		if out.ReadBytes != nil || out.WriteBytes != nil {
 			out.IOKind = new("disk")
 		}
+	}
+	if out.CPUState == "available" && out.CPUUserNS == nil && out.CPUSystemNS == nil {
+		out.CPUState = "unavailable"
+	}
+	if out.VirtualState == "available" && out.VirtualBytes == nil && out.PageFaults == nil && (!linux || out.RSSBytes == nil) {
+		out.VirtualState = "unavailable"
+	}
+	if out.RusageState == "available" && out.IOKind == nil && (linux ||
+		out.RSSBytes == nil && out.FootprintBytes == nil && out.PageIns == nil && out.IdleWakeups == nil && out.InterruptWakeups == nil) {
+		out.RusageState = "unavailable"
 	}
 	return out
 }
@@ -385,8 +401,7 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 		return nil, ErrInvalidRequest
 	}
 	conditional := in.CapabilityEpoch != "" || in.CapabilityRevision != 0
-	if conditional && (section != v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES ||
-		!validSelectionID(in.CapabilityEpoch) || in.CapabilityRevision == 0 || s.owner == nil) {
+	if conditional && (!validSelectionID(in.CapabilityEpoch) || in.CapabilityRevision == 0 || s.owner == nil || s.owner.broker == nil) {
 		return nil, ErrInvalidRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, selectionTimeout)
@@ -398,9 +413,18 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	id := selectedOperation(section)
+	var groupRevision uint64
+	if conditional && !inventory {
+		groupRevision = s.owner.operationRevision(CapabilityProcessGroupCounters)
+	}
 	currentCapability := func() bool {
-		return !conditional || s.owner.broker.ObservationEpoch() == in.CapabilityEpoch &&
-			s.owner.processRevision.Load() == in.CapabilityRevision
+		if !conditional {
+			return !s.needsStamp.Load()
+		}
+		return s.owner.broker.ObservationEpoch() == in.CapabilityEpoch &&
+			s.owner.operationRevision(id) == in.CapabilityRevision &&
+			(inventory || s.owner.operationRevision(CapabilityProcessGroupCounters) == groupRevision)
 	}
 	if !currentCapability() {
 		return encodeSelection(in, section, nil, hostSource{}, lifetime{}, "unavailable", CapabilityStaleSelection)
@@ -431,9 +455,34 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 
 func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySection, batch *v1.Batch, from hostSource, key lifetime, state string, reason CapabilityReason) ([]byte, error) {
 	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
-		out := processSelectionReply{processSelectionRequest: in.processSelectionRequest, State: state}
+		entry := capability(CapabilityProcessOverview, CapabilityUnavailable, reason)
+		out := processSelectionReply{processSelectionRequest: in.processSelectionRequest, State: state, Capability: &entry}
+		linux := from.collector == linuxProcessSource
+		if linux {
+			group := capability(CapabilityProcessGroupCounters, CapabilityUnavailable, reason)
+			out.GroupCapability = &group
+		}
 		if sample := projectProcessSelection(batch, from, key); sample != nil {
-			out.State, out.Sample = "available", sample
+			fields := [...]string{sample.ExecutableState, sample.CPUState, sample.VirtualState, sample.RusageState, sample.SmapsState}
+			entry = selectedFieldEvidence(CapabilityProcessOverview, fields[:])
+			if linux {
+				group := capability(CapabilityProcessGroupCounters, CapabilityUnavailable, CapabilityUnsupported)
+				if c := sample.Cgroup; c != nil {
+					group = selectedFieldEvidence(CapabilityProcessGroupCounters, []string{
+						c.MemoryCurrentState, c.MemoryMaxState, c.CPUState, c.CPUPeriodsState,
+						c.MemoryLimitEventsState, c.TasksCurrentState, c.TasksMaxState,
+					})
+				}
+				*out.GroupCapability = group
+				if group.Availability == CapabilityUnavailable {
+					sample.Cgroup = nil
+				}
+			}
+			if entry.Availability != CapabilityUnavailable || sample.Cgroup != nil {
+				out.State, out.Sample = "available", sample
+			} else {
+				out.State = selectionEvidenceState(entry.Reason)
+			}
 		}
 		return json.Marshal(out)
 	}
@@ -441,14 +490,54 @@ func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySect
 	if sample := projectProcessInventory(batch, from, key, section); sample != nil {
 		out.State, out.Sample = "available", sample
 	}
-	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES {
-		entry := capability(CapabilityProcessFiles, CapabilityUnavailable, reason)
-		if out.Sample != nil {
-			entry = capabilityOutcome(CapabilityProcessFiles, out.Sample.Partial || out.Sample.Truncated || out.Sample.Skipped != 0, nil)
-		}
-		out.Capability = &entry
+	id := selectedOperation(section)
+	entry := capability(id, CapabilityUnavailable, reason)
+	if out.Sample != nil {
+		entry = capabilityOutcome(id, out.Sample.Partial || out.Sample.Truncated || out.Sample.Skipped != 0, nil)
 	}
+	out.Capability = &entry
 	return json.Marshal(out)
+}
+
+func selectionEvidenceState(reason CapabilityReason) string {
+	switch reason {
+	case CapabilityPermissionDenied, CapabilityPolicyDenied:
+		return "denied"
+	case CapabilityUnsupported, CapabilityAPIMissing:
+		return "unsupported"
+	default:
+		return "unavailable"
+	}
+}
+
+// A successful call may still read only some of the fields. A field's presence
+// is evidence only after its projected values pass the transport bounds.
+func selectedFieldEvidence(id CapabilityID, fields []string) OperationCapability {
+	total, available, denied, unsupported := 0, 0, 0, 0
+	for _, field := range fields {
+		if field == "" {
+			continue
+		}
+		total++
+		switch field {
+		case "available":
+			available++
+		case "denied":
+			denied++
+		case "unsupported":
+			unsupported++
+		}
+	}
+	if available != 0 {
+		return capabilityOutcome(id, available != total, nil)
+	}
+	reason := CapabilityFailed
+	if denied != 0 {
+		reason = CapabilityPermissionDenied
+	} else if total != 0 && unsupported == total {
+		reason = CapabilityUnsupported
+	}
+	return capability(id, CapabilityUnavailable, reason)
 }
 
 func validSelectionID(value string) bool {

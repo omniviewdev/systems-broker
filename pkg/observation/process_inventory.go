@@ -26,9 +26,7 @@ var processFileAccessModes = [...]string{
 
 type processInventoryRequest struct {
 	processSelectionRequest
-	Section            string `json:"section"`
-	CapabilityEpoch    string `json:"capabilityEpoch,omitempty"`
-	CapabilityRevision uint64 `json:"capabilityRevision,omitempty"`
+	Section string `json:"section"`
 }
 
 type processInventoryReply struct {
@@ -90,6 +88,19 @@ func inventorySection(section string) v1.ProcessInventorySection {
 		return v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS
 	default:
 		return v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED
+	}
+}
+
+func selectedOperation(section v1.ProcessInventorySection) CapabilityID {
+	switch section {
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES:
+		return CapabilityProcessFiles
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS:
+		return CapabilityProcessConnections
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
+		return CapabilityProcessThreads
+	default:
+		return CapabilityProcessOverview
 	}
 }
 

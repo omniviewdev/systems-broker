@@ -6,6 +6,11 @@ type networkHealthCounters struct {
 	rxErrors, txErrors, rxDrops, txDrops *uint64
 }
 
+type networkLinkMetadata struct {
+	state string
+	speed *uint64
+}
+
 type networkHealth struct {
 	LinkState              string  `json:"linkState,omitempty"`
 	LinkSpeedBitsPerSecond *uint64 `json:"linkSpeedBitsPerSecond,omitempty"`
@@ -24,6 +29,15 @@ func readNetworkHealth(link *v1.Interface) (networkHealthCounters, *networkHealt
 		rxErrors: safeCounter(link.RxErrors), txErrors: safeCounter(link.TxErrors),
 		rxDrops: safeCounter(link.RxDrops), txDrops: safeCounter(link.TxDrops),
 	}
+	if counts == (networkHealthCounters{}) {
+		return counts, nil
+	}
+	return counts, &networkHealth{
+		RxErrors: counts.rxErrors, TxErrors: counts.txErrors, RxDrops: counts.rxDrops, TxDrops: counts.txDrops,
+	}
+}
+
+func readNetworkLinkMetadata(link *v1.InterfaceDetails) networkLinkMetadata {
 	speed := safeCounter(link.LinkSpeedBitsPerSecond)
 	if link.GetLinkSpeedBitsPerSecond() == 0 {
 		speed = nil
@@ -34,13 +48,18 @@ func readNetworkHealth(link *v1.Interface) (networkHealthCounters, *networkHealt
 	default:
 		state = ""
 	}
-	if state == "" && speed == nil && counts == (networkHealthCounters{}) {
-		return counts, nil
+	return networkLinkMetadata{state: state, speed: speed}
+}
+
+func (m networkLinkMetadata) attach(h *networkHealth) *networkHealth {
+	if m.state == "" && m.speed == nil {
+		return h
 	}
-	return counts, &networkHealth{
-		LinkState: state, LinkSpeedBitsPerSecond: speed,
-		RxErrors: counts.rxErrors, TxErrors: counts.txErrors, RxDrops: counts.rxDrops, TxDrops: counts.txDrops,
+	if h == nil {
+		h = &networkHealth{}
 	}
+	h.LinkState, h.LinkSpeedBitsPerSecond = m.state, m.speed
+	return h
 }
 
 func (h *networkHealth) compare(current, previous networkHealthCounters) {

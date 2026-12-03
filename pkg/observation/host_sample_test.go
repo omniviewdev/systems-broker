@@ -280,3 +280,90 @@ func TestHostObservationFencesTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestHostCapabilitiesKeepBaseIndependent(t *testing.T) {
+	t.Parallel()
+	batch := hostMetricsCut(1, &v1.CPU{Index: math.MaxUint32}, &v1.CPU{})
+	h := batch.GetRecords()[0].GetHost()
+	h.CpuTopology = &v1.CPUTopology{LogicalCpus: new(uint32(1))} // Empty topology does not establish support.
+	batch.Metadata.Limitations = []string{"swap counters unavailable"}
+	var sampler hostSampler
+	f, err := sampler.project("instance", batch, 1000)
+	if err != nil || f.Partial || f.Host.SwapTotalBytes != nil || f.Host.CPUPercent != nil {
+		t.Fatalf("missing options degraded the native base or appeared measured: %+v, %v", f, err)
+	}
+	check := func(id CapabilityID, availability CapabilityAvailability, reason CapabilityReason) {
+		t.Helper()
+		for _, entry := range hostCapabilities(batch, nil) {
+			if entry.ID == id {
+				if entry.Availability != availability || entry.Reason != reason ||
+					(availability == CapabilityAvailable || availability == CapabilityDegraded) && entry.Coverage != CapabilityCoverageHost {
+					t.Fatalf("%s: unexpected native evidence: %+v", id, entry)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing evidence: %s", id)
+	}
+	check(CapabilityHostCPU, CapabilityAvailable, CapabilityNone)
+	check(CapabilityHostMemory, CapabilityAvailable, CapabilityNone)
+	check(CapabilityHostCPUTopology, CapabilityUnavailable, CapabilityFailed)
+	check(CapabilityHostCPUPressure, CapabilityUnavailable, CapabilityUnsupported)
+	check(CapabilityHostMemoryPressure, CapabilityUnavailable, CapabilityFailed)
+	check(CapabilityHostSwapCapacity, CapabilityUnavailable, CapabilityFailed)
+	check(CapabilityHostSwapActivity, CapabilityUnavailable, CapabilityFailed)
+
+	batch.Metadata.Limitations = nil
+	h.Os = "linux"
+	h.CpuPressure = &v1.Pressure{Some: &v1.PressureLine{}}
+	h.MemorySomeStallUs, h.SwapInBytes, h.SwapOutBytes = new(uint64), new(uint64), new(uint64)
+	check(CapabilityHostCPUPressure, CapabilityAvailable, CapabilityNone)
+	check(CapabilityHostMemoryPressure, CapabilityDegraded, CapabilityPartial)
+	check(CapabilityHostSwapCapacity, CapabilityAvailable, CapabilityNone)
+	check(CapabilityHostSwapActivity, CapabilityAvailable, CapabilityNone)
+}
+
+func TestHostRecheckLossWarmsOnlyAffectedRates(t *testing.T) {
+	t.Parallel()
+	cut := func(second int, recheck bool) *v1.Batch {
+		t.Helper()
+		lane := &v1.CPU{Index: 0, IdleNs: uint64(second) * 100}
+		batch := hostMetricsCut(second, lane)
+		h := batch.GetRecords()[0].GetHost()
+		h.Os = "linux"
+		if !recheck {
+			h.Cpus = append(h.Cpus, &v1.CPU{Index: math.MaxUint32, IdleNs: lane.IdleNs})
+			h.MemorySomeStallUs, h.SwapInBytes = new(uint64(second*1000)), new(uint64(second*8))
+		}
+		h.MemoryFullStallUs, h.SwapOutBytes = new(uint64(second*500)), new(uint64(second*16))
+		if recheck {
+			h.MemoryFullStallUs, h.SwapOutBytes = new(uint64(750)), new(uint64(24))
+		}
+		return batch
+	}
+	var sampler hostSampler
+	sample := func(second int) hostMetrics {
+		t.Helper()
+		f, err := sampler.project("instance", cut(second, false), 2000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Host
+	}
+	sample(1)
+	sampler.invalidateRecheck(cut(2, true))
+	warm := sample(3)
+	if warm.CPUPercent != nil || warm.MemorySomeStallPercent != nil || warm.SwapInBytesPerSecond != nil {
+		t.Fatal("recovery used counters from before the loss")
+	}
+	if warm.Cores[0].CPUPercent == nil || *warm.Cores[0].CPUPercent != 0 ||
+		warm.MemoryFullStallPercent == nil || *warm.MemoryFullStallPercent != 0.05 ||
+		warm.SwapOutBytesPerSecond == nil || *warm.SwapOutBytesPerSecond != 16 {
+		t.Fatal("recheck discarded or advanced an independent baseline")
+	}
+	next := sample(4)
+	if next.CPUPercent == nil || *next.CPUPercent != 0 || next.MemorySomeStallPercent == nil ||
+		*next.MemorySomeStallPercent != 0.1 || next.SwapInBytesPerSecond == nil || *next.SwapInBytesPerSecond != 8 {
+		t.Fatal("affected rates did not recover after a fresh baseline")
+	}
+}

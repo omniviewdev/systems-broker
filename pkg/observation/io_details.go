@@ -2,6 +2,7 @@ package observation
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ type ioDeviceDetails struct {
 	Medium   string     `json:"medium,omitempty"`
 	Volumes  []ioVolume `json:"volumes,omitempty"`
 	Virtual  bool       `json:"virtual,omitempty"`
+	link     networkLinkMetadata
 }
 
 type ioVolume struct {
@@ -44,18 +46,45 @@ type ioEnrichment struct {
 }
 
 type ioDetailCut struct {
-	source  hostSource
-	fence   int64
-	expires time.Time
-	byID    map[string]*ioDeviceDetails
+	source   hostSource
+	fence    int64
+	expires  time.Time
+	byID     map[string]*ioDeviceDetails
+	evidence OperationCapability
 }
 
-func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now time.Time) {
-	if !s.usable {
-		// A stale or incomplete rate cut cannot prove continuity. Do not carry
-		// details over it even if the rate sampler preserves a displayed ID.
-		e.fence = f.Sequence
-		e.cached = ioDetailCut{}
+func (s *ioSampler) detailIDs() map[ioKey]string {
+	ids := make(map[ioKey]string, len(s.devices))
+	for _, device := range s.devices {
+		ids[device.key] = device.id
+	}
+	return ids
+}
+
+func (e *ioEnrichment) discard(sequence int64) OperationCapability {
+	e.fence = sequence
+	id := e.cached.evidence.ID
+	e.cached = ioDetailCut{}
+	if id == "" {
+		return OperationCapability{}
+	}
+	return capability(id, CapabilityUnknown, CapabilityNotAssessed)
+}
+
+func (s *ioSampler) clearDetails(snapshot *CapabilitySnapshot, sequence int64) {
+	if s.details != nil {
+		if evidence := s.details.discard(sequence); evidence.ID != "" && snapshot != nil {
+			s.owner.updateCapability(snapshot, evidence)
+		}
+	}
+}
+
+func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now time.Time) OperationCapability {
+	var evidence OperationCapability
+	if !s.usable || len(s.devices) == 0 {
+		// An incomplete cut cannot prove continuity, even when the rate
+		// sampler keeps the displayed ID.
+		evidence = e.discard(f.Sequence)
 	}
 	select {
 	case cut := <-e.pending:
@@ -66,57 +95,73 @@ func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now ti
 	default:
 	}
 	if !s.usable || len(s.devices) == 0 {
-		return
+		return evidence
 	}
 	if now.Before(e.cached.expires) {
+		evidence = e.cached.evidence
+		matches := 0
 		for i := range f.Devices {
-			f.Devices[i].Details = e.cached.byID[f.Devices[i].ID]
+			device := &f.Devices[i]
+			if details := e.cached.byID[device.ID]; details != nil {
+				matches++
+				device.Health = details.link.attach(device.Health)
+				if details.Kind != "" {
+					device.Details = details
+				}
+			}
 		}
-	} else {
+		if evidence.Availability == CapabilityAvailable && matches < len(f.Devices) {
+			evidence = capability(evidence.ID, CapabilityDegraded, CapabilityPartial)
+		}
+	} else if id := e.cached.evidence.ID; id != "" {
 		e.cached = ioDetailCut{}
+		evidence = capability(id, CapabilityUnknown, CapabilityNotAssessed)
 	}
 	if e.pending != nil || now.Before(e.next) || ctx.Err() != nil {
-		return
+		return evidence
 	}
 	e.next = now.Add(ioDetailsRefresh)
-	ids := make(map[ioKey]string, len(s.devices))
-	for _, device := range s.devices {
-		ids[device.key] = device.id
-	}
+	ids := s.detailIDs()
 	cut := ioDetailCut{source: s.source, fence: e.fence, expires: now.Add(2 * ioDetailsRefresh)}
 	client, demand, after := s.client, s.demand, s.clock.end
 	done := make(chan ioDetailCut, 1)
 	e.pending = done
 	e.workers.Go(func() {
-		cut.byID = readIODetails(ctx, client, demand, cut.source, ids, after)
-		done <- cut
+		result := readIODetails(ctx, client, demand, cut.source, ids, after)
+		result.source, result.fence, result.expires = cut.source, cut.fence, cut.expires
+		done <- result
 	})
+	return evidence
 }
 
-func readIODetails(ctx context.Context, c ioMetricsClient, demand Demand, route hostSource, ids map[ioKey]string, after uint64) map[string]*ioDeviceDetails {
-	probe := "host.disk-details"
-	if demand == Network {
-		probe = "network.interface-details"
-	}
+func readIODetails(ctx context.Context, c ioMetricsClient, demand Demand, route hostSource, ids map[ioKey]string, after uint64) ioDetailCut {
+	_, operation := ioOperations(demand)
 	ctx, cancel := context.WithTimeout(ctx, ioDetailsTimeout)
 	defer cancel()
-	b, err := c.Call(ctx, &v1.Request{Probe: probe})
-	if err != nil || ctx.Err() != nil {
-		return nil
+	b, err := c.Call(ctx, &v1.Request{Probe: operation.probe})
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return ioDetailCut{evidence: capabilityOutcome(operation.id, false, err)}
 	}
 	m := b.GetMetadata()
 	window := capture(b)
 	if b.GetKind() != v1.EventKind_SNAPSHOT_START || b.GetInstanceId() != route.instance || source(m) != route.target ||
-		m.GetSource() != probe || b.GetLost() != 0 || b.GetNextCursor() != "" || len(b.GetRecords()) > maxIODevices ||
+		m.GetSource() != operation.probe || b.GetLost() != 0 || b.GetNextCursor() != "" || len(b.GetRecords()) > maxIODevices ||
 		(b.GetSyncState() != v1.SyncState_SYNCHRONIZED && b.GetSyncState() != v1.SyncState_PARTIAL) ||
 		m.GetObservedUnixNano() <= 0 || window.start == 0 || window.start < after {
-		return nil
+		return ioDetailCut{evidence: capabilityOutcome(operation.id, false, errCut)}
 	}
-	return projectIODetails(b.GetRecords(), demand, ids)
+	byID, partial, err := projectIODetails(b.GetRecords(), demand, ids)
+	partial = partial || m.GetPartial() || b.GetSyncState() == v1.SyncState_PARTIAL ||
+		(m.EnumerationComplete != nil && !m.GetEnumerationComplete())
+	return ioDetailCut{byID: byID, evidence: capabilityOutcome(operation.id, partial, err)}
 }
 
-func projectIODetails(records []*v1.Record, demand Demand, ids map[ioKey]string) map[string]*ioDeviceDetails {
+func projectIODetails(records []*v1.Record, demand Demand, ids map[ioKey]string) (map[string]*ioDeviceDetails, bool, error) {
 	var out map[string]*ioDeviceDetails
+	var partial bool
 	remaining := maxIOVolumes
 	for _, row := range records {
 		var key ioKey
@@ -128,29 +173,28 @@ func projectIODetails(records []*v1.Record, demand Demand, ids map[ioKey]string)
 				continue
 			}
 			details = projectDiskDetails(disk, remaining)
+			partial = partial || len(details.Volumes) != len(disk.GetVolumes())
 			remaining -= len(details.Volumes)
 		} else {
 			link := row.GetInterfaceDetails()
 			key = ioKey{index: link.GetIndex(), name: link.GetName()}
-			if ids[key] == "" {
+			if ids[key] == "" || row.GetId() != strconv.FormatUint(uint64(key.index), 10) {
 				continue
 			}
-			kind := ioInterfaceKind(link.GetKind())
-			if kind == "" {
-				continue
-			}
-			details = &ioDeviceDetails{Kind: kind}
+			// An unclassified link can still carry verified link attributes.
+			details = &ioDeviceDetails{Kind: ioInterfaceKind(link.GetKind()), link: readNetworkLinkMetadata(link)}
+			partial = partial || details.Kind == ""
 		}
 		id := ids[key]
 		if out[id] != nil {
-			return nil // A duplicated match does not prove which observation to display.
+			return nil, false, errCut // A duplicated match does not prove the observation.
 		}
 		if out == nil {
 			out = make(map[string]*ioDeviceDetails)
 		}
 		out[id] = details
 	}
-	return out
+	return out, partial || len(out) != len(ids), nil
 }
 
 func projectDiskDetails(disk *v1.DiskDetails, remaining int) *ioDeviceDetails {

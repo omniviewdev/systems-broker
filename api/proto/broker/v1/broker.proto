@@ -756,6 +756,10 @@ message InterfaceDetails {
   string name = 2;
   // kind is unspecified when no supported native link kind is verified.
   InterfaceKind kind = 3;
+  // link_state is the reported operational state; omission means not reported.
+  optional string link_state = 4;
+  // link_speed_bits_per_second is reported capacity, not traffic throughput.
+  optional uint64 link_speed_bits_per_second = 5;
 }
 
 // DiskTimingSource identifies the semantics of the per-direction timing counters.

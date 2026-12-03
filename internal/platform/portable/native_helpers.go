@@ -41,6 +41,7 @@ func collectInterfaces(
 	identity nativeIdentity,
 	counters map[uint32]interfaceCounters,
 	notes *limitations,
+	includeMetadata bool,
 ) ([]*v1.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -63,22 +64,24 @@ func collectInterfaces(
 			notes.add("native interface with invalid index omitted")
 			continue
 		}
-		mtu := max(iface.MTU, 0)
-		if iface.MTU < 0 {
-			notes.add("MTU unavailable for one or more native interfaces; zero denotes an unreported value")
+		entry := &v1.Interface{Index: uint32(iface.Index), Name: iface.Name, Namespace: identity.namespace}
+		if includeMetadata {
+			mtu := max(iface.MTU, 0)
+			if iface.MTU < 0 {
+				notes.add("MTU unavailable for one or more native interfaces; zero denotes an unreported value")
+			}
+			if mtu > math.MaxUint32 {
+				return nil, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
+			}
+			entry.Up = iface.Flags&net.FlagUp != 0
+			entry.HardwareAddress, entry.Mtu = iface.HardwareAddr.String(), uint32(mtu)
+			addrs, addressErr := nativeInterfaceAddresses(iface, maxInterfaceAddresses-addresses, notes)
+			if addressErr != nil {
+				return nil, addressErr
+			}
+			entry.Addresses = addrs
+			addresses += len(addrs)
 		}
-		if mtu > math.MaxUint32 {
-			return nil, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
-		}
-		entry := &v1.Interface{Index: uint32(iface.Index), Name: iface.Name,
-			HardwareAddress: iface.HardwareAddr.String(), Mtu: uint32(mtu),
-			Up: iface.Flags&net.FlagUp != 0, Namespace: identity.namespace}
-		addrs, addressErr := nativeInterfaceAddresses(iface, maxInterfaceAddresses-addresses, notes)
-		if addressErr != nil {
-			return nil, addressErr
-		}
-		entry.Addresses = addrs
-		addresses += len(addrs)
 		if c, ok := counters[entry.GetIndex()]; ok {
 			entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
 			entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets

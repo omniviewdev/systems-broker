@@ -64,7 +64,7 @@ func TestDarwinNativeInterfaceDetails(t *testing.T) {
 	classified := make(map[string]v1.InterfaceKind, len(b.GetRecords()))
 	for _, row := range b.GetRecords() {
 		d := row.GetInterfaceDetails()
-		if d == nil || d.GetKind() == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED || d.GetIndex() == 0 || d.GetName() == "" {
+		if d == nil || d.GetIndex() == 0 || d.GetName() == "" {
 			t.Fatal("native classification emitted data outside the projected link contract")
 		}
 		classified[d.GetName()] = d.GetKind()

@@ -82,12 +82,24 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "none",
 	}
-	if p.kind == disksKind {
-		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
-			Id: "disk.io", Operation: v1.Operation_LIST,
-			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
-			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
-		}}
+	var idsForKind []string
+	coverage := v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE
+	switch p.kind {
+	case metricsKind:
+		idsForKind = []string{"host.cpu", "host.cpu.topology", "host.cpu.pressure", "host.memory",
+			"host.memory.pressure", "host.swap.capacity", "host.swap.activity"}
+		coverage = v1.CapabilityCoverage_CAPABILITY_COVERAGE_HOST
+	case disksKind:
+		idsForKind = []string{"disk.io"}
+	}
+	if len(idsForKind) != 0 {
+		d.OperationCapabilities = make([]*v1.OperationCapabilityDeclaration, 0, len(idsForKind))
+		for _, id := range idsForKind {
+			d.OperationCapabilities = append(d.OperationCapabilities, &v1.OperationCapabilityDeclaration{
+				Id: id, Operation: v1.Operation_LIST,
+				Scope: v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM, Coverage: coverage,
+			})
+		}
 	}
 	return d
 }

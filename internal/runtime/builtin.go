@@ -102,23 +102,29 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 // Legacy capability inventory retains dynamic evaluation.
 func (r *Runtime) capabilityDeclaration(ctx context.Context, id string, emit func(*v1.Batch) error) error {
 	var c *v1.Capability
-	if id == processinventory.Probe {
+	switch id {
+	case processDetailID:
+		c = processDetailCapability(r.opts.AllowProcessDetail)
+	case processinventory.Probe:
 		c = processInventoryCapability(r.opts.AllowProcessInventory)
-		if c.GetStatus() == v1.CapabilityStatus_AVAILABLE {
-			c.Status = v1.CapabilityStatus_CAP_NOT_ASSESSED
-		}
-	} else {
+	default:
 		probe, err := r.lookup(id)
 		if err != nil {
-			return err
+			if c, err = unavailableDeviceDetails(id, err); c == nil {
+				return err
+			}
+		} else {
+			d := probe.Descriptor()
+			c = &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_NOT_ASSESSED}
+			if len(d.GetPlatforms()) != 0 && !slices.Contains(d.GetPlatforms(), goruntime.GOOS) {
+				c.Status = v1.CapabilityStatus_UNSUPPORTED_OS
+			} else if provider, ok := probe.(extension.CapabilityAssessor); ok {
+				c.Status, c.Reason = provider.AssessCapability(ctx)
+			}
 		}
-		d := probe.Descriptor()
-		c = &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_NOT_ASSESSED}
-		if len(d.GetPlatforms()) != 0 && !slices.Contains(d.GetPlatforms(), goruntime.GOOS) {
-			c.Status = v1.CapabilityStatus_UNSUPPORTED_OS
-		} else if provider, ok := probe.(extension.CapabilityAssessor); ok {
-			c.Status, c.Reason = provider.AssessCapability(ctx)
-		}
+	}
+	if (id == processDetailID || id == processinventory.Probe) && c.GetStatus() == v1.CapabilityStatus_AVAILABLE {
+		c.Status = v1.CapabilityStatus_CAP_NOT_ASSESSED
 	}
 	return emit(&v1.Batch{InstanceId: r.instance, Kind: v1.EventKind_SNAPSHOT_START,
 		Records: []*v1.Record{{Id: id, Value: &v1.Record_Capability{Capability: c}}}})

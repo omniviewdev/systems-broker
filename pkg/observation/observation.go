@@ -54,9 +54,10 @@ type Sampler struct {
 	workers             sync.WaitGroup
 	capabilityGate      chan struct{}
 	processCapabilities *CapabilitySnapshot
-	processRevision     atomic.Uint64
+	selectedRevisions   [5]atomic.Uint64
+	hostCapabilities    *CapabilitySnapshot
 	diskCapabilities    *CapabilitySnapshot
-	emptyCapabilities   *CapabilitySnapshot
+	networkCapabilities *CapabilitySnapshot
 }
 
 // New binds a sampler to a stream lifetime and authenticated broker client.
@@ -89,12 +90,9 @@ func (s *Sampler) Sample(ctx context.Context, demand Demand, cadenceMs int32) ([
 			s.collector = &sampler{client: s.broker, selection: s.selection, allowIcons: s.options.ProcessIcons,
 				listOnly: s.options.ProcessListOnly, owner: s}
 		case Host:
-			s.collector = &hostSampler{client: s.broker}
+			s.collector = &hostSampler{client: s.broker, owner: s}
 		case Disk, Network:
-			io := &ioSampler{client: s.broker, demand: demand, life: s.life}
-			if demand == Disk {
-				io.owner = s
-			}
+			io := &ioSampler{client: s.broker, demand: demand, life: s.life, owner: s}
 			if s.options.DeviceDetails {
 				io.details = &ioEnrichment{workers: &s.workers}
 			}

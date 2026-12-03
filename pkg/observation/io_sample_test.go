@@ -98,6 +98,9 @@ func decodeTestIO(t *testing.T, data []byte) ioFrame {
 		if device["details"] != nil {
 			optional++
 		}
+		if device["warming"] != nil {
+			optional++
+		}
 		if len(device) != 4+optional || device["id"] == nil || device["name"] == nil ||
 			device["firstBytesPerSecond"] == nil || device["secondBytesPerSecond"] == nil ||
 			len(f.Devices[i].ID) == 0 || len(f.Devices[i].ID) > 64 || len(f.Devices[i].Name) == 0 || len(f.Devices[i].Name) > 64 {
@@ -127,7 +130,11 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 			calls := 0
 			s := ioSampler{demand: tc.demand, client: ioFixtureClient(func(q *v1.Request) (*v1.Batch, error) {
 				calls++
-				if !proto.Equal(q, &v1.Request{Probe: tc.probe, Limit: maxIODevices}) {
+				expected := &v1.Request{Probe: tc.probe, Limit: maxIODevices}
+				if tc.demand == Network {
+					expected.Fields = []string{"network.counters"}
+				}
+				if !proto.Equal(q, expected) {
 					t.Fatal("credit changed probe, followed a cursor, or requested enrichment")
 				}
 				b := testIOBatch(tc.demand, time.Duration(calls)*time.Second, tc.record)

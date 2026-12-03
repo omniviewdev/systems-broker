@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/devicedetails"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -267,14 +269,18 @@ func nativeCollect(
 	case processProbe:
 		records, err = api.processes(ctx, identity, request, &notes, sampling)
 	case interfaceProbe:
+		wide := !slices.Contains(request.GetFields(), devicedetails.NetworkCountersField)
+		if !wide && request.GetFilter().GetAddress() != "" {
+			return identity, nil, notes, extension.Status(v1.Code_INVALID_ARGUMENT, "interface counter-only reads do not support address filters")
+		}
 		var counters map[uint32]interfaceCounters
-		counters, err = api.interfaceCounters(ctx)
+		counters, err = api.interfaceCounters(ctx, wide)
 		if err != nil && ctx.Err() == nil {
 			notes.add("native interface counters unavailable: " + err.Error())
 			err = nil
 		}
 		if err == nil {
-			records, err = collectInterfaces(ctx, identity, counters, &notes)
+			records, err = collectInterfaces(ctx, identity, counters, &notes, wide)
 		}
 	case socketProbe:
 		records, err = api.sockets(ctx, identity, request, &notes)

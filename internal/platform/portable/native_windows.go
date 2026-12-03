@@ -279,7 +279,7 @@ func nativeCollect(
 			err = nil
 		}
 		if err == nil {
-			records, err = collectInterfaces(ctx, identity, counters, &notes)
+			records, err = collectInterfaces(ctx, identity, counters, &notes, true)
 		}
 	case socketProbe:
 		records, err = windowsSockets(ctx, identity, &notes)

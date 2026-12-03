@@ -97,7 +97,7 @@ func testNeighborPayload() []byte {
 
 func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	t.Parallel()
-	link, hasStats, err := decodeLink(testLinkPayload(), "net:[42]")
+	link, hasStats, err := decodeLink(testLinkPayload(), "net:[42]", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,19 +118,19 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	}
 	withoutStats := testPayload(16, testAttribute(3, []byte("lo\x00")))
 	binary.NativeEndian.PutUint32(withoutStats[4:], 1)
-	missing, present, missingErr := decodeLink(withoutStats, "net:[42]")
+	missing, present, missingErr := decodeLink(withoutStats, "net:[42]", true)
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() ||
 		missing.GetName() != "lo" || missing.RxErrors != nil || missing.TxErrors != nil ||
 		missing.RxDrops != nil || missing.TxDrops != nil || missing.LinkState != nil {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
 	}
 	truncated := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, []byte{1})...)
-	missing, present, missingErr = decodeLink(truncated, "net:[42]")
+	missing, present, missingErr = decodeLink(truncated, "net:[42]", true)
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() {
 		t.Fatalf("malformed optional counters removed the interface or looked measured: %v %v", missing, missingErr)
 	}
 	idle := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, make([]byte, 48))...)
-	zero, present, idleErr := decodeLink(idle, "net:[42]")
+	zero, present, idleErr := decodeLink(idle, "net:[42]", true)
 	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 ||
 		zero.RxErrors == nil || zero.TxErrors == nil || zero.RxDrops != nil || zero.TxDrops != nil {
 		t.Fatalf("idle interface counters mistaken for unavailable: %v %v", zero, idleErr)
@@ -139,10 +139,22 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	binary.NativeEndian.PutUint32(stats, 4294967295)
 	binary.NativeEndian.PutUint32(stats[28:], 123)
 	withoutStats = append(withoutStats, testAttribute(7, stats)...)
-	legacy, legacyPresent, legacyErr := decodeLink(withoutStats, "net:[42]")
+	legacy, legacyPresent, legacyErr := decodeLink(withoutStats, "net:[42]", true)
 	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 ||
 		legacy.RxDrops == nil || legacy.GetRxDrops() != 0 || legacy.GetTxDrops() != 123 {
 		t.Fatalf("32-bit statistics: %v %t %v", legacy, legacyPresent, legacyErr)
+	}
+}
+
+func TestDecodeCounterOnlyLinkIgnoresOptionalMetadata(t *testing.T) {
+	t.Parallel()
+	payload := append(testLinkPayload(), testAttribute(iflaMTU, []byte{1})...)
+	link, measured, err := decodeLink(payload, "net:[42]", false)
+	if err != nil || !measured || link.GetRxBytes() == 0 || link.GetName() == "" {
+		t.Fatalf("a malformed optional MTU interrupted traffic counters: %v, %v", link, err)
+	}
+	if link.GetMtu() != 0 || link.GetUp() || link.LinkState != nil || link.GetHardwareAddress() != "" {
+		t.Fatal("counter-only link decoded metadata")
 	}
 }
 
@@ -295,7 +307,7 @@ func TestSocketIdentityUsesLifetimeAndNamespace(t *testing.T) {
 func TestMalformedNativeMessages(t *testing.T) {
 	t.Parallel()
 	for _, data := range [][]byte{nil, {0}, {4, 0, 1}, {3, 0, 1, 0}, {255, 255, 0, 0}} {
-		if _, _, err := decodeLink(data, "net:[42]"); err == nil {
+		if _, _, err := decodeLink(data, "net:[42]", true); err == nil {
 			t.Fatalf("link accepted malformed data: %x", data)
 		}
 		if _, _, err := decodeAddress(data); err == nil {
@@ -329,7 +341,7 @@ func FuzzNativeDecoders(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _, _ = decodeLink(data, "net:[42]")
+		_, _, _ = decodeLink(data, "net:[42]", true)
 		_, _, _ = decodeAddress(data)
 		_, _ = decodeRoute(data, "net:[42]")
 		_, _ = decodeNeighbor(data, "net:[42]")
@@ -363,7 +375,7 @@ func BenchmarkDecodeLink(b *testing.B) {
 	data := testLinkPayload()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := decodeLink(data, "net:[42]"); err != nil {
+		if _, _, err := decodeLink(data, "net:[42]", true); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -53,7 +53,7 @@ const (
 	darwinHostMaskByte          = 255
 )
 
-func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfaceCounters, error) {
+func (api *darwinAPI) interfaceCounters(ctx context.Context, includeMedia bool) (map[uint32]interfaceCounters, error) {
 	buffer, err := api.readSysctl(
 		ctx,
 		[]int32{unix.CTL_NET, unix.AF_ROUTE, 0, 0, unix.NET_RT_IFLIST2, 0},
@@ -62,9 +62,12 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfa
 	if err != nil {
 		return nil, err
 	}
-	mediaFD, _ := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
-	if mediaFD >= 0 {
-		defer unix.Close(mediaFD)
+	mediaFD := -1
+	if includeMedia {
+		mediaFD, _ = unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+		if mediaFD >= 0 {
+			defer unix.Close(mediaFD)
+		}
 	}
 	result := make(map[uint32]interfaceCounters)
 	for offset := 0; offset < len(buffer); {

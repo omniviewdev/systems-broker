@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/devicedetails"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -54,7 +55,7 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		facility = "NETLINK_SOCK_DIAG and procfs"
 		cost = "two socket dumps and bounded visible-process descriptor scan"
 	}
-	return &v1.Descriptor{
+	d := &v1.Descriptor{
 		Id:             "network." + p.kind,
 		Version:        "1.0.0",
 		Description:    "Current-network-namespace " + p.kind + " snapshot",
@@ -69,6 +70,14 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "none; namespace switching and command-output parsing are not supported",
 	}
+	if p.kind == kindInterfaces {
+		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
+			Id: "network.io", Operation: v1.Operation_LIST,
+			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
+			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+		}}
+	}
+	return d
 }
 
 func (p *probe) Capability(ctx context.Context) *v1.Capability {
@@ -80,18 +89,23 @@ func (p *probe) Collect(ctx context.Context, req *v1.Request) (*v1.Batch, error)
 	if err != nil {
 		return nil, err
 	}
+	filter.countersOnly = p.kind == kindInterfaces && slices.Contains(req.GetFields(), devicedetails.NetworkCountersField)
+	if filter.countersOnly && (filter.address.IsValid() || filter.prefix.IsValid()) {
+		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "interface counter-only reads do not support address filters")
+	}
 	return p.collect(ctx, req, &filter)
 }
 
 type networkFilter struct {
-	pid       uint32
-	port      uint32
-	protocol  string
-	family    string
-	address   netip.Addr
-	prefix    netip.Prefix
-	state     string
-	namespace string
+	pid          uint32
+	port         uint32
+	protocol     string
+	family       string
+	address      netip.Addr
+	prefix       netip.Prefix
+	state        string
+	namespace    string
+	countersOnly bool
 }
 
 func compileFilter(kind string, f *v1.Filter) (networkFilter, error) {

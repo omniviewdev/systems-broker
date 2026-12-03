@@ -113,6 +113,59 @@ func TestSelectedLinuxMemoryProjection(t *testing.T) {
 	}
 }
 
+func TestSelectedGroupDenialDoesNotCarryValuesOrRevokeOverview(t *testing.T) {
+	from := testSelectionSource
+	from.collector = linuxProcessSource
+	batch := testDetailBatch()
+	batch.Metadata.Source = linuxProcessSource
+	d := batch.GetProcessDetail()
+	d.SmapsStatus = new(v1.Code_PERMISSION_DENIED)
+	d.CpuStatus, d.CpuUserNs = v1.Code_OK, new(uint64(7))
+	d.Cgroup = &v1.ProcessCgroupDetail{
+		MemoryVersion: "v2", MemoryCurrentBytes: new(uint64(0)),
+		MemoryMaxStatus: v1.Code_PERMISSION_DENIED, MemoryMaxBytes: new(uint64(4096)),
+		CpuStatus: v1.Code_UNSUPPORTED, CpuPeriodsStatus: v1.Code_UNSUPPORTED,
+		MemoryLimitEventsStatus: v1.Code_PERMISSION_DENIED, MemoryLimitEvents: new(uint64(42)),
+		TasksCurrentStatus: v1.Code_PERMISSION_DENIED, TasksMaxStatus: v1.Code_PERMISSION_DENIED,
+	}
+	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
+	s.accept(detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) { return batch, nil }),
+		from, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+	assert := func(want CapabilityAvailability, reason CapabilityReason, present bool) {
+		t.Helper()
+		out := testReadSelection(t, s, testSelectionRequest)
+		if out.State != "available" || out.Capability == nil ||
+			*out.Capability != capability(CapabilityProcessOverview, CapabilityDegraded, CapabilityPartial) ||
+			out.GroupCapability == nil || *out.GroupCapability != capability(CapabilityProcessGroupCounters, want, reason) ||
+			out.Sample == nil || out.Sample.CPUUserNS == nil || (out.Sample.Cgroup != nil) != present {
+			t.Fatalf("group outcome crossed into process evidence or exposed old values: %+v", out)
+		}
+		if g := out.Sample.Cgroup; g != nil && (g.MemoryCurrentBytes == nil || *g.MemoryCurrentBytes != 0 ||
+			g.MemoryMaxBytes != nil || g.MemoryLimitEvents != nil) {
+			t.Fatal("denied fields leaked next to a measured zero")
+		}
+	}
+	assert(CapabilityDegraded, CapabilityPartial, true)
+	d.Cgroup.MemoryCurrentStatus = v1.Code_PERMISSION_DENIED
+	assert(CapabilityUnavailable, CapabilityPermissionDenied, false)
+	d.Cgroup.MemoryCurrentStatus = v1.Code_OK
+	assert(CapabilityDegraded, CapabilityPartial, true)
+}
+
+func TestNegotiatedSelectionRejectsUnstampedNativeRead(t *testing.T) {
+	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
+	s.accept(detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) {
+		t.Fatal("unstamped read reached the selected provider after capability negotiation")
+		return nil, nil
+	}), testSelectionSource, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+	s.needsStamp.Store(true)
+	out := testReadSelection(t, s, testSelectionRequest)
+	if out.State != "unavailable" || out.Sample != nil || out.Capability == nil ||
+		out.Capability.Reason != CapabilityStaleSelection {
+		t.Fatalf("unstamped selected answer was not fenced: %+v", out)
+	}
+}
+
 func TestSelectedProcessFencesNativeReply(t *testing.T) {
 	for _, change := range []string{"broker instance", "native source", "returned ref", "clock", "generation", "omitted row", "reused PID", "ended", "denied"} {
 		t.Run(change, func(t *testing.T) {

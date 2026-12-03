@@ -38,6 +38,8 @@ func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	values, valid := scanMemoryCounters(ctx, s)
 	if s.Err() != nil || r.N <= 0 {
 		limitation(m, "native memory scan incomplete")
+		limitation(m, "swap counters unavailable")
+		return
 	}
 	if valid&(1<<memoryTotal|1<<memoryAvailable) == 1<<memoryTotal|1<<memoryAvailable &&
 		values[memoryTotal] > 0 && values[memoryAvailable] <= values[memoryTotal] {

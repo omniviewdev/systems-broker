@@ -6,11 +6,15 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
-func linuxLinkSpeed(root string, link *v1.Interface) *uint64 {
+type linkSpeedSource interface {
+	GetName() string
+	GetIndex() uint32
+	GetLinkState() string
+}
+
+func linuxLinkSpeed(root string, link linkSpeedSource) *uint64 {
 	name := link.GetName()
 	if link.GetLinkState() != "up" || name == "." || name == ".." || strings.Contains(name, "/") {
 		return nil

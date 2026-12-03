@@ -235,7 +235,7 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 		if kind != rtmNewLink {
 			return errMalformed
 		}
-		item, hasStats, decodeErr := decodeLink(body, c.metadata.GetNamespace())
+		item, hasStats, decodeErr := decodeLink(body, c.metadata.GetNamespace(), !filter.countersOnly)
 		if decodeErr != nil {
 			return decodeErr
 		}
@@ -253,8 +253,10 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 	if resultErr := c.result("interface dump", dumpErr); resultErr != nil {
 		return nil, resultErr
 	}
-	if addressErr := dumpInterfaceAddresses(s, c, interfaces, filter); addressErr != nil {
-		return nil, addressErr
+	if !filter.countersOnly {
+		if err := dumpInterfaceAddresses(s, c, interfaces, filter); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]*v1.Record, 0, len(interfaces))
 	for _, item := range interfaces {
@@ -262,7 +264,9 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 		matches := !filter.address.IsValid() && !filter.prefix.IsValid() ||
 			slices.ContainsFunc(item.GetAddresses(), filter.matchesAddress)
 		if matches {
-			item.LinkSpeedBitsPerSecond = linuxLinkSpeed("/sys/class/net", item)
+			if !filter.countersOnly {
+				item.LinkSpeedBitsPerSecond = linuxLinkSpeed("/sys/class/net", item)
+			}
 			out = append(out, &v1.Record{
 				Id:    c.metadata.GetNamespace() + "/interface/" + strconv.FormatUint(uint64(item.GetIndex()), 10),
 				Value: &v1.Record_Interface{Interface: item},

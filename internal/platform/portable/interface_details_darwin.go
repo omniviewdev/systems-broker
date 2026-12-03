@@ -172,10 +172,14 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 	if err != nil {
 		return err
 	}
-	return appendInterfaceDetails(ctx, b, buffer, kinds)
+	mediaFD, _ := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+	if mediaFD >= 0 {
+		defer unix.Close(mediaFD)
+	}
+	return appendInterfaceDetails(ctx, b, buffer, kinds, mediaFD)
 }
 
-func appendInterfaceDetails(ctx context.Context, b *v1.Batch, buffer []byte, kinds map[string]v1.InterfaceKind) error {
+func appendInterfaceDetails(ctx context.Context, b *v1.Batch, buffer []byte, kinds map[string]v1.InterfaceKind, mediaFD int) error {
 	const headerSize = int(unsafe.Sizeof(unix.IfMsghdr2{}))
 	for len(buffer) != 0 {
 		if err := ctx.Err(); err != nil {
@@ -215,18 +219,22 @@ func appendInterfaceDetails(ctx context.Context, b *v1.Batch, buffer []byte, kin
 		}
 		name := string(link[darwinLinkAddressOffset:end])
 		kind := nativeLinkKind(header.Data.Type, header.Flags, kinds[name])
-		if kind == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED {
-			continue
+		if kind == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED && !b.Metadata.GetPartial() {
+			b.Metadata.Partial = true
+			b.Metadata.Limitations = append(b.Metadata.Limitations, "some link kinds are not verified by native link attributes")
 		}
 		if len(b.Records) == devicedetails.MaxDevices {
 			b.Metadata.Partial = true
+			b.Metadata.EnumerationComplete = new(false)
 			b.Metadata.Limitations = append(b.Metadata.Limitations, "native network interface details exceeded the device bound")
 			break
 		}
+		details := &v1.InterfaceDetails{Index: uint32(header.Index), Name: name, Kind: kind}
+		if mediaFD >= 0 {
+			details.LinkState, details.LinkSpeedBitsPerSecond = darwinLinkHealth(mediaFD, header, link)
+		}
 		b.Records = append(b.Records, &v1.Record{
-			Id: strconv.Itoa(int(header.Index)), Value: &v1.Record_InterfaceDetails{InterfaceDetails: &v1.InterfaceDetails{
-				Index: uint32(header.Index), Name: name, Kind: kind,
-			}},
+			Id: strconv.Itoa(int(header.Index)), Value: &v1.Record_InterfaceDetails{InterfaceDetails: details},
 		})
 	}
 	return ctx.Err()

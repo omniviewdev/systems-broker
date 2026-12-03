@@ -9,6 +9,7 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
 const threadInventoryRequest = `{"epoch":"instance","rowId":"opaque","section":"threads"}`
@@ -75,6 +76,59 @@ func TestSelectedProcessInventoryRequiresOwnOptInAndAdmittedRow(t *testing.T) {
 		if json.Unmarshal(data, &unavailable) != nil || unavailable.State != "unavailable" || unavailable.Sample != nil {
 			t.Fatal("an unadmitted lifetime received cached inventory")
 		}
+	}
+}
+
+func TestSelectedInventoryEvidenceSeparatesDenialIncompleteEmptyAndEnded(t *testing.T) {
+	for _, name := range []string{"files", "connections", "threads"} {
+		t.Run(name, func(t *testing.T) {
+			section := inventorySection(name)
+			monitor := New(t.Context(), nil, Options{ProcessInventory: true})
+			var code v1.Code
+			var skipped uint32
+			monitor.selection.accept(inventoryClientFunc{inventory: func(_ context.Context, ref *v1.ProcessRef, got v1.ProcessInventorySection) (*v1.Batch, error) {
+				if got != section {
+					t.Fatal("read a different selected section")
+				}
+				if code != v1.Code_OK {
+					return nil, &client.Error{Code: code}
+				}
+				batch := testNativeThreadInventory(ref)
+				batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section, Skipped: skipped}
+				return batch, nil
+			}}, testSelectionSource, []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
+			req, err := json.Marshal(processInventoryRequest{processSelectionRequest: testSelectionRequest, Section: name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []struct {
+				code    v1.Code
+				skipped uint32
+				state   string
+				want    CapabilityAvailability
+				reason  CapabilityReason
+			}{
+				{v1.Code_PERMISSION_DENIED, 0, "denied", CapabilityUnavailable, CapabilityPermissionDenied},
+				{v1.Code_OK, 1, "available", CapabilityDegraded, CapabilityPartial},
+				{v1.Code_OK, 0, "available", CapabilityAvailable, CapabilityNone},
+				{v1.Code_RESOURCE_GONE, 0, "ended", CapabilityUnavailable, CapabilityStaleSelection},
+			} {
+				code, skipped = step.code, step.skipped
+				data, err := monitor.ProcessInventory(t.Context(), req)
+				var out processInventoryReply
+				if err != nil || json.Unmarshal(data, &out) != nil || out.State != step.state || out.Capability == nil ||
+					*out.Capability != capability(CapabilityID("process."+name), step.want, step.reason) ||
+					(out.Sample != nil) != (step.state == "available") {
+					t.Fatalf("selected outcome conflated with another state or operation: %s (%v)", data, err)
+				}
+				if out.Sample != nil {
+					rows, ok := out.Sample.Rows.([]any)
+					if !ok || len(rows) != 0 {
+						t.Fatalf("empty selection has no explicit empty array: %s", data)
+					}
+				}
+			}
+		})
 	}
 }
 

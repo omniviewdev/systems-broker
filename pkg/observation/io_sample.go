@@ -16,16 +16,17 @@ import (
 const maxIODevices = 256
 
 type ioFrame struct {
-	Epoch        string              `json:"epoch"`
-	Sequence     int64               `json:"sequence"`
-	SampledAtMs  int64               `json:"sampledAtMs"`
-	IntervalMs   int32               `json:"intervalMs"`
-	Partial      bool                `json:"partial"`
-	Truncated    bool                `json:"truncated"`
-	Demand       Demand              `json:"demand"`
-	Devices      []ioDevice          `json:"devices"`
-	IOPressure   *pressure           `json:"ioPressure,omitempty"`
-	Capabilities *CapabilitySnapshot `json:"capabilities,omitempty"`
+	Epoch          string              `json:"epoch"`
+	Sequence       int64               `json:"sequence"`
+	SampledAtMs    int64               `json:"sampledAtMs"`
+	IntervalMs     int32               `json:"intervalMs"`
+	Partial        bool                `json:"partial"`
+	Truncated      bool                `json:"truncated"`
+	Demand         Demand              `json:"demand"`
+	Devices        []ioDevice          `json:"devices"`
+	IOPressure     *pressure           `json:"ioPressure,omitempty"`
+	Capabilities   *CapabilitySnapshot `json:"capabilities,omitempty"`
+	counterPartial bool
 }
 
 type ioDevice struct {
@@ -35,6 +36,7 @@ type ioDevice struct {
 	SecondBytesPerSecond *float64         `json:"secondBytesPerSecond"`
 	FirstCountPerSecond  *float64         `json:"firstCountPerSecond,omitempty"`
 	SecondCountPerSecond *float64         `json:"secondCountPerSecond,omitempty"`
+	Warming              bool             `json:"warming,omitempty"`
 	Details              *ioDeviceDetails `json:"details,omitempty"`
 	Timing               *diskTiming      `json:"timing,omitempty"`
 	Health               *networkHealth   `json:"health,omitempty"`
@@ -152,42 +154,38 @@ type ioSampler struct {
 }
 
 func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
-	var probe string
-	switch s.demand {
-	case Disk:
-		probe = diskIOProbe
-	case Network:
-		probe = "network.interfaces"
-	default:
-		return nil, errCut
-	}
+	base, _ := ioOperations(s.demand)
 	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
 	defer cancel()
 	var capSnapshot *CapabilitySnapshot
 	if s.owner != nil && ctx.Err() == nil {
-		capSnapshot = s.owner.capabilitySnapshot(scanCtx, Disk)
+		capSnapshot = s.owner.capabilitySnapshot(scanCtx, s.demand)
 	}
-	batch, err := s.client.Call(scanCtx, &v1.Request{Probe: probe, Limit: maxIODevices})
+	batch, err := s.client.Call(scanCtx, base.counterRequest(false))
 	var f ioFrame
 	if err != nil {
 		if capSnapshot == nil || !recoverableObservationError(err) || scanCtx.Err() != nil || s.sequence == maxSafeInt {
 			return nil, err
 		}
-		s.owner.updateCapability(capSnapshot, diskCapability(nil, err))
+		s.owner.updateCapability(capSnapshot, capabilityOutcome(base.id, false, err))
 		s.sequence++
 		s.usable, s.devices = false, s.devices[:0]
+		s.clearDetails(capSnapshot, s.sequence)
 		f = ioFrame{Epoch: s.client.InstanceID(), Sequence: s.sequence, SampledAtMs: time.Now().UnixMilli(),
-			IntervalMs: cadence, Partial: true, Demand: Disk, Devices: []ioDevice{}}
+			IntervalMs: cadence, Partial: true, Demand: s.demand, Devices: []ioDevice{}}
 	} else {
 		f, err = s.project(s.client.InstanceID(), batch, cadence)
 		if err != nil {
 			return nil, err
 		}
 		if capSnapshot != nil {
-			s.owner.updateCapability(capSnapshot, diskCapability(batch, nil))
+			s.owner.updateCapability(capSnapshot, capabilityOutcome(base.id, f.counterPartial, nil))
 		}
 		if s.details != nil {
-			s.details.add(s.life, s, &f, time.Now())
+			evidence := s.details.add(s.life, s, &f, time.Now())
+			if capSnapshot != nil && evidence.ID != "" {
+				s.owner.updateCapability(capSnapshot, evidence)
+			}
 		}
 	}
 	f.Capabilities = capSnapshot
@@ -283,8 +281,9 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 	slices.SortFunc(records, func(a, b *v1.Record) int { return keyOf(a).compare(keyOf(b)) })
 	truncated := len(records) > maxIODevices || batch.GetNextCursor() != ""
 	records = records[:min(len(records), maxIODevices)]
+	counterPartial := nativePartial || !coverage || truncated
 	out := ioFrame{Epoch: route.instance, Sequence: s.sequence + 1, SampledAtMs: sampledAt,
-		IntervalMs: cadence, Partial: nativePartial || !usable || truncated, Truncated: truncated,
+		IntervalMs: cadence, Partial: counterPartial || !usable, Truncated: truncated, counterPartial: counterPartial,
 		Demand: s.demand, Devices: make([]ioDevice, 0, len(records))}
 	if s.demand == Disk && linux && fresh {
 		out.IOPressure = projectPressure(batch.GetIoPressure())
@@ -306,7 +305,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 				validName = linuxDeviceName(k.name, 48)
 			}
 			if !validName || r.GetId() != k.name {
-				out.Partial = true
+				out.Partial, out.counterPartial = true, true
 				continue
 			}
 			// The collectors already convert native sectors to bytes.
@@ -320,10 +319,13 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			validName := k.index <= math.MaxUint16 && interfaceName(k.name)
 			if linux {
 				validName = linuxDeviceName(k.name, 15)
-				p.known = p.known && n.GetCountersAvailable()
+				if !n.GetCountersAvailable() {
+					p.known = false
+					out.counterPartial = true
+				}
 			}
 			if k.index == 0 || !validName || n.GetNamespace() != route.namespace {
-				out.Partial = true
+				out.Partial, out.counterPartial = true, true
 				continue
 			}
 			p.first, p.second = n.GetRxBytes(), n.GetTxBytes()
@@ -367,6 +369,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			p.id = k.id(out.Sequence, i)
 		}
 		device.ID = p.id
+		device.Warming = p.known && device.FirstBytesPerSecond == nil
 		current = append(current, p)
 		out.Devices = append(out.Devices, device)
 	}

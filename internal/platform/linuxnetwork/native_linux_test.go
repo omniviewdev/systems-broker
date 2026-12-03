@@ -59,7 +59,7 @@ func TestNetlinkMultipartAndErrors(t *testing.T) {
 		if kind != rtmNewLink {
 			t.Fatalf("unexpected message kind %d", kind)
 		}
-		_, _, decodeErr := decodeLink(body, "net:[42]")
+		_, _, decodeErr := decodeLink(body, "net:[42]", true)
 		return decodeErr
 	})
 	if multipartErr != nil || !done || !interrupted || visited != 1 {

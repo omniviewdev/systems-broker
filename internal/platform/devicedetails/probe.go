@@ -3,6 +3,8 @@ package devicedetails
 
 import (
 	"context"
+	"errors"
+	"os"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -16,6 +18,9 @@ const (
 	collectBudget = 2 * time.Second
 )
 
+// NetworkCountersField selects identity and counters without link metadata.
+const NetworkCountersField = "network.counters"
+
 // Unlike the caller's context, a native call may not be interruptible. A slot
 // stays charged until it returns, even after a deadline or canceled request.
 //
@@ -28,28 +33,45 @@ var (
 type collectFunc func(context.Context, *v1.Batch) error
 
 type probe struct {
-	id, domain, description string
-	gate                    chan struct{}
-	collect                 collectFunc
+	id      string
+	gate    chan struct{}
+	collect collectFunc
 }
 
 // Disk returns the opt-in native disk and mount details probe.
 func Disk(collect collectFunc) extension.Probe {
-	return &probe{DiskProbe, "host", "Native whole-disk and verified local mount details", diskGate, collect}
+	return &probe{DiskProbe, diskGate, collect}
 }
 
 // Network returns the opt-in native interface details probe.
 func Network(collect collectFunc) extension.Probe {
-	return &probe{NetworkProbe, "network", "Native network interface classification", networkGate, collect}
+	return &probe{NetworkProbe, networkGate, collect}
 }
 
-func (p *probe) Descriptor() *v1.Descriptor {
+func (p *probe) Descriptor() *v1.Descriptor { return Descriptor(p.id) }
+
+// Descriptor describes the opt-in probe even when server policy disables it.
+func Descriptor(id string) *v1.Descriptor {
+	var domain, description, capability string
+	switch id {
+	case DiskProbe:
+		domain, description, capability = "host", "Native whole-disk and verified local mount details", "disk.metadata"
+	case NetworkProbe:
+		domain, description, capability = "network", "Native network interface classification", "network.metadata"
+	default:
+		return nil
+	}
 	return &v1.Descriptor{
-		Id: p.id, Version: "1", Description: p.description, Domain: p.domain,
+		Id: id, Version: "1", Description: description, Domain: domain,
 		Platforms: []string{"darwin", "linux"}, Operations: []v1.Operation{v1.Operation_LIST},
 		Mode: "snapshot", Cost: "one bounded native snapshot; no polling or history",
 		Sensitivity: "native device names; disk details include verified local mount points",
 		Fallback: "none",
+		OperationCapabilities: []*v1.OperationCapabilityDeclaration{{
+			Id: capability, Operation: v1.Operation_LIST,
+			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
+			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+		}},
 	}
 }
 
@@ -89,6 +111,12 @@ func (p *probe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
 	case r := <-done:
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		switch {
+		case errors.Is(r.err, os.ErrPermission):
+			return nil, extension.Status(v1.Code_PERMISSION_DENIED, "native device details permission denied")
+		case errors.Is(r.err, os.ErrNotExist):
+			return nil, extension.Status(v1.Code_NOT_FOUND, "native device details facility unavailable")
 		}
 		return r.batch, r.err
 	}

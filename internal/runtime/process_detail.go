@@ -84,12 +84,17 @@ func (r *Runtime) handleProcessDetail(
 }
 
 func processDetailCapability(allowed bool) *v1.Capability {
+	operations := []*v1.OperationCapabilityDeclaration{processDetailDeclaration("process.overview")}
+	if goruntime.GOOS == "linux" {
+		operations = append(operations, processDetailDeclaration("process.group-counters"))
+	}
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
 			Id: processDetailID, Version: builtinProbeVersion, Domain: "process",
 			Description: "Native detail for one verified process lifetime", Mode: "unary",
 			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_DETAIL}, Platforms: []string{"darwin", "linux"},
 			Sensitivity: "native executable path and cumulative process measurements",
+			OperationCapabilities: operations,
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
 		Reason:      "Process detail disabled by server policy",
@@ -106,4 +111,12 @@ func processDetailCapability(allowed bool) *v1.Capability {
 		}
 	}
 	return capability
+}
+
+func processDetailDeclaration(id string) *v1.OperationCapabilityDeclaration {
+	return &v1.OperationCapabilityDeclaration{
+		Id: id, Operation: v1.Operation_OPERATION_PROCESS_DETAIL,
+		Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS,
+		Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+	}
 }

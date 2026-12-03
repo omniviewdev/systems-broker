@@ -8,14 +8,17 @@ import (
 
 func TestNetworkHealthKeepsOnlyNativeValues(t *testing.T) {
 	t.Parallel()
-	_, missing := readNetworkHealth(&v1.Interface{Up: true, LinkState: new("unknown"), LinkSpeedBitsPerSecond: new(uint64(0))})
+	_, missing := readNetworkHealth(&v1.Interface{Up: true, LinkState: new("up"), LinkSpeedBitsPerSecond: new(uint64(1000))})
 	if missing != nil {
-		t.Fatalf("unsupported observations looked available: %+v", missing)
+		t.Fatalf("link metadata from the counters probe entered the frame: %+v", missing)
 	}
 	_, health := readNetworkHealth(&v1.Interface{
-		LinkState: new("lowerLayerDown"), LinkSpeedBitsPerSecond: new(uint64(maxSafeInt + 1)),
 		RxErrors: new(uint64(0)), TxDrops: new(uint64(maxSafeInt)), RxDrops: new(uint64(maxSafeInt + 1)),
 	})
+	link := readNetworkLinkMetadata(&v1.InterfaceDetails{
+		LinkState: new("lowerLayerDown"), LinkSpeedBitsPerSecond: new(uint64(maxSafeInt + 1)),
+	})
+	health = link.attach(health)
 	if health == nil || health.LinkState != "lowerLayerDown" || health.LinkSpeedBitsPerSecond != nil ||
 		health.RxErrors == nil || *health.RxErrors != 0 || health.TxErrors != nil ||
 		health.RxDrops != nil || health.TxDrops == nil || *health.TxDrops != maxSafeInt {

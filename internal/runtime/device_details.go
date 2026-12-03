@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"errors"
+	goruntime "runtime"
+	"slices"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -12,6 +14,27 @@ import (
 
 func deviceDetailsProbe(id string) bool {
 	return id == devicedetails.DiskProbe || id == devicedetails.NetworkProbe
+}
+
+// Disabled detail probes are never registered, but their declaration still
+// distinguishes deployment policy from an unsupported platform.
+func unavailableDeviceDetails(id string, err error) (*v1.Capability, error) {
+	if !deviceDetailsProbe(id) {
+		return nil, err
+	}
+	status, ok := errors.AsType[*extension.Error](err)
+	if !ok || status.Code != v1.Code_NOT_FOUND {
+		return nil, err
+	}
+	d := devicedetails.Descriptor(id)
+	const policyReason = "native device details disabled by server policy"
+	if slices.Contains(d.GetPlatforms(), goruntime.GOOS) {
+		return &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_POLICY_DENIED, Reason: policyReason},
+			extension.Status(v1.Code_POLICY_DENIED, policyReason)
+	}
+	const osReason = "native device details unavailable on this platform"
+	return &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_UNSUPPORTED_OS, Reason: osReason},
+		extension.Status(v1.Code_UNSUPPORTED, osReason)
 }
 
 // Device details are unary and intentionally bypass polling, replay, and

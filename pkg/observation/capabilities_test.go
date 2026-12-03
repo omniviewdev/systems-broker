@@ -141,11 +141,12 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 	}
 	m := New(t.Context(), c, Options{ProcessInventory: true, ProcessListOnly: true})
 	initial := readCapabilityTestSnapshot(t, m, Process, false)
-	if len(initial.Entries) != 2 || initial.Entries[1].Availability != CapabilityUnknown || fileDeclarations.Load() != 1 {
-		t.Fatalf("Files declaration must not claim target visibility: %+v", initial)
+	if len(initial.Entries) != 4 || initial.Entries[1].Availability != CapabilityUnknown || fileDeclarations.Load() != 1 {
+		t.Fatalf("inventory declarations must share one request and not claim target visibility: %+v", initial)
 	}
 	calls := 0
 	advance := false
+	changeFiles := false
 	m.selection.accept(inventoryClientFunc{inventory: func(_ context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
 		calls++
 		if ref.GetPid() == 37 {
@@ -153,6 +154,9 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 		}
 		if advance {
 			m.updateCapability(m.processCapabilities, capabilityOutcome(CapabilityProcessList, true, nil))
+		}
+		if changeFiles {
+			m.updateCapability(m.processCapabilities, capability(CapabilityProcessFiles, CapabilityUnavailable, CapabilityPolicyDenied))
 		}
 		batch := testNativeThreadInventory(ref)
 		batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section}
@@ -187,8 +191,12 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 		t.Fatal("selected capability outcome poisoned the stream declaration")
 	}
 	advance = true
-	if out := read("second", initial.Revision); out.Capability.Reason != CapabilityStaleSelection || out.Sample != nil || calls != 3 {
-		t.Fatal("inflight result crossed a capability revision")
+	if out := read("second", initial.Revision); out.State != "available" || out.Sample == nil || calls != 3 {
+		t.Fatal("unrelated evidence change discarded selected Files")
+	}
+	changeFiles = true
+	if out := read("second", initial.Revision); out.Capability.Reason != CapabilityStaleSelection || out.Sample != nil || calls != 4 {
+		t.Fatal("inflight result crossed its own operation revision")
 	}
 }
 
@@ -247,7 +255,7 @@ func TestCapabilityProcessReadRecoversWithoutHostOrOldRows(t *testing.T) {
 		t.Fatalf("recheck did not publish the refusal: %+v", refusedRecheck)
 	}
 	request := fmt.Appendf(nil, `{"epoch":%q,"rowId":%q,"section":"files","capabilityEpoch":%q,"capabilityRevision":%d}`,
-		first.Epoch, first.Rows[0].ID, refusedRecheck.Epoch, refusedRecheck.Revision)
+		first.Epoch, first.Rows[0].ID, refusedRecheck.Epoch, refusedRecheck.Entries[1].Revision)
 	data, err := m.ProcessInventory(t.Context(), request)
 	var inventory processInventoryReply
 	if err != nil || json.Unmarshal(data, &inventory) != nil || inventory.Capability == nil ||
