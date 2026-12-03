@@ -358,19 +358,21 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
 	for _, test := range []struct {
-		name          string
-		filesystem    bool
-		service       bool
-		process       bool
-		deviceDetails bool
-		processDetail bool
-		packagePolicy packagecontrol.Policy
+		name             string
+		filesystem       bool
+		service          bool
+		process          bool
+		deviceDetails    bool
+		processDetail    bool
+		processInventory bool
+		packagePolicy    packagecontrol.Policy
 	}{
 		{name: "empty-stdio-only"},
 		{name: "services-only", service: true},
 		{name: "process-only", process: true},
 		{name: "device-details-only", deviceDetails: true},
 		{name: "process-detail-only", processDetail: true},
+		{name: "process-inventory-only", processInventory: true},
 		{name: "catalogue-only", packagePolicy: packagecontrol.Policy{AllowCatalogue: true}},
 		{name: "owner-lookup-only", packagePolicy: packagecontrol.Policy{OwnerSocket: "/private/package-owner.sock"}},
 		{
@@ -389,6 +391,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options.AllowProcessControl = test.process
 			options.AllowDeviceDetails = test.deviceDetails
 			options.AllowProcessDetail = test.processDetail
+			options.AllowProcessInventory = test.processInventory
 			options.PackageManagement = test.packagePolicy
 			if test.filesystem {
 				options.FilesystemRoots = []filesystem.RootGrant{{
@@ -439,6 +442,10 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		args = append(args, "--allow-process-detail")
 	}
 	options.AllowProcessDetail = !options.AllowProcessDetail
+	if options.AllowProcessInventory {
+		args = append(args, "--allow-process-inventory")
+	}
+	options.AllowProcessInventory = !options.AllowProcessInventory
 	if options.AllowDeviceDetails {
 		args = append(args, "--allow-device-details")
 	}

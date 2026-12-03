@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
 	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
@@ -27,17 +28,18 @@ import (
 // Options are server policy, never client-granted authority.
 // Zero-valued limits select bounded defaults.
 type Options struct {
-	AllowProcessControl bool
-	AllowProcessDetail  bool
-	FilesystemRoots     []filesystempolicy.RootGrant
-	ServiceGrants       []servicepolicy.Grant
-	PackageManagement   packagepolicy.Policy
-	MaxGroups           int
-	MaxSubscriptions    int
-	MaxSnapshotBytes    int
-	MinInterval         time.Duration
-	CollectionTimeout   time.Duration
-	History             history.Limits
+	AllowProcessControl   bool
+	AllowProcessDetail    bool
+	AllowProcessInventory bool
+	FilesystemRoots       []filesystempolicy.RootGrant
+	ServiceGrants         []servicepolicy.Grant
+	PackageManagement     packagepolicy.Policy
+	MaxGroups             int
+	MaxSubscriptions      int
+	MaxSnapshotBytes      int
+	MinInterval           time.Duration
+	CollectionTimeout     time.Duration
+	History               history.Limits
 }
 
 // A published snapshot and its records remain immutable until all readers finish.
@@ -108,6 +110,7 @@ type Runtime struct {
 	encoded           atomic.Uint64
 	actions           chan struct{}
 	detailWorkers     chan struct{}
+	inventoryWorkers  chan struct{}
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
@@ -144,6 +147,9 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	if owned.AllowProcessDetail {
 		r.detailWorkers = make(chan struct{}, processDetailWorkers)
+	}
+	if owned.AllowProcessInventory {
+		r.inventoryWorkers = make(chan struct{}, processInventoryWorkers)
 	}
 	if err := r.register(probes); err != nil {
 		cancel()
@@ -191,8 +197,8 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == processDetailID || id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID ||
-			id == packageManagementID {
+			id == processDetailID || id == processinventory.Probe || id == filesystemProbeID ||
+			id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -267,6 +273,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
 		return r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {
+		return r.handleProcessInventory(ctx, q.GetProcessInventory(), output)
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
 	}
@@ -277,6 +286,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		}
 		if hasProcessDetailBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "process detail cannot enter another runtime domain")
+		}
+		if hasProcessInventoryBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process inventory cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}

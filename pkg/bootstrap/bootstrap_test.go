@@ -271,8 +271,8 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if empty.ServicePolicy != "" || empty.ProcessControl || empty.DeviceDetails || empty.ProcessDetail || empty.FilesystemPolicy != "" ||
-		empty.PackagePolicy != "" {
+	if empty.ServicePolicy != "" || empty.ProcessControl || empty.DeviceDetails || empty.ProcessDetail ||
+		empty.ProcessInventory || empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
 		t.Fatal("empty options granted launch authority")
 	}
 	options := testOptions()
@@ -284,6 +284,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	options.AllowProcessControl = true
 	options.AllowDeviceDetails = true
 	options.AllowProcessDetail = true
+	options.AllowProcessInventory = true
 	options.PackageManagement = packagecontrol.Policy{
 		OwnerSocket: "/private/package-owner.sock", AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
 	}
@@ -313,9 +314,11 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	options.AllowProcessControl = false
 	options.AllowDeviceDetails = false
 	options.AllowProcessDetail = false
+	options.AllowProcessInventory = false
 	options.PackageManagement = packagecontrol.Policy{OwnerSocket: "/private/changed.sock"}
 	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
-		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl || !normalized.DeviceDetails || !normalized.ProcessDetail {
+		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl || !normalized.DeviceDetails ||
+		!normalized.ProcessDetail || !normalized.ProcessInventory {
 		t.Fatal("caller mutation changed normalized launch authority")
 	}
 	const token = "snapshot"
@@ -326,6 +329,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		!strings.Contains(config, "$ProcessControl=$true\n") ||
 		!strings.Contains(config, "$DeviceDetails=$true\n") ||
 		!strings.Contains(config, "$ProcessDetail=$true\n") ||
+		!strings.Contains(config, "$ProcessInventory=$true\n") ||
 		strings.Contains(config, "changed.service") {
 		t.Fatal("Windows configuration did not retain encoded policy snapshot")
 	}
@@ -339,6 +343,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		"if($ProcessControl){$Info.Arguments+=' --allow-process-control'}",
 		"if($DeviceDetails){$Info.Arguments+=' --allow-device-details'}",
 		"if($ProcessDetail){$Info.Arguments+=' --allow-process-detail'}",
+		"if($ProcessInventory){$Info.Arguments+=' --allow-process-inventory'}",
 		"$Info.UseShellExecute=$false",
 	} {
 		if !strings.Contains(windowsLifecycleBody, fixed) {

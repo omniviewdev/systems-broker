@@ -130,6 +130,8 @@ enum Operation {
   OPERATION_PACKAGE_MANAGEMENT = 8;
   // OPERATION_PROCESS_DETAIL reads one verified lifetime outside telemetry and history.
   OPERATION_PROCESS_DETAIL = 9;
+  // OPERATION_PROCESS_INVENTORY reads one independently granted section for one verified lifetime.
+  OPERATION_PROCESS_INVENTORY = 10;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -170,6 +172,8 @@ message Request {
   PackageManagementRequest package_management = 18;
   // process_detail selects an independently opted-in single-process read.
   ProcessDetailRequest process_detail = 19;
+  // process_inventory selects one independently opted-in process inventory section.
+  ProcessInventoryRequest process_inventory = 20;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -267,6 +271,119 @@ message ProcessDetail {
   Code rusage_status = 12;
   // cpu_status reports availability of both cumulative CPU counters, including timebase conversion.
   Code cpu_status = 13;
+  // page_faults is the widened native 32-bit task page-fault count, which can saturate.
+  optional uint64 page_faults = 14;
+  // page_ins counts cumulative native rusage page-ins.
+  optional uint64 page_ins = 15;
+  // idle_wakeups counts cumulative native package-idle wakeups.
+  optional uint64 idle_wakeups = 16;
+  // interrupt_wakeups counts cumulative native interrupt wakeups.
+  optional uint64 interrupt_wakeups = 17;
+}
+
+// ProcessInventorySection selects exactly one native enumeration.
+enum ProcessInventorySection {
+  // PROCESS_INVENTORY_SECTION_UNSPECIFIED is not a valid selector.
+  PROCESS_INVENTORY_SECTION_UNSPECIFIED = 0;
+  // PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP inventory.
+  PROCESS_INVENTORY_SECTION_FILES = 1;
+  // PROCESS_INVENTORY_SECTION_CONNECTIONS selects process-owned TCP and UDP sockets.
+  PROCESS_INVENTORY_SECTION_CONNECTIONS = 2;
+  // PROCESS_INVENTORY_SECTION_THREADS selects native threads of this process.
+  PROCESS_INVENTORY_SECTION_THREADS = 3;
+}
+
+// ProcessInventoryRequest selects a section for a full process lifetime.
+message ProcessInventoryRequest {
+  // ref must match the collecting host, boot, namespace and native creation identity.
+  ProcessRef ref = 1;
+  // section is required. The broker reads no other section.
+  ProcessInventorySection section = 2;
+}
+
+// ProcessInventory is a bounded unary read, never retained in telemetry or history.
+// Only the selected list can contain rows. Metadata.partial signals incomplete visibility.
+message ProcessInventory {
+  // ref was verified before and after the native read.
+  ProcessRef ref = 1;
+  // section identifies the requested row list, even when it is empty.
+  ProcessInventorySection section = 2;
+  // files holds the open descriptors observed for a files request.
+  repeated ProcessFile files = 3;
+  // connections holds the TCP and UDP sockets observed for a connections request.
+  repeated ProcessConnection connections = 4;
+  // threads holds the native threads observed for a threads request.
+  repeated ProcessThread threads = 5;
+  // truncated reports that an enumeration or response budget omitted rows.
+  bool truncated = 6;
+  // skipped counts observed rows that vanished or could not be read.
+  uint32 skipped = 7;
+}
+
+// ProcessFileAccessMode describes the process's access to the open descriptor.
+enum ProcessFileAccessMode {
+  // PROCESS_FILE_ACCESS_MODE_UNSPECIFIED means the access mode is not known.
+  PROCESS_FILE_ACCESS_MODE_UNSPECIFIED = 0;
+  // PROCESS_FILE_ACCESS_MODE_READ_ONLY permits reads but not writes.
+  PROCESS_FILE_ACCESS_MODE_READ_ONLY = 1;
+  // PROCESS_FILE_ACCESS_MODE_WRITE_ONLY permits writes but not reads.
+  PROCESS_FILE_ACCESS_MODE_WRITE_ONLY = 2;
+  // PROCESS_FILE_ACCESS_MODE_READ_WRITE permits reads and writes.
+  PROCESS_FILE_ACCESS_MODE_READ_WRITE = 3;
+}
+
+// ProcessFile describes an open descriptor outside the TCP/UDP connection inventory.
+message ProcessFile {
+  // fd is the descriptor number in the selected process, not a stable object identity.
+  uint32 fd = 1;
+  // kind identifies the native descriptor class.
+  string kind = 2;
+  // path is the observed pathname, not evidence that opening it would reach this object.
+  optional string path = 3;
+  // flags are the source platform's descriptor open flags when available.
+  optional uint32 flags = 4;
+  // offset is the native descriptor offset in bytes when available.
+  optional int64 offset = 5;
+  // access_mode describes read and write access when known.
+  ProcessFileAccessMode access_mode = 6;
+}
+
+// ProcessConnection describes a TCP or UDP socket owned by the process, not a host socket join.
+message ProcessConnection {
+  // fd is the socket descriptor number in the selected process.
+  uint32 fd = 1;
+  // family identifies the native IP address family.
+  string family = 2;
+  // protocol identifies the native transport protocol.
+  string protocol = 3;
+  // local_address is the numeric local IP when reported by the native facility.
+  optional string local_address = 4;
+  // local_port is the local transport port when known.
+  optional uint32 local_port = 5;
+  // remote_address is the numeric peer IP when available.
+  optional string remote_address = 6;
+  // remote_port is the peer transport port when available.
+  optional uint32 remote_port = 7;
+  // state is the native socket state when available.
+  optional string state = 8;
+}
+
+// ProcessThread describes one native thread within the verified process.
+message ProcessThread {
+  // thread_id is the native numeric thread identity, not a handle or address.
+  uint64 thread_id = 1;
+  // name is the native thread name when available.
+  optional string name = 2;
+  // state is the native thread scheduling state when available.
+  optional string state = 3;
+  // cpu_user_ns is the thread's cumulative user CPU time in nanoseconds.
+  optional uint64 cpu_user_ns = 4;
+  // cpu_system_ns is the thread's cumulative system CPU time in nanoseconds.
+  optional uint64 cpu_system_ns = 5;
+  // current_priority is the observed native scheduling priority.
+  optional int32 current_priority = 6;
+  // base_priority is the native priority before temporary adjustments.
+  optional int32 base_priority = 7;
 }
 
 // Process describes one observed process lifetime and cumulative resource counters.
@@ -895,4 +1012,6 @@ message Batch {
   PackageManagementResult package_management = 17;
   // process_detail carries a single verified process observation outside telemetry and history.
   ProcessDetail process_detail = 18;
+  // process_inventory carries one verified inventory section outside telemetry and history.
+  ProcessInventory process_inventory = 19;
 }

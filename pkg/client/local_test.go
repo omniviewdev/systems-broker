@@ -33,11 +33,12 @@ func (localPolicyTestStdio) Close() error {
 }
 
 type localPolicyTestAuthority struct {
-	roots          []filesystem.RootGrant
-	grants         []servicecontrol.Grant
-	packagePolicy  packagecontrol.Policy
-	processControl bool
-	processDetail  bool
+	roots            []filesystem.RootGrant
+	grants           []servicecontrol.Grant
+	packagePolicy    packagecontrol.Policy
+	processControl   bool
+	processDetail    bool
+	processInventory bool
 }
 
 func serveLocalPolicyTestProcess() int {
@@ -88,6 +89,10 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 		authority.processDetail = true
 		args = args[1:]
 	}
+	if len(args) > 0 && args[0] == "--allow-process-inventory" {
+		authority.processInventory = true
+		args = args[1:]
+	}
 	if len(args) != 0 {
 		return authority, os.ErrInvalid
 	}
@@ -130,6 +135,12 @@ func (a *localPolicyTestAuthority) handle(
 			return &protocol.Error{Code: v1.Code_POLICY_DENIED, Message: "process detail disabled"}
 		}
 		return emit(detailFixtureBatch(request.GetProcessDetail().GetRef()))
+	case request.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY:
+		if !a.processInventory {
+			return &protocol.Error{Code: v1.Code_POLICY_DENIED, Message: "process inventory disabled"}
+		}
+		inventory := request.GetProcessInventory()
+		return emit(inventoryFixtureBatch(inventory.GetRef(), inventory.GetSection()))
 	default:
 		return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "unexpected launch fixture request"}
 	}

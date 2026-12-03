@@ -101,6 +101,9 @@ type Options struct {
 	// AllowProcessDetail permits read-only inspection of a selected process
 	// lifetime on supported targets. It does not authorize process control.
 	AllowProcessDetail bool
+	// AllowProcessInventory permits open-file, connection and thread inspection
+	// for one verified lifetime on the target. Neither detail nor control implies it.
+	AllowProcessInventory bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -128,6 +131,7 @@ type normalizedOptions struct {
 	ProcessControl     bool
 	DeviceDetails      bool
 	ProcessDetail      bool
+	ProcessInventory   bool
 	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
@@ -543,6 +547,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
 		ProcessDetail: options.AllowProcessDetail,
+		ProcessInventory: options.AllowProcessInventory,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

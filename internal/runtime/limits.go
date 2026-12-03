@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -136,7 +137,7 @@ func validate(q *v1.Request) error {
 	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_DETAIL {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PROCESS_INVENTORY {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -162,6 +163,13 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {
+		return validateProcessInventoryDomain(q)
+	}
+	if q.GetProcessInventory() != nil || q.GetProbe() == processinventory.Probe ||
+		opaqueDomainField(q.ProtoReflect().GetUnknown(), processInventoryRequestField) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "process inventory requires its dedicated operation")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
 		return validateProcessDetailDomain(q)
 	}

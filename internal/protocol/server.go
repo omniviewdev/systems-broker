@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -48,6 +49,12 @@ func (c *session) handleRequest(f frame) error {
 	budget := c.responseBudget(len(f.payload))
 	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		budget = min(budget, managementMaxResponseBytes)
+	}
+	if request.GetProcessInventory() != nil {
+		budget = min(budget, processinventory.MaxResponseBytes)
+		if budget <= 0 {
+			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response"))
+		}
 	}
 	reservation := 0
 	if request.GetOperation() == v1.Operation_EXECUTE ||

@@ -26,15 +26,17 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name        string
-		args        []string
-		wantProcess bool
-		wantDetail  bool
-		wantGrants  []servicecontrol.Grant
+		name          string
+		args          []string
+		wantProcess   bool
+		wantDetail    bool
+		wantInventory bool
+		wantGrants    []servicecontrol.Grant
 	}{
 		{name: "default"},
 		{name: "process only", args: []string{"--allow-process-control"}, wantProcess: true},
 		{name: "detail only", args: []string{"--allow-process-detail"}, wantDetail: true},
+		{name: "inventory only", args: []string{"--allow-process-inventory"}, wantInventory: true},
 		{name: "service only", args: []string{"--service-control-policy", encoded}, wantGrants: grants},
 		{
 			name: "both explicit", args: []string{"--service-control-policy", encoded, "--allow-process-control"},
@@ -44,6 +46,7 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 			name: "explicit false",
 			args: []string{
 				"--service-control-policy", encoded, "--allow-process-control=false", "--allow-process-detail=false",
+				"--allow-process-inventory=false",
 			},
 			wantGrants: grants,
 		},
@@ -60,6 +63,9 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 			}
 			if options.allowProcessDetail != test.wantDetail {
 				t.Fatal("another authority changed the independent process detail grant")
+			}
+			if options.allowProcessInventory != test.wantInventory {
+				t.Fatal("another authority changed the independent process inventory grant")
 			}
 			if len(options.filesystemRoots) != 0 {
 				t.Fatal("management flags created implicit filesystem authority")

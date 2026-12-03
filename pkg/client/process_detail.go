@@ -41,24 +41,18 @@ func invalidProcessDetailRequest(message string) error {
 }
 
 func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.ProcessRef) bool {
-	if batch.GetInstanceId() != instance || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
-		batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || len(batch.GetRecords()) != 0 ||
-		batch.GetNextCursor() != "" || batch.GetSequence() != 0 || batch.GetSourceGeneration() != "" ||
-		batch.GetSourceType() != "" || batch.GetIntervalMs() != 0 || batch.GetLost() != 0 {
+	if !validProcessObservationEnvelope(batch, instance, ref, "darwin.libproc") {
 		return false
 	}
-	metadata, detail := batch.GetMetadata(), batch.GetProcessDetail()
-	if !proto.Equal(detail.GetRef(), ref) || metadata.GetHostId() != ref.GetHostId() ||
-		metadata.GetBootId() != ref.GetBootId() || metadata.GetNamespace() != ref.GetNamespace() ||
-		metadata.GetSource() != "darwin.libproc" || metadata.EnumerationComplete != nil {
-		return false
-	}
-	start, end := batch.GetCollectionStartUnixNano(), batch.GetCollectionEndUnixNano()
-	observed := metadata.GetObservedUnixNano()
-	if start <= 0 || end <= 0 || observed < min(start, end) || observed > max(start, end) {
+	detail := batch.GetProcessDetail()
+	if !proto.Equal(detail.GetRef(), ref) {
 		return false
 	}
 	if path := detail.GetExecutable(); detail.Executable != nil && (path == "" || len(path) > processDetailExecutableMaxBytes) {
+		return false
+	}
+	if detail.PageFaults != nil && detail.GetVirtualStatus() != v1.Code_OK ||
+		(detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil) && detail.GetRusageStatus() != v1.Code_OK {
 		return false
 	}
 	return processDetailPresence(detail.GetExecutableStatus(), detail.Executable != nil) &&
@@ -66,6 +60,24 @@ func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.Proces
 		processDetailPresence(detail.GetCpuStatus(), detail.CpuUserNs != nil, detail.CpuSystemNs != nil) &&
 		processDetailPresence(detail.GetRusageStatus(), detail.RssBytes != nil, detail.PhysicalFootprintBytes != nil,
 			detail.DiskReadBytes != nil, detail.DiskWriteBytes != nil)
+}
+
+func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.ProcessRef, source string) bool {
+	if batch.GetInstanceId() != instance || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
+		batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || len(batch.GetRecords()) != 0 ||
+		batch.GetNextCursor() != "" || batch.GetSequence() != 0 || batch.GetSourceGeneration() != "" ||
+		batch.GetSourceType() != "" || batch.GetIntervalMs() != 0 || batch.GetLost() != 0 {
+		return false
+	}
+	metadata := batch.GetMetadata()
+	if metadata == nil || metadata.GetHostId() != ref.GetHostId() ||
+		metadata.GetBootId() != ref.GetBootId() || metadata.GetNamespace() != ref.GetNamespace() ||
+		metadata.GetSource() != source || metadata.EnumerationComplete != nil {
+		return false
+	}
+	start, end := batch.GetCollectionStartUnixNano(), batch.GetCollectionEndUnixNano()
+	observed := metadata.GetObservedUnixNano()
+	return start > 0 && end > 0 && observed >= min(start, end) && observed <= max(start, end)
 }
 
 func processDetailPresence(code v1.Code, present ...bool) bool {
