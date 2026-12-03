@@ -158,7 +158,8 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 	s.sequence++
 	truncated := len(cpus) > n
 	partial := truncated || !m.GetEnumerationComplete() || uint32(len(cpus)) != h.GetLogicalCpus() ||
-		out.LogicalCPUs == nil || out.Load1 == nil || out.MemoryTotalBytes == nil || out.SwapTotalBytes == nil ||
+		out.LogicalCPUs == nil || out.Load1 == nil || out.Load5 == nil || out.Load15 == nil ||
+		out.MemoryTotalBytes == nil || out.SwapTotalBytes == nil ||
 		aggregate == nil || point.mono == 0 || point.skew < 0
 	return frame[hostMetrics]{Epoch: route.instance, Sequence: s.sequence, SampledAtMs: out.SampledAtMs,
 		IntervalMs: cadence, Partial: partial, Truncated: truncated, Host: out, Rows: []row{}}, nil

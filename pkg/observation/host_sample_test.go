@@ -21,7 +21,7 @@ func hostMetricsCut(second int, cpus ...*v1.CPU) *v1.Batch {
 	}
 	stamp := time.Duration(second) * time.Second
 	h := &v1.Host{Os: "darwin", MonotonicNs: uint64(stamp), LogicalCpus: uint32(count), Cpus: cpus,
-		MemoryTotalBytes: 64 << 30, Load1: new(float64(0))}
+		MemoryTotalBytes: 64 << 30, Load1: new(float64(0)), Load5: new(3.5), Load15: new(4.5)}
 	return &v1.Batch{
 		InstanceId: "instance", SourceGeneration: "generation", SyncState: v1.SyncState_PARTIAL,
 		CollectionStartUnixNano: stamp.Nanoseconds(), CollectionEndUnixNano: (stamp + time.Millisecond).Nanoseconds(),
@@ -94,6 +94,21 @@ func TestHostCoreClockGaps(t *testing.T) {
 				t.Fatal("valid host and lane clocks did not rewarm after a gap")
 			}
 		})
+	}
+}
+
+func TestHostLoadAverages(t *testing.T) {
+	cut := hostMetricsCut(1, &v1.CPU{Index: 0}, &v1.CPU{Index: math.MaxUint32})
+	var s hostSampler
+	f, err := s.project("instance", cut, 1000)
+	if err != nil || f.Partial || f.Host.Load5 == nil || *f.Host.Load5 != 3.5 || f.Host.Load15 == nil || *f.Host.Load15 != 4.5 {
+		t.Fatalf("native load windows not preserved: %+v, %v", f.Host, err)
+	}
+	h := cut.GetRecords()[0].GetHost()
+	h.Load1, h.Load5, h.Load15 = nil, new(math.NaN()), new(-1.0)
+	f, err = s.project("instance", cut, 1000)
+	if err != nil || !f.Partial || f.Host.Load1 != nil || f.Host.Load5 != nil || f.Host.Load15 != nil {
+		t.Fatalf("invalid or absent load windows became readings: %+v, %v", f.Host, err)
 	}
 }
 

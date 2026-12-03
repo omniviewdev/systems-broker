@@ -50,6 +50,8 @@ type hostSample struct {
 	MemoryTotalBytes     *uint64  `json:"memoryTotalBytes"`
 	MemoryAvailableBytes *uint64  `json:"memoryAvailableBytes"`
 	Load1                *float64 `json:"load1"`
+	Load5                *float64 `json:"load5"`
+	Load15               *float64 `json:"load15"`
 }
 
 type row struct {
@@ -354,10 +356,15 @@ func hostGauges(m *v1.Metadata, h *v1.Host) hostSample {
 	if h.GetMemoryTotalBytes() > 0 && h.GetMemoryTotalBytes() <= maxSafeInt && h.GetMemoryAvailableBytes() <= h.GetMemoryTotalBytes() {
 		out.MemoryTotalBytes, out.MemoryAvailableBytes = &h.MemoryTotalBytes, &h.MemoryAvailableBytes
 	}
-	if h.Load1 != nil && finite(h.GetLoad1()) {
-		out.Load1 = h.Load1
-	}
+	out.Load1, out.Load5, out.Load15 = loadAverage(h.Load1), loadAverage(h.Load5), loadAverage(h.Load15)
 	return out
+}
+
+func loadAverage(value *float64) *float64 {
+	if value == nil || !finite(*value) || *value < 0 {
+		return nil
+	}
+	return value
 }
 
 type sampler struct {
@@ -393,7 +400,7 @@ func (s *sampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	s.sequence++
 	f := frame[hostSample]{Epoch: cut.instance, Sequence: s.sequence, SampledAtMs: cut.sampledAt, IntervalMs: cadence, Host: host, Truncated: cut.truncated,
 		Partial: cut.partial || cut.truncated || host.MemoryTotalBytes == nil || host.LogicalCPUs == nil ||
-			host.Load1 == nil || baseline.mono == 0 || baseline.skew < 0}
+			host.Load1 == nil || host.Load5 == nil || host.Load15 == nil || baseline.mono == 0 || baseline.skew < 0}
 	if s.allowIcons {
 		f.Icons = s.icons.fetch(ctx, s.client, cut.rows)
 	}
