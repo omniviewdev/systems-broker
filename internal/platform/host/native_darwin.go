@@ -98,7 +98,6 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 		h.Load1, h.Load5, h.Load15 = &avg.Load1, &avg.Load5, &avg.Load15
 	}
 	limitation(m, "macOS CPU iowait/irq/softirq/steal fields unavailable; native Mach tick counters may wrap")
-	limitation(m, logicalCPUTopologyLimitation)
 }
 
 func darwinBootUnixNano() (int64, error) {

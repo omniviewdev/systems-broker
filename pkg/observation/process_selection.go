@@ -59,17 +59,32 @@ type processSelectionSample struct {
 }
 
 type processSelectionGroup struct {
-	MemoryVersion      string  `json:"memoryVersion"`
-	CPUVersion         string  `json:"cpuVersion"`
-	MemoryCurrentBytes *uint64 `json:"memoryCurrentBytes"`
-	MemoryMaxBytes     *uint64 `json:"memoryMaxBytes"`
-	MemoryUnlimited    bool    `json:"memoryUnlimited"`
-	CPUQuotaUS         *uint64 `json:"cpuQuotaUs"`
-	CPUPeriodUS        *uint64 `json:"cpuPeriodUs"`
-	CPUUnlimited       bool    `json:"cpuUnlimited"`
-	MemoryCurrentState string  `json:"memoryCurrentState"`
-	MemoryMaxState     string  `json:"memoryMaxState"`
-	CPUState           string  `json:"cpuState"`
+	MemoryVersion          string  `json:"memoryVersion"`
+	CPUVersion             string  `json:"cpuVersion"`
+	MemoryCurrentBytes     *uint64 `json:"memoryCurrentBytes"`
+	MemoryMaxBytes         *uint64 `json:"memoryMaxBytes"`
+	MemoryUnlimited        bool    `json:"memoryUnlimited"`
+	CPUQuotaUS             *uint64 `json:"cpuQuotaUs"`
+	CPUPeriodUS            *uint64 `json:"cpuPeriodUs"`
+	CPUUnlimited           bool    `json:"cpuUnlimited"`
+	MemoryCurrentState     string  `json:"memoryCurrentState"`
+	MemoryMaxState         string  `json:"memoryMaxState"`
+	CPUState               string  `json:"cpuState"`
+	SampledMonotonicMS     uint64  `json:"sampledMonotonicMs"`
+	ClockInstance          string  `json:"clockInstance,omitempty"`
+	CPUIdentity            string  `json:"cpuIdentity,omitempty"`
+	CPUPeriods             *uint64 `json:"cpuPeriods"`
+	CPUThrottledPeriods    *uint64 `json:"cpuThrottledPeriods"`
+	CPUPeriodsState        string  `json:"cpuPeriodsState"`
+	MemoryIdentity         string  `json:"memoryIdentity,omitempty"`
+	MemoryLimitEvents      *uint64 `json:"memoryLimitEvents"`
+	MemoryLimitEventsState string  `json:"memoryLimitEventsState"`
+	TasksVersion           string  `json:"tasksVersion"`
+	TasksCurrent           *uint64 `json:"tasksCurrent"`
+	TasksMax               *uint64 `json:"tasksMax"`
+	TasksUnlimited         bool    `json:"tasksUnlimited"`
+	TasksCurrentState      string  `json:"tasksCurrentState"`
+	TasksMaxState          string  `json:"tasksMaxState"`
 }
 
 type processDetailClient interface {
@@ -213,6 +228,11 @@ func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *proces
 	}
 	if linux && d.GetCgroup() != nil {
 		out.Cgroup = projectProcessCgroup(d.GetCgroup())
+		start, end := b.GetCollectionStartMonotonicNs(), b.GetCollectionEndMonotonicNs()
+		if start != 0 && end >= start && validSelectionID(from.instance) {
+			out.Cgroup.SampledMonotonicMS = start/uint64(time.Millisecond) + 1
+			out.Cgroup.ClockInstance = from.instance
+		}
 	}
 	if out.CPUState == "available" {
 		out.CPUUserNS, out.CPUSystemNS = safeCounter(d.CpuUserNs), safeCounter(d.CpuSystemNs)
@@ -239,9 +259,14 @@ func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *proces
 func projectProcessCgroup(group *v1.ProcessCgroupDetail) *processSelectionGroup {
 	out := &processSelectionGroup{
 		MemoryVersion: group.GetMemoryVersion(), CPUVersion: group.GetCpuVersion(),
-		MemoryCurrentState: selectionFieldState(group.GetMemoryCurrentStatus()),
-		MemoryMaxState: selectionFieldState(group.GetMemoryMaxStatus()),
-		CPUState: selectionFieldState(group.GetCpuStatus()),
+		MemoryCurrentState:     selectionFieldState(group.GetMemoryCurrentStatus()),
+		MemoryMaxState:         selectionFieldState(group.GetMemoryMaxStatus()),
+		CPUState:               selectionFieldState(group.GetCpuStatus()),
+		CPUPeriodsState:        selectionFieldState(group.GetCpuPeriodsStatus()),
+		MemoryLimitEventsState: selectionFieldState(group.GetMemoryLimitEventsStatus()),
+		TasksVersion:           group.GetTasksVersion(),
+		TasksCurrentState:      selectionFieldState(group.GetTasksCurrentStatus()),
+		TasksMaxState:          selectionFieldState(group.GetTasksMaxStatus()),
 	}
 	if out.MemoryCurrentState == "available" {
 		out.MemoryCurrentBytes = safeCounter(group.MemoryCurrentBytes)
@@ -261,6 +286,34 @@ func projectProcessCgroup(group *v1.ProcessCgroupDetail) *processSelectionGroup 
 		if out.CPUPeriodUS == nil || (out.CPUQuotaUS == nil && !out.CPUUnlimited) {
 			out.CPUState = "unavailable"
 			out.CPUQuotaUS, out.CPUPeriodUS, out.CPUUnlimited = nil, nil, false
+		}
+	}
+	if out.CPUPeriodsState == "available" {
+		periods, throttled := safeCounter(group.CpuPeriods), safeCounter(group.CpuThrottledPeriods)
+		if periods == nil || throttled == nil || group.GetCpuGroupIdentity() == "" {
+			out.CPUPeriodsState = "unavailable"
+		} else {
+			out.CPUPeriods, out.CPUThrottledPeriods, out.CPUIdentity = periods, throttled, group.GetCpuGroupIdentity()
+		}
+	}
+	if out.MemoryLimitEventsState == "available" {
+		events := safeCounter(group.MemoryLimitEvents)
+		if events == nil || group.GetMemoryGroupIdentity() == "" {
+			out.MemoryLimitEventsState = "unavailable"
+		} else {
+			out.MemoryLimitEvents, out.MemoryIdentity = events, group.GetMemoryGroupIdentity()
+		}
+	}
+	if out.TasksCurrentState == "available" {
+		out.TasksCurrent = safeCounter(group.TasksCurrent)
+		if out.TasksCurrent == nil {
+			out.TasksCurrentState = "unavailable"
+		}
+	}
+	if out.TasksMaxState == "available" {
+		out.TasksMax, out.TasksUnlimited = safeCounter(group.TasksMax), group.GetTasksUnlimited()
+		if (out.TasksMax != nil) == out.TasksUnlimited {
+			out.TasksMax, out.TasksUnlimited, out.TasksMaxState = nil, false, "unavailable"
 		}
 	}
 	return out

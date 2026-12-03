@@ -27,7 +27,7 @@ func hostMetricsCut(second int, cpus ...*v1.CPU) *v1.Batch {
 		CollectionStartUnixNano: stamp.Nanoseconds(), CollectionEndUnixNano: (stamp + time.Millisecond).Nanoseconds(),
 		CollectionStartMonotonicNs: uint64(stamp), CollectionEndMonotonicNs: uint64(stamp + time.Millisecond),
 		Metadata: &v1.Metadata{HostId: "private-machine", BootId: "private-boot", Namespace: "host", ObservedUnixNano: stamp.Nanoseconds(),
-			EnumerationComplete: new(true), Partial: true, Limitations: []string{"CPU topology is logical index only; physical package/core topology is not represented"}},
+			EnumerationComplete: new(true), Partial: true},
 		Records: []*v1.Record{{Id: "host", Value: &v1.Record_Host{Host: h}}},
 	}
 }
@@ -94,6 +94,27 @@ func TestHostCoreClockGaps(t *testing.T) {
 				t.Fatal("valid host and lane clocks did not rewarm after a gap")
 			}
 		})
+	}
+}
+
+func TestHostProjectsTopologyByNativeLaneID(t *testing.T) {
+	cut := hostMetricsCut(1, &v1.CPU{Index: 91}, &v1.CPU{Index: 17}, &v1.CPU{Index: math.MaxUint32})
+	host := cut.GetRecords()[0].GetHost()
+	host.CpuTopology = &v1.CPUTopology{LogicalCpus: new(uint32(2)), PhysicalCores: new(uint32(1)),
+		Lanes: []*v1.CPUTopologyLane{{Index: 91, PackageId: new(int32(0)), ClusterId: new(int32(8))}}}
+	var sampler hostSampler
+	frame, err := sampler.project("instance", cut, 1000)
+	if err != nil || frame.Host.PhysicalCores == nil || *frame.Host.PhysicalCores != 1 ||
+		frame.Host.Cores[0].Index != 17 || frame.Host.Cores[0].PackageID != nil ||
+		frame.Host.Cores[1].Index != 91 || frame.Host.Cores[1].PackageID == nil || *frame.Host.Cores[1].PackageID != 0 ||
+		frame.Host.Cores[1].ClusterID == nil || *frame.Host.Cores[1].ClusterID != 8 {
+		t.Fatalf("topology did not follow the original CPU ID: %+v %v", frame.Host, err)
+	}
+	cut = hostMetricsCut(2, &v1.CPU{Index: 2}, &v1.CPU{Index: math.MaxUint32})
+	frame, err = sampler.project("instance", cut, 1000)
+	if err != nil || frame.Host.PhysicalCores != nil || len(frame.Host.Cores) != 1 ||
+		frame.Host.Cores[0].PackageID != nil || frame.Host.Cores[0].CPUPercent != nil {
+		t.Fatalf("hotplug without native topology retained old facts or rates: %+v %v", frame.Host, err)
 	}
 }
 

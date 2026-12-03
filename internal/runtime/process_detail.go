@@ -58,7 +58,7 @@ func (r *Runtime) handleProcessDetail(
 	defer cancel()
 	stop := context.AfterFunc(r.ctx, cancel)
 	defer stop()
-	start := time.Now().UnixNano()
+	start := time.Now()
 	detail, err := portable.ProcessDetail(readCtx, ref)
 	if err != nil {
 		return err
@@ -69,17 +69,18 @@ func (r *Runtime) handleProcessDetail(
 	if err = readCtx.Err(); err != nil {
 		return err
 	}
-	end := time.Now().UnixNano()
+	end := time.Now()
 	identity := detail.GetRef()
-	return emit(&v1.Batch{
+	batch := &v1.Batch{
 		InstanceId: r.instance, ProcessDetail: detail,
-		CollectionStartUnixNano: start, CollectionEndUnixNano: end,
 		Metadata: &v1.Metadata{
 			HostId: identity.GetHostId(), BootId: identity.GetBootId(), Namespace: identity.GetNamespace(),
-			Source: processinventory.SourceForNamespace(identity.GetNamespace()), ObservedUnixNano: end,
+			Source: processinventory.SourceForNamespace(identity.GetNamespace()), ObservedUnixNano: end.UnixNano(),
 			Partial: processinventory.DetailPartial(detail),
 		},
-	})
+	}
+	r.stampCapture(batch, start, end)
+	return emit(batch)
 }
 
 func processDetailCapability(allowed bool) *v1.Capability {

@@ -318,6 +318,32 @@ message ProcessCgroupDetail {
   Code memory_max_status = 10;
   // cpu_status reports availability of the CPU quota and period.
   Code cpu_status = 11;
+  // CPU bandwidth counters for this group, not CPU time lost.
+  optional uint64 cpu_periods = 12;
+  // Number of bandwidth periods in which the group was throttled.
+  optional uint64 cpu_throttled_periods = 13;
+  // Availability of both bandwidth counters.
+  Code cpu_periods_status = 14;
+  // Opaque identity of the sampled CPU group within this broker instance.
+  string cpu_group_identity = 15;
+  // v2 memory.events.local max or v1 memory.failcnt.
+  optional uint64 memory_limit_events = 16;
+  // Availability of the limit event counter.
+  Code memory_limit_events_status = 17;
+  // Opaque identity of the sampled memory group within this broker instance.
+  string memory_group_identity = 18;
+  // Current task count in the pids group.
+  optional uint64 tasks_current = 19;
+  // Configured local task limit, when finite.
+  optional uint64 tasks_max = 20;
+  // Whether the configured local task limit is unlimited.
+  bool tasks_unlimited = 21;
+  // Availability of the current task count.
+  Code tasks_current_status = 22;
+  // Availability of the local task limit.
+  Code tasks_max_status = 23;
+  // Native pids controller version.
+  string tasks_version = 24;
 }
 
 // ProcessInventorySection selects exactly one native enumeration.
@@ -547,6 +573,42 @@ message Pressure {
   PressureLine full = 2;
 }
 
+// CPUTopology is independent of paginated CPU usage counters.
+message CPUTopology {
+  // Observed logical CPU count.
+  optional uint32 logical_cpus = 1;
+  // Observed physical core count.
+  optional uint32 physical_cores = 2;
+  // Native CPU lane mapping.
+  repeated CPUTopologyLane lanes = 3;
+  // Aggregate counts by performance level.
+  repeated CPUPerformanceLevel performance_levels = 4;
+}
+
+// CPUTopologyLane describes native IDs for one logical CPU.
+message CPUTopologyLane {
+  // Native logical CPU index.
+  uint32 index = 1;
+  // Native package ID, when available.
+  optional int32 package_id = 2;
+  // Native die ID, when available.
+  optional int32 die_id = 3;
+  // Native cluster ID, when available.
+  optional int32 cluster_id = 4;
+  // Native core ID, when available.
+  optional int32 core_id = 5;
+}
+
+// CPUPerformanceLevel describes aggregate counts, not lane assignments.
+message CPUPerformanceLevel {
+  // Native performance level name.
+  string name = 1;
+  // Observed logical CPU count at this level.
+  optional uint32 logical_cpus = 2;
+  // Observed physical core count at this level.
+  optional uint32 physical_cores = 3;
+}
+
 // Host describes machine capacity and counters visible to the native collector.
 message Host {
   // hostname is the operating-system host name, not a stable machine identity.
@@ -592,6 +654,8 @@ message Host {
   optional uint64 swap_out_bytes = 20;
   // cpu_pressure reports host-wide CPU stall information when available.
   Pressure cpu_pressure = 21;
+  // Native CPU topology.
+  CPUTopology cpu_topology = 22;
 }
 
 // Filesystem describes one visible mounted filesystem and its capacity.

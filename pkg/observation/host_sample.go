@@ -15,20 +15,32 @@ const maxHostCores = 256
 
 type hostMetrics struct {
 	hostSample
-	Cores                  []coreSample `json:"cores"`
-	SwapTotalBytes         *uint64      `json:"swapTotalBytes"`
-	SwapFreeBytes          *uint64      `json:"swapFreeBytes"`
-	SwapInBytesPerSecond   *float64     `json:"swapInBytesPerSecond"`
-	SwapOutBytesPerSecond  *float64     `json:"swapOutBytesPerSecond"`
-	MemorySomeStallPercent *float64     `json:"memorySomeStallPercent"`
-	MemoryFullStallPercent *float64     `json:"memoryFullStallPercent"`
-	MemoryPressureLevel    *string      `json:"memoryPressureLevel"`
-	CPUPressure            *pressure    `json:"cpuPressure,omitempty"`
+	Cores                  []coreSample       `json:"cores"`
+	SwapTotalBytes         *uint64            `json:"swapTotalBytes"`
+	SwapFreeBytes          *uint64            `json:"swapFreeBytes"`
+	SwapInBytesPerSecond   *float64           `json:"swapInBytesPerSecond"`
+	SwapOutBytesPerSecond  *float64           `json:"swapOutBytesPerSecond"`
+	MemorySomeStallPercent *float64           `json:"memorySomeStallPercent"`
+	MemoryFullStallPercent *float64           `json:"memoryFullStallPercent"`
+	MemoryPressureLevel    *string            `json:"memoryPressureLevel"`
+	CPUPressure            *pressure          `json:"cpuPressure,omitempty"`
+	PhysicalCores          *uint32            `json:"physicalCores,omitempty"`
+	PerformanceLevels      []performanceLevel `json:"performanceLevels,omitempty"`
 }
 
 type coreSample struct {
 	Index      uint32   `json:"index"`
 	CPUPercent *float64 `json:"cpuPercent"`
+	PackageID  *int32   `json:"packageId,omitempty"`
+	DieID      *int32   `json:"dieId,omitempty"`
+	ClusterID  *int32   `json:"clusterId,omitempty"`
+	CoreID     *int32   `json:"coreId,omitempty"`
+}
+
+type performanceLevel struct {
+	Name          string  `json:"name"`
+	LogicalCPUs   *uint32 `json:"logicalCPUs,omitempty"`
+	PhysicalCores *uint32 `json:"physicalCores,omitempty"`
 }
 
 // The host sampler has no process or generic probe operations.
@@ -137,6 +149,14 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 			out.CPUPressure = &pressure{Some: some}
 		}
 	}
+	var topologyLanes []*v1.CPUTopologyLane
+	if t := h.GetCpuTopology(); t != nil && t.GetLogicalCpus() == h.GetLogicalCpus() && h.GetLogicalCpus() != 0 {
+		out.PhysicalCores = t.PhysicalCores
+		for _, level := range t.GetPerformanceLevels() {
+			out.PerformanceLevels = append(out.PerformanceLevels, performanceLevel{level.GetName(), level.LogicalCpus, level.PhysicalCores})
+		}
+		topologyLanes = t.GetLanes()
+	}
 	if aggregate != nil && s.hasAggregate {
 		out.CPUPercent = cpuRate(s.baseline, point)
 	}
@@ -153,6 +173,15 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		counters := hostCounters(h.GetOs(), cpu)
 		current = append(current, corePoint{index, counters})
 		out.Cores[i].Index = index
+		for len(topologyLanes) != 0 && topologyLanes[0].GetIndex() < index {
+			topologyLanes = topologyLanes[1:]
+		}
+		if len(topologyLanes) != 0 && topologyLanes[0].GetIndex() == index && topologyLanes[0] != nil {
+			lane := topologyLanes[0]
+			out.Cores[i].PackageID, out.Cores[i].DieID = lane.PackageId, lane.DieId
+			out.Cores[i].ClusterID, out.Cores[i].CoreID = lane.ClusterId, lane.CoreId
+			topologyLanes = topologyLanes[1:]
+		}
 		if !continuous {
 			continue
 		}

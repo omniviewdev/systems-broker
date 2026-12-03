@@ -38,8 +38,12 @@ func TestSelectedCgroupV1AndV2Membership(t *testing.T) {
 		sentinel = uint64(math.MaxInt32) * page
 	}
 	fixtureWrite(t, dir, "sys/memory/task/memory.limit_in_bytes", fmt.Sprintf("%d\n", sentinel))
+	fixtureWrite(t, dir, "sys/memory/task/memory.failcnt", "11\n")
 	fixtureWrite(t, dir, "sys/path with space/task/cpu.max", "12500 100000\n")
 	fixtureWrite(t, dir, "sys/path with space/task/memory.max", "4321\n")
+	fixtureWrite(t, dir, "sys/path with space/task/cpu.stat", "usage_usec 4200\nnr_periods 12\nnr_throttled 5\n")
+	fixtureWrite(t, dir, "sys/path with space/task/pids.current", "3\n")
+	fixtureWrite(t, dir, "sys/path with space/task/pids.max", "max\n")
 	probe := newProbe(dir, false)
 	root, proc, err := probe.openRoots()
 	if err != nil {
@@ -59,15 +63,26 @@ func TestSelectedCgroupV1AndV2Membership(t *testing.T) {
 		got.GetCpuQuotaUs() != 12500 || got.GetCpuPeriodUs() != 100000 {
 		t.Fatalf("hybrid controllers or v1 sentinel misread: %v", got)
 	}
+	if got.GetMemoryLimitEvents() != 11 || got.GetCpuPeriods() != 12 || got.GetCpuThrottledPeriods() != 5 ||
+		got.GetCpuGroupIdentity() == "" || got.GetMemoryGroupIdentity() == got.GetCpuGroupIdentity() ||
+		got.GetTasksVersion() != "v2" || got.GetTasksCurrent() != 3 || !got.GetTasksUnlimited() || got.TasksMax != nil {
+		t.Fatalf("hybrid pressure or task counters misread: %v", got)
+	}
+	beforeCPU := got.GetCpuGroupIdentity()
 
 	fixtureWrite(t, dir, "proc/42/cgroup", "4:memory:/legacy/task\n5:cpu,cpuacct:/task\n0::/delegated/task\n")
 	fixtureWrite(t, dir, "sys/memory/task/memory.limit_in_bytes", "4194304\n")
 	fixtureWrite(t, dir, "sys/cpu/task/cpu.cfs_quota_us", "-1\n")
 	fixtureWrite(t, dir, "sys/cpu/task/cpu.cfs_period_us", "100000\n")
+	fixtureWrite(t, dir, "sys/cpu/task/cpu.stat", "nr_periods 0\nnr_throttled 0\n")
 	got = s.detailCgroup(root, proc, target)
 	if got.GetMemoryMaxBytes() != 4194304 || got.GetMemoryUnlimited() || got.GetCpuVersion() != "v1" ||
 		!got.GetCpuUnlimited() || got.CpuQuotaUs != nil || got.GetCpuPeriodUs() != 100000 {
 		t.Fatalf("v1 limits misread: %v", got)
+	}
+	if got.GetCpuGroupIdentity() == "" || got.GetCpuGroupIdentity() == beforeCPU || got.CpuPeriods == nil ||
+		got.GetCpuPeriods() != 0 || got.CpuThrottledPeriods == nil || got.GetCpuThrottledPeriods() != 0 {
+		t.Fatalf("v1 bandwidth or controller migration misread: %v", got)
 	}
 
 	fixtureWrite(t, dir, "proc/42/cgroup", "4:memory:/legacy-sibling/task\n0::/delegated/task\n")
@@ -75,6 +90,17 @@ func TestSelectedCgroupV1AndV2Membership(t *testing.T) {
 	if got.GetMemoryMaxStatus() != v1.Code_UNSUPPORTED || got.GetMemoryUnlimited() || got.MemoryMaxBytes != nil ||
 		got.GetCpuQuotaUs() != 12500 {
 		t.Fatalf("unmapped v1 membership fell back to another hierarchy: %v", got)
+	}
+	fixtureWrite(t, dir, "proc/42/cgroup", "0::/delegated/task\n")
+	fixtureWrite(t, dir, "sys/path with space/task/memory.events", "max 90\n")
+	got = s.detailCgroup(root, proc, target)
+	if got.GetMemoryLimitEventsStatus() != v1.Code_UNSUPPORTED || got.MemoryLimitEvents != nil {
+		t.Fatalf("hierarchical events masqueraded as local: %v", got)
+	}
+	fixtureWrite(t, dir, "sys/path with space/task/memory.events.local", "high 42\nmax 7\noom 6\n")
+	got = s.detailCgroup(root, proc, target)
+	if got.GetMemoryLimitEvents() != 7 || got.GetMemoryGroupIdentity() != got.GetCpuGroupIdentity() {
+		t.Fatalf("local v2 max events misread: %v", got)
 	}
 	fixtureWrite(t, dir, "proc/42/cgroup", "0::/delegated/../task\n")
 	got = s.detailCgroup(root, proc, target)

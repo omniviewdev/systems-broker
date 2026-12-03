@@ -90,7 +90,6 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	} else {
 		h.Kernel = unix.ByteSliceToString(uname.Release[:])
 	}
-	limitation(m, logicalCPUTopologyLimitation)
 	if ctx.Err() != nil {
 		return
 	}

@@ -50,7 +50,10 @@ var nativeGates = [probeKindCount]chan struct{}{
 	make(chan struct{}, 1),
 }
 
-type probe struct{ kind int }
+type probe struct {
+	kind     int
+	topology cpuTopologyCache
+}
 
 // New returns the compiled-in native host probes. The runtime owns pagination
 // and sampled watch diffs; collectors always return a bounded complete scan.
@@ -175,6 +178,9 @@ func (p *probe) collectNative(ctx context.Context) (*v1.Batch, error) {
 	switch p.kind {
 	case metricsKind:
 		err = collectMetrics(ctx, b)
+		if err == nil {
+			p.topology.attach(ctx, b.GetRecords()[0].GetHost(), b.GetMetadata(), readCPUTopology)
+		}
 	case filesystemsKind:
 		err = collectFilesystems(ctx, b)
 	case disksKind:
