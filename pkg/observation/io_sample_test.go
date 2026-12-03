@@ -59,7 +59,8 @@ func requireIOFrame(t *testing.T, s *ioSampler, b *v1.Batch) ioFrame {
 
 func requireIOGap(t *testing.T, device ioDevice) {
 	t.Helper()
-	if device.FirstBytesPerSecond != nil || device.SecondBytesPerSecond != nil {
+	if device.FirstBytesPerSecond != nil || device.SecondBytesPerSecond != nil ||
+		device.FirstCountPerSecond != nil || device.SecondCountPerSecond != nil {
 		t.Fatal("an unmeasured interval produced a rate")
 	}
 }
@@ -88,6 +89,12 @@ func decodeTestIO(t *testing.T, data []byte) ioFrame {
 	}
 	for i, device := range devices {
 		optional := 0
+		if device["firstCountPerSecond"] != nil {
+			optional++
+		}
+		if device["secondCountPerSecond"] != nil {
+			optional++
+		}
 		if device["details"] != nil {
 			optional++
 		}
@@ -142,6 +149,37 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 						t.Fatal("I/O cut exposed private broker fields")
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestIOCountRatesUseNativeDeltasAndFenceResets(t *testing.T) {
+	const base = 1 << 55
+	for _, demand := range []Demand{Disk, Network} {
+		t.Run(string(demand), func(t *testing.T) {
+			s := ioSampler{demand: demand}
+			record := func(first, second uint64) *v1.Record {
+				if demand == Disk {
+					r := testDisk("disk0", base, base)
+					r.GetDisk().Reads, r.GetDisk().Writes = first, second
+					return r
+				}
+				r := testInterface(1, "lo0", base, base)
+				r.GetInterface().RxPackets, r.GetInterface().TxPackets = first, second
+				return r
+			}
+			first := projectTestIO(t, &s, 0, record(base, base)).Devices[0]
+			requireIOGap(t, first)
+			next := projectTestIO(t, &s, 2*time.Second, record(base+3, base)).Devices[0]
+			if next.ID != first.ID || next.FirstCountPerSecond == nil || *next.FirstCountPerSecond != 1.5 ||
+				next.SecondCountPerSecond == nil || *next.SecondCountPerSecond != 0 {
+				t.Fatalf("native count deltas not preserved: %+v", next)
+			}
+			reset := projectTestIO(t, &s, 3*time.Second, record(0, base)).Devices[0]
+			requireIOGap(t, reset)
+			if reset.ID == next.ID {
+				t.Fatal("count reset reused the prior device lifetime")
 			}
 		})
 	}

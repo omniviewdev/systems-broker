@@ -31,6 +31,8 @@ type ioDevice struct {
 	Name                 string           `json:"name"`
 	FirstBytesPerSecond  *float64         `json:"firstBytesPerSecond"`
 	SecondBytesPerSecond *float64         `json:"secondBytesPerSecond"`
+	FirstCountPerSecond  *float64         `json:"firstCountPerSecond,omitempty"`
+	SecondCountPerSecond *float64         `json:"secondCountPerSecond,omitempty"`
 	Details              *ioDeviceDetails `json:"details,omitempty"`
 }
 
@@ -63,10 +65,11 @@ func (k ioKey) id(sequence int64, lane int) string {
 }
 
 type ioPoint struct {
-	key           ioKey
-	id            string
-	first, second uint64
-	known         bool
+	key                     ioKey
+	id                      string
+	first, second           uint64
+	firstCount, secondCount uint64
+	known                   bool
 }
 
 type captureWindow struct {
@@ -216,7 +219,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 		Demand: s.demand, Devices: make([]ioDevice, 0, len(records))}
 	current := slices.Grow(s.scratch[:0], len(records))
 	previous := s.devices
-	var rates [][2]float64
+	var rates [][4]float64
 	for i, r := range records {
 		k := keyOf(r)
 		if i > 0 && k != (ioKey{}) && k.compare(keyOf(records[i-1])) == 0 {
@@ -235,6 +238,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			}
 			// The collectors already convert native sectors to bytes.
 			p.first, p.second = d.GetReadBytes(), d.GetWriteBytes()
+			p.firstCount, p.secondCount = d.GetReads(), d.GetWrites()
 		} else {
 			n := r.GetInterface()
 			validName := k.index <= math.MaxUint16 && interfaceName(k.name)
@@ -247,6 +251,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 				continue
 			}
 			p.first, p.second = n.GetRxBytes(), n.GetTxBytes()
+			p.firstCount, p.secondCount = n.GetRxPackets(), n.GetTxPackets()
 		}
 		out.Partial = out.Partial || !p.known
 		device := ioDevice{Name: k.name}
@@ -255,17 +260,22 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 		}
 		if len(previous) != 0 && previous[0].key == k {
 			old := previous[0]
-			if !p.known || !old.known || (p.first >= old.first && p.second >= old.second) {
+			if !p.known || !old.known || (p.first >= old.first && p.second >= old.second &&
+				p.firstCount >= old.firstCount && p.secondCount >= old.secondCount) {
 				p.id = old.id
 				if elapsed > 0 && p.known && old.known {
 					if rates == nil {
-						rates = make([][2]float64, len(records))
+						rates = make([][4]float64, len(records))
 					}
 					rate := &rates[i]
 					// Subtract integers before converting even large lifetime counters.
-					rate[0] = float64(p.first-old.first) / elapsed.Seconds()
-					rate[1] = float64(p.second-old.second) / elapsed.Seconds()
+					seconds := elapsed.Seconds()
+					rate[0] = float64(p.first-old.first) / seconds
+					rate[1] = float64(p.second-old.second) / seconds
+					rate[2] = float64(p.firstCount-old.firstCount) / seconds
+					rate[3] = float64(p.secondCount-old.secondCount) / seconds
 					device.FirstBytesPerSecond, device.SecondBytesPerSecond = &rate[0], &rate[1]
+					device.FirstCountPerSecond, device.SecondCountPerSecond = &rate[2], &rate[3]
 				}
 			}
 		}
