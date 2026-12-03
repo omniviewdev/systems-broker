@@ -94,6 +94,7 @@ type Runtime struct {
 	cancel            context.CancelFunc
 	opts              Options
 	instance          string
+	captureOrigin     time.Time
 	mu                sync.Mutex
 	probes            map[string]extension.Probe
 	health            map[string]*v1.Error
@@ -139,6 +140,8 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 
 	ctx, cancel := context.WithCancel(parent)
 	r := &Runtime{
+		captureOrigin: time.Now(),
+
 		ctx:      ctx,
 		cancel:   cancel,
 		opts:     owned,

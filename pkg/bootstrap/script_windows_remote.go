@@ -22,23 +22,29 @@ func powershellQuote(value string) string {
 	return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "')))"
 }
 
-func powershellCommand(script string) string {
+var powershellPrefix = [...]string{"powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text"}
+
+func powershellArgs(flag, value string) []string {
+	args := make([]string, len(powershellPrefix), len(powershellPrefix)+2)
+	copy(args, powershellPrefix[:])
+	return append(args, flag, value)
+}
+
+func powershellCommand(script string) []string {
 	const utf16UnitBytes = 2
 	units := utf16.Encode([]rune(script))
 	data := make([]byte, len(units)*utf16UnitBytes)
 	for i, unit := range units {
 		binary.LittleEndian.PutUint16(data[i*utf16UnitBytes:], unit)
 	}
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + base64.StdEncoding.EncodeToString(
-		data,
-	)
+	return powershellArgs("-EncodedCommand", base64.StdEncoding.EncodeToString(data))
 }
 
 // The short loader avoids cmd.exe's 8191-character command-line limit. Its
 // compressed code is generated locally; remote output never becomes executable
 // input. The native stream exists before the first exact script-prefix read and
 // remains the only, unbuffered reader through upload and broker input relay.
-func powershellStreamCommand(script string) (string, []byte) {
+func powershellStreamCommand(script string) ([]string, []byte) {
 	payload := []byte(script)
 	// Windows PowerShell 5.1 exposes CompilerParameters, not PowerShell 7's CompilerOptions switch.
 	// Custom compiler parameters do not inherit Add-Type's default assembly references.
@@ -63,7 +69,7 @@ func powershellStreamCommand(script string) (string, []byte) {
 	launcher := "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([IO.BinaryReader]::new(" +
 		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
 		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\"", payload
+	return powershellArgs("-Command", launcher), payload
 }
 
 // Framework ConsoleStream waits incorrectly on OpenSSH's overlapped stdin and
@@ -217,6 +223,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign := func(key, value string) { b.WriteString("$" + key + "=" + powershellQuote(value) + "\n") }
 	assign("Owner", o.OwnerID)
 	assign("Token", token)
+	assign("MaxLifetime", o.MaxSessionDuration.String())
 	assign("FilesystemPolicy", o.FilesystemPolicy)
 	assign("ServicePolicy", o.ServicePolicy)
 	assign("PackagePolicy", o.PackagePolicy)
@@ -361,6 +368,7 @@ function Valid-Artifact([string]$Path){
 function New-BrokerStartInfo([string]$Path){
     $Info=New-Object Diagnostics.ProcessStartInfo
     $Info.FileName=$Path;$Info.Arguments='--stdio';$Info.WorkingDirectory=$Session
+    if($MaxLifetime -ne '0s'){$Info.Arguments+=' --max-lifetime '+$MaxLifetime}
     if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
     if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
     if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}

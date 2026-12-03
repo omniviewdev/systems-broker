@@ -13,9 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+	"unicode/utf8"
 
-	"github.com/shirou/gopsutil/v4/load"
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -91,61 +90,32 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	} else {
 		h.Kernel = unix.ByteSliceToString(uname.Release[:])
 	}
-	var clock unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &clock); err != nil {
-		limitation(m, "monotonic clock unavailable")
-	} else {
-		var valid bool
-		h.MonotonicNs, valid = clockTimesToNS(clock.Sec, clock.Nsec)
-		if !valid {
-			limitation(m, "invalid or overflowing monotonic clock")
-		}
-	}
-	collectBootTime(ctx, h, m)
-	if h.GetBootUnixNano() == 0 {
-		limitation(m, "native boot time unavailable")
-	}
+	limitation(m, logicalCPUTopologyLimitation)
 	if ctx.Err() != nil {
 		return
 	}
-	avg, err := load.AvgWithContext(ctx)
-	if err != nil {
+	raw, err := readSmall("/proc/loadavg")
+	fields := strings.Fields(raw)
+	if err != nil || len(fields) < 3 {
 		limitation(m, "load averages unavailable")
-	} else {
-		h.Load1, h.Load5, h.Load15 = &avg.Load1, &avg.Load5, &avg.Load15
-	}
-	limitation(m, logicalCPUTopologyLimitation)
-}
-
-func collectBootTime(ctx context.Context, h *v1.Host, m *v1.Metadata) {
-	f, err := os.Open("/proc/stat")
-	if err != nil {
 		return
 	}
-	defer closeNativeFile(f, m)
-	s := bufio.NewScanner(io.LimitReader(f, maxNativeBytes))
-	for range maxRecords {
-		if ctx.Err() != nil || !s.Scan() {
-			break
+	avg := new([3]float64)
+	for i := range avg {
+		value, parseErr := strconv.ParseFloat(fields[i], 64)
+		if parseErr != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			limitation(m, "native load averages invalid")
+			return
 		}
-		line := s.Text()
-		if !strings.HasPrefix(line, "btime ") {
-			continue
-		}
-		seconds, parseErr := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(line, "btime ")), 10, 64)
-		if parseErr == nil && seconds > 0 && seconds <= math.MaxInt64/int64(time.Second) {
-			h.BootUnixNano = seconds * int64(time.Second)
-		}
-		break
+		avg[i] = value
 	}
-	if scanErr := s.Err(); scanErr != nil {
-		limitation(m, "native boot time scan incomplete: "+scanErr.Error())
-	}
+	h.Load1, h.Load5, h.Load15 = &avg[0], &avg[1], &avg[2]
 }
 
 // mountInfo contains only the native mount identity and options needed here.
 type mountInfo struct {
 	id, parent, device, mount, fs string
+	mountID, deviceID             uint64
 	readOnly                      bool
 }
 
@@ -153,7 +123,8 @@ func parseMountInfo(line string) (mountInfo, error) {
 	if strings.IndexByte(line, 0) >= 0 {
 		return mountInfo{}, errors.New("NUL in mountinfo record")
 	}
-	f := strings.Fields(line)
+	// The kernel escapes ASCII whitespace, not Unicode spaces in pathnames.
+	f := strings.FieldsFunc(line, func(r rune) bool { return r == ' ' })
 	if len(f) < mountMinimumFields {
 		return mountInfo{}, errors.New("short mountinfo record")
 	}
@@ -165,8 +136,16 @@ func parseMountInfo(line string) (mountInfo, error) {
 	if separator+mountPostFields >= len(f) {
 		return mountInfo{}, errors.New("invalid mountinfo separator")
 	}
-	if _, err := strconv.ParseUint(f[0], 10, 64); err != nil {
+	mountID, err := strconv.ParseUint(f[0], 10, 64)
+	if err != nil {
 		return mountInfo{}, errors.New("invalid native mount ID")
+	}
+	if _, parentErr := strconv.ParseUint(f[1], 10, 64); parentErr != nil {
+		return mountInfo{}, errors.New("invalid native parent mount ID")
+	}
+	deviceID, err := parseDeviceID(f[2])
+	if err != nil {
+		return mountInfo{}, err
 	}
 	mount, err := unescapeMount(f[4])
 	if err != nil {
@@ -182,8 +161,20 @@ func parseMountInfo(line string) (mountInfo, error) {
 		device:   device,
 		mount:    mount,
 		fs:       f[separator+1],
+		mountID:  mountID,
+		deviceID: deviceID,
 		readOnly: hasOption(f[5], "ro") || hasOption(f[separator+3], "ro"),
 	}, nil
+}
+
+func parseDeviceID(raw string) (uint64, error) {
+	major, minor, _ := strings.Cut(raw, ":")
+	a, majorErr := strconv.ParseUint(major, 10, 32)
+	b, minorErr := strconv.ParseUint(minor, 10, 32)
+	if majorErr != nil || minorErr != nil {
+		return 0, errors.New("invalid native block device number")
+	}
+	return unix.Mkdev(uint32(a), uint32(b)), nil
 }
 
 func unescapeMount(s string) (string, error) {
@@ -281,13 +272,17 @@ func collectFilesystems(ctx context.Context, b *v1.Batch) error {
 			return err
 		}
 		mi := &mounts[at]
-		fs := &v1.Filesystem{Device: mi.device, Mount: mi.mount, Type: mi.fs, ReadOnly: mi.readOnly}
+		fs := &v1.Filesystem{
+			Device: strings.ToValidUTF8(mi.device, "\uFFFD"),
+			Mount:  strings.ToValidUTF8(mi.mount, "\uFFFD"),
+			Type:   mi.fs, ReadOnly: mi.readOnly,
+		}
 		switch {
 		case !b.GetMetadata().GetEnumerationComplete():
 			limitation(b.GetMetadata(), "filesystem usage not queried because mount enumeration is incomplete")
 		case !tree.queryable(at, mounts):
 			limitation(b.GetMetadata(), "filesystem usage not queried for covered, ambiguous, or nonlocal mount path: "+
-				mi.mount+" ("+mi.fs+")")
+				fs.GetMount()+" ("+mi.fs+")")
 		default:
 			collectFilesystemUsage(mi, fs, b.GetMetadata())
 		}
@@ -331,28 +326,55 @@ func readMountInfo(ctx context.Context, m *v1.Metadata) ([]mountInfo, error) {
 	return mounts, nil
 }
 
-func collectFilesystemUsage(mi *mountInfo, fs *v1.Filesystem, m *v1.Metadata) {
-	if !safeLocalFilesystem(mi.fs) {
-		limitation(m, "filesystem usage not queried for remote, userspace, automount, or unknown filesystem: "+mi.fs)
-		return
-	}
+// Pin the observed local mount before asking it for usage. Replacing or
+// covering the path after mountinfo was read must not redirect Fstatfs.
+func statLinuxMount(mi *mountInfo) (unix.Statfs_t, error) {
 	var stat unix.Statfs_t
-	if err := unix.Statfs(mi.mount, &stat); err != nil {
-		limitation(m, "filesystem usage unavailable: "+mi.mount)
+	fd, err := unix.Openat2(unix.AT_FDCWD, mi.mount, &unix.OpenHow{
+		Flags: unix.O_PATH | unix.O_CLOEXEC, Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return stat, err
+	}
+	defer unix.Close(fd)
+	var current unix.Statx_t
+	if err = unix.Statx(fd, "", unix.AT_EMPTY_PATH|unix.AT_NO_AUTOMOUNT|unix.AT_STATX_DONT_SYNC,
+		unix.STATX_MNT_ID, &current); err != nil {
+		return stat, err
+	}
+	if current.Mask&unix.STATX_MNT_ID == 0 || current.Mnt_id != mi.mountID ||
+		unix.Mkdev(current.Dev_major, current.Dev_minor) != mi.deviceID {
+		return stat, errors.New("mount changed or native mount ID unavailable")
+	}
+	err = unix.Fstatfs(fd, &stat)
+	return stat, err
+}
+
+func statBlockBytes(stat *unix.Statfs_t) int64 {
+	if stat.Frsize != 0 {
+		return int64(stat.Frsize)
+	}
+	return int64(stat.Bsize)
+}
+
+func collectFilesystemUsage(mi *mountInfo, fs *v1.Filesystem, m *v1.Metadata) {
+	stat, err := statLinuxMount(mi)
+	if err != nil {
+		limitation(m, "filesystem usage unavailable: "+fs.GetMount())
 		return
 	}
 	var valid bool
 	fs.TotalBytes, fs.FreeBytes, fs.AvailableBytes, valid = filesystemBytes(
-		stat.Blocks, stat.Bfree, stat.Bavail, stat.Bsize,
+		stat.Blocks, stat.Bfree, stat.Bavail, statBlockBytes(&stat),
 	)
 	if !valid {
-		limitation(m, "invalid or overflowing filesystem block counters: "+mi.mount)
+		limitation(m, "invalid or overflowing filesystem block counters: "+fs.GetMount())
 	}
 	fs.TotalInodes, fs.FreeInodes = stat.Files, stat.Ffree
 }
 
 func filesystemBytes(blocks, free, available uint64, blockSize int64) (uint64, uint64, uint64, bool) {
-	if blockSize <= 0 {
+	if blockSize <= 0 || available > free || free > blocks {
 		return 0, 0, 0, false
 	}
 	total, a := multiply(blocks, uint64(blockSize))
@@ -368,6 +390,9 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	f := strings.Fields(line)
 	if len(f) < diskStatsMinimumFields {
 		return nil, errors.New("short diskstats record")
+	}
+	if !utf8.ValidString(f[2]) || strings.IndexByte(f[2], 0) >= 0 {
+		return nil, errors.New("invalid native block device name")
 	}
 	if _, err := strconv.ParseUint(f[0], 10, 32); err != nil {
 		return nil, err

@@ -91,19 +91,17 @@ func TestDialHonorsContextDuringSSHHandshake(t *testing.T) {
 	t.Parallel()
 	local, remote := net.Pipe()
 	t.Cleanup(func() { _ = local.Close(); _ = remote.Close() })
-	o, err := normalize(testOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	options := testOptions()
+	o := &SSHOptions{Address: options.Address, SSHConfig: options.SSHConfig}
 	called := make(chan struct{})
 	o.DialContext = func(context.Context, string, string) (net.Conn, error) { close(called); return local, nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		client, _, dialErr := dialSSH(ctx, o)
-		if client != nil {
-			_ = client.Close()
+		transport, dialErr := OpenSSH(ctx, o)
+		if transport != nil {
+			_ = transport.Close()
 		}
 		result <- dialErr
 	}()
@@ -224,7 +222,11 @@ func TestBoundedDiagnosticsConcurrent(t *testing.T) {
 func TestPowerShellLoaderBoundAndQuoting(t *testing.T) {
 	t.Parallel()
 	script := strings.Repeat("# controlled script\n", 2000)
-	command, payload := powershellStreamCommand(script)
+	argv, payload := powershellStreamCommand(script)
+	command, err := sshExecCommand(argv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(command) >= 8191 || string(payload) != script {
 		t.Fatal("PowerShell loader exceeded cmd.exe limit or changed payload")
 	}

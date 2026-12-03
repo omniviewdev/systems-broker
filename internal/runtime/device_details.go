@@ -48,9 +48,10 @@ func (r *Runtime) collectDeviceDetails(
 	if b == nil || b.GetMetadata() == nil || len(b.GetRecords()) > devicedetails.MaxDevices {
 		return extension.Status(v1.Code_INTERNAL, "invalid native device details response")
 	}
-	return emit(&v1.Batch{
+	reply := &v1.Batch{
 		Kind: v1.EventKind_SNAPSHOT_START, InstanceId: r.instance, SyncState: b.GetSyncState(),
 		Metadata: b.GetMetadata(), Records: b.GetRecords(),
-		CollectionStartUnixNano: start.UnixNano(), CollectionEndUnixNano: time.Now().UnixNano(),
-	})
+	}
+	r.stampCapture(reply, start, time.Now())
+	return emit(reply)
 }

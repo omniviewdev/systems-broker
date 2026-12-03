@@ -33,6 +33,7 @@ func TestProcessInventoryRejectsSwappedLifetimeOrSource(t *testing.T) {
 		{"ref", func(b *v1.Batch) { b.ProcessInventory.Ref.StartToken++ }},
 		{"broker", func(b *v1.Batch) { b.InstanceId = "other-broker" }},
 		{"target", func(b *v1.Batch) { b.Metadata.BootId = "other-boot" }},
+		{"unsupported source", func(b *v1.Batch) { b.GetMetadata().Source = "linux/procfs" }},
 		{"replay", func(b *v1.Batch) { b.SourceGeneration = "retained" }},
 		{"partial lost", func(b *v1.Batch) { b.ProcessInventory.Skipped = 1 }},
 	} {

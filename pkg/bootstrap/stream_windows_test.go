@@ -277,7 +277,11 @@ type windowsStreamProcess struct {
 
 func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamProcess {
 	t.Helper()
-	command, prefix := powershellStreamCommand(script)
+	argv, prefix := powershellStreamCommand(script)
+	command, err := sshExecCommand(argv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(command) >= 8191 {
 		t.Fatal("PowerShell loader exceeds cmd.exe command-line limit")
 	}
@@ -290,7 +294,10 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 			t.Fatal("PowerShell loader exceeds cmd.exe command-line limit with shell wrapper")
 		}
 	case "powershell.exe":
-		command = powershellCommand(command)
+		command, err = sshExecCommand(powershellCommand(command))
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	stdin, childInput := windowsOverlappedPipe(t, true)

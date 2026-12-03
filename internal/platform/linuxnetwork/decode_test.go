@@ -100,7 +100,8 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasStats || link.GetIndex() != 7 || link.GetName() != "eth0" || link.GetMtu() != 1500 || !link.GetUp() ||
+	if !hasStats || link.CountersAvailable == nil || !link.GetCountersAvailable() ||
+		link.GetIndex() != 7 || link.GetName() != "eth0" || link.GetMtu() != 1500 || !link.GetUp() ||
 		link.GetHardwareAddress() != "00:01:02:03:04:05" ||
 		link.GetNamespace() != "net:[42]" {
 		t.Fatalf("bad link: %v; statistics present: %t", link, hasStats)
@@ -114,8 +115,19 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	withoutStats := testPayload(16, testAttribute(3, []byte("lo\x00")))
 	binary.NativeEndian.PutUint32(withoutStats[4:], 1)
 	missing, present, missingErr := decodeLink(withoutStats, "net:[42]")
-	if missingErr != nil || present || missing.GetName() != "lo" {
+	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() ||
+		missing.GetName() != "lo" {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
+	}
+	truncated := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, []byte{1})...)
+	missing, present, missingErr = decodeLink(truncated, "net:[42]")
+	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() {
+		t.Fatalf("malformed optional counters removed the interface or looked measured: %v %v", missing, missingErr)
+	}
+	idle := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, make([]byte, 48))...)
+	zero, present, idleErr := decodeLink(idle, "net:[42]")
+	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 {
+		t.Fatalf("idle interface counters mistaken for unavailable: %v %v", zero, idleErr)
 	}
 	stats := make([]byte, 24)
 	binary.NativeEndian.PutUint32(stats, 4294967295)
@@ -246,7 +258,7 @@ func TestDecodeSocketPortsFamiliesAndCookie(t *testing.T) {
 			t.Fatalf("identity-only decoder diverged: %x %d %v", cookie, inode, err)
 		}
 	}
-	if got := socketState("tcp", 255); got != "STATE_255" {
+	if got := SocketState("tcp", 255); got != "STATE_255" {
 		t.Fatalf("unknown state hidden: %s", got)
 	}
 }

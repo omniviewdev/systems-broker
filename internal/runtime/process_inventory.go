@@ -71,7 +71,7 @@ func (r *Runtime) handleProcessInventory(
 		CollectionStartUnixNano: start, CollectionEndUnixNano: end,
 		Metadata: &v1.Metadata{
 			HostId: ref.GetHostId(), BootId: ref.GetBootId(), Namespace: ref.GetNamespace(),
-			Source: processinventory.Source, ObservedUnixNano: end,
+			Source: processinventory.SourceForNamespace(ref.GetNamespace()), ObservedUnixNano: end,
 			Partial: inventory.GetTruncated() || inventory.GetSkipped() != 0,
 		},
 	}
@@ -131,7 +131,7 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 		Descriptor_: &v1.Descriptor{
 			Id: processinventory.Probe, Version: builtinProbeVersion, Domain: "process",
 			Description: "Open files, connections or threads of one verified process lifetime", Mode: "unary",
-			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_INVENTORY}, Platforms: []string{"darwin"},
+			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_INVENTORY}, Platforms: []string{"darwin", "linux"},
 			Sensitivity: "open file paths, socket endpoints and native thread information",
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
@@ -140,12 +140,12 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" {
+		if goruntime.GOOS == "darwin" || goruntime.GOOS == "linux" {
 			capability.Status = v1.CapabilityStatus_AVAILABLE
 			capability.Reason = "Native process identity and permissions are still checked"
 		} else {
 			capability.Status = v1.CapabilityStatus_UNSUPPORTED_OS
-			capability.Reason = "Native process inventory requires Darwin"
+			capability.Reason = "Native process inventory requires Darwin or Linux"
 		}
 	}
 	return capability

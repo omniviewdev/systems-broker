@@ -25,6 +25,7 @@ func TestProcessDetailRejectsInvalidSample(t *testing.T) {
 		{"outside collection", func(b *v1.Batch) { b.GetMetadata().ObservedUnixNano = 1 }},
 		{"denied but present", func(b *v1.Batch) { b.GetProcessDetail().RusageStatus = v1.Code_PERMISSION_DENIED }},
 		{"known but absent", func(b *v1.Batch) { b.GetProcessDetail().DiskReadBytes = nil }},
+		{"denial hidden", func(b *v1.Batch) { b.Metadata.Partial = false }},
 		{"enters replay", func(b *v1.Batch) { b.Sequence = 1 }},
 		{"valid", nil},
 	} {

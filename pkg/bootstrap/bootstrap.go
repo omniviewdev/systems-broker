@@ -10,14 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
@@ -37,6 +34,7 @@ const (
 	ownerDigestBytes        = 16
 	defaultBootstrapTimeout = 30 * time.Second
 	maxBootstrapTimeout     = 10 * time.Minute
+	maxBrokerLifetime       = 7 * 24 * time.Hour
 	defaultCleanupTimeout   = 5 * time.Second
 	minCleanupTimeout       = 100 * time.Millisecond
 	maxCleanupTimeout       = 30 * time.Second
@@ -61,28 +59,60 @@ type CacheOptions struct {
 	MaxEntries int
 }
 
-// Options uses caller-supplied SSH authentication, including password, private
-// keys, or an agent through ssh.PublicKeysCallback. HostKeyCallback is required.
-// Connect snapshots validated values; callers must not mutate Options or its
-// referenced values concurrently with Connect.
-// Connect owns its SSH connection; it never requests a PTY or opens a listener.
-type Options struct {
-	Address          string
-	SSHConfig        *ssh.ClientConfig
+// ExecTransport owns the resource provider's exec lane for one target lease.
+// Every Start must run on the same authorized target instance and as the same
+// OS identity. Start runs argv without reinterpretation, with distinct binary
+// stdin, stdout and stderr, and never a terminal. It drains stderr to the
+// supplied writer even after the writer stops retaining diagnostics.
+//
+// Start honors ctx until it returns. Close must be concurrent-safe, idempotent,
+// and promptly unblock pending starts, stream I/O, and waits. Aborting a lane
+// must at least close the remote stdin or terminate the owned exec sessions.
+// Close must not wait for remote cleanup or serialize behind a stream write.
+type ExecTransport interface {
+	Start(ctx context.Context, argv []string, stderr io.Writer) (ExecSession, error)
+	Close() error
+}
+
+// ExecSession is a running command. Stdin.Close sends EOF without closing
+// stdout. Wait reports the remote exit or a transport failure; it can run
+// alongside stream I/O and must not discard unread stdout. Close aborts this
+// session and is safe alongside I/O and Wait. The owning transport must be able
+// to interrupt Close. A session can also implement Terminate(context.Context)
+// error to request termination of this exact exec after the EOF grace period.
+type ExecSession interface {
+	Stdin() io.WriteCloser
+	Stdout() io.Reader
+	Wait() error
+	Close() error
+}
+
+// ExecOptions configures a verified deployment over owner-authorized exec.
+// ConnectExec snapshots validated fields. Do not concurrently mutate the
+// options or their referenced values.
+type ExecOptions struct {
+	// Open opens a fresh, owned transport. Its context bounds opening only.
+	// Keep any credentials in the owner; do not expose Open to the renderer.
+	Open             func(context.Context) (ExecTransport, error)
 	Manifest         Manifest
 	ArtifactDir      string
 	Protocol         ProtocolRange
 	RequireSignature bool
+	// ExpectedOS and ExpectedArch optionally pin discovery before any upload.
+	// They do not replace the provider's target identity checks.
+	ExpectedOS   string
+	ExpectedArch string
 	// RemoteDirs are absolute, existing directories, tried in order. Defaults
 	// are /tmp then the remote home on POSIX, and TEMP then home on Windows.
 	RemoteDirs []string
-	// OwnerID isolates stale-session reconciliation. The default is a stable
-	// digest of Address and SSHConfig.User, not an authentication credential.
+	// OwnerID is required. Use a stable, non-secret ID scoped to the owner,
+	// target, and OS identity. It isolates stale-session reconciliation.
 	OwnerID            string
 	DisableReconcile   bool
 	StaleLimit         int
 	BootstrapTimeout   time.Duration
 	CleanupTimeout     time.Duration
+	// MaxSessionDuration caps a healthy session too. Zero uses the broker default.
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
 	Cache              CacheOptions
@@ -109,13 +139,12 @@ type Options struct {
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
-	// DialContext supports caller-owned routing, such as a proxy dialer.
-	DialContext func(context.Context, string, string) (net.Conn, error)
 }
 
 type normalizedOptions struct {
-	Address            string
-	SSHConfig          *ssh.ClientConfig
+	open               func(context.Context) (ExecTransport, error)
+	ExpectedOS         string
+	ExpectedArch       string
 	Manifest           Manifest
 	ArtifactDir        string
 	Protocol           ProtocolRange
@@ -135,7 +164,6 @@ type normalizedOptions struct {
 	ProcessDetail      bool
 	ProcessInventory   bool
 	ProcessIcons       bool
-	DialContext        func(context.Context, string, string) (net.Conn, error)
 }
 
 // Platform is bootstrap discovery data, not runtime capability attestation.
@@ -169,152 +197,146 @@ func (e *Error) Unwrap() error { return e.Err }
 // Connection carries raw broker protocol bytes after the bootstrap status lines.
 // Artifact and Platform describe the selected deployment. Close is idempotent.
 // Wait reports broker exit; it is safe to call concurrently with Close.
+// Call Close to release the owned transport, even after a natural broker exit.
 type Connection struct {
-	Artifact            Artifact
-	Platform            Platform
-	Cached              bool
-	reader              *bufio.Reader
-	stdin               io.WriteCloser
-	session             *ssh.Session
-	client              *ssh.Client
-	transport           net.Conn
-	stderr              *boundedBuffer
-	done                chan struct{}
-	mu                  sync.Mutex
-	writeMu             sync.Mutex
-	exitErr             error
-	closeErr            error
-	closeOnce           sync.Once
-	cleanupTimeout      time.Duration
-	windowsCleanup      string
-	windowsCleanupInput []byte
+	Artifact       Artifact
+	Platform       Platform
+	Cached         bool
+	reader         *bufio.Reader
+	stdin          io.WriteCloser
+	session        ExecSession
+	transport      ExecTransport
+	stderr         *boundedBuffer
+	done           chan struct{}
+	writeMu        sync.Mutex
+	exitErr        error
+	closeErr       error
+	closeOnce      sync.Once
+	cleanupTimeout time.Duration
+	windowsCleanup string
 }
 
 var _ io.ReadWriteCloser = (*Connection)(nil)
 
-// Connect authenticates SSH, discovers the host, verifies and deploys an
-// artifact, and returns broker --stdio. It does not perform a protocol handshake.
-// ctx controls both bootstrap and the entire returned connection lifetime.
-// options must not be nil; a nil value wraps [os.ErrInvalid].
-func Connect(ctx context.Context, options *Options) (*Connection, error) {
-	o, err := normalize(options)
+// ConnectExec discovers the target and deploys a verified artifact over its
+// owned exec lane. It runs the broker with --stdio, no agent networking, and
+// no protocol handshake. ctx controls bootstrap and the connection lifetime.
+// A nil options value wraps [os.ErrInvalid].
+func ConnectExec(ctx context.Context, options *ExecOptions) (*Connection, error) {
+	o, err := normalizeExec(options)
 	if err != nil {
 		return nil, err
 	}
-	if err = ctx.Err(); err != nil {
+	return connect(ctx, o)
+}
+
+func connect(ctx context.Context, o *normalizedOptions) (*Connection, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	bootCtx, cancel := context.WithTimeout(ctx, o.BootstrapTimeout)
 	defer cancel()
-	client, transport, err := dialSSH(bootCtx, o)
+	transport, err := o.open(bootCtx)
 	if err != nil {
-		return nil, fmt.Errorf("bootstrap SSH: %w", err)
-	}
-	keep := false
-	defer func() {
-		if !keep {
-			_ = client.Close()
+		if bootCtx.Err() != nil {
+			err = bootCtx.Err()
 		}
-	}()
+		return nil, &Error{Stage: "transport", Err: err}
+	}
+	if transport == nil {
+		return nil, &Error{Stage: "transport", Err: errors.New("exec opener returned no transport")}
+	}
 	stopBootstrap := context.AfterFunc(bootCtx, func() { _ = transport.Close() })
 	defer stopBootstrap()
-	connection, err := deploy(bootCtx, client, transport, o, stopBootstrap)
-	if err != nil {
-		return nil, err
+	connection := &Connection{
+		transport: transport, stderr: newBoundedBuffer(stderrLimit),
+		done: make(chan struct{}), cleanupTimeout: o.CleanupTimeout,
 	}
-	connection.watch(ctx, o.MaxSessionDuration)
-	keep = true
+	stageErr := connection.deploy(bootCtx, o)
+	if stageErr == nil && (!stopBootstrap() || bootCtx.Err() != nil) {
+		stageErr = failedStage(bootCtx, "start", bootCtx.Err())
+	}
+	if connection.session != nil {
+		connection.watch(ctx, o.MaxSessionDuration)
+	}
+	if stageErr != nil {
+		if connection.session == nil {
+			_ = transport.Close()
+		} else {
+			err = connection.Close()
+		}
+		stageErr.Stderr, stageErr.StderrTruncated = connection.stderr.snapshot()
+		if err != nil {
+			return nil, errors.Join(stageErr, err)
+		}
+		return nil, stageErr
+	}
 	return connection, nil
 }
 
-func deploy(
-	ctx context.Context,
-	client *ssh.Client,
-	transport net.Conn,
-	o *normalizedOptions,
-	stopBootstrap func() bool,
-) (*Connection, error) {
-	connection := &Connection{
-		client: client, transport: transport, stderr: newBoundedBuffer(stderrLimit),
-		done: make(chan struct{}), cleanupTimeout: o.CleanupTimeout,
-	}
-	platform, err := discover(ctx, client, connection.stderr)
+func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
+	platform, err := discover(ctx, c.transport, c.stderr, o.ExpectedOS)
 	if err != nil {
-		return nil, connection.failure(ctx, "discovery", err)
+		return failedStage(ctx, "discovery", err)
 	}
-	connection.Platform = platform
+	if o.ExpectedOS != "" && platform.OS != o.ExpectedOS || o.ExpectedArch != "" && platform.Arch != o.ExpectedArch {
+		return failedStage(ctx, "discovery", fmt.Errorf(
+			"target platform %s/%s does not match expected OS or architecture", platform.OS, platform.Arch,
+		))
+	}
+	c.Platform = platform
 	artifact, err := o.Manifest.selectArtifact(platform.OS, platform.Arch, o.Protocol)
 	if err != nil {
-		return nil, connection.failure(ctx, "selection", err)
+		return failedStage(ctx, "selection", err)
 	}
 	if artifact.Size > o.MaxArtifactBytes {
-		return nil, connection.failure(ctx, "artifact", errors.New("artifact exceeds MaxArtifactBytes"))
+		return failedStage(ctx, "artifact", errors.New("artifact exceeds MaxArtifactBytes"))
 	}
 	if o.Cache.Enabled && artifact.Size > o.Cache.MaxBytes/int64(o.Cache.MaxEntries) {
-		return nil, connection.failure(ctx, "cache", errors.New("artifact exceeds per-slot cache byte budget"))
+		return failedStage(ctx, "cache", errors.New("artifact exceeds per-slot cache byte budget"))
 	}
 	file, err := openArtifact(ctx, o.ArtifactDir, artifact)
 	if err != nil {
-		return nil, connection.failure(ctx, "local integrity", err)
+		return failedStage(ctx, "local integrity", err)
 	}
 	defer file.Close()
-	connection.Artifact = *artifact
-	if err = connection.launch(ctx, o, file, stopBootstrap); err != nil {
-		return nil, err
-	}
-	return connection, nil
+	c.Artifact = *artifact
+	return c.launch(ctx, o, file)
 }
 
-func (c *Connection) failure(ctx context.Context, stage string, cause error) error {
-	text, truncated := c.stderr.snapshot()
+func failedStage(ctx context.Context, stage string, cause error) *Error {
 	if ctx.Err() != nil {
 		cause = ctx.Err()
 	}
-	return &Error{Stage: stage, Err: cause, Stderr: text, StderrTruncated: truncated}
+	return &Error{Stage: stage, Err: cause}
 }
 
-func (c *Connection) launch(
-	ctx context.Context,
-	o *normalizedOptions,
-	file *os.File,
-	stopBootstrap func() bool,
-) error {
+func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.File) *Error {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return c.failure(ctx, "randomness", err)
+		return failedStage(ctx, "randomness", err)
 	}
 	token := hex.EncodeToString(nonce[:])
 	command, input, err := lifecycleCommand(o, &c.Artifact, c.Platform.OS, token)
 	if err != nil {
-		return c.failure(ctx, "script", err)
+		return failedStage(ctx, "script", err)
 	}
 	if c.Platform.OS == platformWindows {
-		c.windowsCleanup, c.windowsCleanupInput = powershellStreamCommand(windowsCleanup(o, token))
+		c.windowsCleanup = windowsCleanup(o, token)
 	}
-	started, err := c.startSession(ctx, command, input)
-	keep := false
-	defer func() {
-		if !keep && c.session != nil {
-			_ = c.transport.Close()
-			_ = c.session.Close()
-			_ = c.client.Close()
-			if started {
-				_ = c.session.Wait()
-			}
-		}
-	}()
+	session, err := c.transport.Start(ctx, command, c.stderr)
 	if err != nil {
-		return err
+		return failedStage(ctx, "start", err)
 	}
-	if err = c.transfer(ctx, file, token); err != nil {
-		return err
+	c.session = session
+	c.stdin = session.Stdin()
+	c.reader = bufio.NewReaderSize(session.Stdout(), bootstrapOutputLimit)
+	if len(input) != 0 {
+		if _, err = io.Copy(c.stdin, bytes.NewReader(input)); err != nil {
+			return failedStage(ctx, "script upload", err)
+		}
 	}
-	stopBootstrap()
-	if err = ctx.Err(); err != nil {
-		return c.failure(ctx, "start", err)
-	}
-	keep = true
-	return nil
+	return c.transfer(ctx, file, token)
 }
 
 func lifecycleCommand(
@@ -322,79 +344,52 @@ func lifecycleCommand(
 	artifact *Artifact,
 	platform string,
 	token string,
-) (string, []byte, error) {
+) ([]string, []byte, error) {
 	switch platform {
 	case platformWindows:
 		script, err := windowsLifecycle(o, artifact, token)
 		if err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
 		command, input := powershellStreamCommand(script)
 		return command, input, nil
 	case platformLinux, platformDarwin:
 		script, err := posixLifecycle(o, artifact, token)
 		if err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
 		return posixCommand(script), nil, nil
 	default:
-		return "", nil, errors.New("bootstrap: unsupported deployment platform")
+		return nil, nil, errors.New("bootstrap: unsupported deployment platform")
 	}
 }
 
-func (c *Connection) startSession(ctx context.Context, command string, input []byte) (bool, error) {
-	session, err := c.client.NewSession()
-	if err != nil {
-		return false, c.failure(ctx, "session", err)
-	}
-	c.session = session
-	session.Stderr = c.stderr
-	c.stdin, err = session.StdinPipe()
-	if err != nil {
-		return false, c.failure(ctx, "stdin", err)
-	}
-	stdout, err := session.StdoutPipe()
-	if err != nil {
-		return false, c.failure(ctx, "stdout", err)
-	}
-	if err = session.Start(command); err != nil {
-		return false, c.failure(ctx, "start", err)
-	}
-	if len(input) != 0 {
-		if _, err = io.Copy(c.stdin, bytes.NewReader(input)); err != nil {
-			return true, c.failure(ctx, "script upload", err)
-		}
-	}
-	c.reader = bufio.NewReaderSize(stdout, bootstrapOutputLimit)
-	return true, nil
-}
-
-func (c *Connection) transfer(ctx context.Context, file *os.File, token string) error {
+func (c *Connection) transfer(ctx context.Context, file *os.File, token string) *Error {
 	line, err := statusLine(c.reader)
 	if err != nil {
-		return c.failure(ctx, "prepare", err)
+		return failedStage(ctx, "prepare", err)
 	}
 	switch line {
 	case "SB1 CACHE " + token:
 		c.Cached = true
 	case "SB1 ARGUMENT_LIMIT " + token:
-		return c.failure(ctx, "authority", windowsBrokerCommandLineError())
+		return failedStage(ctx, "authority", windowsBrokerCommandLineError())
 	case "SB1 UPLOAD " + token:
 		if _, err = io.CopyN(c.stdin, file, c.Artifact.Size); err != nil {
-			return c.failure(ctx, "upload", err)
+			return failedStage(ctx, "upload", err)
 		}
 	default:
-		return c.failure(ctx, "prepare", errors.New("unexpected bootstrap status"))
+		return failedStage(ctx, "prepare", errors.New("unexpected bootstrap status"))
 	}
 	line, err = statusLine(c.reader)
 	if err != nil {
-		return c.failure(ctx, "remote integrity", err)
+		return failedStage(ctx, "remote integrity", err)
 	}
 	if line == "SB1 ARGUMENT_LIMIT "+token {
-		return c.failure(ctx, "authority", windowsBrokerCommandLineError())
+		return failedStage(ctx, "authority", windowsBrokerCommandLineError())
 	}
 	if line != "SB1 RUN "+token {
-		return c.failure(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
 	}
 	return nil
 }
@@ -415,15 +410,12 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 			text, truncated := c.stderr.snapshot()
 			exitErr = &Error{Stage: "broker", Err: exitErr, Stderr: text, StderrTruncated: truncated}
 		}
-		c.mu.Lock()
 		c.exitErr = exitErr
-		c.mu.Unlock()
 		close(c.done)
 		stopContext()
 		if lifetime != nil {
 			lifetime.Stop()
 		}
-		_ = c.client.Close()
 	}()
 }
 
@@ -433,28 +425,31 @@ func (c *Connection) Read(p []byte) (int, error) { return c.reader.Read(p) }
 func (c *Connection) Write(p []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	select {
+	case <-c.done:
+		return 0, io.ErrClosedPipe
+	default:
+	}
 	return c.stdin.Write(p)
 }
 
 // Stderr returns the retained prefix and whether additional diagnostics dropped.
-// SSH stderr is always drained, including after the retained prefix fills.
+// Stderr remains drained even after the retained prefix fills.
 func (c *Connection) Stderr() (string, bool) { return c.stderr.snapshot() }
 
 func (c *Connection) Wait() error {
 	<-c.done
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.exitErr
 }
 
-// Close arms a raw-transport deadline before waiting for active writes and EOF.
-// A bounded grace period precedes TERM on POSIX or a Windows cleanup channel.
+// Close arms a transport abort deadline before waiting for active writes and
+// sending EOF. After a bounded grace period it requests termination if supported.
 func (c *Connection) Close() error {
 	c.closeOnce.Do(func() {
 		deadline := time.Now().Add(c.cleanupTimeout)
 		timedOut := false
-		// Raw transport closure cannot queue behind the input lock or SSH EOF,
-		// signal, or channel writes. Arm it before any of those can block.
+		// Abort cannot queue behind the input lock, EOF or termination.
+		// Arm it before attempting any of those operations.
 		force := time.AfterFunc(c.cleanupTimeout, func() { _ = c.transport.Close() })
 		defer func() {
 			if !force.Stop() || timedOut {
@@ -463,7 +458,13 @@ func (c *Connection) Close() error {
 					errors.New("bootstrap: cleanup deadline exceeded; remote artifacts may remain"),
 				)
 			}
+			c.closeErr = errors.Join(c.closeErr, c.transport.Close())
 		}()
+		select {
+		case <-c.done:
+			return
+		default:
+		}
 		grace := time.NewTimer(c.cleanupTimeout / cleanupGraceDivisor)
 		defer grace.Stop()
 		c.writeMu.Lock()
@@ -486,27 +487,21 @@ func (c *Connection) Close() error {
 			}
 		}
 		timedOut = true
-		_ = c.transport.Close()
-		_ = c.session.Close()
-		_ = c.client.Close()
 	})
 	return c.closeErr
 }
 
 func (c *Connection) requestStop(deadline time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
 	if c.windowsCleanup == "" {
-		_ = c.session.Signal(ssh.SIGTERM)
+		if s, ok := c.session.(interface{ Terminate(context.Context) error }); ok {
+			_ = s.Terminate(ctx)
+		}
 		return
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	_, cleanupErr := runCommandInput(
-		ctx,
-		c.client,
-		c.windowsCleanup,
-		bytes.NewReader(c.windowsCleanupInput),
-		c.stderr,
-	)
-	cancel()
+	argv, input := powershellStreamCommand(c.windowsCleanup)
+	_, cleanupErr := runCommandInput(ctx, c.transport, argv, input, c.stderr)
 	if cleanupErr != nil {
 		select {
 		case <-c.done:
@@ -516,12 +511,22 @@ func (c *Connection) requestStop(deadline time.Time) {
 	}
 }
 
-func normalize(options *Options) (*normalizedOptions, error) {
+func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 	if options == nil {
-		return nil, fmt.Errorf("bootstrap: Options is required: %w", os.ErrInvalid)
+		return nil, fmt.Errorf("bootstrap: ExecOptions is required: %w", os.ErrInvalid)
 	}
-	if err := validateConnectionOptions(options); err != nil {
-		return nil, err
+	if options.Open == nil {
+		return nil, fmt.Errorf("bootstrap: exec opener is required: %w", os.ErrInvalid)
+	}
+	if options.ArtifactDir == "" {
+		return nil, errors.New("bootstrap: ArtifactDir is required")
+	}
+	if len(options.RemoteDirs) > maxRemoteDirectories {
+		return nil, errors.New("bootstrap: at most eight deployment directories allowed")
+	}
+	if options.ExpectedOS != "" && !supportedPlatform(options.ExpectedOS) ||
+		options.ExpectedArch != "" && !supportedArchitecture(options.ExpectedArch) {
+		return nil, errors.New("bootstrap: unsupported expected target OS or architecture")
 	}
 	filesystemPolicy, err := filesystem.EncodePolicy(options.FilesystemRoots)
 	if err != nil {
@@ -540,12 +545,12 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		return nil, err
 	}
 	o := &normalizedOptions{
-		Address: options.Address, SSHConfig: snapshotSSHConfig(options.SSHConfig),
+		open: options.Open, ExpectedOS: options.ExpectedOS, ExpectedArch: options.ExpectedArch,
 		Manifest: manifest, ArtifactDir: options.ArtifactDir, Protocol: options.Protocol,
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
-		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache, DialContext: options.DialContext,
+		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
@@ -566,27 +571,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 	return o, nil
 }
 
-func validateConnectionOptions(options *Options) error {
-	if options.SSHConfig == nil || options.SSHConfig.HostKeyCallback == nil {
-		return errors.New("bootstrap: SSHConfig with HostKeyCallback is required")
-	}
-	if options.SSHConfig.User == "" {
-		return errors.New("bootstrap: SSH user is required")
-	}
-	host, port, err := net.SplitHostPort(options.Address)
-	if err != nil || host == "" || port == "" {
-		return errors.New("bootstrap: Address must be host:port")
-	}
-	if options.ArtifactDir == "" {
-		return errors.New("bootstrap: ArtifactDir is required")
-	}
-	if len(options.RemoteDirs) > maxRemoteDirectories {
-		return errors.New("bootstrap: at most eight deployment directories allowed")
-	}
-	return nil
-}
-
-func snapshotManifest(options *Options) (Manifest, error) {
+func snapshotManifest(options *ExecOptions) (Manifest, error) {
 	if len(options.Manifest.Artifacts) == 0 || len(options.Manifest.Artifacts) > maxManifestArtifacts {
 		return Manifest{}, errors.New("bootstrap: invalid manifest schema or artifact count")
 	}
@@ -601,16 +586,6 @@ func snapshotManifest(options *Options) (Manifest, error) {
 		return Manifest{}, errors.New("bootstrap: verified manifest signature required")
 	}
 	return manifest, nil
-}
-
-func snapshotSSHConfig(original *ssh.ClientConfig) *ssh.ClientConfig {
-	config := *original
-	config.Auth = slices.Clone(config.Auth)
-	config.HostKeyAlgorithms = slices.Clone(config.HostKeyAlgorithms)
-	config.KeyExchanges = slices.Clone(config.KeyExchanges)
-	config.Ciphers = slices.Clone(config.Ciphers)
-	config.MACs = slices.Clone(config.MACs)
-	return &config
 }
 
 func (o *normalizedOptions) defaults() {
@@ -642,7 +617,8 @@ func (o *normalizedOptions) validateLimits() error {
 		return errors.New("bootstrap: invalid client protocol range")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||
-		o.CleanupTimeout < minCleanupTimeout || o.CleanupTimeout > maxCleanupTimeout || o.MaxSessionDuration < 0 {
+		o.CleanupTimeout < minCleanupTimeout || o.CleanupTimeout > maxCleanupTimeout ||
+		o.MaxSessionDuration < 0 || o.MaxSessionDuration > maxBrokerLifetime {
 		return errors.New("bootstrap: timeout outside limits")
 	}
 	if o.MaxArtifactBytes <= 0 || o.MaxArtifactBytes > maxArtifactBytes {
@@ -656,10 +632,6 @@ func (o *normalizedOptions) normalizeDeployment(disableReconcile bool) error {
 		if !remotePath(dir) {
 			return errors.New("bootstrap: deployment directories must be absolute bounded paths")
 		}
-	}
-	if o.OwnerID == "" {
-		digest := sha256.Sum256([]byte(o.Address + "\x00" + o.SSHConfig.User))
-		o.OwnerID = hex.EncodeToString(digest[:ownerDigestBytes])
 	}
 	if len(o.OwnerID) < minOwnerIDBytes || len(o.OwnerID) > maxOwnerIDBytes {
 		return errors.New("bootstrap: OwnerID must contain 8 to 64 ASCII letters, digits, hyphens or underscores")
@@ -730,54 +702,27 @@ func openArtifact(ctx context.Context, directory string, artifact *Artifact) (*o
 	return file, nil
 }
 
-func dialSSH(ctx context.Context, o *normalizedOptions) (*ssh.Client, net.Conn, error) {
-	config := o.SSHConfig
-	dial := o.DialContext
-	if dial == nil {
-		dial = (&net.Dialer{Timeout: config.Timeout}).DialContext
-	}
-	conn, err := dial(ctx, "tcp", o.Address)
-	if err != nil {
-		return nil, nil, err
-	}
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-	connection, channels, requests, err := ssh.NewClientConn(conn, o.Address, config)
-	if err != nil {
-		_ = conn.Close()
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
+func discover(ctx context.Context, transport ExecTransport, stderr *boundedBuffer, expectedOS string) (Platform, error) {
+	probe := func(argv []string) (Platform, error) {
+		output, err := runCommandInput(ctx, transport, argv, nil, stderr)
+		if err != nil {
+			return Platform{}, err
 		}
-		return nil, nil, err
+		return parseDiscovery(output)
 	}
-	if ctx.Err() != nil {
-		_ = connection.Close()
-		return nil, nil, ctx.Err()
-	}
-	return ssh.NewClient(connection, channels, requests), conn, nil
-}
-
-func discover(ctx context.Context, client *ssh.Client, stderr *boundedBuffer) (Platform, error) {
-	output, posixErr := runCommand(ctx, client, posixCommand(posixDiscovery), stderr)
-	if posixErr == nil {
-		var platform Platform
-		platform, posixErr = parseDiscovery(output)
-		if posixErr == nil {
-			return platform, nil
+	var posixErr error
+	if expectedOS != platformWindows {
+		platform, err := probe(posixCommand(posixDiscovery))
+		if err == nil || expectedOS != "" || ctx.Err() != nil {
+			return platform, err
 		}
+		posixErr = err
 	}
-	if ctx.Err() != nil {
-		return Platform{}, ctx.Err()
+	platform, err := probe(powershellCommand(windowsDiscovery))
+	if err == nil {
+		return platform, nil
 	}
-	output, windowsErr := runCommand(ctx, client, powershellCommand(windowsDiscovery), stderr)
-	if windowsErr == nil {
-		var platform Platform
-		platform, windowsErr = parseDiscovery(output)
-		if windowsErr == nil {
-			return platform, nil
-		}
-	}
-	return Platform{}, errors.Join(posixErr, windowsErr)
+	return Platform{}, errors.Join(posixErr, err)
 }
 
 func parseDiscovery(output string) (Platform, error) {
@@ -796,36 +741,38 @@ func parseDiscovery(output string) (Platform, error) {
 	return Platform{OS: lines[1], Arch: lines[2], Kernel: lines[3]}, nil
 }
 
-func runCommand(ctx context.Context, client *ssh.Client, command string, stderr *boundedBuffer) (string, error) {
-	return runCommandInput(ctx, client, command, nil, stderr)
-}
-
 func runCommandInput(
 	ctx context.Context,
-	client *ssh.Client,
-	command string,
-	input io.Reader,
-	stderr *boundedBuffer,
+	transport ExecTransport,
+	argv []string,
+	input []byte,
+	stderr io.Writer,
 ) (string, error) {
-	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
-	defer stop()
-	session, err := client.NewSession()
+	session, err := transport.Start(ctx, argv, stderr)
 	if err != nil {
 		return "", err
 	}
 	defer session.Close()
-	stdout := newBoundedBuffer(bootstrapOutputLimit)
-	session.Stdout, session.Stderr = stdout, stderr
-	session.Stdin = input
-	err = session.Run(command)
-	if ctx.Err() != nil {
-		return "", ctx.Err()
+	stdin := session.Stdin()
+	if len(input) != 0 {
+		if _, err = io.Copy(stdin, bytes.NewReader(input)); err != nil {
+			return "", err
+		}
 	}
-	text, truncated := stdout.snapshot()
-	if truncated {
+	if err = stdin.Close(); err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	output, err := io.ReadAll(io.LimitReader(session.Stdout(), bootstrapOutputLimit+1))
+	if err != nil {
+		return "", err
+	}
+	if len(output) > bootstrapOutputLimit {
 		return "", errors.New("bootstrap command output exceeds limit")
 	}
-	return text, err
+	if err = session.Wait(); err != nil {
+		return "", err
+	}
+	return string(output), nil
 }
 
 func statusLine(reader *bufio.Reader) (string, error) {

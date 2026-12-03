@@ -238,8 +238,7 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	batch.Records = sortedRecords(original.GetRecords())
 	batch.InstanceId = r.instance
 	batch.SourceGeneration = g.generation
-	batch.CollectionStartUnixNano = start.UnixNano()
-	batch.CollectionEndUnixNano = time.Now().UnixNano()
+	r.stampCapture(batch, start, time.Now())
 	batch.SourceType = pollingSource
 	if batch.GetMetadata().GetObservedUnixNano() == 0 {
 		batch.GetMetadata().ObservedUnixNano = batch.GetCollectionEndUnixNano()
@@ -253,6 +252,13 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	current.err = indexSnapshot(current, r.processIcons != nil && processicon.Requested(g.request))
 
 	return current
+}
+
+func (r *Runtime) stampCapture(b *v1.Batch, start, end time.Time) {
+	b.CollectionStartUnixNano, b.CollectionEndUnixNano = start.UnixNano(), end.UnixNano()
+	// Reserve zero for responses without a monotonic capture bound.
+	b.CollectionStartMonotonicNs = uint64(start.Sub(r.captureOrigin)) + 1
+	b.CollectionEndMonotonicNs = uint64(end.Sub(r.captureOrigin)) + 1
 }
 
 func indexSnapshot(current *snapshot, allowIcons bool) error {

@@ -3,8 +3,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"os"
-	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +11,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
-	"github.com/omniviewdev/systems-broker/internal/platform/portable"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 )
 
@@ -80,7 +77,7 @@ func TestProcessInventoryFrameLimitRetainsNativePrefix(t *testing.T) {
 		{Fd: 2, Path: new(strings.Repeat("b", 10))},
 		{Fd: 3, Path: new(strings.Repeat("c", 10))},
 	}
-	batch := &v1.Batch{Metadata: &v1.Metadata{Source: processinventory.Source},
+	batch := &v1.Batch{Metadata: &v1.Metadata{Source: processinventory.SourceForNamespace("host")},
 		ProcessInventory: &v1.ProcessInventory{Section: v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES, Files: files}}
 	want := proto.CloneOf(batch)
 	want.Metadata.Partial, want.ProcessInventory.Truncated = true, true
@@ -93,14 +90,7 @@ func TestProcessInventoryFrameLimitRetainsNativePrefix(t *testing.T) {
 
 func TestNativeRuntimeProcessInventoryDoesNotScan(t *testing.T) {
 	t.Parallel()
-	if goruntime.GOOS != "darwin" || os.Getenv("BROKER_NATIVE_CONFORMANCE") != "1" {
-		t.Skip("set BROKER_NATIVE_CONFORMANCE=1 on the actual Darwin host")
-	}
-	listing, err := portable.Processes().Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: uint32(os.Getpid())}})
-	if err != nil || len(listing.GetRecords()) != 1 {
-		t.Fatalf("cannot select native test process: %v", err)
-	}
-	ref := listing.GetRecords()[0].GetProcess().GetRef()
+	ref := nativeInspectionProcessRef(t)
 	processes := newRuntimeTestProbe(processesProbeID)
 	engine := runtimeTestNew(t, &Options{AllowProcessInventory: true}, processes)
 	request := inventoryRequest(ref, v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES)

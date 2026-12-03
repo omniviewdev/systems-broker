@@ -67,11 +67,12 @@ func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployme
 	return startLocalFixture(t, o, token, []byte(echoFixture))
 }
 
-func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
+func prepareLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
 	t.Helper()
 	requirePOSIX(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	manifest := testManifest(fixture)
+	manifest.Artifacts[0].Platform = runtime.GOOS
 	script, err := posixLifecycle(o, &manifest.Artifacts[0], token)
 	if err != nil {
 		cancel()
@@ -103,9 +104,15 @@ func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture
 		}
 		d.cancel()
 	})
+	return d
+}
+
+func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
+	t.Helper()
+	d := prepareLocalFixture(t, o, token, fixture)
 	line, err := statusLine(d.stdout)
 	if err != nil {
-		text, _ := stderr.snapshot()
+		text, _ := d.stderr.snapshot()
 		t.Fatalf("prepare: %v; %s", err, text)
 	}
 	d.cached = line == "SB1 CACHE "+token
@@ -113,16 +120,45 @@ func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture
 		if line != "SB1 UPLOAD "+token {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
-		if _, err = stdin.Write(fixture); err != nil {
+		if _, err = d.stdin.Write(fixture); err != nil {
 			t.Fatal(err)
 		}
 	}
 	line, err = statusLine(d.stdout)
 	if err != nil || line != "SB1 RUN "+token {
-		text, _ := stderr.snapshot()
+		text, _ := d.stderr.snapshot()
 		t.Fatalf("start: %q %v; %s", line, err, text)
 	}
 	return d
+}
+
+func TestLinuxUploadDeadlineWithOpenInput(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("target-side upload deadline uses Linux timeout")
+	}
+	base := t.TempDir()
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := localOptions(t, base)
+	o.BootstrapTimeout = time.Second
+	token := strings.Repeat("d", 64)
+	d := prepareLocalFixture(t, o, token, []byte(echoFixture))
+	if status, err := statusLine(d.stdout); err != nil || status != "SB1 UPLOAD "+token {
+		t.Fatalf("expected ready upload before deadline: %q %v", status, err)
+	}
+	// Keep stdin open without sending data, as on a stalled stream behind a proxy.
+	err := d.cmd.Wait()
+	d.waited = true
+	text, _ := d.stderr.snapshot()
+	if err == nil || !strings.Contains(text, "artifact upload failed or exceeded target deadline") {
+		t.Fatalf("target did not abort the stalled upload: %v, %s", err, text)
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("stalled upload left an owned stage: %v, %v", entries, err)
+	}
 }
 
 func (d *localDeployment) finish(t *testing.T, payload []byte) {
@@ -289,6 +325,7 @@ func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	manifest := testManifest([]byte(echoFixture))
+	manifest.Artifacts[0].Platform = runtime.GOOS
 	script, err := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("5", 64))
 	if err != nil {
 		t.Fatal(err)

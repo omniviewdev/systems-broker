@@ -3,20 +3,19 @@ package client
 import (
 	"context"
 	"errors"
-	"math"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 )
 
 const processDetailExecutableMaxBytes = 4096
 
-// ProcessDetail reads one verified Darwin process lifetime with independent broker opt-in.
+// ProcessDetail reads one verified process lifetime with independent broker opt-in.
 // The unary Batch contains ProcessDetail and broker observation clocks, never records or replay state.
 func (c *Client) ProcessDetail(ctx context.Context, ref *v1.ProcessRef) (*v1.Batch, error) {
-	if ref.GetHostId() == "" || ref.GetBootId() == "" || ref.GetNamespace() == "" || ref.GetPid() == 0 ||
-		ref.GetPid() > math.MaxInt32 || ref.GetStartToken() == 0 {
+	if !processinventory.ValidRef(ref) {
 		return nil, invalidProcessDetailRequest("complete process lifetime reference required")
 	}
 	batch, err := c.wire.Call(ctx, &v1.Request{
@@ -41,28 +40,36 @@ func invalidProcessDetailRequest(message string) error {
 }
 
 func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.ProcessRef) bool {
-	if !validProcessObservationEnvelope(batch, instance, ref, "darwin.libproc") {
+	if !validProcessObservationEnvelope(batch, instance, ref) {
 		return false
 	}
 	detail := batch.GetProcessDetail()
-	if !proto.Equal(detail.GetRef(), ref) {
+	if !proto.Equal(detail.GetRef(), ref) || batch.GetMetadata().GetPartial() != processinventory.DetailPartial(detail) {
 		return false
 	}
 	if path := detail.GetExecutable(); detail.Executable != nil && (path == "" || len(path) > processDetailExecutableMaxBytes) {
 		return false
 	}
-	if detail.PageFaults != nil && detail.GetVirtualStatus() != v1.Code_OK ||
-		(detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil) && detail.GetRusageStatus() != v1.Code_OK {
+	virtual := detail.VirtualBytes != nil
+	rss := detail.RssBytes != nil
+	footprint := detail.PhysicalFootprintBytes != nil
+	ioStatus := detail.GetRusageStatus()
+	read, write := detail.DiskReadBytes != nil, detail.DiskWriteBytes != nil
+	extraUsage := detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil
+	if !processDetailPresence(detail.GetExecutableStatus(), detail.Executable != nil) ||
+		!processDetailPresence(detail.GetCpuStatus(), detail.CpuUserNs != nil, detail.CpuSystemNs != nil) ||
+		detail.PageFaults != nil && detail.GetVirtualStatus() != v1.Code_OK {
 		return false
 	}
-	return processDetailPresence(detail.GetExecutableStatus(), detail.Executable != nil) &&
-		processDetailPresence(detail.GetVirtualStatus(), detail.VirtualBytes != nil) &&
-		processDetailPresence(detail.GetCpuStatus(), detail.CpuUserNs != nil, detail.CpuSystemNs != nil) &&
-		processDetailPresence(detail.GetRusageStatus(), detail.RssBytes != nil, detail.PhysicalFootprintBytes != nil,
-			detail.DiskReadBytes != nil, detail.DiskWriteBytes != nil)
+	if processinventory.IsLinuxNamespace(ref.GetNamespace()) {
+		return !footprint && !extraUsage && processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
+			processDetailPresence(ioStatus, read, write)
+	}
+	return processDetailPresence(detail.GetVirtualStatus(), virtual) &&
+		(!extraUsage || ioStatus == v1.Code_OK) && processDetailPresence(ioStatus, rss, footprint, read, write)
 }
 
-func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.ProcessRef, source string) bool {
+func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.ProcessRef) bool {
 	if batch.GetInstanceId() != instance || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
 		batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || len(batch.GetRecords()) != 0 ||
 		batch.GetNextCursor() != "" || batch.GetSequence() != 0 || batch.GetSourceGeneration() != "" ||
@@ -70,9 +77,10 @@ func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.P
 		return false
 	}
 	metadata := batch.GetMetadata()
+	source := processinventory.SourceForNamespace(ref.GetNamespace())
 	if metadata == nil || metadata.GetHostId() != ref.GetHostId() ||
 		metadata.GetBootId() != ref.GetBootId() || metadata.GetNamespace() != ref.GetNamespace() ||
-		metadata.GetSource() != source || metadata.EnumerationComplete != nil {
+		source == "" || metadata.GetSource() != source || metadata.EnumerationComplete != nil {
 		return false
 	}
 	start, end := batch.GetCollectionStartUnixNano(), batch.GetCollectionEndUnixNano()

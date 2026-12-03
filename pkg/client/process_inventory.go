@@ -30,9 +30,9 @@ func (c *Client) ProcessInventory(
 		}
 		return nil, classifyResponseError(err)
 	}
-	if !validProcessObservationEnvelope(batch, c.InstanceID(), ref, processinventory.Source) ||
-		!proto.Equal(batch.GetProcessInventory().GetRef(), ref) ||
-		batch.GetMetadata().GetPartial() != (batch.GetProcessInventory().GetTruncated() || batch.GetProcessInventory().GetSkipped() != 0) {
+	inventory := batch.GetProcessInventory()
+	if !validProcessObservationEnvelope(batch, c.InstanceID(), ref) || !proto.Equal(inventory.GetRef(), ref) ||
+		batch.GetMetadata().GetPartial() != (inventory.GetTruncated() || inventory.GetSkipped() != 0) {
 		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid process inventory response"}
 	}
 	return batch, nil

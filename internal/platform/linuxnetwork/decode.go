@@ -230,6 +230,7 @@ func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
 	if out.GetName() == "" {
 		return nil, false, errMalformed
 	}
+	out.CountersAvailable = &hasStats
 	return out, hasStats, nil
 }
 
@@ -253,15 +254,13 @@ func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
 			out.Mtu, err = nativeU32(value)
 			return err
 		case iflaStats:
-			if len(value) < linkCounterCount*nativeU32Size {
-				return errMalformed
+			if len(value) >= linkCounterCount*nativeU32Size {
+				stats32 = value
 			}
-			stats32 = value
 		case iflaStats64:
-			if len(value) < linkCounterCount*nativeU64Size {
-				return errMalformed
+			if len(value) >= linkCounterCount*nativeU64Size {
+				stats64 = value
 			}
-			stats64 = value
 		}
 		return nil
 	})
@@ -640,7 +639,7 @@ func decodeSocket(data []byte, protocol, namespace string) (*v1.Socket, error) {
 		LocalPort:     uint32(binary.BigEndian.Uint16(data[inetDiagSourcePortOffset:])),
 		RemoteAddress: remote,
 		RemotePort:    uint32(binary.BigEndian.Uint16(data[inetDiagDestPortOffset:])),
-		State:         socketState(protocol, data[1]),
+		State:         SocketState(protocol, data[1]),
 		Inode:         inode,
 		Namespace:     namespace,
 		Cookie:        cookie,
@@ -648,7 +647,8 @@ func decodeSocket(data []byte, protocol, namespace string) (*v1.Socket, error) {
 	return out, nil
 }
 
-func socketState(protocol string, state byte) string {
+// SocketState labels the native Linux TCP or UDP socket state.
+func SocketState(protocol string, state byte) string {
 	if protocol == socketProtocolUDP && state == tcpClosedState {
 		return "UNCONN"
 	}

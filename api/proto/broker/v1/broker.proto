@@ -245,8 +245,8 @@ message ProcessDetailRequest {
   ProcessRef ref = 1;
 }
 
-// ProcessDetail is a Darwin-only unary observation. Unavailable values are absent,
-// never measured zero. Details do not enter process lists, watches or history.
+// ProcessDetail is a native unary observation on Linux and Darwin. Unavailable
+// values are absent, never measured zero. Details never enter telemetry history.
 message ProcessDetail {
   // ref was verified before and after the reads.
   ProcessRef ref = 1;
@@ -262,26 +262,27 @@ message ProcessDetail {
   optional uint64 rss_bytes = 6;
   // physical_footprint_bytes is Darwin's physical-footprint accounting.
   optional uint64 physical_footprint_bytes = 7;
-  // disk_read_bytes is cumulative Darwin rusage disk I/O, not logical read bytes.
+  // disk_read_bytes is cumulative storage I/O, not logical read bytes.
   optional uint64 disk_read_bytes = 8;
-  // disk_write_bytes is cumulative Darwin rusage disk I/O, not logical write bytes.
+  // disk_write_bytes is cumulative storage I/O, not logical write bytes.
   optional uint64 disk_write_bytes = 9;
   // executable_status reports availability of executable.
   // Non-OK facility codes are PERMISSION_DENIED, UNSUPPORTED or INTERNAL (unavailable).
   Code executable_status = 10;
-  // virtual_status reports availability of virtual_bytes.
+  // virtual_status reports availability of virtual_bytes. On Linux it also
+  // qualifies rss_bytes and page_faults, which share the same native source.
   Code virtual_status = 11;
-  // rusage_status reports availability of resident memory, footprint and disk I/O.
+  // rusage_status reports availability of Darwin rusage or Linux disk I/O.
   Code rusage_status = 12;
   // cpu_status reports availability of both cumulative CPU counters, including timebase conversion.
   Code cpu_status = 13;
-  // page_faults is the widened native 32-bit task page-fault count, which can saturate.
+  // page_faults counts native task faults on Darwin or minor plus major faults on Linux.
   optional uint64 page_faults = 14;
-  // page_ins counts cumulative native rusage page-ins.
+  // page_ins counts cumulative native Darwin rusage page-ins.
   optional uint64 page_ins = 15;
-  // idle_wakeups counts cumulative native package-idle wakeups.
+  // idle_wakeups counts cumulative native Darwin package-idle wakeups.
   optional uint64 idle_wakeups = 16;
-  // interrupt_wakeups counts cumulative native interrupt wakeups.
+  // interrupt_wakeups counts cumulative native Darwin interrupt wakeups.
   optional uint64 interrupt_wakeups = 17;
 }
 
@@ -289,9 +290,11 @@ message ProcessDetail {
 enum ProcessInventorySection {
   // PROCESS_INVENTORY_SECTION_UNSPECIFIED is not a valid selector.
   PROCESS_INVENTORY_SECTION_UNSPECIFIED = 0;
-  // PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP inventory.
+  // PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP
+  // inventory, including Unix sockets. Linux inspects the selected process's leader table.
   PROCESS_INVENTORY_SECTION_FILES = 1;
   // PROCESS_INVENTORY_SECTION_CONNECTIONS selects process-owned TCP and UDP sockets.
+  // Linux resolves sockets in the selected process's network namespace.
   PROCESS_INVENTORY_SECTION_CONNECTIONS = 2;
   // PROCESS_INVENTORY_SECTION_THREADS selects native threads of this process.
   PROCESS_INVENTORY_SECTION_THREADS = 3;
@@ -576,6 +579,9 @@ message DiskDetails {
   DiskMedium medium = 3;
   // volumes lists verified local mounts. The capacities must not be summed.
   repeated DiskVolume volumes = 4;
+  // virtual_device means native evidence identifies a virtual whole disk.
+  // It does not imply a physical medium or attachment location.
+  bool virtual_device = 5;
 }
 
 // InterfaceKind identifies a network interface from native link evidence.
@@ -648,6 +654,9 @@ message Interface {
   uint64 tx_errors = 12;
   // namespace scopes the native interface index.
   string namespace = 13;
+  // counters_available qualifies the traffic counters when the native
+  // collector can report their presence. Absence is legacy/unspecified.
+  optional bool counters_available = 14;
 }
 
 // Route describes one native route in the observed network namespace.
@@ -1043,4 +1052,10 @@ message Batch {
   ProcessInventory process_inventory = 19;
   // process_icons carries bounded keyed art outside telemetry and history.
   ProcessIconsResult process_icons = 20;
+  // collection_start_monotonic_ns is a monotonic capture bound scoped to
+  // instance_id. Zero means unavailable. It is not a Unix timestamp.
+  uint64 collection_start_monotonic_ns = 21;
+  // collection_end_monotonic_ns uses the same clock as the start bound.
+  // Compare only within the same instance and collector lifetime.
+  uint64 collection_end_monotonic_ns = 22;
 }

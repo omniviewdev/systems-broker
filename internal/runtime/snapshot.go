@@ -20,15 +20,17 @@ const (
 
 func copyEnvelope(batch *v1.Batch) *v1.Batch {
 	out := &v1.Batch{
-		Metadata:                batch.GetMetadata(),
-		InstanceId:              batch.GetInstanceId(),
-		SourceGeneration:        batch.GetSourceGeneration(),
-		SyncState:               batch.GetSyncState(),
-		Lost:                    batch.GetLost(),
-		CollectionStartUnixNano: batch.GetCollectionStartUnixNano(),
-		CollectionEndUnixNano:   batch.GetCollectionEndUnixNano(),
-		IntervalMs:              batch.GetIntervalMs(),
-		SourceType:              batch.GetSourceType(),
+		Metadata:                   batch.GetMetadata(),
+		InstanceId:                 batch.GetInstanceId(),
+		SourceGeneration:           batch.GetSourceGeneration(),
+		SyncState:                  batch.GetSyncState(),
+		Lost:                       batch.GetLost(),
+		CollectionStartUnixNano:    batch.GetCollectionStartUnixNano(),
+		CollectionEndUnixNano:      batch.GetCollectionEndUnixNano(),
+		CollectionStartMonotonicNs: batch.GetCollectionStartMonotonicNs(),
+		CollectionEndMonotonicNs:   batch.GetCollectionEndMonotonicNs(),
+		IntervalMs:                 batch.GetIntervalMs(),
+		SourceType:                 batch.GetSourceType(),
 	}
 	if batch != nil {
 		out.ProtoReflect().SetUnknown(batch.ProtoReflect().GetUnknown())

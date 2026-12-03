@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,6 +17,8 @@ type processStat struct {
 	pid, parent, threads                   uint32
 	name, state                            string
 	user, system, start, virtual, rssPages uint64
+	minorFaults, majorFaults               uint64
+	priority                               int32
 }
 
 // parseStat uses the last closing parenthesis: comm may contain spaces,
@@ -47,11 +50,12 @@ func parseStat(data []byte) (processStat, error) {
 	if len(fields[0]) != 1 || !strings.ContainsRune("RSDZTWtXxKPI", rune(fields[0][0])) {
 		return out, errMalformed
 	}
-	out.pid, out.name, out.state = pid, string(data[open+1:closing]), string(fields[0])
+	out.pid, out.name, out.state = pid, strings.ToValidUTF8(string(data[open+1:closing]), "\uFFFD"), string(fields[0])
 	for _, field := range []struct {
 		index int
 		dst   *uint64
 	}{
+		{7, &out.minorFaults}, {9, &out.majorFaults},
 		{11, &out.user}, {12, &out.system}, {19, &out.start},
 		{20, &out.virtual}, {21, &out.rssPages},
 	} {
@@ -69,6 +73,11 @@ func parseStat(data []byte) (processStat, error) {
 	if err != nil {
 		return processStat{}, errMalformed
 	}
+	priority, err := strconv.ParseInt(string(fields[15]), 10, 32)
+	if err != nil {
+		return processStat{}, errMalformed
+	}
+	out.priority = int32(priority)
 	out.parent, out.threads = parent, threads
 	return out, nil
 }

@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"runtime"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/mem"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -206,6 +204,7 @@ func limitation(m *v1.Metadata, message string) {
 	if len(message) > maxLimitationBytes {
 		message = message[:maxLimitationBytes] + " [truncated]"
 	}
+	message = strings.ToValidUTF8(message, "\uFFFD")
 	if slices.Contains(m.GetLimitations(), message) {
 		return
 	}
@@ -237,27 +236,6 @@ func collectMetrics(ctx context.Context, b *v1.Batch) error {
 	return nil
 }
 
-func collectCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata) error {
-	for _, perCPU := range []bool{false, true} {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		times, timesErr := nativeCPUTimes(ctx, perCPU, m)
-		if timesErr != nil {
-			limitation(m, fmt.Sprintf("CPU counters unavailable (per_cpu=%t)", perCPU))
-			continue
-		}
-		if len(times) > maxRecords-1 {
-			times = times[:maxRecords-1]
-			limitation(m, "CPU scan reached 65536-entry cap")
-		}
-		if err := appendCPUs(ctx, h, m, times, perCPU); err != nil {
-			return err
-		}
-	}
-	return ctx.Err()
-}
-
 func appendCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata, times []cpu.TimesStat, perCPU bool) error {
 	for i := range times {
 		if err := ctx.Err(); err != nil {
@@ -281,24 +259,6 @@ func appendCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata, times []cpu.Tim
 		h.Cpus = append(h.GetCpus(), converted)
 	}
 	return nil
-}
-
-func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
-	total, available, memoryErr := nativePhysicalMemory(ctx, m)
-	if memoryErr != nil {
-		limitation(m, "physical memory counters unavailable")
-	} else {
-		h.MemoryTotalBytes, h.MemoryAvailableBytes = total, available
-	}
-	if runtime.GOOS == osWindows || ctx.Err() != nil {
-		return
-	}
-	swap, swapErr := mem.SwapMemoryWithContext(ctx)
-	if swapErr != nil {
-		limitation(m, "swap counters unavailable")
-	} else {
-		h.SwapTotalBytes, h.SwapFreeBytes = swap.Total, swap.Free
-	}
 }
 
 func cpuIndex(name string) (uint32, error) {

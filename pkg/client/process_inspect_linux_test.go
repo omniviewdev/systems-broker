@@ -1,0 +1,384 @@
+//go:build linux
+
+package client_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
+)
+
+const (
+	linuxInspectFixture = "BROKER_LINUX_INSPECT_FIXTURE"
+	inspectThreadName   = "inspect-test"
+	inspectFileOffset   = 7
+)
+
+type linuxInspectConnection struct {
+	Fd                  uint32
+	Protocol, IP, State string
+	Port, Peer          uint32
+}
+
+type linuxInspectReady struct {
+	PID             uint32
+	Thread          uint64
+	Exe, File, Unix string
+	FileFD, UnixFD  uint32
+	OpenPathFD      uint32
+	WriteBytes      uint64
+	Connections     []linuxInspectConnection
+}
+
+// TestNativeLinuxSelectedProcess uses a separate, opt-in real broker and a
+// same-user sibling fixture. No fixture broker or inherited descriptor is used.
+func TestNativeLinuxSelectedProcess(t *testing.T) {
+	path := os.Getenv("BROKER_LINUX_INSPECT_BINARY")
+	if path == "" || os.Geteuid() == 0 {
+		t.Skip("set BROKER_LINUX_INSPECT_BINARY and run as a nonroot Linux user")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := exec.CommandContext(ctx, binary, "-test.run=^TestLinuxInspectionFixture$")
+	fixture.Env = append(os.Environ(), linuxInspectFixture+"=1")
+	fixture.Stderr = os.Stderr
+	in, err := fixture.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := fixture.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if fixture.ProcessState == nil {
+			_ = in.Close()
+			_ = fixture.Process.Kill()
+			_ = fixture.Wait()
+		}
+	})
+	var ready linuxInspectReady
+	decoder := json.NewDecoder(out)
+	if err := decoder.Decode(&ready); err != nil {
+		t.Fatal(err)
+	}
+
+	sdk, err := client.Local(ctx, path, &client.LocalOptions{AllowProcessDetail: true, AllowProcessInventory: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sdk.Close()
+	list, err := sdk.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: ready.PID}})
+	if err != nil || len(list.GetRecords()) != 1 {
+		t.Fatalf("select fixture lifetime: %v, %v", list, err)
+	}
+	ref := list.GetRecords()[0].GetProcess().GetRef()
+	batch, err := sdk.ProcessDetail(ctx, ref)
+	detail := batch.GetProcessDetail()
+	if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" || batch.GetMetadata().GetPartial() ||
+		detail.GetExecutable() != ready.Exe || detail.GetRssBytes() == 0 || detail.GetVirtualBytes() < detail.GetRssBytes() ||
+		detail.CpuUserNs == nil || detail.CpuSystemNs == nil || detail.GetPageFaults() == 0 ||
+		detail.DiskReadBytes == nil || detail.DiskWriteBytes == nil || detail.GetDiskWriteBytes() != ready.WriteBytes ||
+		detail.PhysicalFootprintBytes != nil ||
+		detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil {
+		t.Fatalf("native Linux detail unavailable or invalid: %v, %v", batch, err)
+	}
+
+	const (
+		files   = v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES
+		sockets = v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS
+		threads = v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS
+	)
+	inventory := func(section v1.ProcessInventorySection) *v1.ProcessInventory {
+		t.Helper()
+		batch, err := sdk.ProcessInventory(ctx, ref, section)
+		if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" || batch.GetMetadata().GetPartial() {
+			t.Fatalf("native %s unavailable or incomplete: %v, %v", section, batch, err)
+		}
+		return batch.GetProcessInventory()
+	}
+	checkLinuxFixtureFiles(t, inventory(files), ready)
+	checkLinuxFixtureSockets(t, inventory(sockets), ready.Connections)
+	var foundThread bool
+	for _, thread := range inventory(threads).GetThreads() {
+		if thread.GetThreadId() == ready.Thread {
+			foundThread = thread.GetName() == inspectThreadName && thread.CpuUserNs != nil &&
+				thread.CpuSystemNs != nil && thread.CurrentPriority != nil && thread.BasePriority == nil
+		}
+	}
+	if !foundThread {
+		t.Fatalf("native thread %d was not observed", ready.Thread)
+	}
+
+	stale := proto.CloneOf(ref)
+	stale.StartToken++
+	batch, err = sdk.ProcessDetail(ctx, stale)
+	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
+	batch, err = sdk.ProcessInventory(ctx, stale, threads)
+	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
+
+	if _, err = io.WriteString(in, "d"); err != nil {
+		t.Fatal(err)
+	}
+	var denied bool
+	if err = decoder.Decode(&denied); err != nil || !denied {
+		t.Fatalf("disable fixture ptrace reads: %v", err)
+	}
+	batch, err = sdk.ProcessDetail(ctx, ref)
+	detail = batch.GetProcessDetail()
+	if err != nil || !batch.GetMetadata().GetPartial() || detail.GetExecutableStatus() != v1.Code_PERMISSION_DENIED ||
+		detail.GetRusageStatus() != v1.Code_PERMISSION_DENIED || detail.Executable != nil ||
+		detail.DiskReadBytes != nil || detail.DiskWriteBytes != nil || detail.RssBytes == nil || detail.CpuUserNs == nil {
+		t.Fatalf("native denial hid available memory/CPU or reported denied fields: %v, %v", batch, err)
+	}
+	for _, section := range []v1.ProcessInventorySection{files, sockets} {
+		batch, err = sdk.ProcessInventory(ctx, ref, section)
+		requireLinuxInspectStatus(t, batch, err, v1.Code_PERMISSION_DENIED)
+	}
+	if err = in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = fixture.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	batch, err = sdk.ProcessDetail(ctx, ref)
+	requireLinuxInspectStatus(t, batch, err, v1.Code_RESOURCE_GONE)
+	batch, err = sdk.ProcessInventory(ctx, ref, threads)
+	requireLinuxInspectStatus(t, batch, err, v1.Code_RESOURCE_GONE)
+}
+
+func requireLinuxInspectStatus(t *testing.T, batch *v1.Batch, err error, code v1.Code) {
+	t.Helper()
+	status, ok := errors.AsType[*client.Error](err)
+	if batch != nil || !ok || status.Code != code {
+		t.Fatalf("expected %s without data, got %v, %v", code, batch, err)
+	}
+}
+
+func checkLinuxFixtureFiles(t *testing.T, inventory *v1.ProcessInventory, ready linuxInspectReady) {
+	t.Helper()
+	found := make(map[uint32]*v1.ProcessFile, len(inventory.GetFiles()))
+	for _, file := range inventory.GetFiles() {
+		found[file.GetFd()] = file
+	}
+	for _, inet := range ready.Connections {
+		if found[inet.Fd] != nil {
+			t.Fatalf("IP descriptor %d leaked into files", inet.Fd)
+		}
+	}
+	file := found[ready.FileFD]
+	if file.GetPath() != ready.File || file.GetKind() != "file" || file.GetOffset() != inspectFileOffset ||
+		file.GetFlags()&unix.O_APPEND == 0 || file.GetAccessMode() != v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_WRITE {
+		t.Fatalf("file lost native flags/position: %v", file)
+	}
+	pathOnly := found[ready.OpenPathFD]
+	if pathOnly.GetPath() != ready.File || pathOnly.GetFlags()&unix.O_PATH == 0 || pathOnly.Offset != nil ||
+		pathOnly.GetAccessMode() != v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_UNSPECIFIED {
+		t.Fatalf("O_PATH descriptor is not a readable file: %v", pathOnly)
+	}
+	socket := found[ready.UnixFD]
+	if socket.GetKind() != "unix-socket" || socket.GetPath() != ready.Unix {
+		t.Fatalf("Unix socket did not retain its native name: %v", socket)
+	}
+}
+
+func checkLinuxFixtureSockets(t *testing.T, inventory *v1.ProcessInventory, want []linuxInspectConnection) {
+	t.Helper()
+	matches := make(map[uint32]linuxInspectConnection, len(want))
+	for _, socket := range want {
+		matches[socket.Fd] = socket
+	}
+	for _, row := range inventory.GetConnections() {
+		socket, ok := matches[row.GetFd()]
+		family := "ipv4"
+		if socket.IP == "::1" {
+			family = "ipv6"
+		}
+		if !ok || row.GetProtocol() != socket.Protocol || row.GetState() != socket.State ||
+			row.GetFamily() != family || row.GetLocalAddress() != socket.IP || row.GetLocalPort() != socket.Port ||
+			row.GetRemotePort() != socket.Peer || (socket.Peer != 0) != (row.GetRemoteAddress() == socket.IP) {
+			t.Fatalf("incorrect selected TCP/UDP endpoint: %v; want %#v", row, socket)
+		}
+		delete(matches, row.GetFd())
+	}
+	if len(matches) != 0 {
+		t.Fatalf("missed selected socket descriptors: %v", matches)
+	}
+}
+
+func TestLinuxInspectionFixture(t *testing.T) {
+	if os.Getenv(linuxInspectFixture) != "1" {
+		t.Skip("native inspection child only")
+	}
+	dir := t.TempDir()
+	ready := linuxInspectReady{PID: uint32(os.Getpid()), File: filepath.Join(dir, "selected-data"), Unix: filepath.Join(dir, "selected.sock")}
+	var err error
+	ready.Exe, err = os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(ready.File, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err = file.Write(make([]byte, 4096)); err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = file.Seek(inspectFileOffset, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	pathFD, err := unix.Open(ready.File, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(pathFD)
+	ready.FileFD, ready.OpenPathFD = uint32(file.Fd()), uint32(pathFD)
+	unixListener, err := net.ListenUnix("unix", &net.UnixAddr{Name: ready.Unix, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unixListener.Close()
+	ready.UnixFD = linuxFixtureSocketFD(t, unixListener)
+	addLinuxFixtureSockets(t, &ready)
+	ready.Thread = startLinuxFixtureThread(t)
+	// tmpfs does not necessarily charge writes to storage I/O. Compare against
+	// the native counter instead of treating a measured zero as a missing value.
+	data, err := os.ReadFile("/proc/self/io")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		if value, ok := bytes.CutPrefix(line, []byte("write_bytes:")); ok {
+			ready.WriteBytes, err = strconv.ParseUint(string(bytes.TrimSpace(value)), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	encoder := json.NewEncoder(os.Stdout)
+	if err = encoder.Encode(ready); err != nil {
+		t.Fatal(err)
+	}
+	var command [1]byte
+	if _, err = io.ReadFull(os.Stdin, command[:]); err != nil || command[0] != 'd' {
+		t.Fatalf("fixture command: %v", err)
+	}
+	if err = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err = encoder.Encode(true); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func addLinuxFixtureSockets(t *testing.T, ready *linuxInspectReady) {
+	t.Helper()
+	listen, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listen.Close() })
+	dial, err := net.DialTCP("tcp4", nil, listen.Addr().(*net.TCPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dial.Close() })
+	peer, err := listen.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = peer.Close() })
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = udp.Close() })
+	ipv6, err := net.ListenTCP("tcp6", &net.TCPAddr{IP: net.IPv6loopback})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ipv6.Close() })
+	server, dialPort := uint32(listen.Addr().(*net.TCPAddr).Port), uint32(dial.LocalAddr().(*net.TCPAddr).Port)
+	dup, err := unix.FcntlInt(uintptr(linuxFixtureSocketFD(t, listen)), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(dup) })
+	ready.Connections = []linuxInspectConnection{
+		{linuxFixtureSocketFD(t, listen), "tcp", "127.0.0.1", "LISTEN", server, 0},
+		{uint32(dup), "tcp", "127.0.0.1", "LISTEN", server, 0},
+		{linuxFixtureSocketFD(t, dial), "tcp", "127.0.0.1", "ESTABLISHED", dialPort, server},
+		{linuxFixtureSocketFD(t, peer), "tcp", "127.0.0.1", "ESTABLISHED", server, dialPort},
+		{linuxFixtureSocketFD(t, udp), "udp", "127.0.0.1", "UNCONN", uint32(udp.LocalAddr().(*net.UDPAddr).Port), 0},
+		{linuxFixtureSocketFD(t, ipv6), "tcp", "::1", "LISTEN", uint32(ipv6.Addr().(*net.TCPAddr).Port), 0},
+	}
+}
+
+func linuxFixtureSocketFD(t *testing.T, socket syscall.Conn) uint32 {
+	t.Helper()
+	raw, err := socket.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fd uint32
+	if err = raw.Control(func(value uintptr) { fd = uint32(value) }); err != nil {
+		t.Fatal(err)
+	}
+	return fd
+}
+
+func startLinuxFixtureThread(t *testing.T) uint64 {
+	t.Helper()
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	type threadResult struct {
+		tid uint64
+		err error
+	}
+	started := make(chan threadResult, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		name := []byte(inspectThreadName + "\x00")
+		err := unix.Prctl(unix.PR_SET_NAME, uintptr(unsafe.Pointer(&name[0])), 0, 0, 0)
+		runtime.KeepAlive(name)
+		started <- threadResult{uint64(unix.Gettid()), err}
+		<-done
+	}()
+	result := <-started
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	return result.tid
+}

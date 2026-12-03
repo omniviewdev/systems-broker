@@ -7,6 +7,8 @@ import (
 	"math"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
@@ -17,7 +19,8 @@ func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.id != "36" || m.mount != "/mnt space\\name" || m.device != "/dev/disk one" || m.fs != "ext4" || !m.readOnly {
+	if m.id != "36" || m.mountID != 36 || m.deviceID != unix.Mkdev(8, 1) ||
+		m.mount != "/mnt space\\name" || m.device != "/dev/disk one" || m.fs != "ext4" || !m.readOnly {
 		t.Fatalf("wrong mount: %+v", m)
 	}
 	m, err = parseMountInfo(`37 25 8:1 / /bind rw - ext4 /dev/sda1 ro`)
@@ -27,6 +30,10 @@ func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
 	m, err = parseMountInfo(`38 25 8:1 / /bind rw - ext4 /dev/sda1 rw,errors=remount-ro`)
 	if err != nil || m.readOnly {
 		t.Fatal("errors=remount-ro is not a read-only mount")
+	}
+	m, err = parseMountInfo("39 25 8:1 / /no\u00a0break rw - ext4 /dev/sda1 rw")
+	if err != nil || m.mount != "/no\u00a0break" {
+		t.Fatalf("kernel pathname with Unicode space split into fields: %q %v", m.mount, err)
 	}
 }
 

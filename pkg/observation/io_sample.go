@@ -1,0 +1,296 @@
+package observation
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+)
+
+const maxIODevices = 256
+
+type ioFrame struct {
+	Epoch       string     `json:"epoch"`
+	Sequence    int64      `json:"sequence"`
+	SampledAtMs int64      `json:"sampledAtMs"`
+	IntervalMs  int32      `json:"intervalMs"`
+	Partial     bool       `json:"partial"`
+	Truncated   bool       `json:"truncated"`
+	Demand      Demand     `json:"demand"`
+	Devices     []ioDevice `json:"devices"`
+}
+
+type ioDevice struct {
+	ID                   string           `json:"id"`
+	Name                 string           `json:"name"`
+	FirstBytesPerSecond  *float64         `json:"firstBytesPerSecond"`
+	SecondBytesPerSecond *float64         `json:"secondBytesPerSecond"`
+	Details              *ioDeviceDetails `json:"details,omitempty"`
+}
+
+type ioMetricsClient interface {
+	Call(context.Context, *v1.Request) (*v1.Batch, error)
+	InstanceID() string
+}
+
+// Keys are scoped native names and indices, not arbitrary broker IDs. A
+// same-key replacement without disappearance, rename, or counter decrease
+// cannot be detected when the native collector has no device incarnation.
+type ioKey struct {
+	index uint32 // Zero for disks; interfaces always have a positive index.
+	name  string
+}
+
+func (k ioKey) compare(other ioKey) int {
+	if k.index == 0 && other.index == 0 {
+		return cmp.Compare(k.name, other.name)
+	}
+	return cmp.Compare(k.index, other.index)
+}
+
+func (k ioKey) id(sequence int64, lane int) string {
+	lifetime := strconv.FormatInt(sequence, 10)
+	if k.index == 0 {
+		return "disk:" + strconv.Itoa(lane) + ":" + lifetime
+	}
+	return "net:" + strconv.FormatUint(uint64(k.index), 10) + ":" + lifetime
+}
+
+type ioPoint struct {
+	key           ioKey
+	id            string
+	first, second uint64
+	known         bool
+}
+
+type captureWindow struct {
+	start, end uint64
+}
+
+// Native captures are timestamped by the broker's monotonic clock. Do not
+// derive intervals from the viewer's receipt time or either host's wall clock.
+func capture(b *v1.Batch) captureWindow {
+	start, end := b.GetCollectionStartMonotonicNs(), b.GetCollectionEndMonotonicNs()
+	if start == 0 || end < start || end-start > uint64(scanTimeout) {
+		return captureWindow{}
+	}
+	return captureWindow{start: start, end: end}
+}
+
+type ioSampler struct {
+	client   ioMetricsClient
+	demand   Demand
+	source   hostSource
+	sequence int64
+	life     context.Context
+	clock    captureWindow
+	usable   bool
+	devices  []ioPoint
+	scratch  []ioPoint
+	details  *ioEnrichment
+}
+
+func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
+	var probe string
+	switch s.demand {
+	case Disk:
+		probe = "host.disks"
+	case Network:
+		probe = "network.interfaces"
+	default:
+		return nil, errCut
+	}
+	scanCtx, cancel := context.WithTimeout(ctx, scanTimeout)
+	defer cancel()
+	batch, err := s.client.Call(scanCtx, &v1.Request{Probe: probe, Limit: maxIODevices})
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.project(s.client.InstanceID(), batch, cadence)
+	if err != nil {
+		return nil, err
+	}
+	if s.details != nil {
+		s.details.add(s.life, s, &f, time.Now())
+	}
+	data, err := json.Marshal(f)
+	if len(data) > maxFrameBytes {
+		return nil, errCut
+	}
+	return data, err
+}
+
+func diskKey(r *v1.Record) ioKey { return ioKey{name: r.GetDisk().GetName()} }
+
+func interfaceKey(r *v1.Record) ioKey {
+	i := r.GetInterface()
+	return ioKey{index: i.GetIndex(), name: i.GetName()}
+}
+
+func diskName(name string) bool {
+	number, ok := strings.CutPrefix(name, "disk")
+	if !ok || len(number) == 0 || len(number) > 10 || (len(number) > 1 && number[0] == '0') {
+		return false
+	}
+	for i := range len(number) {
+		if number[i] < '0' || number[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func interfaceName(name string) bool {
+	if len(name) == 0 || len(name) > 15 { // Darwin IFNAMSIZ includes the NUL.
+		return false
+	}
+	for i := range len(name) {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(i != 0 && ((c >= '0' && c <= '9') || c == '_' || c == '-'))) {
+			return false
+		}
+	}
+	return true
+}
+
+func linuxDeviceName(name string, limit int) bool {
+	if name == "" || len(name) > limit || name == "." || name == ".." {
+		return false
+	}
+	for i := range len(name) {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || strings.IndexByte("_.!+@~-", c) >= 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (ioFrame, error) {
+	m := batch.GetMetadata()
+	route := sampleSource(batch)
+	sampledAt := m.GetObservedUnixNano() / int64(time.Millisecond)
+	state := batch.GetSyncState()
+	if !route.valid(instance, batch) || sampledAt <= 0 || batch.GetKind() != v1.EventKind_SNAPSHOT_START ||
+		s.sequence == maxSafeInt || s.sequence != 0 && s.source != route {
+		return ioFrame{}, errCut
+	}
+
+	nativePartial := m.GetPartial() || state == v1.SyncState_PARTIAL
+	// A partial enumeration may contain retained rows from an older cut.
+	keyOf, coverage := diskKey, m.GetEnumerationComplete()
+	linux := strings.HasPrefix(route.collector, "linux:")
+	if s.demand == Network {
+		keyOf = interfaceKey
+		linux = route.collector == "linux/netlink"
+		if !linux {
+			// The portable network collector lacks per-link presence bits.
+			coverage = !nativePartial && (m.EnumerationComplete == nil || coverage)
+		}
+	}
+
+	clock := capture(batch)
+	fresh := clock.start != 0 && clock.start > s.clock.start && clock.start >= s.clock.end
+	usable := coverage && fresh
+	var elapsed time.Duration
+	if usable && s.usable {
+		elapsed = ioElapsed(s.clock, clock, cadence)
+	}
+
+	// This response belongs to this sampler. Sort the first page, not another
+	// collection for a continuation. Never spread one credit over two cuts.
+	records := batch.GetRecords()
+	slices.SortFunc(records, func(a, b *v1.Record) int { return keyOf(a).compare(keyOf(b)) })
+	truncated := len(records) > maxIODevices || batch.GetNextCursor() != ""
+	records = records[:min(len(records), maxIODevices)]
+	out := ioFrame{Epoch: route.instance, Sequence: s.sequence + 1, SampledAtMs: sampledAt,
+		IntervalMs: cadence, Partial: nativePartial || !usable || truncated, Truncated: truncated,
+		Demand: s.demand, Devices: make([]ioDevice, 0, len(records))}
+	current := slices.Grow(s.scratch[:0], len(records))
+	previous := s.devices
+	var rates [][2]float64
+	for i, r := range records {
+		k := keyOf(r)
+		if i > 0 && k != (ioKey{}) && k.compare(keyOf(records[i-1])) == 0 {
+			return ioFrame{}, errCut
+		}
+		p := ioPoint{key: k, known: usable}
+		if s.demand == Disk {
+			d := r.GetDisk()
+			validName := diskName(k.name)
+			if linux {
+				validName = linuxDeviceName(k.name, 48)
+			}
+			if !validName || r.GetId() != k.name {
+				out.Partial = true
+				continue
+			}
+			// The collectors already convert native sectors to bytes.
+			p.first, p.second = d.GetReadBytes(), d.GetWriteBytes()
+		} else {
+			n := r.GetInterface()
+			validName := k.index <= math.MaxUint16 && interfaceName(k.name)
+			if linux {
+				validName = linuxDeviceName(k.name, 15)
+				p.known = p.known && n.GetCountersAvailable()
+			}
+			if k.index == 0 || !validName || n.GetNamespace() != route.namespace {
+				out.Partial = true
+				continue
+			}
+			p.first, p.second = n.GetRxBytes(), n.GetTxBytes()
+		}
+		out.Partial = out.Partial || !p.known
+		device := ioDevice{Name: k.name}
+		for len(previous) != 0 && previous[0].key.compare(k) < 0 {
+			previous = previous[1:]
+		}
+		if len(previous) != 0 && previous[0].key == k {
+			old := previous[0]
+			if !p.known || !old.known || (p.first >= old.first && p.second >= old.second) {
+				p.id = old.id
+				if elapsed > 0 && p.known && old.known {
+					if rates == nil {
+						rates = make([][2]float64, len(records))
+					}
+					rate := &rates[i]
+					// Subtract integers before converting even large lifetime counters.
+					rate[0] = float64(p.first-old.first) / elapsed.Seconds()
+					rate[1] = float64(p.second-old.second) / elapsed.Seconds()
+					device.FirstBytesPerSecond, device.SecondBytesPerSecond = &rate[0], &rate[1]
+				}
+			}
+		}
+		if p.id == "" {
+			p.id = k.id(out.Sequence, i)
+		}
+		device.ID = p.id
+		current = append(current, p)
+		out.Devices = append(out.Devices, device)
+	}
+
+	out.Partial = out.Partial || len(out.Devices) == 0
+	s.devices, s.scratch = current, s.devices
+	if fresh {
+		s.clock = clock
+	}
+	s.source, s.sequence, s.usable = route, out.Sequence, usable
+	return out, nil
+}
+
+func ioElapsed(previous, current captureWindow, cadence int32) time.Duration {
+	elapsed := current.start - previous.start
+	if elapsed > uint64(max(3*time.Duration(cadence)*time.Millisecond, 5*time.Second)) ||
+		max(previous.end-previous.start, current.end-current.start) > elapsed/4 {
+		return 0
+	}
+	return time.Duration(elapsed)
+}

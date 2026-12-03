@@ -1,0 +1,330 @@
+package observation
+
+import (
+	"context"
+	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"path"
+	"sort"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
+)
+
+const (
+	maxSelectionRequest = 512
+	maxSelectionReply   = 26 << 10
+	selectionTimeout    = 3 * time.Second
+	maxExecutableBytes  = 4096
+)
+
+type processSelectionRequest struct {
+	Epoch string `json:"epoch"`
+	RowID string `json:"rowId"`
+}
+
+type processSelectionReply struct {
+	processSelectionRequest
+	State  string                  `json:"state"`
+	Sample *processSelectionSample `json:"sample,omitempty"`
+}
+
+type processSelectionSample struct {
+	SampledAtMS      int64   `json:"sampledAtMs"`
+	Executable       *string `json:"executable"`
+	ExecutableState  string  `json:"executableState"`
+	CPUUserNS        *uint64 `json:"cpuUserNs"`
+	CPUSystemNS      *uint64 `json:"cpuSystemNs"`
+	CPUState         string  `json:"cpuState"`
+	RSSBytes         *uint64 `json:"rssBytes"`
+	VirtualBytes     *uint64 `json:"virtualBytes"`
+	VirtualState     string  `json:"virtualState"`
+	FootprintBytes   *uint64 `json:"footprintBytes"`
+	ReadBytes        *uint64 `json:"readBytes"`
+	WriteBytes       *uint64 `json:"writeBytes"`
+	RusageState      string  `json:"rusageState"`
+	IOKind           *string `json:"ioKind"`
+	PageFaults       *uint64 `json:"pageFaults"`
+	PageIns          *uint64 `json:"pageIns"`
+	IdleWakeups      *uint64 `json:"idleWakeups"`
+	InterruptWakeups *uint64 `json:"interruptWakeups"`
+}
+
+type processDetailClient interface {
+	ProcessDetail(context.Context, *v1.ProcessRef) (*v1.Batch, error)
+}
+
+// The admitted prefix of an immutable, encoded process cut is the only lookup
+// authority. No map rebuild, process rescan, or browser-provided PID/ref.
+type processSelectionCut struct {
+	client processDetailClient
+	source hostSource
+	rows   []row
+}
+
+func (c *processSelectionCut) lookup(in processSelectionRequest) (lifetime, bool) {
+	if c.source.instance != in.Epoch {
+		return lifetime{}, false
+	}
+	i := sort.Search(len(c.rows), func(i int) bool { return c.rows[i].ID >= in.RowID })
+	if i == len(c.rows) || c.rows[i].ID != in.RowID {
+		return lifetime{}, false
+	}
+	return lifetime{pid: c.rows[i].PID, birth: c.rows[i].birth}, true
+}
+
+type processSelection struct {
+	life context.Context
+	slot chan struct{}
+	mu   sync.RWMutex
+	cut  processSelectionCut
+}
+
+func (s *processSelection) accept(client processDetailClient, from hostSource, rows []row) {
+	s.mu.Lock()
+	s.cut = processSelectionCut{client: client, source: from, rows: rows}
+	s.mu.Unlock()
+}
+
+func (s *processSelection) clear() {
+	s.mu.Lock()
+	s.cut = processSelectionCut{}
+	s.mu.Unlock()
+}
+
+func (s *processSelection) lookup(in processSelectionRequest) (processDetailClient, hostSource, lifetime, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	key, ok := s.cut.lookup(in)
+	return s.cut.client, s.cut.source, key, ok
+}
+
+func (s *processSelection) current(in processSelectionRequest, from hostSource, key lifetime) bool {
+	_, latestSource, latest, ok := s.lookup(in)
+	return ok && latestSource == from && latest == key
+}
+
+func (s *processSelection) observe(
+	ctx context.Context, in processSelectionRequest, section v1.ProcessInventorySection,
+) (*v1.Batch, hostSource, lifetime, string, error) {
+	if s.life.Err() != nil {
+		return nil, hostSource{}, lifetime{}, "", context.Canceled
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, hostSource{}, lifetime{}, "", err
+	}
+	broker, cutSource, key, ok := s.lookup(in)
+	if !ok {
+		return nil, hostSource{}, lifetime{}, "unavailable", nil
+	}
+	route := cutSource.target
+	ref := &v1.ProcessRef{HostId: route.host, BootId: route.boot, Namespace: route.namespace, Pid: key.pid, StartToken: key.birth}
+	var batch *v1.Batch
+	var err error
+	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
+		batch, err = broker.ProcessDetail(ctx, ref)
+	} else if inventory, ok := broker.(processInventoryClient); ok {
+		batch, err = inventory.ProcessInventory(ctx, ref, section)
+	} else {
+		return nil, hostSource{}, lifetime{}, "unsupported", nil
+	}
+	if s.life.Err() != nil {
+		return nil, hostSource{}, lifetime{}, "", context.Canceled
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, hostSource{}, lifetime{}, "", err
+	}
+	if !s.current(in, cutSource, key) {
+		return nil, hostSource{}, lifetime{}, "unavailable", nil
+	}
+	if err != nil {
+		return nil, hostSource{}, lifetime{}, selectionErrorState(err), nil
+	}
+	return batch, cutSource, key, "unavailable", nil
+}
+
+func selectionErrorState(err error) string {
+	if e, ok := errors.AsType[*client.Error](err); ok {
+		switch e.Code {
+		case v1.Code_RESOURCE_GONE, v1.Code_STALE_IDENTITY:
+			return "ended"
+		case v1.Code_POLICY_DENIED, v1.Code_PERMISSION_DENIED:
+			return "denied"
+		case v1.Code_UNSUPPORTED:
+			return "unsupported"
+		}
+	}
+	return "unavailable"
+}
+
+func projectProcessSelection(b *v1.Batch, from hostSource, key lifetime) *processSelectionSample {
+	d := b.GetProcessDetail()
+	observed := selectedObservationTime(b, d.GetRef(), from, key)
+	if observed == 0 {
+		return nil
+	}
+	out := &processSelectionSample{
+		SampledAtMS:     observed / int64(time.Millisecond),
+		ExecutableState: selectionFieldState(d.GetExecutableStatus()),
+		CPUState:        selectionFieldState(d.GetCpuStatus()),
+		VirtualState:    selectionFieldState(d.GetVirtualStatus()),
+		RusageState:     selectionFieldState(d.GetRusageStatus()),
+	}
+	if out.ExecutableState == "available" {
+		exe := d.GetExecutable()
+		if len(exe) <= maxExecutableBytes && utf8.ValidString(exe) && path.IsAbs(exe) && text(exe, maxExecutableBytes) == exe {
+			out.Executable = d.Executable
+		} else {
+			out.ExecutableState = "unavailable"
+		}
+	}
+	linux := from.collector == linuxProcessSource
+	if out.CPUState == "available" {
+		out.CPUUserNS, out.CPUSystemNS = safeCounter(d.CpuUserNs), safeCounter(d.CpuSystemNs)
+	}
+	if out.VirtualState == "available" {
+		out.VirtualBytes, out.PageFaults = safeCounter(d.VirtualBytes), safeCounter(d.PageFaults)
+		if linux {
+			out.RSSBytes = safeCounter(d.RssBytes)
+		}
+	}
+	if out.RusageState == "available" {
+		if !linux {
+			out.RSSBytes, out.FootprintBytes = safeCounter(d.RssBytes), safeCounter(d.PhysicalFootprintBytes)
+			out.PageIns, out.IdleWakeups, out.InterruptWakeups = safeCounter(d.PageIns), safeCounter(d.IdleWakeups), safeCounter(d.InterruptWakeups)
+		}
+		out.ReadBytes, out.WriteBytes = safeCounter(d.DiskReadBytes), safeCounter(d.DiskWriteBytes)
+		if out.ReadBytes != nil || out.WriteBytes != nil {
+			out.IOKind = new("disk")
+		}
+	}
+	return out
+}
+
+const linuxProcessSource = "linux/procfs"
+
+func selectedObservationTime(b *v1.Batch, ref *v1.ProcessRef, from hostSource, key lifetime) int64 {
+	var collector string
+	switch from.collector {
+	case linuxProcessSource:
+		collector = linuxProcessSource
+	case "darwin/native/processes":
+		collector = "darwin.libproc"
+	default:
+		return 0
+	}
+	m := b.GetMetadata()
+	identity, ok := from.key(ref)
+	start, observed, end := b.GetCollectionStartUnixNano(), m.GetObservedUnixNano(), b.GetCollectionEndUnixNano()
+	if !ok || identity != key || b.GetInstanceId() != from.instance || source(m) != from.target || m.GetSource() != collector ||
+		b.GetLost() != 0 || start <= 0 || end <= 0 || observed < min(start, end) || observed > max(start, end) {
+		return 0
+	}
+	return observed
+}
+
+func selectionFieldState(code v1.Code) string {
+	switch code {
+	case v1.Code_OK:
+		return "available"
+	case v1.Code_PERMISSION_DENIED, v1.Code_POLICY_DENIED:
+		return "denied"
+	case v1.Code_UNSUPPORTED:
+		return "unsupported"
+	default:
+		return "unavailable"
+	}
+}
+
+func safeCounter(v *uint64) *uint64 {
+	if v != nil && *v <= maxSafeInt {
+		return v
+	}
+	return nil
+}
+
+func (s *processSelection) reply(ctx context.Context, request []byte, inventory bool) ([]byte, error) {
+	if len(request) == 0 || len(request) > maxSelectionRequest {
+		return nil, ErrInvalidRequest
+	}
+	var in processInventoryRequest
+	limit := maxSelectionReply
+	var section v1.ProcessInventorySection
+	if inventory {
+		if jsonv2.Unmarshal(request, &in, jsonv2.RejectUnknownMembers(true)) != nil {
+			return nil, ErrInvalidRequest
+		}
+		section = inventorySection(in.Section)
+		if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
+			return nil, ErrInvalidRequest
+		}
+		limit = maxInventoryReply
+	} else if jsonv2.Unmarshal(request, &in.processSelectionRequest, jsonv2.RejectUnknownMembers(true)) != nil {
+		return nil, ErrInvalidRequest
+	}
+	if !validSelectionID(in.Epoch) || !validSelectionID(in.RowID) {
+		return nil, ErrInvalidRequest
+	}
+	ctx, cancel := context.WithTimeout(ctx, selectionTimeout)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+	select {
+	case s.slot <- struct{}{}:
+		defer func() { <-s.slot }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	batch, from, key, state, err := s.observe(ctx, in.processSelectionRequest, section)
+	if err != nil {
+		return nil, err
+	}
+	data, err := encodeSelection(in, section, batch, from, key, state)
+	if err == nil && batch != nil && !s.current(in.processSelectionRequest, from, key) {
+		// The table can advance during inventory projection or JSON encoding.
+		data, err = encodeSelection(in, section, nil, hostSource{}, lifetime{}, "unavailable")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, ErrReplyLimit
+	}
+	if err := s.life.Err(); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func encodeSelection(in processInventoryRequest, section v1.ProcessInventorySection, batch *v1.Batch, from hostSource, key lifetime, state string) ([]byte, error) {
+	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
+		out := processSelectionReply{processSelectionRequest: in.processSelectionRequest, State: state}
+		if sample := projectProcessSelection(batch, from, key); sample != nil {
+			out.State, out.Sample = "available", sample
+		}
+		return json.Marshal(out)
+	}
+	out := processInventoryReply{processInventoryRequest: in, State: state}
+	if sample := projectProcessInventory(batch, from, key, section); sample != nil {
+		out.State, out.Sample = "available", sample
+	}
+	return json.Marshal(out)
+}
+
+func validSelectionID(value string) bool {
+	if len(value) == 0 || len(value) > 128 {
+		return false
+	}
+	for i := range len(value) {
+		if b := value[i]; b < '!' || b > '~' {
+			return false
+		}
+	}
+	return true
+}

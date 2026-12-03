@@ -1,0 +1,194 @@
+package observation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/client"
+)
+
+const testSelectionBirth = uint64(1<<53) + 1
+
+var testSelectionRequest = processSelectionRequest{Epoch: "instance", RowID: "opaque"}
+var testSelectionSource = hostSource{target: target{host: "machine", boot: "boot", namespace: "host"}, instance: "instance", generation: "cut", collector: "darwin/native/processes"}
+
+type detailClientFunc func(context.Context, *v1.ProcessRef) (*v1.Batch, error)
+
+func (c detailClientFunc) ProcessDetail(ctx context.Context, ref *v1.ProcessRef) (*v1.Batch, error) {
+	return c(ctx, ref)
+}
+
+func testDetailBatch() *v1.Batch {
+	t := testSelectionSource.target
+	at := int64(time.Second)
+	return &v1.Batch{InstanceId: testSelectionSource.instance, CollectionStartUnixNano: at + 1, CollectionEndUnixNano: at,
+		Metadata: &v1.Metadata{Source: "darwin.libproc", HostId: t.host, BootId: t.boot, Namespace: t.namespace, ObservedUnixNano: at},
+		ProcessDetail: &v1.ProcessDetail{
+			Ref: &v1.ProcessRef{HostId: t.host, BootId: t.boot, Namespace: t.namespace, Pid: 37, StartToken: testSelectionBirth},
+			ExecutableStatus: v1.Code_PERMISSION_DENIED, VirtualStatus: v1.Code_UNSUPPORTED, CpuStatus: v1.Code_INTERNAL,
+			RusageStatus: v1.Code_OK, RssBytes: new(uint64(0)), PhysicalFootprintBytes: new(uint64(maxSafeInt + 1)),
+			DiskReadBytes: new(uint64(0)), DiskWriteBytes: new(uint64(2048)),
+			PageIns: new(uint64(0)), IdleWakeups: new(uint64(42)), InterruptWakeups: new(uint64(maxSafeInt + 1)),
+		},
+	}
+}
+
+func testReadSelection(t *testing.T, s *processSelection, in processSelectionRequest) processSelectionReply {
+	t.Helper()
+	body, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.reply(t.Context(), body, false)
+	var out processSelectionReply
+	if err != nil || json.Unmarshal(data, &out) != nil {
+		t.Fatal("invalid process selection reply", err)
+	}
+	return out
+}
+
+func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
+	calls := 0
+	batch := testDetailBatch()
+	broker := detailClientFunc(func(_ context.Context, ref *v1.ProcessRef) (*v1.Batch, error) {
+		calls++
+		if key, ok := testSelectionSource.key(ref); !ok || key.pid != 37 || key.birth != testSelectionBirth {
+			t.Fatal("native request did not carry the admitted complete ref")
+		}
+		return batch, nil
+	})
+	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
+	s.accept(broker, testSelectionSource, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+	for _, in := range []processSelectionRequest{{Epoch: "stale", RowID: "opaque"}, {Epoch: "instance", RowID: "37"}, {Epoch: "instance", RowID: "excluded"}} {
+		out := testReadSelection(t, s, in)
+		if out.State != "unavailable" || out.Sample != nil {
+			t.Fatal("an unadmitted selector returned content or claimed a process ended")
+		}
+	}
+	if calls != 0 {
+		t.Fatal("an unadmitted selector reached the broker")
+	}
+	out := testReadSelection(t, s, testSelectionRequest)
+	d := out.Sample
+	if calls != 1 || out.State != "available" || d == nil || d.SampledAtMS != 1000 ||
+		d.ExecutableState != "denied" || d.Executable != nil || d.VirtualState != "unsupported" || d.VirtualBytes != nil ||
+		d.CPUState != "unavailable" || d.CPUUserNS != nil || d.CPUSystemNS != nil || d.FootprintBytes != nil ||
+		d.RSSBytes == nil || *d.RSSBytes != 0 || d.ReadBytes == nil || *d.ReadBytes != 0 || d.WriteBytes == nil || *d.WriteBytes != 2048 ||
+		d.IOKind == nil || *d.IOKind != "disk" || d.PageFaults != nil || d.PageIns == nil || *d.PageIns != 0 ||
+		d.IdleWakeups == nil || *d.IdleWakeups != 42 || d.InterruptWakeups != nil {
+		t.Fatal("projection dropped a measured zero, conflated facility states, or exposed unsafe data")
+	}
+}
+
+func TestSelectedProcessFencesNativeReply(t *testing.T) {
+	for _, change := range []string{"broker instance", "native source", "returned ref", "clock", "generation", "omitted row", "reused PID", "ended", "denied"} {
+		t.Run(change, func(t *testing.T) {
+			s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
+			r := row{ID: "opaque", PID: 37, birth: testSelectionBirth}
+			want := "unavailable"
+			broker := detailClientFunc(func(_ context.Context, _ *v1.ProcessRef) (*v1.Batch, error) {
+				batch := testDetailBatch()
+				switch change {
+				case "broker instance":
+					batch.InstanceId = "replacement"
+				case "native source":
+					batch.Metadata.Source = "different"
+				case "returned ref":
+					batch.ProcessDetail.Ref.StartToken++
+				case "clock":
+					batch.Metadata.ObservedUnixNano--
+				case "generation":
+					replacement := testSelectionSource
+					replacement.generation = "new-cut"
+					s.accept(s.cut.client, replacement, []row{r})
+				case "omitted row":
+					s.accept(s.cut.client, testSelectionSource, nil)
+				case "reused PID":
+					r.birth++
+					s.accept(s.cut.client, testSelectionSource, []row{r})
+				case "ended":
+					want = "ended"
+					return nil, &client.Error{Code: v1.Code_STALE_IDENTITY, Message: "private"}
+				case "denied":
+					want = "denied"
+					return nil, &client.Error{Code: v1.Code_PERMISSION_DENIED, Message: "private"}
+				}
+				batch.ProcessDetail.Executable = new("/private/must-not-appear")
+				batch.ProcessDetail.ExecutableStatus = v1.Code_OK
+				return batch, nil
+			})
+			s.accept(broker, testSelectionSource, []row{r})
+			out := testReadSelection(t, s, testSelectionRequest)
+			if out.State != want || out.Sample != nil {
+				t.Fatalf("state=%q, want %q without any sample", out.State, want)
+			}
+		})
+	}
+}
+
+func TestSelectedProcessRetirementCancelsNativeRead(t *testing.T) {
+	life, retire := context.WithCancel(t.Context())
+	defer retire()
+	monitor := New(life, nil, Options{ProcessDetail: true})
+	started := make(chan struct{})
+	monitor.selection.accept(detailClientFunc(func(ctx context.Context, _ *v1.ProcessRef) (*v1.Batch, error) {
+		close(started)
+		<-ctx.Done()
+		return testDetailBatch(), nil // Even an uncancellable native answer must not publish.
+	}), testSelectionSource, []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
+	complete := make(chan error, 1)
+	go func() {
+		data, err := monitor.SelectProcess(t.Context(), []byte(`{"epoch":"instance","rowId":"opaque"}`))
+		if len(data) != 0 {
+			err = errors.New("retirement returned native detail")
+		}
+		complete <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("broker read did not start")
+	}
+	retire()
+	select {
+	case err := <-complete:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("retirement returned native detail or did not cancel its read", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("retirement did not cancel the native read")
+	}
+}
+
+func BenchmarkProcessSelectionProjection(b *testing.B) {
+	batch := testDetailBatch()
+	broker := detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) { return batch, nil })
+	rows := []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}}
+	from := testSelectionSource
+	b.Run("unselected-cut", func(b *testing.B) {
+		s := &processSelection{life: b.Context(), slot: make(chan struct{}, 1)}
+		b.ReportAllocs()
+		for b.Loop() {
+			s.accept(broker, from, rows)
+		}
+	})
+	b.Run("selected-projection", func(b *testing.B) {
+		s := &processSelection{life: b.Context(), slot: make(chan struct{}, 1)}
+		s.accept(broker, from, rows)
+		request := []byte(`{"epoch":"instance","rowId":"opaque"}`)
+		var size int
+		b.ReportAllocs()
+		for b.Loop() {
+			data, err := s.reply(b.Context(), request, false)
+			if err != nil {
+				b.Fatal("selected projection failed", err)
+			}
+			size = len(data)
+		}
+		b.ReportMetric(float64(size), "JSON-B/op")
+	})
+}

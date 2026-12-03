@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxprocess"
 	"github.com/omniviewdev/systems-broker/internal/platform/portable"
 )
 
@@ -80,27 +81,20 @@ func TestProcessDetailCannotEnterTelemetry(t *testing.T) {
 
 func TestNativeRuntimeProcessDetailDoesNotScan(t *testing.T) {
 	t.Parallel()
-	if goruntime.GOOS != "darwin" || os.Getenv("BROKER_NATIVE_CONFORMANCE") != "1" {
-		t.Skip("set BROKER_NATIVE_CONFORMANCE=1 on the actual Darwin host")
-	}
-	// Obtain the ref from the existing selection source. The engine under test
-	// has a separate process-list probe: the detail must not call it at all.
-	listing, err := portable.Processes().Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: uint32(os.Getpid())}})
-	if err != nil || len(listing.GetRecords()) != 1 {
-		t.Fatalf("cannot select native test process: %v", err)
-	}
-	ref := listing.GetRecords()[0].GetProcess().GetRef()
+	ref := nativeInspectionProcessRef(t)
 	processes := newRuntimeTestProbe(processesProbeID)
 	engine := runtimeTestNew(t, &Options{AllowProcessDetail: true}, processes)
 	var detail *v1.Batch
-	if err = engine.Handle(t.Context(), selectedProcessRequest(ref), func(batch *v1.Batch) error {
+	if err := engine.Handle(t.Context(), selectedProcessRequest(ref), func(batch *v1.Batch) error {
 		detail = batch
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
+	fields := detail.GetProcessDetail()
 	if !proto.Equal(detail.GetProcessDetail().GetRef(), ref) || detail.GetMetadata().GetObservedUnixNano() == 0 ||
-		detail.GetProcessDetail().PhysicalFootprintBytes == nil || len(detail.GetRecords()) != 0 ||
+		fields.RssBytes == nil || fields.VirtualBytes == nil || fields.CpuUserNs == nil ||
+		(fields.PhysicalFootprintBytes != nil) != (goruntime.GOOS == "darwin") || len(detail.GetRecords()) != 0 ||
 		detail.GetSequence() != 0 || detail.GetSourceGeneration() != "" {
 		t.Fatal("expected only the selected verified process detail, not an inventory result")
 	}
@@ -112,9 +106,25 @@ func TestNativeRuntimeProcessDetailDoesNotScan(t *testing.T) {
 	}
 	stale := proto.CloneOf(ref)
 	stale.StartToken++
-	err = engine.Handle(t.Context(), selectedProcessRequest(stale), func(*v1.Batch) error {
+	err := engine.Handle(t.Context(), selectedProcessRequest(stale), func(*v1.Batch) error {
 		t.Error("stale process ref received detail")
 		return nil
 	})
 	runtimeTestCode(t, err, v1.Code_STALE_IDENTITY)
+}
+
+func nativeInspectionProcessRef(t *testing.T) *v1.ProcessRef {
+	t.Helper()
+	if goruntime.GOOS != "linux" && goruntime.GOOS != "darwin" || os.Getenv("BROKER_NATIVE_CONFORMANCE") != "1" {
+		t.Skip("set BROKER_NATIVE_CONFORMANCE=1 on the actual Linux or Darwin host")
+	}
+	processes := portable.Processes()
+	if goruntime.GOOS == "linux" {
+		processes = linuxprocess.New()
+	}
+	listing, err := processes.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: uint32(os.Getpid())}})
+	if err != nil || len(listing.GetRecords()) != 1 {
+		t.Fatalf("cannot select native test process: %v", err)
+	}
+	return listing.GetRecords()[0].GetProcess().GetRef()
 }

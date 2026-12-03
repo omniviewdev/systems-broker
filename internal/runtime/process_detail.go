@@ -2,21 +2,21 @@ package runtime
 
 import (
 	"context"
-	"math"
 	goruntime "runtime"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/portable"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 const (
 	processDetailRequestField protowire.Number = 19
 	processDetailBatchField   protowire.Number = 18
-	processDetailSource                        = "darwin.libproc"
 	processDetailWorkers                       = 4
 )
 
@@ -28,10 +28,7 @@ func validateProcessDetailDomain(request *v1.Request) error {
 		len(request.ProtoReflect().GetUnknown()) != 0 || len(detail.ProtoReflect().GetUnknown()) != 0 {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "process detail requires a dedicated unary request")
 	}
-	ref := detail.GetRef()
-	if ref.GetHostId() == "" || ref.GetBootId() == "" || ref.GetNamespace() == "" || ref.GetPid() == 0 ||
-		ref.GetPid() > math.MaxInt32 || ref.GetStartToken() == 0 || !validProcessRef(ref) ||
-		len(ref.ProtoReflect().GetUnknown()) != 0 {
+	if !processinventory.ValidRef(detail.GetRef()) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "complete process lifetime reference required")
 	}
 	return nil
@@ -66,6 +63,9 @@ func (r *Runtime) handleProcessDetail(
 	if err != nil {
 		return err
 	}
+	if !proto.Equal(detail.GetRef(), ref) {
+		return extension.Status(v1.Code_INTERNAL, "invalid native process detail result")
+	}
 	if err = readCtx.Err(); err != nil {
 		return err
 	}
@@ -76,9 +76,8 @@ func (r *Runtime) handleProcessDetail(
 		CollectionStartUnixNano: start, CollectionEndUnixNano: end,
 		Metadata: &v1.Metadata{
 			HostId: identity.GetHostId(), BootId: identity.GetBootId(), Namespace: identity.GetNamespace(),
-			Source: processDetailSource, ObservedUnixNano: end,
-			Partial: detail.GetExecutableStatus() != v1.Code_OK || detail.GetVirtualStatus() != v1.Code_OK ||
-				detail.GetRusageStatus() != v1.Code_OK || detail.GetCpuStatus() != v1.Code_OK,
+			Source: processinventory.SourceForNamespace(identity.GetNamespace()), ObservedUnixNano: end,
+			Partial: processinventory.DetailPartial(detail),
 		},
 	})
 }
@@ -88,7 +87,7 @@ func processDetailCapability(allowed bool) *v1.Capability {
 		Descriptor_: &v1.Descriptor{
 			Id: processDetailID, Version: builtinProbeVersion, Domain: "process",
 			Description: "Native detail for one verified process lifetime", Mode: "unary",
-			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_DETAIL}, Platforms: []string{"darwin"},
+			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_DETAIL}, Platforms: []string{"darwin", "linux"},
 			Sensitivity: "native executable path and cumulative process measurements",
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
@@ -97,12 +96,12 @@ func processDetailCapability(allowed bool) *v1.Capability {
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" {
+		if goruntime.GOOS == "darwin" || goruntime.GOOS == "linux" {
 			capability.Status = v1.CapabilityStatus_AVAILABLE
 			capability.Reason = "Native process identity and permissions are still checked"
 		} else {
 			capability.Status = v1.CapabilityStatus_UNSUPPORTED_OS
-			capability.Reason = "Native process details require Darwin"
+			capability.Reason = "Native process details require Darwin or Linux"
 		}
 	}
 	return capability

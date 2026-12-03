@@ -33,12 +33,12 @@ type probe struct {
 	collect                 collectFunc
 }
 
-// Disk returns the opt-in Darwin physical disk details probe.
+// Disk returns the opt-in native disk and mount details probe.
 func Disk(collect collectFunc) extension.Probe {
-	return &probe{DiskProbe, "host", "Native physical disk and verified local mount details", diskGate, collect}
+	return &probe{DiskProbe, "host", "Native whole-disk and verified local mount details", diskGate, collect}
 }
 
-// Network returns the opt-in Darwin interface details probe.
+// Network returns the opt-in native interface details probe.
 func Network(collect collectFunc) extension.Probe {
 	return &probe{NetworkProbe, "network", "Native network interface classification", networkGate, collect}
 }
@@ -46,7 +46,7 @@ func Network(collect collectFunc) extension.Probe {
 func (p *probe) Descriptor() *v1.Descriptor {
 	return &v1.Descriptor{
 		Id: p.id, Version: "1", Description: p.description, Domain: p.domain,
-		Platforms: []string{"darwin"}, Operations: []v1.Operation{v1.Operation_LIST},
+		Platforms: []string{"darwin", "linux"}, Operations: []v1.Operation{v1.Operation_LIST},
 		Mode: "snapshot", Cost: "one bounded native snapshot; no polling or history",
 		Sensitivity: "native device names; disk details include verified local mount points",
 		Fallback: "none",

@@ -248,9 +248,11 @@ type ProcessInventorySection int32
 const (
 	// PROCESS_INVENTORY_SECTION_UNSPECIFIED is not a valid selector.
 	ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED ProcessInventorySection = 0
-	// PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP inventory.
+	// PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP
+	// inventory, including Unix sockets. Linux inspects the selected process's leader table.
 	ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES ProcessInventorySection = 1
 	// PROCESS_INVENTORY_SECTION_CONNECTIONS selects process-owned TCP and UDP sockets.
+	// Linux resolves sockets in the selected process's network namespace.
 	ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS ProcessInventorySection = 2
 	// PROCESS_INVENTORY_SECTION_THREADS selects native threads of this process.
 	ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS ProcessInventorySection = 3
@@ -1586,8 +1588,8 @@ func (x *ProcessDetailRequest) GetRef() *ProcessRef {
 	return nil
 }
 
-// ProcessDetail is a Darwin-only unary observation. Unavailable values are absent,
-// never measured zero. Details do not enter process lists, watches or history.
+// ProcessDetail is a native unary observation on Linux and Darwin. Unavailable
+// values are absent, never measured zero. Details never enter telemetry history.
 type ProcessDetail struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// ref was verified before and after the reads.
@@ -1604,26 +1606,27 @@ type ProcessDetail struct {
 	RssBytes *uint64 `protobuf:"varint,6,opt,name=rss_bytes,json=rssBytes,proto3,oneof" json:"rss_bytes,omitempty"`
 	// physical_footprint_bytes is Darwin's physical-footprint accounting.
 	PhysicalFootprintBytes *uint64 `protobuf:"varint,7,opt,name=physical_footprint_bytes,json=physicalFootprintBytes,proto3,oneof" json:"physical_footprint_bytes,omitempty"`
-	// disk_read_bytes is cumulative Darwin rusage disk I/O, not logical read bytes.
+	// disk_read_bytes is cumulative storage I/O, not logical read bytes.
 	DiskReadBytes *uint64 `protobuf:"varint,8,opt,name=disk_read_bytes,json=diskReadBytes,proto3,oneof" json:"disk_read_bytes,omitempty"`
-	// disk_write_bytes is cumulative Darwin rusage disk I/O, not logical write bytes.
+	// disk_write_bytes is cumulative storage I/O, not logical write bytes.
 	DiskWriteBytes *uint64 `protobuf:"varint,9,opt,name=disk_write_bytes,json=diskWriteBytes,proto3,oneof" json:"disk_write_bytes,omitempty"`
 	// executable_status reports availability of executable.
 	// Non-OK facility codes are PERMISSION_DENIED, UNSUPPORTED or INTERNAL (unavailable).
 	ExecutableStatus Code `protobuf:"varint,10,opt,name=executable_status,json=executableStatus,proto3,enum=broker.v1.Code" json:"executable_status,omitempty"`
-	// virtual_status reports availability of virtual_bytes.
+	// virtual_status reports availability of virtual_bytes. On Linux it also
+	// qualifies rss_bytes and page_faults, which share the same native source.
 	VirtualStatus Code `protobuf:"varint,11,opt,name=virtual_status,json=virtualStatus,proto3,enum=broker.v1.Code" json:"virtual_status,omitempty"`
-	// rusage_status reports availability of resident memory, footprint and disk I/O.
+	// rusage_status reports availability of Darwin rusage or Linux disk I/O.
 	RusageStatus Code `protobuf:"varint,12,opt,name=rusage_status,json=rusageStatus,proto3,enum=broker.v1.Code" json:"rusage_status,omitempty"`
 	// cpu_status reports availability of both cumulative CPU counters, including timebase conversion.
 	CpuStatus Code `protobuf:"varint,13,opt,name=cpu_status,json=cpuStatus,proto3,enum=broker.v1.Code" json:"cpu_status,omitempty"`
-	// page_faults is the widened native 32-bit task page-fault count, which can saturate.
+	// page_faults counts native task faults on Darwin or minor plus major faults on Linux.
 	PageFaults *uint64 `protobuf:"varint,14,opt,name=page_faults,json=pageFaults,proto3,oneof" json:"page_faults,omitempty"`
-	// page_ins counts cumulative native rusage page-ins.
+	// page_ins counts cumulative native Darwin rusage page-ins.
 	PageIns *uint64 `protobuf:"varint,15,opt,name=page_ins,json=pageIns,proto3,oneof" json:"page_ins,omitempty"`
-	// idle_wakeups counts cumulative native package-idle wakeups.
+	// idle_wakeups counts cumulative native Darwin package-idle wakeups.
 	IdleWakeups *uint64 `protobuf:"varint,16,opt,name=idle_wakeups,json=idleWakeups,proto3,oneof" json:"idle_wakeups,omitempty"`
-	// interrupt_wakeups counts cumulative native interrupt wakeups.
+	// interrupt_wakeups counts cumulative native Darwin interrupt wakeups.
 	InterruptWakeups *uint64 `protobuf:"varint,17,opt,name=interrupt_wakeups,json=interruptWakeups,proto3,oneof" json:"interrupt_wakeups,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -3084,7 +3087,10 @@ type DiskDetails struct {
 	// medium is unspecified when the native medium cannot be determined.
 	Medium DiskMedium `protobuf:"varint,3,opt,name=medium,proto3,enum=broker.v1.DiskMedium" json:"medium,omitempty"`
 	// volumes lists verified local mounts. The capacities must not be summed.
-	Volumes       []*DiskVolume `protobuf:"bytes,4,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	Volumes []*DiskVolume `protobuf:"bytes,4,rep,name=volumes,proto3" json:"volumes,omitempty"`
+	// virtual_device means native evidence identifies a virtual whole disk.
+	// It does not imply a physical medium or attachment location.
+	VirtualDevice bool `protobuf:"varint,5,opt,name=virtual_device,json=virtualDevice,proto3" json:"virtual_device,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3145,6 +3151,13 @@ func (x *DiskDetails) GetVolumes() []*DiskVolume {
 		return x.Volumes
 	}
 	return nil
+}
+
+func (x *DiskDetails) GetVirtualDevice() bool {
+	if x != nil {
+		return x.VirtualDevice
+	}
+	return false
 }
 
 // InterfaceDetails describes a link independently of its traffic counters.
@@ -3330,9 +3343,12 @@ type Interface struct {
 	// tx_errors is cumulative transmit errors.
 	TxErrors uint64 `protobuf:"varint,12,opt,name=tx_errors,json=txErrors,proto3" json:"tx_errors,omitempty"`
 	// namespace scopes the native interface index.
-	Namespace     string `protobuf:"bytes,13,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Namespace string `protobuf:"bytes,13,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// counters_available qualifies the traffic counters when the native
+	// collector can report their presence. Absence is legacy/unspecified.
+	CountersAvailable *bool `protobuf:"varint,14,opt,name=counters_available,json=countersAvailable,proto3,oneof" json:"counters_available,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *Interface) Reset() {
@@ -3454,6 +3470,13 @@ func (x *Interface) GetNamespace() string {
 		return x.Namespace
 	}
 	return ""
+}
+
+func (x *Interface) GetCountersAvailable() bool {
+	if x != nil && x.CountersAvailable != nil {
+		return *x.CountersAvailable
+	}
+	return false
 }
 
 // Route describes one native route in the observed network namespace.
@@ -5007,9 +5030,15 @@ type Batch struct {
 	// process_inventory carries one verified inventory section outside telemetry and history.
 	ProcessInventory *ProcessInventory `protobuf:"bytes,19,opt,name=process_inventory,json=processInventory,proto3" json:"process_inventory,omitempty"`
 	// process_icons carries bounded keyed art outside telemetry and history.
-	ProcessIcons  *ProcessIconsResult `protobuf:"bytes,20,opt,name=process_icons,json=processIcons,proto3" json:"process_icons,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ProcessIcons *ProcessIconsResult `protobuf:"bytes,20,opt,name=process_icons,json=processIcons,proto3" json:"process_icons,omitempty"`
+	// collection_start_monotonic_ns is a monotonic capture bound scoped to
+	// instance_id. Zero means unavailable. It is not a Unix timestamp.
+	CollectionStartMonotonicNs uint64 `protobuf:"varint,21,opt,name=collection_start_monotonic_ns,json=collectionStartMonotonicNs,proto3" json:"collection_start_monotonic_ns,omitempty"`
+	// collection_end_monotonic_ns uses the same clock as the start bound.
+	// Compare only within the same instance and collector lifetime.
+	CollectionEndMonotonicNs uint64 `protobuf:"varint,22,opt,name=collection_end_monotonic_ns,json=collectionEndMonotonicNs,proto3" json:"collection_end_monotonic_ns,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Batch) Reset() {
@@ -5180,6 +5209,20 @@ func (x *Batch) GetProcessIcons() *ProcessIconsResult {
 		return x.ProcessIcons
 	}
 	return nil
+}
+
+func (x *Batch) GetCollectionStartMonotonicNs() uint64 {
+	if x != nil {
+		return x.CollectionStartMonotonicNs
+	}
+	return 0
+}
+
+func (x *Batch) GetCollectionEndMonotonicNs() uint64 {
+	if x != nil {
+		return x.CollectionEndMonotonicNs
+	}
+	return 0
 }
 
 var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
@@ -5449,12 +5492,13 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\vtotal_bytes\x18\x03 \x01(\x04H\x01R\n" +
 	"totalBytes\x88\x01\x01B\x12\n" +
 	"\x10_available_bytesB\x0e\n" +
-	"\f_total_bytes\"\xb6\x01\n" +
+	"\f_total_bytes\"\xdd\x01\n" +
 	"\vDiskDetails\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\blocation\x18\x02 \x01(\x0e2\x17.broker.v1.DiskLocationR\blocation\x12-\n" +
 	"\x06medium\x18\x03 \x01(\x0e2\x15.broker.v1.DiskMediumR\x06medium\x12/\n" +
-	"\avolumes\x18\x04 \x03(\v2\x15.broker.v1.DiskVolumeR\avolumes\"j\n" +
+	"\avolumes\x18\x04 \x03(\v2\x15.broker.v1.DiskVolumeR\avolumes\x12%\n" +
+	"\x0evirtual_device\x18\x05 \x01(\bR\rvirtualDevice\"j\n" +
 	"\x10InterfaceDetails\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -5468,7 +5512,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x05reads\x18\x04 \x01(\x04R\x05reads\x12\x16\n" +
 	"\x06writes\x18\x05 \x01(\x04R\x06writes\x12\x1c\n" +
 	"\n" +
-	"io_time_ms\x18\x06 \x01(\x04R\bioTimeMs\"\xec\x02\n" +
+	"io_time_ms\x18\x06 \x01(\x04R\bioTimeMs\"\xb7\x03\n" +
 	"\tInterface\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12)\n" +
@@ -5485,7 +5529,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	" \x01(\x04R\ttxPackets\x12\x1b\n" +
 	"\trx_errors\x18\v \x01(\x04R\brxErrors\x12\x1b\n" +
 	"\ttx_errors\x18\f \x01(\x04R\btxErrors\x12\x1c\n" +
-	"\tnamespace\x18\r \x01(\tR\tnamespace\"\xd4\x01\n" +
+	"\tnamespace\x18\r \x01(\tR\tnamespace\x122\n" +
+	"\x12counters_available\x18\x0e \x01(\bH\x00R\x11countersAvailable\x88\x01\x01B\x15\n" +
+	"\x13_counters_available\"\xd4\x01\n" +
 	"\x05Route\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12'\n" +
@@ -5640,7 +5686,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x10package_provider\x18\x10 \x01(\v2\x1a.broker.v1.PackageProviderH\x00R\x0fpackageProvider\x12;\n" +
 	"\fdisk_details\x18\x11 \x01(\v2\x16.broker.v1.DiskDetailsH\x00R\vdiskDetails\x12J\n" +
 	"\x11interface_details\x18\x12 \x01(\v2\x1b.broker.v1.InterfaceDetailsH\x00R\x10interfaceDetailsB\a\n" +
-	"\x05value\"\x9d\b\n" +
+	"\x05value\"\x9f\t\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
 	"\arecords\x18\x02 \x03(\v2\x11.broker.v1.RecordR\arecords\x12\x1f\n" +
@@ -5669,7 +5715,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x12package_management\x18\x11 \x01(\v2\".broker.v1.PackageManagementResultR\x11packageManagement\x12?\n" +
 	"\x0eprocess_detail\x18\x12 \x01(\v2\x18.broker.v1.ProcessDetailR\rprocessDetail\x12H\n" +
 	"\x11process_inventory\x18\x13 \x01(\v2\x1b.broker.v1.ProcessInventoryR\x10processInventory\x12B\n" +
-	"\rprocess_icons\x18\x14 \x01(\v2\x1d.broker.v1.ProcessIconsResultR\fprocessIcons*\xad\x02\n" +
+	"\rprocess_icons\x18\x14 \x01(\v2\x1d.broker.v1.ProcessIconsResultR\fprocessIcons\x12A\n" +
+	"\x1dcollection_start_monotonic_ns\x18\x15 \x01(\x04R\x1acollectionStartMonotonicNs\x12=\n" +
+	"\x1bcollection_end_monotonic_ns\x18\x16 \x01(\x04R\x18collectionEndMonotonicNs*\xad\x02\n" +
 	"\x04Code\x12\x06\n" +
 	"\x02OK\x10\x00\x12\x14\n" +
 	"\x10INVALID_ARGUMENT\x10\x01\x12\x0f\n" +
@@ -5924,6 +5972,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[18].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[20].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[22].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[26].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[34].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[36].OneofWrappers = []any{
 		(*Record_Process)(nil),

@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !darwin && !linux
 
 package portable
 
@@ -9,7 +9,7 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
-// ProcessDetail is unavailable outside Darwin.
+// ProcessDetail is unavailable on this platform.
 func ProcessDetail(context.Context, *v1.ProcessRef) (*v1.ProcessDetail, error) {
-	return nil, extension.Status(v1.Code_UNSUPPORTED, "native process details require Darwin")
+	return nil, extension.Status(v1.Code_UNSUPPORTED, "native process details require Darwin or Linux")
 }
