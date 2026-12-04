@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
@@ -136,10 +137,16 @@ func validateOptions(options *Options) error {
 }
 
 func validate(q *v1.Request) error {
-	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
+	if q == nil {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "request is required")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS {
+		return validateRequestDomain(q)
+	}
+	if q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_SERVICE_PROCESSES {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_LOGS {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -175,6 +182,15 @@ func validate(q *v1.Request) error {
 }
 
 func validateRequestDomain(q *v1.Request) error {
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS {
+		if !nativelog.ValidRequest(q, proto.Size(q)) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "native logs require one dedicated bounded operation")
+		}
+		return nil
+	}
+	if nativelog.HasRequest(q) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "native logs require their dedicated operation")
+	}
 	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES {
 		if !serviceprocesses.ValidRequest(q, proto.Size(q)) {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "service processes require a dedicated request for one exact native service")

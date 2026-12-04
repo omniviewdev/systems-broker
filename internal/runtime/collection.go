@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -229,6 +230,9 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	}
 	if hasServiceProcessesBatch(original) {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry snapshot")}
+	}
+	if nativelog.HasBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry snapshot")}
 	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}

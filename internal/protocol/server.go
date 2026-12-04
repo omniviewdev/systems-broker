@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
@@ -54,7 +55,13 @@ func (c *session) handleRequest(f frame) error {
 	if request.GetServiceProcesses() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
 		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields"))
 	}
+	if request.GetLogs() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "native log request contains duplicate or mixed wire fields"))
+	}
 	budget := c.responseBudget(len(f.payload))
+	if request.GetLogs() != nil && budget < nativelog.MinResponseBytes {
+		return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs"))
+	}
 	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		budget = min(budget, managementMaxResponseBytes)
 	}
@@ -96,8 +103,15 @@ func (c *session) handleRequest(f frame) error {
 	}
 	var streamCtx context.Context
 	var cancel context.CancelFunc
-	if request.GetTimeoutMs() != 0 {
-		streamCtx, cancel = context.WithTimeout(c.ctx, time.Duration(request.GetTimeoutMs())*time.Millisecond)
+	timeout := time.Duration(request.GetTimeoutMs()) * time.Millisecond
+	if subscribe := request.GetLogs().GetSubscribe(); subscribe != nil {
+		lease := nativelog.Lease(subscribe)
+		if timeout == 0 || lease < timeout {
+			timeout = lease
+		}
+	}
+	if timeout != 0 {
+		streamCtx, cancel = context.WithTimeout(c.ctx, timeout)
 	} else {
 		streamCtx, cancel = context.WithCancel(c.ctx)
 	}
@@ -105,7 +119,7 @@ func (c *session) handleRequest(f frame) error {
 		streamCtx,
 		f.stream,
 		cancel,
-		streamingOperation(request.GetOperation()),
+		streamingRequest(&request),
 	)
 	s.domain = responseDomainForRequest(&request)
 	s.requestBytes = len(f.payload)

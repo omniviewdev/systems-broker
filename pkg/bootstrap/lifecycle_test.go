@@ -404,6 +404,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		processInventory bool
 		processIcons     bool
 		serviceProcesses bool
+		logs             bool
 		packagePolicy    packagecontrol.Policy
 	}{
 		{name: "empty-stdio-only"},
@@ -414,6 +415,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		{name: "process-inventory-only", processInventory: true},
 		{name: "process-icons-only", processIcons: true},
 		{name: "selected-service-processes-only", serviceProcesses: true},
+		{name: "logs-only", logs: true},
 		{name: "catalogue-only", packagePolicy: packagecontrol.Policy{AllowCatalogue: true}},
 		{name: "owner-lookup-only", packagePolicy: packagecontrol.Policy{OwnerSocket: "/private/package-owner.sock"}},
 		{
@@ -435,6 +437,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options.AllowProcessInventory = test.processInventory
 			options.AllowProcessIcons = test.processIcons
 			options.AllowServiceProcesses = test.serviceProcesses
+			options.AllowLogs = test.logs
 			options.PackageManagement = test.packagePolicy
 			if test.filesystem {
 				options.FilesystemRoots = []filesystem.RootGrant{{
@@ -497,6 +500,10 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		args = append(args, "--allow-service-processes")
 	}
 	options.AllowServiceProcesses = !options.AllowServiceProcesses
+	if options.AllowLogs {
+		args = append(args, "--allow-logs")
+	}
+	options.AllowLogs = !options.AllowLogs
 	if options.AllowDeviceDetails {
 		args = append(args, "--allow-device-details")
 	}

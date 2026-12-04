@@ -17,6 +17,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
@@ -36,6 +37,8 @@ type Options struct {
 	AllowProcessInventory bool
 	AllowProcessIcons     bool
 	AllowServiceProcesses bool
+	// AllowLogs permits discovery and live message content under existing native permissions.
+	AllowLogs             bool
 	FilesystemRoots       []filesystempolicy.RootGrant
 	ServiceGrants         []servicepolicy.Grant
 	PackageManagement     packagepolicy.Policy
@@ -123,6 +126,8 @@ type Runtime struct {
 	packageManagement *packagecontrol.Service
 
 	serviceProcessesWorkers chan struct{}
+	logDiscoveries          chan struct{}
+	logSubscriptions        chan struct{}
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -164,6 +169,10 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	}
 	if owned.AllowServiceProcesses {
 		r.serviceProcessesWorkers = make(chan struct{}, serviceProcessesWorkers)
+	}
+	if owned.AllowLogs {
+		r.logDiscoveries = make(chan struct{}, maxLogDiscoveries)
+		r.logSubscriptions = make(chan struct{}, nativelog.MaxSubscriptions)
 	}
 	if owned.AllowProcessIcons && goruntime.GOOS == "darwin" {
 		r.processIcons = processicon.NewStore()
@@ -215,7 +224,7 @@ func (r *Runtime) register(probes []extension.Probe) error {
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
 			id == processDetailID || id == processinventory.Probe || id == processicon.Probe ||
-			id == serviceprocesses.Probe ||
+			id == serviceprocesses.Probe || id == nativelog.Probe ||
 			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
@@ -317,6 +326,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS {
+		return r.handleLogs(ctx, q.GetLogs(), output)
+	}
 	domainOutput := output
 	output = func(batch *v1.Batch) error {
 		if hasPackageManagementBatch(batch) {
@@ -333,6 +345,9 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		}
 		if hasServiceProcessesBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter another runtime domain")
+		}
+		if nativelog.HasBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "native logs cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}

@@ -139,6 +139,8 @@ enum Operation {
   OPERATION_PROCESS_ICONS = 11;
   // OPERATION_SERVICE_PROCESSES reads processes for one explicitly selected native service.
   OPERATION_SERVICE_PROCESSES = 12;
+  // OPERATION_LOGS discovers and follows native logs outside telemetry retention.
+  OPERATION_LOGS = 13;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -189,6 +191,8 @@ message Request {
   bool require_fresh = 23;
   // service_processes selects one service for a read outside telemetry and history.
   ServiceProcessesRequest service_processes = 24;
+  // logs selects bounded discovery or one live native log subscription.
+  LogRequest logs = 25;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -1152,6 +1156,8 @@ message Capability {
   string remediation = 5;
   // source identifies the backend used to determine availability.
   string source = 6;
+  // log_limits is present on the authorized native log capability.
+  LogLimits log_limits = 7;
 }
 
 // Diagnostics reports broker runtime gauges and cumulative counters.
@@ -1313,6 +1319,169 @@ enum SyncState {
   SYNC_RESYNC_REQUIRED = 3;
 }
 
+// LogRequest selects exactly one native log operation.
+message LogRequest {
+  // operation selects discovery or a live subscription.
+  oneof operation {
+    // sources discovers bounded, visible source descriptors.
+    LogSourcesRequest sources = 1;
+    // subscribe follows one native source without exposing arbitrary predicates.
+    LogSubscribeRequest subscribe = 2;
+  }
+}
+
+// LogSourcesRequest discovers sources visible to the broker's current principal.
+message LogSourcesRequest {}
+
+// LogStartMode selects a native opening boundary. No mode supports replay or resume.
+enum LogStartMode {
+  // LOG_START_MODE_UNSPECIFIED uses the selected source's default.
+  LOG_START_MODE_UNSPECIFIED = 0;
+  // LOG_START_MODE_LIVE requests only live records.
+  LOG_START_MODE_LIVE = 1;
+  // LOG_START_MODE_RECENT_THEN_FOLLOW requests the Linux journal's bounded initial tail.
+  LOG_START_MODE_RECENT_THEN_FOLLOW = 2;
+}
+
+// LogSubscribeRequest follows one exact native source.
+message LogSubscribeRequest {
+  // source_id is an ID returned by discovery. Empty selects the platform default.
+  string source_id = 1;
+  // lease_ms bounds subscription lifetime. Zero selects the default lease.
+  uint32 lease_ms = 2;
+  // start_mode controls whether the native source supplies a bounded initial tail.
+  LogStartMode start_mode = 3;
+}
+
+// LogSourceKind identifies the provider and exact stream scope.
+enum LogSourceKind {
+  // LOG_SOURCE_KIND_UNSPECIFIED does not identify a valid source.
+  LOG_SOURCE_KIND_UNSPECIFIED = 0;
+  // LOG_SOURCE_KIND_JOURNAL follows the visible local Linux journal.
+  LOG_SOURCE_KIND_JOURNAL = 1;
+  // LOG_SOURCE_KIND_KERNEL follows visible kernel records from the current Linux boot.
+  LOG_SOURCE_KIND_KERNEL = 2;
+  // LOG_SOURCE_KIND_SYSTEMD_UNIT follows records attributed to one system-manager service unit.
+  LOG_SOURCE_KIND_SYSTEMD_UNIT = 3;
+  // LOG_SOURCE_KIND_UNIFIED follows visible macOS unified log records.
+  LOG_SOURCE_KIND_UNIFIED = 4;
+  // LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM follows records from one discovered macOS subsystem.
+  LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM = 5;
+}
+
+// LogSource describes a live source, not a path, command, or access grant.
+message LogSource {
+  // id is an opaque source selector for this target. It does not grant access.
+  string id = 1;
+  // label is untrusted display text.
+  string label = 2;
+  // kind identifies the native provider and scope.
+  LogSourceKind kind = 3;
+  // native_name is the exact systemd unit name or unified log subsystem, when scoped.
+  string native_name = 4;
+  // status reports observed visibility, not guaranteed future access.
+  CapabilityStatus status = 5;
+  // reason explains the status without exposing content or native diagnostics.
+  string reason = 6;
+  // remediation describes an operator action without granting authority.
+  string remediation = 7;
+  // initial_tail_entries is the source's default initial tail limit. Zero means live only.
+  uint32 initial_tail_entries = 8;
+}
+
+// LogLimits reports effective live log admission and delivery bounds.
+message LogLimits {
+  // max_sources caps the number of discovery rows.
+  uint32 max_sources = 1;
+  // max_subscriptions caps concurrent readers in one broker session.
+  uint32 max_subscriptions = 2;
+  // max_batch_bytes caps the encoded live response, including its transport payload envelope.
+  uint32 max_batch_bytes = 3;
+  // max_batch_entries caps entries in one delivery batch.
+  uint32 max_batch_entries = 4;
+  // max_message_bytes caps projected text per entry, before transport encoding.
+  uint32 max_message_bytes = 5;
+  // default_lease_ms is the subscription lifetime used when no lease is requested.
+  uint32 default_lease_ms = 6;
+  // max_lease_ms caps the subscription lifetime.
+  uint32 max_lease_ms = 7;
+  // max_entries_per_second is the per-subscription average entry pacing limit.
+  uint32 max_entries_per_second = 8;
+  // max_bytes_per_second is the per-subscription average encoded-byte pacing limit.
+  uint32 max_bytes_per_second = 9;
+}
+
+// LogSourcesResult is a bounded inventory, not proof of exhaustive log visibility.
+message LogSourcesResult {
+  // sources lists distinct native source descriptors in provider order.
+  repeated LogSource sources = 1;
+  // incomplete marks a limited or partially visible discovery scan.
+  bool incomplete = 2;
+  // limits describes this connection's discovery and delivery ceilings.
+  LogLimits limits = 3;
+}
+
+// LogSeverity normalizes level where the native source supplies one.
+enum LogSeverity {
+  // LOG_SEVERITY_UNSPECIFIED means no native level could be mapped.
+  LOG_SEVERITY_UNSPECIFIED = 0;
+  // LOG_SEVERITY_DEBUG describes debugging detail.
+  LOG_SEVERITY_DEBUG = 1;
+  // LOG_SEVERITY_INFO describes ordinary informational events.
+  LOG_SEVERITY_INFO = 2;
+  // LOG_SEVERITY_NOTICE describes significant normal events.
+  LOG_SEVERITY_NOTICE = 3;
+  // LOG_SEVERITY_WARNING describes a warning.
+  LOG_SEVERITY_WARNING = 4;
+  // LOG_SEVERITY_ERROR describes an error.
+  LOG_SEVERITY_ERROR = 5;
+  // LOG_SEVERITY_CRITICAL describes a critical condition.
+  LOG_SEVERITY_CRITICAL = 6;
+  // LOG_SEVERITY_ALERT describes a condition requiring immediate attention.
+  LOG_SEVERITY_ALERT = 7;
+  // LOG_SEVERITY_EMERGENCY describes an emergency.
+  LOG_SEVERITY_EMERGENCY = 8;
+}
+
+// LogEntry carries a limited projection of untrusted native log content.
+message LogEntry {
+  // timestamp_unix_nano is the native event time, or zero when unavailable.
+  int64 timestamp_unix_nano = 1;
+  // ingested_unix_nano is the broker capture time, independent of event time.
+  int64 ingested_unix_nano = 2;
+  // severity is the normalized level, when known.
+  LogSeverity severity = 3;
+  // raw_level is the bounded native label or code.
+  string raw_level = 4;
+  // message may contain secrets. Native privacy redaction is not bypassed.
+  string message = 5;
+  // identifier is untrusted emitter display text, not a verified process identity.
+  string identifier = 6;
+  // unit is the journal-provided systemd unit, if available.
+  string unit = 7;
+  // subsystem is the native unified log subsystem, if available.
+  string subsystem = 8;
+  // truncated means at least one field was shortened to fit a delivery bound.
+  bool truncated = 9;
+  // message_omitted marks native content that could not be represented as text.
+  bool message_omitted = 10;
+}
+
+// LogBatch carries native log entries in delivery order, not event-time order.
+// No transport sequence is a native cursor and continuity is not resumable.
+message LogBatch {
+  // source_id identifies the resolved source throughout this subscription.
+  string source_id = 1;
+  // started marks successful native preflight and launch of the follow reader.
+  // It is not a native tail fence or proof that future reads will succeed.
+  bool started = 2;
+  // entries is nonempty on all batches after start.
+  repeated LogEntry entries = 3;
+  // initial_tail_entries appears only on Started. It is the configured maximum
+  // recent records included at startup, not a count or an exact transition marker.
+  uint32 initial_tail_entries = 4;
+}
+
 // Batch carries bounded records and their collection and stream context.
 // Snapshot boundaries and chunks share an instance and sequence; install only at end.
 message Batch {
@@ -1368,4 +1537,8 @@ message Batch {
   Pressure io_pressure = 23;
   // service_processes carries one selected service membership snapshot outside telemetry and history.
   ServiceProcessesSnapshot service_processes = 24;
+  // log_sources carries a dedicated native log discovery result.
+  LogSourcesResult log_sources = 25;
+  // logs carries a dedicated live batch. Logs never enter records or history.
+  LogBatch logs = 26;
 }

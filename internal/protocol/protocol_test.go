@@ -1351,7 +1351,7 @@ func TestPackageManagementCannotEnterOtherDomains(t *testing.T) {
 					return emit(packageManagementBatch())
 				}, false)
 			request := &v1.Request{Probe: "fixture", Operation: operation}
-			if streamingOperation(operation) {
+			if streamingRequest(request) {
 				stream, err := client.Watch(testContext(t), request)
 				if err != nil {
 					t.Fatal(err)

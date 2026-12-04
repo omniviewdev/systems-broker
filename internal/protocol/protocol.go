@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
@@ -367,9 +368,11 @@ func (c *Client) Close() error {
 	return nil
 }
 
-func streamingOperation(operation v1.Operation) bool {
+func streamingRequest(request *v1.Request) bool {
+	operation := request.GetOperation()
 	return operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY ||
-		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
+		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE ||
+		operation == v1.Operation_OPERATION_LOGS && request.GetLogs().GetSubscribe() != nil
 }
 
 // responseDomain keeps bounded selectors needed to verify the typed reply.
@@ -379,6 +382,7 @@ type responseDomain struct {
 	inventorySection v1.ProcessInventorySection
 	iconKeys         []string
 	serviceProcesses *v1.ServiceProcessesRequest
+	logStream        *nativelog.Stream
 }
 
 func responseDomainForRequest(request *v1.Request) responseDomain {
@@ -389,6 +393,9 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 	domain.inventorySection = request.GetProcessInventory().GetSection()
 	domain.iconKeys = request.GetProcessIcons().GetKeys()
 	domain.serviceProcesses = request.GetServiceProcesses()
+	if subscription := request.GetLogs().GetSubscribe(); subscription != nil {
+		domain.logStream = &nativelog.Stream{SourceID: subscription.GetSourceId(), StartMode: subscription.GetStartMode()}
+	}
 	return domain
 }
 
@@ -436,9 +443,18 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
-	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_SERVICE_PROCESSES {
+	operation := request.GetOperation()
+	if operation < v1.Operation_LIST || operation > v1.Operation_OPERATION_LOGS {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	if operation == v1.Operation_OPERATION_LOGS {
+		if !nativelog.ValidRequest(request, size) {
+			return status(v1.Code_INVALID_ARGUMENT, "native logs require one dedicated bounded operation")
+		}
+		return nil
+	}
+	if nativelog.HasRequest(request) {
+		return status(v1.Code_INVALID_ARGUMENT, "native logs require their dedicated operation")
 	}
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
@@ -492,6 +508,16 @@ func managementRequestEnvelope(message protoreflect.Message) bool {
 }
 
 func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
+	if domain.operation == v1.Operation_OPERATION_LOGS {
+		if domain.logStream != nil && domain.logStream.AcceptResponse(batch, size) ||
+			domain.logStream == nil && nativelog.ValidDiscoveryResponse(batch, size) {
+			return nil
+		}
+		return invalid("native log response exceeds bounds or does not match the selected operation and source")
+	}
+	if nativelog.HasBatch(batch) {
+		return invalid("native log response received outside its dedicated operation")
+	}
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
 		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil,
@@ -596,20 +622,38 @@ func strictManagementScalar(field protoreflect.FieldDescriptor, value protorefle
 // strictDomainWire rejects duplicate singular fields and mixed oneofs before
 // protobuf's merge and last-one-wins rules can erase the conflicting evidence.
 func strictDomainWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
+	return strictEnvelopeWire(raw, descriptor, 0)
+}
+
+// A nonzero payload restricts the root Batch to instance_id and one log result.
+func strictEnvelopeWire(raw []byte, descriptor protoreflect.MessageDescriptor, payload protowire.Number) bool {
 	if descriptor.Fields().Len() > strictMessageMaxFields ||
 		descriptor.Oneofs().Len() > strictMessageMaxFields {
 		return false
 	}
 	var fields, oneofs uint64
+	var repeated, maxRepeated int
+	switch descriptor.FullName() {
+	case "broker.v1.LogSourcesResult":
+		maxRepeated = nativelog.MaxSources
+	case "broker.v1.LogBatch":
+		maxRepeated = nativelog.MaxBatchEntries
+	}
 	for len(raw) != 0 {
 		number, wireType, tagBytes := protowire.ConsumeTag(raw)
-		if tagBytes < 0 {
+		if tagBytes < 0 || payload != 0 && number != 6 && number != payload {
 			return false
 		}
 		valueBytes := protowire.ConsumeFieldValue(number, wireType, raw[tagBytes:])
 		field := descriptor.Fields().ByNumber(number)
 		if valueBytes < 0 || field == nil || !strictManagementField(field, &fields, &oneofs) {
 			return false
+		}
+		if maxRepeated != 0 && field.IsList() {
+			repeated++
+			if repeated > maxRepeated {
+				return false
+			}
 		}
 		if field.Message() != nil {
 			if wireType != protowire.BytesType {
@@ -645,7 +689,7 @@ func strictManagementField(field protoreflect.FieldDescriptor, fields, oneofs *u
 
 // Call executes one unary operation and waits for its terminal status.
 func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	if request == nil || streamingOperation(request.GetOperation()) {
+	if request == nil || streamingRequest(request) {
 		return nil, status(v1.Code_INVALID_ARGUMENT, "Call requires a unary request")
 	}
 	s, err := c.session.open(ctx, request)
@@ -669,10 +713,10 @@ func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, erro
 	return batch, nil
 }
 
-// Watch starts WATCH, HISTORY, or FILESYSTEM_OBSERVE. Recv preserves batch order and sequence values.
+// Watch starts a streaming request. Recv preserves batch order and sequence values.
 func (c *Client) Watch(ctx context.Context, request *v1.Request) (*Stream, error) {
-	if request == nil || !streamingOperation(request.GetOperation()) {
-		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires WATCH, HISTORY, or FILESYSTEM_OBSERVE")
+	if request == nil || !streamingRequest(request) {
+		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires a streaming request")
 	}
 	return c.session.open(ctx, request)
 }

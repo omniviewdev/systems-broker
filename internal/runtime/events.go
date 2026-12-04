@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -124,6 +125,9 @@ func (r *Runtime) publishEvent(ctx context.Context, g *group, original *v1.Batch
 	}
 	if hasServiceProcessesBatch(original) {
 		return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry journal")
+	}
+	if nativelog.HasBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry journal")
 	}
 	for _, record := range original.GetRecords() {
 		if record.GetProcess().GetIconKey() != "" {

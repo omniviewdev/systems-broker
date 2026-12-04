@@ -124,7 +124,7 @@ func (c *session) reserveRequest(ctx context.Context, request *v1.Request, n int
 		streamCtx,
 		id,
 		cancel,
-		streamingOperation(request.GetOperation()),
+		streamingRequest(request),
 	)
 	s.domain = responseDomainForRequest(request)
 	s.reserved = 1

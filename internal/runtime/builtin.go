@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
@@ -84,6 +85,10 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 		Value: &v1.Record_Capability{Capability: serviceProcessesCapability(p.runtime.opts.AllowServiceProcesses)},
 	})
 	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    nativelog.Probe,
+		Value: &v1.Record_Capability{Capability: logCapability(p.runtime.opts.AllowLogs, nativelog.MaxBatchBytes)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
 		Id:    filesystemProbeID,
 		Value: &v1.Record_Capability{Capability: p.runtime.filesystem.Capability()},
 	})
@@ -114,6 +119,8 @@ func (r *Runtime) capabilityDeclaration(ctx context.Context, id string, emit fun
 		c = processInventoryCapability(r.opts.AllowProcessInventory)
 	case serviceprocesses.Probe:
 		c = serviceProcessesCapability(r.opts.AllowServiceProcesses)
+	case nativelog.Probe:
+		c = logCapability(r.opts.AllowLogs, logResponseBudget(ctx, nativelog.MaxBatchBytes))
 	default:
 		probe, err := r.lookup(id)
 		if err != nil {

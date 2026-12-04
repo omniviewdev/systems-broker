@@ -14,11 +14,13 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
@@ -51,6 +53,7 @@ func classifyResponseError(err error) error {
 
 type Client struct {
 	wire                *protocol.Client
+	localLogProcess     *processStream
 	observationEpoch    string
 	observationRevision atomic.Uint64
 }
@@ -84,6 +87,9 @@ func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
 		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
+		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
+	}
 	batch, err := c.wire.Call(ctx, q)
 	if err == nil && batch.GetFilesystemObservation() != nil {
 		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
@@ -112,13 +118,23 @@ func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error
 	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
 		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
+		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
+	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
 		return nil, classifyResponseError(err)
 	}
 	return &Subscription{stream: s}, nil
 }
-func (c *Client) Close() error       { return c.wire.Close() }
+func (c *Client) Close() error {
+	err := c.wire.Close()
+	if c.localLogProcess != nil {
+		return errors.Join(err, c.localLogProcess.Close())
+	}
+	return err
+}
+
 func (c *Client) InstanceID() string { return c.wire.InstanceID() }
 
 // ObservationEpoch identifies this negotiated connection, not the broker runtime.
@@ -208,6 +224,8 @@ type LocalOptions struct {
 	AllowProcessIcons bool
 	// AllowServiceProcesses independently enables one selected native service membership read.
 	AllowServiceProcesses bool
+	// AllowLogs opts into native source discovery and live log content, which may contain secrets.
+	AllowLogs bool
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
@@ -258,15 +276,25 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if settings.AllowServiceProcesses {
 		args = append(args, "--allow-service-processes")
 	}
-	stream, err := startProcess(ctx, path, args...)
+	if settings.AllowLogs {
+		args = append(args, "--allow-logs")
+	}
+	stream, err := startProcess(ctx, path, settings.AllowLogs, args...)
 	if err != nil {
 		return nil, err
 	}
-	return Dial(ctx, stream, Options{})
+	client, err := Dial(ctx, stream, Options{})
+	if err == nil && stream.killGroup != nil {
+		client.localLogProcess = stream
+	}
+	return client, err
 }
 
-func startProcess(ctx context.Context, path string, args ...string) (*processStream, error) {
-	cmd := exec.CommandContext(ctx, path, args...)
+func startProcess(ctx context.Context, path string, allowLogs bool, args ...string) (*processStream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cmd, killGroup := localBrokerCommand(ctx, path, args, allowLogs)
 	if runtime.GOOS == "windows" {
 		if err := prepareWindowsBrokerCommand(cmd); err != nil {
 			return nil, err
@@ -291,7 +319,7 @@ func startProcess(ctx context.Context, path string, args ...string) (*processStr
 		return nil, err
 	}
 	_ = output.Close()
-	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{})}
+	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{}), killGroup: killGroup}
 	go func() { _ = cmd.Wait(); close(stream.done) }()
 	return stream, nil
 }
@@ -357,11 +385,13 @@ func windowsArgumentUnits(argument string) int {
 }
 
 type processStream struct {
-	in   io.WriteCloser
-	out  io.ReadCloser
-	cmd  *exec.Cmd
-	once sync.Once
-	done chan struct{}
+	in        io.WriteCloser
+	out       io.ReadCloser
+	cmd       *exec.Cmd
+	once      sync.Once
+	done      chan struct{}
+	killGroup func() error
+	closeErr  error
 }
 
 func (s *processStream) Read(b []byte) (int, error)  { return s.out.Read(b) }
@@ -370,12 +400,46 @@ func (s *processStream) Close() error {
 	s.once.Do(func() {
 		_ = s.in.Close()
 		_ = s.out.Close()
-		if s.cmd.Process != nil {
+		if s.killGroup != nil {
+			s.closeErr = s.closeLogProcess()
+		} else {
 			_ = s.cmd.Process.Kill()
+			<-s.done
 		}
-		<-s.done
 	})
-	return nil
+	return s.closeErr
+}
+
+const (
+	localLogCloseGrace = 750 * time.Millisecond
+	localLogReapGrace  = 500 * time.Millisecond
+)
+
+func (s *processStream) closeLogProcess() error {
+	select {
+	case <-s.done:
+		return nil
+	default:
+	}
+	timer := time.NewTimer(localLogCloseGrace)
+	defer timer.Stop()
+	select {
+	case <-s.done:
+		return nil
+	case <-timer.C:
+	}
+
+	err := s.killGroup()
+	if errors.Is(err, os.ErrProcessDone) {
+		err = nil
+	}
+	timer.Reset(localLogReapGrace)
+	select {
+	case <-s.done:
+		return err
+	case <-timer.C:
+		return errors.Join(err, errors.New("client: local broker did not exit after termination"))
+	}
 }
 
 // View reconstructs one watch's state. A snapshot becomes visible atomically at SNAPSHOT_END.
@@ -447,7 +511,7 @@ func (v *View) applyBatch(batch *v1.Batch) error {
 func (v *View) validateBatch(batch *v1.Batch) error {
 	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil ||
 		batch.GetPackageManagement() != nil || batch.GetProcessDetail() != nil || batch.GetProcessInventory() != nil ||
-		batch.GetProcessIcons() != nil || batch.GetServiceProcesses() != nil {
+		batch.GetProcessIcons() != nil || batch.GetServiceProcesses() != nil || nativelog.HasBatch(batch) {
 		return ErrResync
 	}
 	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {

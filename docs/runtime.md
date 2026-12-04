@@ -69,6 +69,14 @@ The last event subscriber cancels the shared source. A new subscriber waits unti
 
 Polling notification overflow or expiration of a bounded active-delivery cursor returns `RESYNC_REQUIRED`; native event queue overflow returns `DATA_GAP`. Journal expiry or eviction still requires resynchronization for an expired resume/HISTORY token, but does not invalidate a live reader whose next frames remain in the shared pending publication. Polling reports only observed differences and cannot capture resources born and removed between scans.
 
+## Native log feeds
+
+Native logs are off by default. Launch with `--allow-logs`, or set `AllowLogs` in SDK launch options. This grant includes message content visible to the broker's OS account. Messages can contain secrets. The broker does not elevate, change logging configuration, or accept a log path or arbitrary predicate.
+
+`LogSources` reports bounded, potentially incomplete discovery. `LogSubscribe` follows one discovered source, or the platform default when its ID is empty. Linux journal subscriptions start with a best-effort tail of up to 100 recent entries by default. Choose `LIVE` to omit that tail. Kernel, service-unit, and macOS sources are live only. `Started` means preflight and reader launch succeeded; it is not a native tail fence. The provider does not mark an exact transition from recent to live entries. History queries, replay, and resume are unavailable.
+
+A session admits up to four subscriptions. Each has a five-minute default lease and a fifteen-minute maximum. The broker preserves delivery order and applies transport backpressure rather than buffering an unbounded feed. Cancel or close the subscription to release its reader. Lease expiry, native denial, and detected stream interruption have typed status codes. Native log content never enters telemetry snapshots or `HISTORY`.
+
 ## Policy and health
 
 Process actions are denied by default. Only explicit server `AllowProcessControl` policy permits EXECUTE against the `processes` probe, and the request must contain a process reference. Native code must still validate the stable identity and permissions. A client cannot grant itself authority. The action deadline is the earlier of caller/request timeout and server collection timeout; runtime shutdown cancels and waits for admitted actions.

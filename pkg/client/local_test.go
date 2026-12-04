@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
@@ -16,6 +19,8 @@ import (
 )
 
 const localPolicyTestPath = "/tmp/fs root '\";$(exit 88);${HOME};\n`exit 89`"
+
+const localLogCleanupFileEnv = "BROKER_TEST_LOCAL_LOG_CLEANUP"
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--stdio" {
@@ -39,6 +44,7 @@ type localPolicyTestAuthority struct {
 	processControl   bool
 	processDetail    bool
 	processInventory bool
+	logs             bool
 }
 
 func serveLocalPolicyTestProcess() int {
@@ -52,6 +58,13 @@ func serveLocalPolicyTestProcess() int {
 		protocol.Options{InstanceID: testInstance},
 		authority.handle,
 	)
+	if path := os.Getenv(localLogCleanupFileEnv); authority.logs && path != "" {
+		// Native readers can still be reaping when the transport finishes.
+		time.Sleep(20 * time.Millisecond)
+		if err := os.WriteFile(path, []byte("reaped"), 0o600); err != nil {
+			return 1
+		}
+	}
 	return 0
 }
 
@@ -91,6 +104,10 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 	}
 	if len(args) > 0 && args[0] == "--allow-process-inventory" {
 		authority.processInventory = true
+		args = args[1:]
+	}
+	if len(args) > 0 && args[0] == "--allow-logs" {
+		authority.logs = true
 		args = args[1:]
 	}
 	if len(args) != 0 {
@@ -195,6 +212,37 @@ func TestLocalFilesystemPolicyEmptyMeansNoRoots(t *testing.T) {
 	roots, err := sdk.FilesystemRoots(t.Context())
 	if err != nil || len(roots.GetRoots()) != 0 {
 		t.Fatalf("empty launch policy granted roots: %v, %v", roots, err)
+	}
+}
+
+func TestNativeLogLocalCloseWaitsForBrokerCleanup(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix native log subprocesses")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"close", "cancel"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "cleanup")
+			t.Setenv(localLogCleanupFileEnv, path)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			sdk, err := client.Local(ctx, executable, &client.LocalOptions{AllowLogs: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "cancel" {
+				cancel()
+			}
+			if err := sdk.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "reaped" {
+				t.Fatalf("client returned before local broker cleanup: %q, %v", data, err)
+			}
+		})
 	}
 }
 

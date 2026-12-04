@@ -139,6 +139,8 @@ type ExecOptions struct {
 	// AllowServiceProcesses permits native process membership for a selected service.
 	// It grants no process inspection, process control, or service mutation rights.
 	AllowServiceProcesses bool
+	// AllowLogs permits native log discovery and live content under the target's existing permissions.
+	AllowLogs bool
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
@@ -168,6 +170,7 @@ type normalizedOptions struct {
 	ProcessInventory   bool
 	ProcessIcons       bool
 	ServiceProcesses   bool
+	Logs               bool
 }
 
 // Platform is bootstrap discovery data, not runtime capability attestation.
@@ -562,6 +565,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		ProcessInventory: options.AllowProcessInventory,
 		ProcessIcons:     options.AllowProcessIcons,
 		ServiceProcesses: options.AllowServiceProcesses,
+		Logs:             options.AllowLogs,
 	}
 	o.defaults()
 	if err = o.validateLimits(); err != nil {

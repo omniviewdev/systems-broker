@@ -9,9 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 )
@@ -700,6 +702,18 @@ func (c *session) handleBatch(f frame) error {
 		return invalid("service process response exceeds byte limit")
 	}
 	var batch v1.Batch
+	if s.domain.operation == v1.Operation_OPERATION_LOGS {
+		maxBytes, payload := nativelog.MaxDiscoveryBytes, protowire.Number(nativelog.BatchSourcesField)
+		if s.domain.logStream != nil {
+			maxBytes, payload = nativelog.MaxBatchBytes, nativelog.BatchLogField
+		}
+		if len(f.payload) > maxBytes {
+			return invalid("native log response exceeds byte limit")
+		}
+		if !strictEnvelopeWire(f.payload, batch.ProtoReflect().Descriptor(), payload) {
+			return invalid("native log response contains duplicate, mixed, or excessive wire fields")
+		}
+	}
 	if err := proto.Unmarshal(f.payload, &batch); err != nil {
 		return invalid("malformed batch protobuf")
 	}
@@ -730,6 +744,9 @@ func (c *session) handleBatch(f frame) error {
 	}
 	if batch.GetServiceProcesses() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
 		return invalid("service process response contains duplicate wire fields")
+	}
+	if s.domain.operation == v1.Operation_OPERATION_LOGS && batch.GetInstanceId() != c.instance {
+		return invalid("native log response came from another broker instance")
 	}
 	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(
