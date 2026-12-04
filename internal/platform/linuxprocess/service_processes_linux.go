@@ -43,44 +43,17 @@ func ReadServiceCgroup(ctx context.Context, out *v1.ServiceProcessesSnapshot, pa
 	}
 	defer root.Close()
 	defer proc.Close()
-	mountFile, err := proc.Open(".")
+	s, identity, err := serviceProcessScan(ctx, p, root, proc, busPeer)
 	if err != nil {
-		return nativeError(ctx, err, "open service procfs source")
-	}
-	err = selectedProcFilesystem(int(mountFile.Fd()))
-	_ = mountFile.Close()
-	if err != nil {
-		return nativeError(ctx, err, "verify service procfs source")
-	}
-	s := &scan{p: p, ctx: ctx, remaining: serviceProcBytes}
-	identity, err := s.facts(root, proc)
-	if err == nil {
-		err = s.verifyNamespacePID(proc, strconv.FormatUint(uint64(busPeer), 10)+"/status", busPeer)
-	}
-	if err != nil {
-		return nativeError(ctx, err, "verify service process and system bus PID namespace")
+		return err
 	}
 	if path == "" {
 		out.SampledMonotonicNs, err = serviceprocesses.SampleClock()
 		return err
 	}
-	if path == "/" || len(path) >= serviceCgroupPathBytes || !validCgroupPath(path) {
-		return extension.Status(v1.Code_STALE_IDENTITY, "systemd reported an invalid selected cgroup path")
-	}
-	mountinfo, err := s.read(proc, "self/mountinfo", maxGlobalBytes)
+	mount, group, err := s.openNativeServiceGroup(root, proc, path, id)
 	if err != nil {
-		return nativeError(ctx, err, "read service cgroup mount identity")
-	}
-	mount, err := findCgroupMount(mountinfo, cgroupMembership{path, "v2"}, "")
-	if errors.Is(err, os.ErrNotExist) {
-		return extension.Status(v1.Code_UNSUPPORTED, "selected systemd cgroup has no visible cgroup v2 mount")
-	}
-	if err != nil {
-		return nativeError(ctx, err, "read service cgroup mount identity")
-	}
-	group, err := openServiceGroup(root, mount, id)
-	if err != nil {
-		return nativeError(ctx, err, "open verified selected service cgroup")
+		return err
 	}
 	defer group.Close()
 
@@ -114,6 +87,94 @@ func ReadServiceCgroup(ctx context.Context, out *v1.ServiceProcessesSnapshot, pa
 	}
 	_ = current.Close()
 	return nil
+}
+
+// ReadServiceMainRow proves a single PID belongs to the selected native service
+// cgroup and observes its process lifetime. It does not traverse the cgroup.
+func ReadServiceMainRow(ctx context.Context, path string, id uint64, pid, busPeer uint32) string {
+	p := selectedProbe()
+	root, proc, err := p.openRoots()
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	defer proc.Close()
+	s, identity, err := serviceProcessScan(ctx, p, root, proc, busPeer)
+	if err != nil {
+		return ""
+	}
+	mount, group, err := s.openNativeServiceGroup(root, proc, path, id)
+	if err != nil {
+		return ""
+	}
+	defer group.Close()
+
+	target, err := proc.OpenRoot(strconv.FormatUint(uint64(pid), 10))
+	if err != nil {
+		return ""
+	}
+	defer target.Close()
+	selected := serviceCgroupRoot{group, path}
+	location := serviceCgroupLocation{path: path, allowDescendants: true}
+	first, err := s.serviceProcessStat(target, selected, location, pid, nil)
+	if err != nil {
+		return ""
+	}
+	last, err := s.serviceProcessStat(target, selected, location, pid, &first.start)
+	if err != nil {
+		return ""
+	}
+	current, err := openServiceGroup(root, mount, id)
+	if err != nil {
+		return ""
+	}
+	_ = current.Close()
+	return resourceid.Process(&v1.ProcessRef{
+		HostId: identity.host, BootId: identity.boot, Namespace: identity.namespace, Pid: pid, StartToken: last.start,
+	})
+}
+
+func serviceProcessScan(ctx context.Context, p *probe, root, proc *os.Root, busPeer uint32) (*scan, facts, error) {
+	mount, err := proc.Open(".")
+	if err != nil {
+		return nil, facts{}, nativeError(ctx, err, "open service procfs source")
+	}
+	err = selectedProcFilesystem(int(mount.Fd()))
+	_ = mount.Close()
+	if err != nil {
+		return nil, facts{}, nativeError(ctx, err, "verify service procfs source")
+	}
+	s := &scan{p: p, ctx: ctx, remaining: serviceProcBytes}
+	identity, err := s.facts(root, proc)
+	if err == nil {
+		err = s.verifyNamespacePID(proc, strconv.FormatUint(uint64(busPeer), 10)+"/status", busPeer)
+	}
+	if err != nil {
+		return nil, facts{}, nativeError(ctx, err, "verify service process and system bus PID namespace")
+	}
+	return s, identity, nil
+}
+
+func (s *scan) openNativeServiceGroup(root, proc *os.Root, path string, id uint64) (cgroupMount, *os.File, error) {
+	if path == "/" || len(path) >= serviceCgroupPathBytes || !validCgroupPath(path) {
+		return cgroupMount{}, nil, extension.Status(v1.Code_STALE_IDENTITY, "systemd reported an invalid selected cgroup path")
+	}
+	mountinfo, err := s.read(proc, "self/mountinfo", maxGlobalBytes)
+	if err != nil {
+		return cgroupMount{}, nil, nativeError(s.ctx, err, "read service cgroup mount identity")
+	}
+	mount, err := findCgroupMount(mountinfo, cgroupMembership{path, "v2"}, "")
+	if errors.Is(err, os.ErrNotExist) {
+		return cgroupMount{}, nil, extension.Status(v1.Code_UNSUPPORTED, "selected systemd cgroup has no visible cgroup v2 mount")
+	}
+	if err != nil {
+		return cgroupMount{}, nil, nativeError(s.ctx, err, "read selected cgroup mount identity")
+	}
+	group, err := openServiceGroup(root, mount, id)
+	if err != nil {
+		return cgroupMount{}, nil, nativeError(s.ctx, err, "open verified selected service cgroup")
+	}
+	return mount, group, nil
 }
 
 func openServiceGroup(root *os.Root, mount cgroupMount, id uint64) (*os.File, error) {
@@ -171,8 +232,8 @@ type serviceCgroupRoot struct {
 }
 
 type serviceCgroupLocation struct {
-	path     string
-	threaded bool
+	path             string
+	allowDescendants bool
 }
 
 type cgroupPIDWalk struct {
@@ -190,7 +251,7 @@ func (w *cgroupPIDWalk) walk(group *os.File, path string, depth int) error {
 	if typeErr != nil {
 		w.incomplete = true
 	}
-	if err := w.readPIDs(group, serviceCgroupLocation{path, threaded}); err != nil {
+	if err := w.readPIDs(group, serviceCgroupLocation{path: path, allowDescendants: threaded}); err != nil {
 		return err
 	}
 	// A threaded domain's cgroup.procs already lists all processes in that
@@ -332,28 +393,16 @@ func (s *scan) serviceMember(proc *os.Root, identity facts, root serviceCgroupRo
 		return nil, err
 	}
 	defer target.Close()
-	first, err := s.stat(target)
+	first, err := s.serviceProcessStat(target, root, location, pid, nil)
 	if err != nil {
-		return nil, err
-	}
-	if first.pid != pid || processExited(first.state) {
-		return nil, errChanged
-	}
-	if err = s.confirmServiceGroup(target, root, location); err != nil {
 		return nil, err
 	}
 	var parent *v1.ProcessRef
 	if _, candidate := candidates[first.parent]; candidate && first.parent != pid {
 		parent, _ = s.parent(proc, identity, &first)
 	}
-	last, err := s.stat(target)
+	last, err := s.serviceProcessStat(target, root, location, pid, &first.start)
 	if err != nil {
-		return nil, err
-	}
-	if last.pid != pid || last.start != first.start || processExited(last.state) {
-		return nil, errChanged
-	}
-	if err = s.confirmServiceGroup(target, root, location); err != nil {
 		return nil, err
 	}
 	ref := &v1.ProcessRef{HostId: identity.host, BootId: identity.boot, Namespace: identity.namespace, Pid: pid, StartToken: last.start}
@@ -372,6 +421,19 @@ func (s *scan) serviceMember(proc *os.Root, identity facts, root serviceCgroupRo
 	return member, nil
 }
 
+func (s *scan) serviceProcessStat(target *os.Root, root serviceCgroupRoot, location serviceCgroupLocation,
+	pid uint32, start *uint64,
+) (processStat, error) {
+	current, err := s.stat(target)
+	if err != nil {
+		return processStat{}, err
+	}
+	if current.pid != pid || start != nil && current.start != *start || processExited(current.state) {
+		return processStat{}, errChanged
+	}
+	return current, s.confirmServiceGroup(target, root, location)
+}
+
 func (s *scan) confirmServiceGroup(target *os.Root, root serviceCgroupRoot, location serviceCgroupLocation) error {
 	data, err := s.read(target, "cgroup", maxFileBytes)
 	if err != nil {
@@ -380,7 +442,8 @@ func (s *scan) confirmServiceGroup(target *os.Root, root serviceCgroupRoot, loca
 	matched := false
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 		if path, ok := bytes.CutPrefix(line, []byte("0::")); ok {
-			if matched || string(path) != location.path && !root.containsThreadedLeader(location, string(path)) {
+			member := string(path)
+			if matched || member != location.path && (!location.allowDescendants || !root.containsDescendant(location.path, member)) {
 				return errChanged
 			}
 			matched = true
@@ -392,17 +455,16 @@ func (s *scan) confirmServiceGroup(target *os.Root, root serviceCgroupRoot, loca
 	return nil
 }
 
-func (root serviceCgroupRoot) containsThreadedLeader(location serviceCgroupLocation, leader string) bool {
-	if !location.threaded || len(leader) >= serviceCgroupPathBytes || !strings.HasPrefix(leader, location.path+"/") ||
-		!validCgroupPath(leader) {
+func (root serviceCgroupRoot) containsDescendant(base, member string) bool {
+	if len(member) >= serviceCgroupPathBytes || !strings.HasPrefix(member, base+"/") || !validCgroupPath(member) {
 		return false
 	}
-	relative, ok := strings.CutPrefix(leader, root.path+"/")
+	relative, ok := strings.CutPrefix(member, root.path+"/")
 	if !ok {
 		return false
 	}
-	// The PID came from a threaded domain. Resolve its leader's reported
-	// location below the pinned selected root before accepting the relation.
+	// Resolve the reported subgroup below the pinned root without following
+	// symlinks or crossing mounts.
 	child, err := openCgroupAt(root.file, relative, unix.O_DIRECTORY)
 	if err != nil {
 		return false

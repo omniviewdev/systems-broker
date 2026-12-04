@@ -954,6 +954,9 @@ message Service {
   // scope identifies the native manager domain, such as system, local, or user/501.
   // It qualifies name within manager and does not grant control authority.
   string scope = 10;
+  // last_exit_status is the historical launchd LastExitStatus when available.
+  // It is native wait status, not an ordinary exit code or current state.
+  optional int32 last_exit_status = 11;
 }
 
 // ServiceProcessesRequest selects one canonical service in its native manager scope.
@@ -1321,12 +1324,14 @@ enum SyncState {
 
 // LogRequest selects exactly one native log operation.
 message LogRequest {
-  // operation selects discovery or a live subscription.
+  // operation selects discovery, a live subscription, or a finite history read.
   oneof operation {
     // sources discovers bounded, visible source descriptors.
     LogSourcesRequest sources = 1;
     // subscribe follows one native source without exposing arbitrary predicates.
     LogSubscribeRequest subscribe = 2;
+    // history reads a bounded time window without starting a subscription.
+    LogHistoryRequest history = 3;
   }
 }
 
@@ -1353,6 +1358,19 @@ message LogSubscribeRequest {
   LogStartMode start_mode = 3;
 }
 
+// LogHistoryRequest reads an inclusive wall-clock window from one native scope.
+message LogHistoryRequest {
+  // systemd_unit selects one exact system service on Linux. Empty selects
+  // target-wide logs; a launchd label is not a unified-log selector.
+  string systemd_unit = 1;
+  // start_unix_nano is the inclusive lower native event time bound.
+  int64 start_unix_nano = 2;
+  // end_unix_nano is the inclusive upper native event time bound.
+  int64 end_unix_nano = 3;
+  // max_entries caps returned events. Zero uses the broker's default.
+  uint32 max_entries = 4;
+}
+
 // LogSourceKind identifies the provider and exact stream scope.
 enum LogSourceKind {
   // LOG_SOURCE_KIND_UNSPECIFIED does not identify a valid source.
@@ -1369,9 +1387,9 @@ enum LogSourceKind {
   LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM = 5;
 }
 
-// LogSource describes a live source, not a path, command, or access grant.
+// LogSource describes a native source, not a path, command, or access grant.
 message LogSource {
-  // id is an opaque source selector for this target. It does not grant access.
+  // id is an opaque selector for this target. It does not grant access.
   string id = 1;
   // label is untrusted display text.
   string label = 2;
@@ -1389,7 +1407,7 @@ message LogSource {
   uint32 initial_tail_entries = 8;
 }
 
-// LogLimits reports effective live log admission and delivery bounds.
+// LogLimits reports effective native log admission and delivery bounds.
 message LogLimits {
   // max_sources caps the number of discovery rows.
   uint32 max_sources = 1;
@@ -1409,6 +1427,11 @@ message LogLimits {
   uint32 max_entries_per_second = 8;
   // max_bytes_per_second is the per-subscription average encoded-byte pacing limit.
   uint32 max_bytes_per_second = 9;
+  // max_history_entries caps entries in a finite history response. Zero
+  // means this broker does not advertise the history operation.
+  uint32 max_history_entries = 10;
+  // max_history_window_ms caps the length of a requested history window.
+  uint32 max_history_window_ms = 11;
 }
 
 // LogSourcesResult is a bounded inventory, not proof of exhaustive log visibility.
@@ -1482,6 +1505,22 @@ message LogBatch {
   uint32 initial_tail_entries = 4;
 }
 
+// LogHistoryResult carries a finite native sample, not a replay checkpoint.
+// Native retention, permissions, and redaction can hide events.
+message LogHistoryResult {
+  // source identifies the exact scope read. Its ID can open a separate
+  // live subscription, with no claim of continuity from this sample.
+  LogSource source = 1;
+  // start_unix_nano echoes the requested inclusive lower event time bound.
+  int64 start_unix_nano = 2;
+  // end_unix_nano echoes the requested inclusive upper event time bound.
+  int64 end_unix_nano = 3;
+  // entries contains retained sample rows in native delivery order.
+  repeated LogEntry entries = 4;
+  // truncated reports that a broker row, byte, or work limit curtailed the sample.
+  bool truncated = 5;
+}
+
 // Batch carries bounded records and their collection and stream context.
 // Snapshot boundaries and chunks share an instance and sequence; install only at end.
 message Batch {
@@ -1541,4 +1580,6 @@ message Batch {
   LogSourcesResult log_sources = 25;
   // logs carries a dedicated live batch. Logs never enter records or history.
   LogBatch logs = 26;
+  // log_history carries an on-demand native sample outside telemetry history.
+  LogHistoryResult log_history = 27;
 }

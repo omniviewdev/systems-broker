@@ -24,10 +24,17 @@ func TestNativeLogRuntimePolicyAndIsolation(t *testing.T) {
 	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_POLICY_DENIED)
 	request.Logs.Operation = &v1.LogRequest_Subscribe{Subscribe: &v1.LogSubscribeRequest{}}
 	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_POLICY_DENIED)
+	request.Logs.Operation = &v1.LogRequest_History{History: &v1.LogHistoryRequest{
+		SystemdUnit: "example.service", StartUnixNano: 1, EndUnixNano: 2,
+	}}
+	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_POLICY_DENIED)
 	request.Operation = v1.Operation_HISTORY
 	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_INVALID_ARGUMENT)
 	request.Operation = v1.Operation_OPERATION_LOGS
 	request.Filter = &v1.Filter{Pid: 1}
+	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_INVALID_ARGUMENT)
+	request.Filter = nil
+	request.GetLogs().GetHistory().EndUnixNano = int64(nativelog.MaxHistoryWindow) + 2
 	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_INVALID_ARGUMENT)
 
 	probe := &group{request: &v1.Request{Probe: processesProbeID}}
@@ -39,7 +46,12 @@ func TestNativeLogRuntimePolicyAndIsolation(t *testing.T) {
 	opaque := &v1.Batch{}
 	raw := protowire.AppendTag(nil, nativelog.BatchLogField, protowire.BytesType)
 	opaque.ProtoReflect().SetUnknown(protowire.AppendBytes(raw, data))
-	for _, batch := range []*v1.Batch{typed, opaque} {
+	history := &v1.Batch{LogHistory: &v1.LogHistoryResult{Entries: []*v1.LogEntry{{Message: "retained native history"}}}}
+	opaqueHistory := &v1.Batch{}
+	opaqueHistory.ProtoReflect().SetUnknown(protowire.AppendBytes(
+		protowire.AppendTag(nil, nativelog.BatchHistoryField, protowire.BytesType), nil,
+	))
+	for _, batch := range []*v1.Batch{typed, opaque, history, opaqueHistory} {
 		snapshot := engine.prepareSnapshot(probe, batch, time.Now())
 		runtimeTestCode(t, snapshot.err, v1.Code_INTERNAL)
 		if snapshot.batch != nil || snapshot.state != nil {
@@ -74,7 +86,9 @@ func TestNativeLogRuntimeCapabilityDoesNotClaimUnobservedVisibility(t *testing.T
 		limits := declaration.GetLogLimits()
 		if want == v1.CapabilityStatus_CAP_NOT_ASSESSED {
 			if limits.GetMaxBatchBytes() != nativelog.MinResponseBytes ||
-				limits.GetMaxLeaseMs() != uint32(nativelog.MaxLease/time.Millisecond) {
+				limits.GetMaxLeaseMs() != uint32(nativelog.MaxLease/time.Millisecond) ||
+				limits.GetMaxHistoryEntries() != nativelog.MaxHistoryEntries ||
+				limits.GetMaxHistoryWindowMs() != uint32(nativelog.MaxHistoryWindow/time.Millisecond) {
 				t.Fatalf("wrong effective limits: %v", limits)
 			}
 		} else if limits != nil {

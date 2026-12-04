@@ -23,6 +23,23 @@ func (c *Client) LogSources(ctx context.Context) (*v1.LogSourcesResult, error) {
 	return batch.GetLogSources(), nil
 }
 
+// LogHistory reads one bounded native wall-clock window without acquiring a
+// subscription. A subsequent LogSubscribe with the returned source ID and
+// live start mode is a new reader, not continuation of this result.
+func (c *Client) LogHistory(ctx context.Context, request *v1.LogHistoryRequest) (*v1.LogHistoryResult, error) {
+	if !nativelog.ValidHistoryRequest(request) {
+		return nil, invalidLogRequest("native log history requires a bounded time window and an exact optional systemd service")
+	}
+	batch, err := c.wire.Call(ctx, &v1.Request{
+		Probe: nativelog.Probe, Operation: v1.Operation_OPERATION_LOGS,
+		Logs: &v1.LogRequest{Operation: &v1.LogRequest_History{History: request}},
+	})
+	if err != nil {
+		return nil, logResponseError(err)
+	}
+	return batch.GetLogHistory(), nil
+}
+
 // LogSubscription owns one native source. It does not offer history queries or reconnect.
 type LogSubscription struct{ stream *protocol.Stream }
 

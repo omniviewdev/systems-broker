@@ -21,12 +21,15 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	if req.GetManager() != "systemd" {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "Linux service processes require the systemd system manager")
 	}
-	var peer uint32
+	var peer serviceBusPeer
 	conn, err := openServiceBus(ctx, ctx, nil, &peer)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
+	if peer.err != nil {
+		return nil, busError(ctx, peer.err, "identify system bus peer")
+	}
 	manager, err := bindUnitManager(ctx, conn)
 	if err != nil {
 		return nil, err
@@ -50,7 +53,7 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	err = verifySystemdMembership(
 		func() (systemdMembershipUnit, error) { return manager.readMembershipUnit(ctx, req.GetName()) },
 		func(unit systemdMembershipUnit) error {
-			return linuxprocess.ReadServiceCgroup(ctx, out, unit.group, unit.id, hex.EncodeToString(unit.invocation[:]), peer)
+			return linuxprocess.ReadServiceCgroup(ctx, out, unit.group, unit.id, hex.EncodeToString(unit.invocation[:]), peer.pid)
 		},
 		func() error { return manager.verify(ctx) },
 	)

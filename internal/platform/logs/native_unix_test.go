@@ -100,7 +100,7 @@ func TestNativeStreamCancellationInterruptsIdleRead(t *testing.T) {
 
 func TestSampleCapsExaminationWhenNoSourceMatches(t *testing.T) {
 	seen := 0
-	if _, err := sampleNative(t.Context(), "/usr/bin/awk", []string{`BEGIN { for (i = 0; i < 1500; ++i) print i }`}, func([]byte) (bool, error) {
+	if _, _, err := sampleNative(t.Context(), "/usr/bin/awk", []string{`BEGIN { for (i = 0; i < 1500; ++i) print i }`}, func([]byte) (bool, error) {
 		seen++
 		return false, nil
 	}); err != nil {
@@ -108,6 +108,73 @@ func TestSampleCapsExaminationWhenNoSourceMatches(t *testing.T) {
 	}
 	if seen != maxSampleRows {
 		t.Fatalf("examined %d records, want %d", seen, maxSampleRows)
+	}
+}
+
+func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
+	source := &v1.LogSource{Id: "fixture"}
+	decode := func(line []byte) (*v1.LogEntry, error) {
+		stamp, err := strconv.ParseInt(strings.TrimSpace(string(line)), 10, 64)
+		return &v1.LogEntry{TimestampUnixNano: stamp, Message: strings.Repeat("x", 512)}, err
+	}
+	args := []string{`BEGIN { print 9; print 10; print 12; print 21; }`}
+	for _, fixture := range []struct {
+		name    string
+		entries uint32
+		budget  int
+	}{
+		{name: "entry count", entries: 1, budget: nativelog.MaxHistoryBytes},
+		{name: "response bytes", entries: 10, budget: 640},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			request := &v1.LogHistoryRequest{StartUnixNano: 10, EndUnixNano: 20, MaxEntries: fixture.entries}
+			got, _, err := readNativeHistory(t.Context(), "/usr/bin/awk", args, request, source, fixture.budget, decode)
+			if err != nil || !got.GetTruncated() || len(got.GetEntries()) != 1 ||
+				got.GetEntries()[0].GetTimestampUnixNano() != 10 || proto.Size(got) > fixture.budget {
+				t.Fatalf("history escaped bounds or lost the inclusive start: %v, %v", got, err)
+			}
+		})
+	}
+	request := &v1.LogHistoryRequest{StartUnixNano: 10, EndUnixNano: 12}
+	got, _, err := readNativeHistory(t.Context(), "/usr/bin/awk", args, request, source, nativelog.MaxHistoryBytes, decode)
+	if err != nil || got.GetTruncated() || len(got.GetEntries()) != 2 || got.GetEntries()[1].GetTimestampUnixNano() != 12 {
+		t.Fatalf("history escaped its window or lost the inclusive end: %v, %v", got, err)
+	}
+}
+
+func TestNativeHistoryCancellationReapsIdleReaderWithoutPublishing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		request := &v1.LogHistoryRequest{StartUnixNano: 1, EndUnixNano: 2}
+		got, _, err := readNativeHistory(ctx, "/usr/bin/awk",
+			[]string{`BEGIN { print "ready"; fflush(); while (1) { } }`}, request,
+			&v1.LogSource{Id: "fixture"}, nativelog.MaxHistoryBytes, func([]byte) (*v1.LogEntry, error) {
+				close(entered)
+				return &v1.LogEntry{TimestampUnixNano: 1}, nil
+			})
+		if got != nil {
+			err = fmt.Errorf("canceled history published entries: %v", got)
+		}
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatalf("native history ended before cancellation: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("timed out starting native history reader")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("native history cancellation: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled native history reader did not exit")
 	}
 }
 

@@ -163,6 +163,21 @@ func validServiceControlInspection(result *v1.ServiceControlInspectResult) bool 
 		len(result.GetAllowedActions()) > serviceControlMaxActions {
 		return false
 	}
+	if (result.ExecMainCode == nil) != (result.ExecMainStatus == nil) ||
+		result.ExecMainCode != nil && result.GetExecMainCode() <= 0 ||
+		result.MainProcessRowId != "" && (result.GetMainPid() == 0 ||
+			!validServiceControlText(result.GetMainProcessRowId(), serviceControlMaxOpaqueBytes)) {
+		return false
+	}
+	if result.InvocationId != nil {
+		id := result.GetInvocationId()
+		if len(id) != 32 || id == "00000000000000000000000000000000" ||
+			strings.IndexFunc(id, func(ch rune) bool {
+				return (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f')
+			}) >= 0 {
+			return false
+		}
+	}
 	var seen uint8
 	for _, action := range result.GetAllowedActions() {
 		bit := serviceControlActionBit(action)
@@ -197,11 +212,33 @@ func validServiceControlExecution(
 		reference := after.GetReference()
 		target := request.GetTarget()
 		if reference.GetInstanceId() != instance || reference.GetManager() != target.GetManager() ||
-			reference.GetScope() != target.GetScope() || reference.GetUnit() != target.GetUnit() {
+			reference.GetScope() != target.GetScope() || reference.GetUnit() != target.GetUnit() ||
+			reference.GetManagerGeneration() != target.GetManagerGeneration() {
 			return false
 		}
 	}
-	return true
+	return validServiceControlRecovery(result)
+}
+
+func validServiceControlRecovery(result *v1.ServiceControlExecuteResult) bool {
+	recovery := result.GetRecovery()
+	if recovery == v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED {
+		return true
+	}
+	if result.GetAction() != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART ||
+		result.GetSubmission() != v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_SUBMITTED {
+		return false
+	}
+	switch recovery {
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING:
+		return result.GetAfter().GetActiveState() == "active" && result.GetAfter().GetSubState() == "running"
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN:
+		return result.GetAfter().GetActiveState() == "failed"
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT, v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
+		return true
+	default:
+		return false
+	}
 }
 
 func validServiceControlEvidence(result *v1.ServiceControlExecuteResult) bool {

@@ -128,6 +128,7 @@ type Runtime struct {
 	serviceProcessesWorkers chan struct{}
 	logDiscoveries          chan struct{}
 	logSubscriptions        chan struct{}
+	logHistoryReaders       chan struct{}
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -173,6 +174,7 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 	if owned.AllowLogs {
 		r.logDiscoveries = make(chan struct{}, maxLogDiscoveries)
 		r.logSubscriptions = make(chan struct{}, nativelog.MaxSubscriptions)
+		r.logHistoryReaders = make(chan struct{}, maxLogHistoryReaders)
 	}
 	if owned.AllowProcessIcons && goruntime.GOOS == "darwin" {
 		r.processIcons = processicon.NewStore()

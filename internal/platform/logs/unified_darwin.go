@@ -18,7 +18,7 @@ import (
 
 const (
 	unifiedTool      = "/usr/bin/log"
-	unifiedID        = "unified"
+	unifiedID        = nativelog.UnifiedID
 	subsystemPrefix  = "subsystem:"
 	maxSubsystemName = 255
 	unifiedVisible   = "Default and higher levels visible to the current account. macOS privacy redaction applies."
@@ -48,7 +48,7 @@ func subsystemPredicate(subsystem string) string {
 
 func unifiedSample(ctx context.Context, window, predicate string, visit func(unifiedHeader) bool) error {
 	args := []string{"show", "--last", window, "--style", "ndjson", "--color", "none", "--no-pager", "--predicate", predicate}
-	_, err := sampleNative(ctx, unifiedTool, args, func(line []byte) (bool, error) {
+	_, _, err := sampleNative(ctx, unifiedTool, args, func(line []byte) (bool, error) {
 		event, err := parseRecord[unifiedHeader](line)
 		if err != nil {
 			return false, err
@@ -74,10 +74,7 @@ func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 		return nil, err
 	}
 	sources := make([]*v1.LogSource, 1, len(subsystems)+1)
-	sources[0] = &v1.LogSource{
-		Id: unifiedID, Label: "Unified log", Kind: v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED,
-		Status: v1.CapabilityStatus_AVAILABLE, Reason: unifiedVisible,
-	}
+	sources[0] = unifiedSource()
 	names := make([]string, 0, len(subsystems))
 	for subsystem := range subsystems {
 		names = append(names, subsystem)
@@ -90,6 +87,66 @@ func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 		})
 	}
 	return &v1.LogSourcesResult{Sources: sources, Incomplete: true}, nil
+}
+
+func unifiedSource() *v1.LogSource {
+	return &v1.LogSource{
+		Id: unifiedID, Label: "Unified log", Kind: v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED,
+		Status: v1.CapabilityStatus_AVAILABLE, Reason: unifiedVisible,
+	}
+}
+
+// History never infers a unified-log subsystem from a launchd label.
+func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v1.LogHistoryResult, error) {
+	if request.GetSystemdUnit() != "" {
+		return nil, extension.Status(v1.Code_UNSUPPORTED, "unified log history supports target-wide scope only")
+	}
+	history, err := newNativeHistory(request, unifiedSource(), budget)
+	if err != nil {
+		return nil, err
+	}
+	// log show walks forward. Examine the closest suffix first, then expand
+	// backwards without revisiting events or resetting the total read budget.
+	// Reserve delivery time so a slow older slice can leave a partial suffix.
+	workTime := 2500 * time.Millisecond
+	if deadline, ok := ctx.Deadline(); ok {
+		workTime = min(workTime, time.Until(deadline)-200*time.Millisecond)
+	}
+	work, cancel := context.WithTimeout(ctx, workTime)
+	defer cancel()
+	end := request.GetEndUnixNano()
+	for _, width := range [...]time.Duration{2 * time.Second, 20 * time.Second, nativelog.MaxHistoryWindow} {
+		start := max(request.GetStartUnixNano(), request.GetEndUnixNano()-int64(width))
+		first := len(history.result.Entries)
+		_, err = history.read(work, unifiedTool, unifiedHistoryArgs(start, end), start, end, func(line []byte) (*v1.LogEntry, error) {
+			return decodeUnified(line, "")
+		})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			if work.Err() != context.DeadlineExceeded || len(history.result.Entries) == 0 {
+				return nil, err
+			}
+			history.result.Truncated = true
+		}
+		slices.Reverse(history.result.Entries[first:])
+		if history.result.GetTruncated() || start == request.GetStartUnixNano() {
+			break
+		}
+		end = start - 1
+	}
+	slices.Reverse(history.result.Entries)
+	return history.result, nil
+}
+
+func unifiedHistoryArgs(start, end int64) []string {
+	// Accept the utility's whole-second envelope and recheck exact native
+	// timestamps before retaining any entries from this slice.
+	lower := time.Unix(0, start).Unix()
+	upper := time.Unix(0, end).Unix() + 1
+	return []string{"show", "--start", "@" + strconv.FormatInt(lower, 10), "--end", "@" + strconv.FormatInt(upper, 10),
+		"--style", "ndjson", "--color", "none", "--no-pager"}
 }
 
 // Subscribe follows default-level and more severe log events. macOS retains

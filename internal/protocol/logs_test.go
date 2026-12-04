@@ -115,3 +115,40 @@ func TestNativeLogProtocolLeaseCancelsReader(t *testing.T) {
 	_, err = stream.Recv(ctx)
 	requireCode(t, err, v1.Code_DEADLINE_EXCEEDED)
 }
+
+func TestNativeLogProtocolBindsHistoryScopeAndTimeWindow(t *testing.T) {
+	t.Parallel()
+	const unit = "selected.service"
+	query := &v1.LogHistoryRequest{SystemdUnit: unit, StartUnixNano: 10, EndUnixNano: 20, MaxEntries: 1}
+	request := &v1.Request{Probe: nativelog.Probe, Operation: v1.Operation_OPERATION_LOGS, Logs: &v1.LogRequest{
+		Operation: &v1.LogRequest_History{History: query},
+	}}
+	client := testPair(t, Options{}, Options{InstanceID: "history-proof"},
+		func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+			return emit(&v1.Batch{InstanceId: "history-proof", LogHistory: &v1.LogHistoryResult{
+				Source: &v1.LogSource{
+					Id: "unit:" + unit, Label: unit, NativeName: unit,
+					Kind: v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT,
+				},
+				StartUnixNano: 10, EndUnixNano: 20,
+				Entries: []*v1.LogEntry{{TimestampUnixNano: 12, Unit: "different.service", Message: "must not escape its scope"}},
+			}})
+		}, false)
+	batch, err := client.Call(testContext(t), request)
+	requireCode(t, err, v1.Code_INTERNAL)
+	if batch != nil {
+		t.Fatalf("invalid history row reached the caller: %v", batch)
+	}
+
+	domain := responseDomainForRequest(request)
+	response := &v1.Batch{InstanceId: "history-proof", LogHistory: &v1.LogHistoryResult{
+		Source: &v1.LogSource{
+			Id: "unit:" + unit, Label: unit, NativeName: unit, Kind: v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT,
+		},
+		StartUnixNano: 10, EndUnixNano: 20,
+		Entries: []*v1.LogEntry{{TimestampUnixNano: 21, Unit: unit}},
+	}}
+	if err := validateResponseDomain(domain, response, proto.Size(response)); err == nil {
+		t.Fatal("history accepted a record outside the requested time window")
+	}
+}

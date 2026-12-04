@@ -80,6 +80,7 @@ func (api *launchdAPI) collect(ctx context.Context, start time.Time) (*v1.Batch,
 		batch,
 		"Absent or zero PID is unknown activity, not confirmed stopped; last-exit status is historical and does not prove current failure; dependencies are unavailable",
 	)
+	partial(batch, "Public launchd observations do not expose the last exit time or a unified-log source association")
 	partial(
 		batch,
 		"ServiceManagement allocates each full native job array before bounded conversion; cancellation cannot interrupt its native call, and per-probe admission remains charged until that call returns",
@@ -222,7 +223,7 @@ func (api *launchdAPI) service(job uintptr, scope string, buffer []byte) (*v1.Se
 	exitStatus, validExit := api.integer(status)
 	validExit = validExit && exitStatus >= math.MinInt32 && exitStatus <= math.MaxInt32
 	if validExit {
-		service.SubState = fmt.Sprintf("last-exit-status:%d", exitStatus)
+		service.LastExitStatus = new(int32(exitStatus))
 	}
 	return service, validPID, validExit, nil
 }

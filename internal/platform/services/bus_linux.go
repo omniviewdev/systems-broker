@@ -127,7 +127,12 @@ func connectSystemBus(ctx context.Context) (*dbus.Conn, error) {
 	return openServiceBus(ctx, ctx, nil, nil)
 }
 
-func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peerPID *uint32) (*dbus.Conn, error) {
+type serviceBusPeer struct {
+	pid uint32
+	err error
+}
+
+func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peer *serviceBusPeer) (*dbus.Conn, error) {
 	// Ignore DBUS_* environment variables: telemetry must not autolaunch a bus
 	// process or send account/service queries to an environment-selected host.
 	socket, err := (&net.Dialer{}).DialContext(setup, "unix", "/run/dbus/system_bus_socket")
@@ -140,16 +145,8 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peer
 		}
 		return nil, busError(setup, err, "connect local system bus")
 	}
-	if peerPID != nil {
-		credentials, err := serviceBusCredentials(socket.(*net.UnixConn))
-		if err != nil {
-			return nil, closeBusOnError(setup, socket, err, "identify system bus peer")
-		}
-		if credentials.Pid <= 0 {
-			_ = socket.Close()
-			return nil, extension.Status(v1.Code_UNSUPPORTED, "system bus peer is outside the collector's PID namespace")
-		}
-		*peerPID = uint32(credentials.Pid)
+	if peer != nil {
+		peer.pid, peer.err = SystemdBusPeerPID(socket.(*net.UnixConn))
 	}
 	stop := context.AfterFunc(setup, func() { _ = socket.Close() })
 	defer stop()
@@ -183,10 +180,12 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peer
 	return conn, nil
 }
 
-func serviceBusCredentials(socket *net.UnixConn) (*unix.Ucred, error) {
+// SystemdBusPeerPID returns the local kernel's PID for the system bus peer.
+// Its PID namespace still needs independent verification against procfs.
+func SystemdBusPeerPID(socket *net.UnixConn) (uint32, error) {
 	control, err := socket.SyscallConn()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	var credentials *unix.Ucred
 	var nativeErr error
@@ -194,9 +193,15 @@ func serviceBusCredentials(socket *net.UnixConn) (*unix.Ucred, error) {
 		credentials, nativeErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	})
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	return credentials, nativeErr
+	if nativeErr != nil {
+		return 0, nativeErr
+	}
+	if credentials.Pid <= 0 {
+		return 0, extension.Status(v1.Code_UNSUPPORTED, "system bus peer is outside the collector's PID namespace")
+	}
+	return uint32(credentials.Pid), nil
 }
 
 func closeBusOnError(ctx context.Context, closer io.Closer, err error, operation string) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -16,15 +17,17 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 const (
 	journalTool    = "/usr/bin/journalctl"
-	journalID      = "journal"
+	journalID      = nativelog.JournalID
 	kernelID       = "kernel"
-	unitPrefix     = "unit:"
+	unitPrefix     = nativelog.UnitPrefix
 	journalRecent  = "--since=-30min"
 	journalVisible = "Only records readable by the current account are included."
+	journalFields  = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_TRANSPORT"
 )
 
 func nativeProcAttr() *syscall.SysProcAttr {
@@ -48,20 +51,8 @@ func journalSelector(source, unit string, args []string) []string {
 	}
 }
 
-func validServiceUnit(name string) bool {
-	if len(name) <= len(".service") || len(name) > 255 || !strings.HasSuffix(name, ".service") {
-		return false
-	}
-	for _, ch := range name {
-		if !asciiNameChar(ch) && ch != ':' && ch != '@' && ch != '\\' {
-			return false
-		}
-	}
-	return true
-}
-
 func journalSample(ctx context.Context, args []string, visit func(journalRecord) bool) error {
-	diagnostic, err := sampleNative(ctx, journalTool, args, func(line []byte) (bool, error) {
+	diagnostic, _, err := sampleNative(ctx, journalTool, args, func(line []byte) (bool, error) {
 		event, err := parseRecord[journalRecord](line)
 		if err != nil {
 			return false, err
@@ -74,18 +65,36 @@ func journalSample(ctx context.Context, args []string, visit func(journalRecord)
 	return err
 }
 
+func verifyJournalStore(ctx context.Context) error {
+	// JSON mode suppresses journalctl's missing-store diagnostic. Make a
+	// zero-row access check without JSON and discard any stdout.
+	diagnostic, _, err := sampleNative(ctx, journalTool, []string{"--no-pager", "--lines=0"},
+		func([]byte) (bool, error) { return false, nil })
+	if err == nil && strings.Contains(diagnostic, "no journal files were found") {
+		return extension.Status(v1.Code_UNSUPPORTED, "no local journal files were found")
+	}
+	return err
+}
+
 // Discover lists fixed journal scopes and service units seen in a bounded
 // recent journal sample. It does not enumerate all journal field values.
 func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 	units := make(map[string]struct{})
+	seen := false
 	args := append(journalArgs(maxSampleRows, "_SYSTEMD_UNIT"), "--reverse", journalRecent)
 	if err := journalSample(ctx, args, func(event journalRecord) bool {
-		if validServiceUnit(event.Unit) {
+		seen = true
+		if servicecontrol.IsExactServiceUnit(event.Unit) {
 			units[event.Unit] = struct{}{}
 		}
 		return len(units) == nativelog.MaxSources-2
 	}); err != nil {
 		return nil, err
+	}
+	if !seen {
+		if err := verifyJournalStore(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	kernel := &v1.LogSource{
@@ -111,27 +120,65 @@ func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 		}
 	}
 	sources := make([]*v1.LogSource, 0, len(units)+2)
-	sources = append(sources, &v1.LogSource{
-		Id: journalID, Label: "System journal", Kind: v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL,
-		Status: v1.CapabilityStatus_AVAILABLE, Reason: journalVisible, InitialTailEntries: nativelog.MaxInitialTailEntries,
-	}, kernel)
+	sources = append(sources, journalSource(""), kernel)
 	names := make([]string, 0, len(units))
 	for unit := range units {
 		names = append(names, unit)
 	}
 	slices.Sort(names)
 	for _, unit := range names {
-		sources = append(sources, &v1.LogSource{
-			Id: unitPrefix + unit, NativeName: unit, Label: unit, Kind: v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT,
-			Status: v1.CapabilityStatus_AVAILABLE, Reason: journalVisible,
-		})
+		sources = append(sources, journalSource(unit))
 	}
 	return &v1.LogSourcesResult{Sources: sources, Incomplete: true}, nil
 }
 
+func journalSource(unit string) *v1.LogSource {
+	if unit != "" {
+		return &v1.LogSource{
+			Id: unitPrefix + unit, NativeName: unit, Label: unit, Kind: v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT,
+			Status: v1.CapabilityStatus_AVAILABLE, Reason: journalVisible,
+		}
+	}
+	return &v1.LogSource{
+		Id: journalID, Label: "System journal", Kind: v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL,
+		Status: v1.CapabilityStatus_AVAILABLE, Reason: journalVisible, InitialTailEntries: nativelog.MaxInitialTailEntries,
+	}
+}
+
+// History uses the journal's time and exact-field indexes to read the newest
+// bounded sample in the window, then returns it in native forward order.
+func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v1.LogHistoryResult, error) {
+	unit := request.GetSystemdUnit()
+	source := journalSource(unit)
+	args := append(journalArgs(nativelog.HistoryEntries(request)+1, journalFields),
+		"--reverse", "--since="+journalTime(request.GetStartUnixNano()), "--until="+journalTime(request.GetEndUnixNano()))
+	result, diagnostic, err := readNativeHistory(ctx, journalTool, journalSelector(source.GetId(), unit, args),
+		request, source, budget, func(line []byte) (*v1.LogEntry, error) {
+			return decodeJournal(line, source.GetId(), unit)
+		})
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(diagnostic, "no journal files were found") {
+		return nil, extension.Status(v1.Code_UNSUPPORTED, "no local journal files were found")
+	}
+	if len(result.GetEntries()) == 0 && !result.GetTruncated() {
+		if err := verifyJournalStore(ctx); err != nil {
+			return nil, err
+		}
+	}
+	slices.Reverse(result.Entries)
+	return result, nil
+}
+
+func journalTime(nanos int64) string {
+	const second, microsecond = int64(time.Second), int64(time.Microsecond)
+	return fmt.Sprintf("@%d.%06d", nanos/second, nanos%second/microsecond)
+}
+
 func verifyJournal(ctx context.Context, source, unit string) error {
-	// The exact journal match is bounded to one indexed record, not a
-	// history-wide source scan. Quiet units need not have just logged.
+	// A quiet exact unit is a valid filter even when it has no retained rows.
+	// Check native access without an unbounded search for a historical match.
 	args := journalArgs(1, "_SYSTEMD_UNIT,_TRANSPORT")
 	var matched bool
 	if err := journalSample(ctx, journalSelector(source, unit, args), func(event journalRecord) bool {
@@ -140,13 +187,16 @@ func verifyJournal(ctx context.Context, source, unit string) error {
 	}); err != nil {
 		return err
 	}
-	if matched || source == journalID {
+	if matched {
 		return nil
 	}
-	if source == kernelID {
-		return extension.Status(v1.Code_NOT_FOUND, "no readable kernel journal entries for the current boot")
+	if err := verifyJournalStore(ctx); err != nil {
+		return err
 	}
-	return extension.Status(v1.Code_NOT_FOUND, "no readable journal entry for the selected service unit")
+	if source != kernelID {
+		return nil
+	}
+	return extension.Status(v1.Code_NOT_FOUND, "no readable kernel journal entries for the current boot")
 }
 
 // Subscribe follows the current account's journal. Only the default journal
@@ -159,8 +209,8 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 	var unit string
 	if source != journalID && source != kernelID {
 		var ok bool
-		if unit, ok = strings.CutPrefix(source, unitPrefix); !ok || !validServiceUnit(unit) {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "expected a discovered journal source ID")
+		if unit, ok = strings.CutPrefix(source, unitPrefix); !ok || !servicecontrol.IsExactServiceUnit(unit) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "expected an exact journal source ID")
 		}
 	}
 	initialTail, err := journalInitialTail(source, request.GetStartMode())
@@ -170,7 +220,7 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 	if err := verifyJournal(ctx, source, unit); err != nil {
 		return err
 	}
-	args := append(journalArgs(int(initialTail), "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_SYSTEMD_UNIT,_TRANSPORT"), "--follow", "--quiet")
+	args := append(journalArgs(int(initialTail), journalFields), "--follow", "--quiet")
 	return streamNative(ctx, journalTool, journalSelector(source, unit, args), source, initialTail, func(line []byte) (*v1.LogEntry, error) {
 		return decodeJournal(line, source, unit)
 	}, emit)

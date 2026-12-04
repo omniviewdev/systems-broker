@@ -68,6 +68,46 @@ func TestPolicyEmptyGrantsDisableAuthority(t *testing.T) {
 	}
 }
 
+func TestPolicyRequiresExplicitRestartOnlyWideGrant(t *testing.T) {
+	t.Parallel()
+	restart := v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART
+	wide := servicecontrol.Grant{
+		Manager: "systemd", Scope: "system", AllSystemServices: true,
+		Actions: []v1.ServiceControlAction{restart},
+	}
+	encoded, err := servicecontrol.EncodePolicy([]servicecontrol.Grant{wide})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := servicecontrol.DecodePolicy(encoded)
+	if err != nil || !reflect.DeepEqual(got, []servicecontrol.Grant{wide}) {
+		t.Fatalf("wide restart did not round-trip: %v, %v", got, err)
+	}
+	for _, other := range []servicecontrol.Grant{policyGrant("ssh.service"), wide} {
+		assertInvalidGrants(t, []servicecontrol.Grant{wide, other})
+		assertInvalidGrants(t, []servicecontrol.Grant{other, wide})
+	}
+	for _, mutate := range []func(*servicecontrol.Grant){
+		func(g *servicecontrol.Grant) { g.AllSystemServices = false },
+		func(g *servicecontrol.Grant) { g.Scope = "user" },
+		func(g *servicecontrol.Grant) { g.Manager = "launchd" },
+		func(g *servicecontrol.Grant) { g.Units = []string{"ssh.service"} },
+		func(g *servicecontrol.Grant) { g.Actions = policyActions() },
+		func(g *servicecontrol.Grant) { g.Actions = []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START} },
+	} {
+		invalid := wide
+		mutate(&invalid)
+		assertInvalidGrants(t, []servicecontrol.Grant{invalid})
+	}
+	for _, selector := range []string{`"AllSystemServices":false`, `"allSystemServices":null`,
+		`"allSystemServices":true,"allSystemServices":false`} {
+		document := `{"grants":[{"manager":"systemd","scope":"system","units":["ssh.service"],"actions":[3],` + selector + `}]}`
+		if grants, err := servicecontrol.DecodePolicy(encodePolicyDocument(document)); !errors.Is(err, os.ErrInvalid) || grants != nil {
+			t.Fatalf("accepted ambiguous wide selector: %s, %v", selector, err)
+		}
+	}
+}
+
 func TestPolicyRejectsAuthorityBroadening(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*servicecontrol.Grant){

@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
 const (
@@ -21,6 +22,10 @@ const (
 	MaxSubscriptions      = 4
 	MaxBatchBytes         = 64 << 10
 	MaxBatchEntries       = 32
+	MaxHistoryEntries     = 200
+	DefaultHistoryEntries = 100
+	MaxHistoryWindow      = 15 * time.Minute
+	MaxHistoryBytes       = MaxBatchBytes
 	MaxInitialTailEntries = 100
 	MaxMessageBytes       = 8 << 10
 	MaxSourceIDBytes      = 512
@@ -34,6 +39,11 @@ const (
 	requestField      = 25
 	BatchSourcesField = 25
 	BatchLogField     = 26
+	BatchHistoryField = 27
+
+	JournalID  = "journal"
+	UnifiedID  = "unified"
+	UnitPrefix = "unit:"
 )
 
 func Limits(batchBytes int) *v1.LogLimits {
@@ -66,6 +76,8 @@ func ValidRequest(request *v1.Request, size int) bool {
 		return operation != nil && operation.Sources != nil && len(operation.Sources.ProtoReflect().GetUnknown()) == 0
 	case *v1.LogRequest_Subscribe:
 		return operation != nil && ValidSubscribe(operation.Subscribe)
+	case *v1.LogRequest_History:
+		return operation != nil && ValidHistoryRequest(operation.History)
 	default:
 		return false
 	}
@@ -78,6 +90,21 @@ func ValidSubscribe(request *v1.LogSubscribeRequest) bool {
 		request.GetStartMode() <= v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW
 }
 
+func HistoryEntries(request *v1.LogHistoryRequest) int {
+	if request.GetMaxEntries() == 0 {
+		return DefaultHistoryEntries
+	}
+	return int(request.GetMaxEntries())
+}
+
+func ValidHistoryRequest(request *v1.LogHistoryRequest) bool {
+	start, end := request.GetStartUnixNano(), request.GetEndUnixNano()
+	unit := request.GetSystemdUnit()
+	return request != nil && len(request.ProtoReflect().GetUnknown()) == 0 &&
+		start > 0 && end > start && end-start <= int64(MaxHistoryWindow) &&
+		request.GetMaxEntries() <= MaxHistoryEntries && (unit == "" || servicecontrol.IsExactServiceUnit(unit))
+}
+
 func HasRequest(request *v1.Request) bool {
 	return request != nil && (request.GetLogs() != nil || request.GetProbe() == Probe ||
 		hasOpaqueField(request.ProtoReflect().GetUnknown(), requestField, requestField))
@@ -85,7 +112,7 @@ func HasRequest(request *v1.Request) bool {
 
 func HasBatch(batch *v1.Batch) bool {
 	return batch != nil && (batch.GetLogs() != nil || batch.GetLogSources() != nil ||
-		hasOpaqueField(batch.ProtoReflect().GetUnknown(), BatchSourcesField, BatchLogField))
+		batch.GetLogHistory() != nil || hasOpaqueField(batch.ProtoReflect().GetUnknown(), BatchSourcesField, BatchHistoryField))
 }
 
 func hasOpaqueField(raw []byte, first, last protowire.Number) bool {
@@ -184,7 +211,41 @@ func validLimits(limits *v1.LogLimits) bool {
 		limits.GetDefaultLeaseMs() > 0 && limits.GetDefaultLeaseMs() <= limits.GetMaxLeaseMs() &&
 		limits.GetMaxLeaseMs() <= uint32(MaxLease/time.Millisecond) &&
 		limits.GetMaxEntriesPerSecond() > 0 && limits.GetMaxEntriesPerSecond() <= MaxEntriesPerSecond &&
-		limits.GetMaxBytesPerSecond() > 0 && limits.GetMaxBytesPerSecond() <= MaxBytesPerSecond
+		limits.GetMaxBytesPerSecond() > 0 && limits.GetMaxBytesPerSecond() <= MaxBytesPerSecond &&
+		(limits.GetMaxHistoryEntries() == 0) == (limits.GetMaxHistoryWindowMs() == 0) &&
+		limits.GetMaxHistoryEntries() <= MaxHistoryEntries && limits.GetMaxHistoryWindowMs() <= uint32(MaxHistoryWindow/time.Millisecond)
+}
+
+func ValidHistoryResponse(batch *v1.Batch, size int, request *v1.LogHistoryRequest) bool {
+	if size > MaxHistoryBytes || !knownEnvelope(batch.ProtoReflect(), BatchHistoryField, 6) {
+		return false
+	}
+	result := batch.GetLogHistory()
+	if result == nil || len(result.ProtoReflect().GetUnknown()) != 0 ||
+		result.GetStartUnixNano() != request.GetStartUnixNano() || result.GetEndUnixNano() != request.GetEndUnixNano() ||
+		len(result.GetEntries()) > HistoryEntries(request) {
+		return false
+	}
+	source, unit := result.GetSource(), request.GetSystemdUnit()
+	if !validSource(source) || source.GetStatus() != v1.CapabilityStatus_AVAILABLE || source.GetNativeName() != unit {
+		return false
+	}
+	if unit == "" {
+		if !(source.GetId() == JournalID && source.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL ||
+			source.GetId() == UnifiedID && source.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED) {
+			return false
+		}
+	} else if source.GetId() != UnitPrefix+unit || source.GetKind() != v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT {
+		return false
+	}
+	for _, entry := range result.GetEntries() {
+		stamp := entry.GetTimestampUnixNano()
+		if !validEntry(entry) || stamp < result.GetStartUnixNano() || stamp > result.GetEndUnixNano() ||
+			unit != "" && entry.GetUnit() != unit {
+			return false
+		}
+	}
+	return true
 }
 
 // Stream verifies that the initial start and every batch refer to one exact source.

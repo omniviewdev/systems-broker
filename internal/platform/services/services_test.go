@@ -178,7 +178,7 @@ func TestLaunchdObservedJobsKeepNativeIdentityAndUnknownState(t *testing.T) {
 		state  string
 		wantID uint32
 	}{
-		{name: "running", pid: new(int64(42)), status: new(int64(1)), state: "running", wantID: 42},
+		{name: "running", pid: new(int64(42)), status: new(int64(0)), state: "running", wantID: 42},
 		{name: "missing", status: new(int64(1)), state: launchdUnknownState},
 		{name: "zero", pid: new(int64(0)), state: launchdUnknownState},
 		{name: "negative", pid: new(int64(-1)), state: launchdUnknownState},
@@ -201,8 +201,9 @@ func TestLaunchdObservedJobsKeepNativeIdentityAndUnknownState(t *testing.T) {
 			service.GetMainPid() != test.wantID {
 			t.Fatalf("%s: service = %v", test.name, record)
 		}
-		if test.status != nil && service.GetSubState() != "last-exit-status:1" {
-			t.Fatalf("%s: historical status = %q", test.name, service.GetSubState())
+		if test.status == nil && service.LastExitStatus != nil || test.status != nil &&
+			(service.LastExitStatus == nil || service.GetLastExitStatus() != int32(*test.status)) {
+			t.Fatalf("%s: historical status = %v", test.name, service)
 		}
 		if !reflect.DeepEqual(fixture.released, []uintptr{1}) {
 			t.Fatalf("%s: released borrowed fields or leaked native array: %v", test.name, fixture.released)

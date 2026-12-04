@@ -5277,9 +5277,12 @@ type Service struct {
 	Manager string `protobuf:"bytes,9,opt,name=manager,proto3" json:"manager,omitempty"`
 	// scope identifies the native manager domain, such as system, local, or user/501.
 	// It qualifies name within manager and does not grant control authority.
-	Scope         string `protobuf:"bytes,10,opt,name=scope,proto3" json:"scope,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Scope string `protobuf:"bytes,10,opt,name=scope,proto3" json:"scope,omitempty"`
+	// last_exit_status is the historical launchd LastExitStatus when available.
+	// It is native wait status, not an ordinary exit code or current state.
+	LastExitStatus *int32 `protobuf:"varint,11,opt,name=last_exit_status,json=lastExitStatus,proto3,oneof" json:"last_exit_status,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Service) Reset() {
@@ -5380,6 +5383,13 @@ func (x *Service) GetScope() string {
 		return x.Scope
 	}
 	return ""
+}
+
+func (x *Service) GetLastExitStatus() int32 {
+	if x != nil && x.LastExitStatus != nil {
+		return *x.LastExitStatus
+	}
+	return 0
 }
 
 // ServiceProcessesRequest selects one canonical service in its native manager scope.
@@ -6792,12 +6802,13 @@ func (*Record_ServiceUnit) isRecord_Value() {}
 // LogRequest selects exactly one native log operation.
 type LogRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// operation selects discovery or a live subscription.
+	// operation selects discovery, a live subscription, or a finite history read.
 	//
 	// Types that are valid to be assigned to Operation:
 	//
 	//	*LogRequest_Sources
 	//	*LogRequest_Subscribe
+	//	*LogRequest_History
 	Operation     isLogRequest_Operation `protobuf_oneof:"operation"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6858,6 +6869,15 @@ func (x *LogRequest) GetSubscribe() *LogSubscribeRequest {
 	return nil
 }
 
+func (x *LogRequest) GetHistory() *LogHistoryRequest {
+	if x != nil {
+		if x, ok := x.Operation.(*LogRequest_History); ok {
+			return x.History
+		}
+	}
+	return nil
+}
+
 type isLogRequest_Operation interface {
 	isLogRequest_Operation()
 }
@@ -6872,9 +6892,16 @@ type LogRequest_Subscribe struct {
 	Subscribe *LogSubscribeRequest `protobuf:"bytes,2,opt,name=subscribe,proto3,oneof"`
 }
 
+type LogRequest_History struct {
+	// history reads a bounded time window without starting a subscription.
+	History *LogHistoryRequest `protobuf:"bytes,3,opt,name=history,proto3,oneof"`
+}
+
 func (*LogRequest_Sources) isLogRequest_Operation() {}
 
 func (*LogRequest_Subscribe) isLogRequest_Operation() {}
+
+func (*LogRequest_History) isLogRequest_Operation() {}
 
 // LogSourcesRequest discovers sources visible to the broker's current principal.
 type LogSourcesRequest struct {
@@ -6977,10 +7004,84 @@ func (x *LogSubscribeRequest) GetStartMode() LogStartMode {
 	return LogStartMode_LOG_START_MODE_UNSPECIFIED
 }
 
-// LogSource describes a live source, not a path, command, or access grant.
+// LogHistoryRequest reads an inclusive wall-clock window from one native scope.
+type LogHistoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// systemd_unit selects one exact system service on Linux. Empty selects
+	// target-wide logs; a launchd label is not a unified-log selector.
+	SystemdUnit string `protobuf:"bytes,1,opt,name=systemd_unit,json=systemdUnit,proto3" json:"systemd_unit,omitempty"`
+	// start_unix_nano is the inclusive lower native event time bound.
+	StartUnixNano int64 `protobuf:"varint,2,opt,name=start_unix_nano,json=startUnixNano,proto3" json:"start_unix_nano,omitempty"`
+	// end_unix_nano is the inclusive upper native event time bound.
+	EndUnixNano int64 `protobuf:"varint,3,opt,name=end_unix_nano,json=endUnixNano,proto3" json:"end_unix_nano,omitempty"`
+	// max_entries caps returned events. Zero uses the broker's default.
+	MaxEntries    uint32 `protobuf:"varint,4,opt,name=max_entries,json=maxEntries,proto3" json:"max_entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogHistoryRequest) Reset() {
+	*x = LogHistoryRequest{}
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogHistoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogHistoryRequest) ProtoMessage() {}
+
+func (x *LogHistoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogHistoryRequest.ProtoReflect.Descriptor instead.
+func (*LogHistoryRequest) Descriptor() ([]byte, []int) {
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *LogHistoryRequest) GetSystemdUnit() string {
+	if x != nil {
+		return x.SystemdUnit
+	}
+	return ""
+}
+
+func (x *LogHistoryRequest) GetStartUnixNano() int64 {
+	if x != nil {
+		return x.StartUnixNano
+	}
+	return 0
+}
+
+func (x *LogHistoryRequest) GetEndUnixNano() int64 {
+	if x != nil {
+		return x.EndUnixNano
+	}
+	return 0
+}
+
+func (x *LogHistoryRequest) GetMaxEntries() uint32 {
+	if x != nil {
+		return x.MaxEntries
+	}
+	return 0
+}
+
+// LogSource describes a native source, not a path, command, or access grant.
 type LogSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is an opaque source selector for this target. It does not grant access.
+	// id is an opaque selector for this target. It does not grant access.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// label is untrusted display text.
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
@@ -7002,7 +7103,7 @@ type LogSource struct {
 
 func (x *LogSource) Reset() {
 	*x = LogSource{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[51]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7014,7 +7115,7 @@ func (x *LogSource) String() string {
 func (*LogSource) ProtoMessage() {}
 
 func (x *LogSource) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[51]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7027,7 +7128,7 @@ func (x *LogSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSource.ProtoReflect.Descriptor instead.
 func (*LogSource) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{51}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *LogSource) GetId() string {
@@ -7086,7 +7187,7 @@ func (x *LogSource) GetInitialTailEntries() uint32 {
 	return 0
 }
 
-// LogLimits reports effective live log admission and delivery bounds.
+// LogLimits reports effective native log admission and delivery bounds.
 type LogLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// max_sources caps the number of discovery rows.
@@ -7107,13 +7208,18 @@ type LogLimits struct {
 	MaxEntriesPerSecond uint32 `protobuf:"varint,8,opt,name=max_entries_per_second,json=maxEntriesPerSecond,proto3" json:"max_entries_per_second,omitempty"`
 	// max_bytes_per_second is the per-subscription average encoded-byte pacing limit.
 	MaxBytesPerSecond uint32 `protobuf:"varint,9,opt,name=max_bytes_per_second,json=maxBytesPerSecond,proto3" json:"max_bytes_per_second,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// max_history_entries caps entries in a finite history response. Zero
+	// means this broker does not advertise the history operation.
+	MaxHistoryEntries uint32 `protobuf:"varint,10,opt,name=max_history_entries,json=maxHistoryEntries,proto3" json:"max_history_entries,omitempty"`
+	// max_history_window_ms caps the length of a requested history window.
+	MaxHistoryWindowMs uint32 `protobuf:"varint,11,opt,name=max_history_window_ms,json=maxHistoryWindowMs,proto3" json:"max_history_window_ms,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *LogLimits) Reset() {
 	*x = LogLimits{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[52]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7125,7 +7231,7 @@ func (x *LogLimits) String() string {
 func (*LogLimits) ProtoMessage() {}
 
 func (x *LogLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[52]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7138,7 +7244,7 @@ func (x *LogLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogLimits.ProtoReflect.Descriptor instead.
 func (*LogLimits) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{52}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *LogLimits) GetMaxSources() uint32 {
@@ -7204,6 +7310,20 @@ func (x *LogLimits) GetMaxBytesPerSecond() uint32 {
 	return 0
 }
 
+func (x *LogLimits) GetMaxHistoryEntries() uint32 {
+	if x != nil {
+		return x.MaxHistoryEntries
+	}
+	return 0
+}
+
+func (x *LogLimits) GetMaxHistoryWindowMs() uint32 {
+	if x != nil {
+		return x.MaxHistoryWindowMs
+	}
+	return 0
+}
+
 // LogSourcesResult is a bounded inventory, not proof of exhaustive log visibility.
 type LogSourcesResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -7219,7 +7339,7 @@ type LogSourcesResult struct {
 
 func (x *LogSourcesResult) Reset() {
 	*x = LogSourcesResult{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[53]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7231,7 +7351,7 @@ func (x *LogSourcesResult) String() string {
 func (*LogSourcesResult) ProtoMessage() {}
 
 func (x *LogSourcesResult) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[53]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7244,7 +7364,7 @@ func (x *LogSourcesResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSourcesResult.ProtoReflect.Descriptor instead.
 func (*LogSourcesResult) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{53}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *LogSourcesResult) GetSources() []*LogSource {
@@ -7297,7 +7417,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[54]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7309,7 +7429,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[54]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7322,7 +7442,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{54}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *LogEntry) GetTimestampUnixNano() int64 {
@@ -7415,7 +7535,7 @@ type LogBatch struct {
 
 func (x *LogBatch) Reset() {
 	*x = LogBatch{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[55]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7427,7 +7547,7 @@ func (x *LogBatch) String() string {
 func (*LogBatch) ProtoMessage() {}
 
 func (x *LogBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[55]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7440,7 +7560,7 @@ func (x *LogBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogBatch.ProtoReflect.Descriptor instead.
 func (*LogBatch) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{55}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *LogBatch) GetSourceId() string {
@@ -7469,6 +7589,90 @@ func (x *LogBatch) GetInitialTailEntries() uint32 {
 		return x.InitialTailEntries
 	}
 	return 0
+}
+
+// LogHistoryResult carries a finite native sample, not a replay checkpoint.
+// Native retention, permissions, and redaction can hide events.
+type LogHistoryResult struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// source identifies the exact scope read. Its ID can open a separate
+	// live subscription, with no claim of continuity from this sample.
+	Source *LogSource `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	// start_unix_nano echoes the requested inclusive lower event time bound.
+	StartUnixNano int64 `protobuf:"varint,2,opt,name=start_unix_nano,json=startUnixNano,proto3" json:"start_unix_nano,omitempty"`
+	// end_unix_nano echoes the requested inclusive upper event time bound.
+	EndUnixNano int64 `protobuf:"varint,3,opt,name=end_unix_nano,json=endUnixNano,proto3" json:"end_unix_nano,omitempty"`
+	// entries contains retained sample rows in native delivery order.
+	Entries []*LogEntry `protobuf:"bytes,4,rep,name=entries,proto3" json:"entries,omitempty"`
+	// truncated reports that a broker row, byte, or work limit curtailed the sample.
+	Truncated     bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogHistoryResult) Reset() {
+	*x = LogHistoryResult{}
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogHistoryResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogHistoryResult) ProtoMessage() {}
+
+func (x *LogHistoryResult) ProtoReflect() protoreflect.Message {
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogHistoryResult.ProtoReflect.Descriptor instead.
+func (*LogHistoryResult) Descriptor() ([]byte, []int) {
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *LogHistoryResult) GetSource() *LogSource {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *LogHistoryResult) GetStartUnixNano() int64 {
+	if x != nil {
+		return x.StartUnixNano
+	}
+	return 0
+}
+
+func (x *LogHistoryResult) GetEndUnixNano() int64 {
+	if x != nil {
+		return x.EndUnixNano
+	}
+	return 0
+}
+
+func (x *LogHistoryResult) GetEntries() []*LogEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *LogHistoryResult) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
 }
 
 // Batch carries bounded records and their collection and stream context.
@@ -7530,14 +7734,16 @@ type Batch struct {
 	// log_sources carries a dedicated native log discovery result.
 	LogSources *LogSourcesResult `protobuf:"bytes,25,opt,name=log_sources,json=logSources,proto3" json:"log_sources,omitempty"`
 	// logs carries a dedicated live batch. Logs never enter records or history.
-	Logs          *LogBatch `protobuf:"bytes,26,opt,name=logs,proto3" json:"logs,omitempty"`
+	Logs *LogBatch `protobuf:"bytes,26,opt,name=logs,proto3" json:"logs,omitempty"`
+	// log_history carries an on-demand native sample outside telemetry history.
+	LogHistory    *LogHistoryResult `protobuf:"bytes,27,opt,name=log_history,json=logHistory,proto3" json:"log_history,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Batch) Reset() {
 	*x = Batch{}
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[56]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7549,7 +7755,7 @@ func (x *Batch) String() string {
 func (*Batch) ProtoMessage() {}
 
 func (x *Batch) ProtoReflect() protoreflect.Message {
-	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[56]
+	mi := &file_api_proto_broker_v1_broker_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7562,7 +7768,7 @@ func (x *Batch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Batch.ProtoReflect.Descriptor instead.
 func (*Batch) Descriptor() ([]byte, []int) {
-	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{56}
+	return file_api_proto_broker_v1_broker_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Batch) GetMetadata() *Metadata {
@@ -7743,6 +7949,13 @@ func (x *Batch) GetLogSources() *LogSourcesResult {
 func (x *Batch) GetLogs() *LogBatch {
 	if x != nil {
 		return x.Logs
+	}
+	return nil
+}
+
+func (x *Batch) GetLogHistory() *LogHistoryResult {
+	if x != nil {
+		return x.LogHistory
 	}
 	return nil
 }
@@ -8224,7 +8437,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\acurrent\x18\b \x01(\bR\acurrent\x12*\n" +
 	"\x11effective_user_id\x18\t \x01(\tR\x0feffectiveUserId\x12\x16\n" +
 	"\x06source\x18\n" +
-	" \x01(\tR\x06source\"\x9b\x02\n" +
+	" \x01(\tR\x06source\"\xdf\x02\n" +
 	"\aService\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1d\n" +
@@ -8237,7 +8450,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x05wants\x18\b \x03(\tR\x05wants\x12\x18\n" +
 	"\amanager\x18\t \x01(\tR\amanager\x12\x14\n" +
 	"\x05scope\x18\n" +
-	" \x01(\tR\x05scope\"\x8c\x01\n" +
+	" \x01(\tR\x05scope\x12-\n" +
+	"\x10last_exit_status\x18\v \x01(\x05H\x00R\x0elastExitStatus\x88\x01\x01B\x13\n" +
+	"\x11_last_exit_status\"\x8c\x01\n" +
 	"\x17ServiceProcessesRequest\x12\x18\n" +
 	"\amanager\x18\x01 \x01(\tR\amanager\x12\x14\n" +
 	"\x05scope\x18\x02 \x01(\tR\x05scope\x12\x12\n" +
@@ -8381,18 +8596,25 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\fdisk_details\x18\x11 \x01(\v2\x16.broker.v1.DiskDetailsH\x00R\vdiskDetails\x12J\n" +
 	"\x11interface_details\x18\x12 \x01(\v2\x1b.broker.v1.InterfaceDetailsH\x00R\x10interfaceDetails\x12;\n" +
 	"\fservice_unit\x18\x13 \x01(\v2\x16.broker.v1.ServiceUnitH\x00R\vserviceUnitB\a\n" +
-	"\x05value\"\x93\x01\n" +
+	"\x05value\"\xcd\x01\n" +
 	"\n" +
 	"LogRequest\x128\n" +
 	"\asources\x18\x01 \x01(\v2\x1c.broker.v1.LogSourcesRequestH\x00R\asources\x12>\n" +
-	"\tsubscribe\x18\x02 \x01(\v2\x1e.broker.v1.LogSubscribeRequestH\x00R\tsubscribeB\v\n" +
+	"\tsubscribe\x18\x02 \x01(\v2\x1e.broker.v1.LogSubscribeRequestH\x00R\tsubscribe\x128\n" +
+	"\ahistory\x18\x03 \x01(\v2\x1c.broker.v1.LogHistoryRequestH\x00R\ahistoryB\v\n" +
 	"\toperation\"\x13\n" +
 	"\x11LogSourcesRequest\"\x85\x01\n" +
 	"\x13LogSubscribeRequest\x12\x1b\n" +
 	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12\x19\n" +
 	"\blease_ms\x18\x02 \x01(\rR\aleaseMs\x126\n" +
 	"\n" +
-	"start_mode\x18\x03 \x01(\x0e2\x17.broker.v1.LogStartModeR\tstartMode\"\xa1\x02\n" +
+	"start_mode\x18\x03 \x01(\x0e2\x17.broker.v1.LogStartModeR\tstartMode\"\xa3\x01\n" +
+	"\x11LogHistoryRequest\x12!\n" +
+	"\fsystemd_unit\x18\x01 \x01(\tR\vsystemdUnit\x12&\n" +
+	"\x0fstart_unix_nano\x18\x02 \x01(\x03R\rstartUnixNano\x12\"\n" +
+	"\rend_unix_nano\x18\x03 \x01(\x03R\vendUnixNano\x12\x1f\n" +
+	"\vmax_entries\x18\x04 \x01(\rR\n" +
+	"maxEntries\"\xa1\x02\n" +
 	"\tLogSource\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12,\n" +
@@ -8402,7 +8624,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x06status\x18\x05 \x01(\x0e2\x1b.broker.v1.CapabilityStatusR\x06status\x12\x16\n" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12 \n" +
 	"\vremediation\x18\a \x01(\tR\vremediation\x120\n" +
-	"\x14initial_tail_entries\x18\b \x01(\rR\x12initialTailEntries\"\x8b\x03\n" +
+	"\x14initial_tail_entries\x18\b \x01(\rR\x12initialTailEntries\"\xee\x03\n" +
 	"\tLogLimits\x12\x1f\n" +
 	"\vmax_sources\x18\x01 \x01(\rR\n" +
 	"maxSources\x12+\n" +
@@ -8414,7 +8636,10 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\fmax_lease_ms\x18\a \x01(\rR\n" +
 	"maxLeaseMs\x123\n" +
 	"\x16max_entries_per_second\x18\b \x01(\rR\x13maxEntriesPerSecond\x12/\n" +
-	"\x14max_bytes_per_second\x18\t \x01(\rR\x11maxBytesPerSecond\"\x90\x01\n" +
+	"\x14max_bytes_per_second\x18\t \x01(\rR\x11maxBytesPerSecond\x12.\n" +
+	"\x13max_history_entries\x18\n" +
+	" \x01(\rR\x11maxHistoryEntries\x121\n" +
+	"\x15max_history_window_ms\x18\v \x01(\rR\x12maxHistoryWindowMs\"\x90\x01\n" +
 	"\x10LogSourcesResult\x12.\n" +
 	"\asources\x18\x01 \x03(\v2\x14.broker.v1.LogSourceR\asources\x12\x1e\n" +
 	"\n" +
@@ -8439,7 +8664,13 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\tsource_id\x18\x01 \x01(\tR\bsourceId\x12\x18\n" +
 	"\astarted\x18\x02 \x01(\bR\astarted\x12-\n" +
 	"\aentries\x18\x03 \x03(\v2\x13.broker.v1.LogEntryR\aentries\x120\n" +
-	"\x14initial_tail_entries\x18\x04 \x01(\rR\x12initialTailEntries\"\x8e\v\n" +
+	"\x14initial_tail_entries\x18\x04 \x01(\rR\x12initialTailEntries\"\xd9\x01\n" +
+	"\x10LogHistoryResult\x12,\n" +
+	"\x06source\x18\x01 \x01(\v2\x14.broker.v1.LogSourceR\x06source\x12&\n" +
+	"\x0fstart_unix_nano\x18\x02 \x01(\x03R\rstartUnixNano\x12\"\n" +
+	"\rend_unix_nano\x18\x03 \x01(\x03R\vendUnixNano\x12-\n" +
+	"\aentries\x18\x04 \x03(\v2\x13.broker.v1.LogEntryR\aentries\x12\x1c\n" +
+	"\ttruncated\x18\x05 \x01(\bR\ttruncated\"\xcc\v\n" +
 	"\x05Batch\x12/\n" +
 	"\bmetadata\x18\x01 \x01(\v2\x13.broker.v1.MetadataR\bmetadata\x12+\n" +
 	"\arecords\x18\x02 \x03(\v2\x11.broker.v1.RecordR\arecords\x12\x1f\n" +
@@ -8476,7 +8707,9 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x11service_processes\x18\x18 \x01(\v2#.broker.v1.ServiceProcessesSnapshotR\x10serviceProcesses\x12<\n" +
 	"\vlog_sources\x18\x19 \x01(\v2\x1b.broker.v1.LogSourcesResultR\n" +
 	"logSources\x12'\n" +
-	"\x04logs\x18\x1a \x01(\v2\x13.broker.v1.LogBatchR\x04logs*\xad\x02\n" +
+	"\x04logs\x18\x1a \x01(\v2\x13.broker.v1.LogBatchR\x04logs\x12<\n" +
+	"\vlog_history\x18\x1b \x01(\v2\x1b.broker.v1.LogHistoryResultR\n" +
+	"logHistory*\xad\x02\n" +
 	"\x04Code\x12\x06\n" +
 	"\x02OK\x10\x00\x12\x14\n" +
 	"\x10INVALID_ARGUMENT\x10\x01\x12\x0f\n" +
@@ -8626,7 +8859,7 @@ func file_api_proto_broker_v1_broker_proto_rawDescGZIP() []byte {
 }
 
 var file_api_proto_broker_v1_broker_proto_enumTypes = make([]protoimpl.EnumInfo, 18)
-var file_api_proto_broker_v1_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
+var file_api_proto_broker_v1_broker_proto_msgTypes = make([]protoimpl.MessageInfo, 59)
 var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(Code)(0),                              // 0: broker.v1.Code
 	(Operation)(0),                         // 1: broker.v1.Operation
@@ -8697,33 +8930,35 @@ var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(*LogRequest)(nil),                     // 66: broker.v1.LogRequest
 	(*LogSourcesRequest)(nil),              // 67: broker.v1.LogSourcesRequest
 	(*LogSubscribeRequest)(nil),            // 68: broker.v1.LogSubscribeRequest
-	(*LogSource)(nil),                      // 69: broker.v1.LogSource
-	(*LogLimits)(nil),                      // 70: broker.v1.LogLimits
-	(*LogSourcesResult)(nil),               // 71: broker.v1.LogSourcesResult
-	(*LogEntry)(nil),                       // 72: broker.v1.LogEntry
-	(*LogBatch)(nil),                       // 73: broker.v1.LogBatch
-	(*Batch)(nil),                          // 74: broker.v1.Batch
-	(*FilesystemRequest)(nil),              // 75: broker.v1.FilesystemRequest
-	(*ServiceControlRequest)(nil),          // 76: broker.v1.ServiceControlRequest
-	(*FilesystemObserveRequest)(nil),       // 77: broker.v1.FilesystemObserveRequest
-	(*PackageManagementRequest)(nil),       // 78: broker.v1.PackageManagementRequest
-	(*InstalledPackage)(nil),               // 79: broker.v1.InstalledPackage
-	(*PackageProvider)(nil),                // 80: broker.v1.PackageProvider
-	(*ServiceUnit)(nil),                    // 81: broker.v1.ServiceUnit
-	(*FilesystemResult)(nil),               // 82: broker.v1.FilesystemResult
-	(*ServiceControlResult)(nil),           // 83: broker.v1.ServiceControlResult
-	(*FilesystemObservation)(nil),          // 84: broker.v1.FilesystemObservation
-	(*PackageManagementResult)(nil),        // 85: broker.v1.PackageManagementResult
+	(*LogHistoryRequest)(nil),              // 69: broker.v1.LogHistoryRequest
+	(*LogSource)(nil),                      // 70: broker.v1.LogSource
+	(*LogLimits)(nil),                      // 71: broker.v1.LogLimits
+	(*LogSourcesResult)(nil),               // 72: broker.v1.LogSourcesResult
+	(*LogEntry)(nil),                       // 73: broker.v1.LogEntry
+	(*LogBatch)(nil),                       // 74: broker.v1.LogBatch
+	(*LogHistoryResult)(nil),               // 75: broker.v1.LogHistoryResult
+	(*Batch)(nil),                          // 76: broker.v1.Batch
+	(*FilesystemRequest)(nil),              // 77: broker.v1.FilesystemRequest
+	(*ServiceControlRequest)(nil),          // 78: broker.v1.ServiceControlRequest
+	(*FilesystemObserveRequest)(nil),       // 79: broker.v1.FilesystemObserveRequest
+	(*PackageManagementRequest)(nil),       // 80: broker.v1.PackageManagementRequest
+	(*InstalledPackage)(nil),               // 81: broker.v1.InstalledPackage
+	(*PackageProvider)(nil),                // 82: broker.v1.PackageProvider
+	(*ServiceUnit)(nil),                    // 83: broker.v1.ServiceUnit
+	(*FilesystemResult)(nil),               // 84: broker.v1.FilesystemResult
+	(*ServiceControlResult)(nil),           // 85: broker.v1.ServiceControlResult
+	(*FilesystemObservation)(nil),          // 86: broker.v1.FilesystemObservation
+	(*PackageManagementResult)(nil),        // 87: broker.v1.PackageManagementResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,   // 0: broker.v1.Error.code:type_name -> broker.v1.Code
 	1,   // 1: broker.v1.Request.operation:type_name -> broker.v1.Operation
 	22,  // 2: broker.v1.Request.filter:type_name -> broker.v1.Filter
 	23,  // 3: broker.v1.Request.action:type_name -> broker.v1.Action
-	75,  // 4: broker.v1.Request.filesystem:type_name -> broker.v1.FilesystemRequest
-	76,  // 5: broker.v1.Request.service_control:type_name -> broker.v1.ServiceControlRequest
-	77,  // 6: broker.v1.Request.filesystem_observe:type_name -> broker.v1.FilesystemObserveRequest
-	78,  // 7: broker.v1.Request.package_management:type_name -> broker.v1.PackageManagementRequest
+	77,  // 4: broker.v1.Request.filesystem:type_name -> broker.v1.FilesystemRequest
+	78,  // 5: broker.v1.Request.service_control:type_name -> broker.v1.ServiceControlRequest
+	79,  // 6: broker.v1.Request.filesystem_observe:type_name -> broker.v1.FilesystemObserveRequest
+	80,  // 7: broker.v1.Request.package_management:type_name -> broker.v1.PackageManagementRequest
 	26,  // 8: broker.v1.Request.process_detail:type_name -> broker.v1.ProcessDetailRequest
 	29,  // 9: broker.v1.Request.process_inventory:type_name -> broker.v1.ProcessInventoryRequest
 	34,  // 10: broker.v1.Request.process_icons:type_name -> broker.v1.ProcessIconsRequest
@@ -8783,7 +9018,7 @@ var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	2,   // 64: broker.v1.OperationCapabilityDeclaration.process_inventory_section:type_name -> broker.v1.ProcessInventorySection
 	60,  // 65: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
 	10,  // 66: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
-	70,  // 67: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
+	71,  // 67: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
 	37,  // 68: broker.v1.Record.process:type_name -> broker.v1.Process
 	44,  // 69: broker.v1.Record.host:type_name -> broker.v1.Host
 	45,  // 70: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
@@ -8797,40 +9032,44 @@ var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	62,  // 78: broker.v1.Record.capability:type_name -> broker.v1.Capability
 	63,  // 79: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
 	64,  // 80: broker.v1.Record.trace:type_name -> broker.v1.Trace
-	79,  // 81: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
-	80,  // 82: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
+	81,  // 81: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
+	82,  // 82: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
 	47,  // 83: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
 	48,  // 84: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
-	81,  // 85: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
+	83,  // 85: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
 	67,  // 86: broker.v1.LogRequest.sources:type_name -> broker.v1.LogSourcesRequest
 	68,  // 87: broker.v1.LogRequest.subscribe:type_name -> broker.v1.LogSubscribeRequest
-	15,  // 88: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
-	16,  // 89: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
-	10,  // 90: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
-	69,  // 91: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
-	70,  // 92: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
-	17,  // 93: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
-	72,  // 94: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
-	24,  // 95: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	65,  // 96: broker.v1.Batch.records:type_name -> broker.v1.Record
-	13,  // 97: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	14,  // 98: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	82,  // 99: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
-	83,  // 100: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
-	84,  // 101: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
-	85,  // 102: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
-	27,  // 103: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
-	30,  // 104: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
-	35,  // 105: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
-	40,  // 106: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
-	59,  // 107: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
-	71,  // 108: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
-	73,  // 109: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
-	110, // [110:110] is the sub-list for method output_type
-	110, // [110:110] is the sub-list for method input_type
-	110, // [110:110] is the sub-list for extension type_name
-	110, // [110:110] is the sub-list for extension extendee
-	0,   // [0:110] is the sub-list for field type_name
+	69,  // 88: broker.v1.LogRequest.history:type_name -> broker.v1.LogHistoryRequest
+	15,  // 89: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
+	16,  // 90: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
+	10,  // 91: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
+	70,  // 92: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
+	71,  // 93: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
+	17,  // 94: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
+	73,  // 95: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
+	70,  // 96: broker.v1.LogHistoryResult.source:type_name -> broker.v1.LogSource
+	73,  // 97: broker.v1.LogHistoryResult.entries:type_name -> broker.v1.LogEntry
+	24,  // 98: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	65,  // 99: broker.v1.Batch.records:type_name -> broker.v1.Record
+	13,  // 100: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	14,  // 101: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	84,  // 102: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	85,  // 103: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
+	86,  // 104: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
+	87,  // 105: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
+	27,  // 106: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
+	30,  // 107: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
+	35,  // 108: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
+	40,  // 109: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
+	59,  // 110: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
+	72,  // 111: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
+	74,  // 112: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
+	75,  // 113: broker.v1.Batch.log_history:type_name -> broker.v1.LogHistoryResult
+	114, // [114:114] is the sub-list for method output_type
+	114, // [114:114] is the sub-list for method input_type
+	114, // [114:114] is the sub-list for extension type_name
+	114, // [114:114] is the sub-list for extension extendee
+	0,   // [0:114] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -8859,6 +9098,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[30].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[31].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[32].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[37].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[39].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[40].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[45].OneofWrappers = []any{}
@@ -8885,6 +9125,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[48].OneofWrappers = []any{
 		(*LogRequest_Sources)(nil),
 		(*LogRequest_Subscribe)(nil),
+		(*LogRequest_History)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -8892,7 +9133,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_proto_broker_v1_broker_proto_rawDesc), len(file_api_proto_broker_v1_broker_proto_rawDesc)),
 			NumEnums:      18,
-			NumMessages:   57,
+			NumMessages:   59,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

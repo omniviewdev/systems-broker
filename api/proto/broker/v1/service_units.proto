@@ -62,4 +62,15 @@ message ServiceUnitDetails {
   // next_elapse_estimated_realtime_us projects the monotonic elapse onto Unix
   // time at observation; clock changes can invalidate this estimate.
   optional uint64 next_elapse_estimated_realtime_us = 13;
+  // exec_main_exit_realtime_us is the native last-main-exit Unix time in microseconds.
+  optional uint64 exec_main_exit_realtime_us = 14;
+  // state_change_realtime_us is the native last unit state change in Unix microseconds.
+  optional uint64 state_change_realtime_us = 15;
+  // active_enter_realtime_us is the native last entry into active state in Unix microseconds.
+  optional uint64 active_enter_realtime_us = 16;
+  // invocation_id is the observed systemd invocation as 32 lowercase hex digits.
+  optional string invocation_id = 17;
+  // main_process_row_id links to a verified lifetime in the process inventory.
+  // An observed PID alone cannot supply this ID.
+  string main_process_row_id = 18;
 }

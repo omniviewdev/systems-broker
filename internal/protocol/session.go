@@ -704,8 +704,11 @@ func (c *session) handleBatch(f frame) error {
 	var batch v1.Batch
 	if s.domain.operation == v1.Operation_OPERATION_LOGS {
 		maxBytes, payload := nativelog.MaxDiscoveryBytes, protowire.Number(nativelog.BatchSourcesField)
-		if s.domain.logStream != nil {
+		switch {
+		case s.domain.logStream != nil:
 			maxBytes, payload = nativelog.MaxBatchBytes, nativelog.BatchLogField
+		case s.domain.logHistory != nil:
+			maxBytes, payload = nativelog.MaxHistoryBytes, nativelog.BatchHistoryField
 		}
 		if len(f.payload) > maxBytes {
 			return invalid("native log response exceeds byte limit")

@@ -1,9 +1,17 @@
 package logs
 
 import (
+	"context"
+	"crypto/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 )
 
 func TestUnifiedScopedStreamRejectsOtherSubsystems(t *testing.T) {
@@ -44,4 +52,72 @@ func TestUnifiedRejectsPredicateText(t *testing.T) {
 func TestUnifiedRejectsRecentContextBeforeStarting(t *testing.T) {
 	err := Subscribe(t.Context(), &v1.LogSubscribeRequest{StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW}, nil)
 	requireCode(t, err, v1.Code_UNSUPPORTED)
+}
+
+func TestUnifiedHistoryRefusesServiceScope(t *testing.T) {
+	_, err := History(t.Context(), &v1.LogHistoryRequest{
+		SystemdUnit: "unrelated.service", StartUnixNano: 1, EndUnixNano: 2,
+	}, nativelog.MaxHistoryBytes)
+	requireCode(t, err, v1.Code_UNSUPPORTED)
+}
+
+func TestNativeUnifiedHistoryBeforeReader(t *testing.T) {
+	if os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_HISTORY") != "1" {
+		t.Skip("set SYSTEMS_BROKER_LOG_INTEGRATION_HISTORY=1 to record a disposable native marker")
+	}
+	emitter := buildNativeHistoryEmitter(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	marker := "systems-broker-history-" + rand.Text()
+	start := time.Now().UnixNano()
+	if err := exec.CommandContext(ctx, emitter, marker).Run(); err != nil {
+		t.Fatal(err)
+	}
+	request := &v1.LogHistoryRequest{
+		StartUnixNano: start, EndUnixNano: time.Now().UnixNano(), MaxEntries: nativelog.MaxHistoryEntries,
+	}
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		result, err := History(ctx, request, nativelog.MaxHistoryBytes)
+		if err != nil || result.GetSource().GetKind() != v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED ||
+			result.GetSource().GetNativeName() != "" {
+			t.Fatalf("target-wide unified history: source=%v, error=%v", result.GetSource(), err)
+		}
+		for _, entry := range result.GetEntries() {
+			if entry.GetMessage() == marker && entry.GetSubsystem() == "com.omniview.systems-broker-test" {
+				if entry.GetTimestampUnixNano() < request.GetStartUnixNano() || entry.GetTimestampUnixNano() > request.GetEndUnixNano() {
+					t.Fatalf("saved event is outside the requested history window: %v", entry)
+				}
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("native log store did not return the marker emitted before any reader")
+		case <-ticker.C:
+		}
+	}
+}
+
+func buildNativeHistoryEmitter(t *testing.T) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	emitter := filepath.Join(t.TempDir(), "broker-history-emitter")
+	cmd := exec.CommandContext(ctx, "/usr/bin/cc", "-x", "c", "-o", emitter, "-")
+	cmd.Stdin = strings.NewReader(`
+#include <os/log.h>
+
+int main(int argc, const char *argv[]) {
+    if (argc != 2) return 1;
+    os_log_t log = os_log_create("com.omniview.systems-broker-test", "history");
+    os_log_error(log, "%{public}s", argv[1]);
+    return 0;
+}
+`)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build disposable native history emitter: %s: %v", output, err)
+	}
+	return emitter
 }

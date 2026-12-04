@@ -31,14 +31,15 @@ const (
 	MaxEncodedPolicyBytes = 16 << 10
 )
 
-// Grant authorizes only the listed actions on the listed exact native units.
-// Manager must be systemd and Scope must be system. Templates and patterns do not
-// select units, and an empty unit or action list never grants implicit authority.
+// Grant authorizes listed actions on exact native units, or restart alone on
+// all eligible system services. Manager must be systemd and Scope must be system.
+// Neither an empty list nor a unit pattern implies authority.
 type Grant struct {
-	Manager string                    `json:"manager"`
-	Scope   string                    `json:"scope"`
-	Units   []string                  `json:"units"`
-	Actions []v1.ServiceControlAction `json:"actions"`
+	Manager           string                    `json:"manager"`
+	Scope             string                    `json:"scope"`
+	Units             []string                  `json:"units,omitempty"`
+	Actions           []v1.ServiceControlAction `json:"actions"`
+	AllSystemServices bool                      `json:"allSystemServices,omitempty"`
 }
 
 type launchPolicy struct {
@@ -46,7 +47,7 @@ type launchPolicy struct {
 }
 
 // ValidateGrants checks portable startup authority without contacting a manager.
-// Repeating a unit across grants is invalid, even when the action lists differ.
+// Repeating a unit across grants is invalid. Wide restart cannot mix with exact grants.
 func ValidateGrants(grants []Grant) error {
 	if len(grants) > MaxGrants {
 		return fmt.Errorf("servicecontrol: grant count exceeds limit: %w", os.ErrInvalid)
@@ -54,11 +55,18 @@ func ValidateGrants(grants []Grant) error {
 	if len(grants) == 0 {
 		return nil
 	}
-	seenUnits := make(map[string]struct{})
+	var seenUnits map[string]struct{}
 	totalUnits := 0
 	for index, grant := range grants {
 		if grant.Manager != "systemd" || grant.Scope != "system" {
 			return fmt.Errorf("servicecontrol: invalid manager or scope at grant index %d: %w", index, os.ErrInvalid)
+		}
+		if grant.AllSystemServices {
+			if len(grants) != 1 || len(grant.Units) != 0 || len(grant.Actions) != 1 ||
+				grant.Actions[0] != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART {
+				return fmt.Errorf("servicecontrol: wide restart requires one exclusive service grant: %w", os.ErrInvalid)
+			}
+			return nil
 		}
 		if len(grant.Units) == 0 || len(grant.Units) > MaxUnits-totalUnits {
 			return fmt.Errorf("servicecontrol: unit count invalid at grant index %d: %w", index, os.ErrInvalid)
@@ -66,6 +74,9 @@ func ValidateGrants(grants []Grant) error {
 		totalUnits += len(grant.Units)
 		if err := validateActions(grant.Actions, index); err != nil {
 			return err
+		}
+		if seenUnits == nil {
+			seenUnits = make(map[string]struct{}, len(grant.Units))
 		}
 		if err := validateUnits(grant.Units, seenUnits, index); err != nil {
 			return err
@@ -137,6 +148,12 @@ func validateUnits(units []string, seen map[string]struct{}, grantIndex int) err
 		seen[unit] = struct{}{}
 	}
 	return nil
+}
+
+// IsExactServiceUnit reports syntax only. Native eligibility and authorization
+// must still be checked on the selected systemd manager before submission.
+func IsExactServiceUnit(unit string) bool {
+	return strings.HasSuffix(unit, ".service") && validUnitName(unit)
 }
 
 func validUnitName(value string) bool {
@@ -292,6 +309,7 @@ func decodeGrant(decoder *json.Decoder) (Grant, error) {
 		return Grant{}, fmt.Errorf("servicecontrol: invalid grant document: %w", os.ErrInvalid)
 	}
 	var grant Grant
+	var allSystemServices *bool
 	var seen uint8
 	for decoder.More() {
 		token, err = decoder.Token()
@@ -309,6 +327,8 @@ func decodeGrant(decoder *json.Decoder) (Grant, error) {
 			field, target = 4, &grant.Units
 		case "actions":
 			field, target = 8, &grant.Actions
+		case "allSystemServices":
+			field, target = 16, &allSystemServices
 		default:
 			return Grant{}, fmt.Errorf("servicecontrol: invalid grant document: %w", os.ErrInvalid)
 		}
@@ -323,6 +343,12 @@ func decodeGrant(decoder *json.Decoder) (Grant, error) {
 	token, err = decoder.Token()
 	if err != nil || token != json.Delim('}') {
 		return Grant{}, fmt.Errorf("servicecontrol: invalid grant document: %w", os.ErrInvalid)
+	}
+	if seen&16 != 0 {
+		if allSystemServices == nil {
+			return Grant{}, fmt.Errorf("servicecontrol: invalid wide restart selector: %w", os.ErrInvalid)
+		}
+		grant.AllSystemServices = *allSystemServices
 	}
 	return grant, nil
 }

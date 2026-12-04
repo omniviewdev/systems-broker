@@ -47,6 +47,21 @@ enum ServiceControlOutcome {
   SERVICE_CONTROL_OUTCOME_UNKNOWN = 5;
 }
 
+// ServiceControlRecovery describes sampled state after an accepted service restart.
+// It is independent of the native job outcome and does not guarantee future health.
+enum ServiceControlRecovery {
+  // SERVICE_CONTROL_RECOVERY_UNSPECIFIED means recovery was not requested or started.
+  SERVICE_CONTROL_RECOVERY_UNSPECIFIED = 0;
+  // SERVICE_CONTROL_RECOVERY_RUNNING means an observed new activation was running.
+  SERVICE_CONTROL_RECOVERY_RUNNING = 1;
+  // SERVICE_CONTROL_RECOVERY_FAILED_AGAIN means another native failure was observed.
+  SERVICE_CONTROL_RECOVERY_FAILED_AGAIN = 2;
+  // SERVICE_CONTROL_RECOVERY_TIMED_OUT means no decisive observation arrived within the bound.
+  SERVICE_CONTROL_RECOVERY_TIMED_OUT = 3;
+  // SERVICE_CONTROL_RECOVERY_UNAVAILABLE means native state could not establish recovery.
+  SERVICE_CONTROL_RECOVERY_UNAVAILABLE = 4;
+}
+
 // ServiceControlRef binds an exact unit to broker and native-manager lifetimes.
 message ServiceControlRef {
   // instance_id must match the broker that inspected the target.
@@ -106,6 +121,22 @@ message ServiceControlInspectResult {
   repeated ServiceControlAction allowed_actions = 6;
   // limitations records incomplete property visibility without fabricated values.
   repeated string limitations = 7;
+  // result is the native service Result when available.
+  optional string result = 8;
+  // exec_main_code is the wait code for the observed main-process exit.
+  optional int32 exec_main_code = 9;
+  // exec_main_status is qualified by the wait code, not always an exit code.
+  optional int32 exec_main_status = 10;
+  // exec_main_exit_realtime_us is the native main-process exit in Unix microseconds.
+  optional uint64 exec_main_exit_realtime_us = 11;
+  // state_change_realtime_us is the native unit state change in Unix microseconds.
+  optional uint64 state_change_realtime_us = 12;
+  // active_enter_realtime_us is native entry into active state in Unix microseconds.
+  optional uint64 active_enter_realtime_us = 13;
+  // invocation_id is the observed systemd invocation as 32 lowercase hex digits.
+  optional string invocation_id = 14;
+  // main_process_row_id links to a verified lifetime, not a numeric PID.
+  string main_process_row_id = 15;
 }
 
 // ServiceControlExecuteResult preserves submission, native job, and outcome separately.
@@ -126,6 +157,8 @@ message ServiceControlExecuteResult {
   ServiceControlInspectResult after = 7;
   // limitations describes uncertainty; cancellation does not undo native side effects.
   repeated string limitations = 8;
+  // recovery reports bounded native observation separately from job outcome.
+  ServiceControlRecovery recovery = 9;
 }
 
 // ServiceControlResult carries exactly one matching typed unary result.

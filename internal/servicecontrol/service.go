@@ -69,7 +69,7 @@ func New(ctx context.Context, options Options) (*Service, error) {
 	grants := make([]publicservicecontrol.Grant, len(options.Grants))
 	for index, grant := range options.Grants {
 		grants[index] = publicservicecontrol.Grant{
-			Manager: grant.Manager, Scope: grant.Scope,
+			Manager: grant.Manager, Scope: grant.Scope, AllSystemServices: grant.AllSystemServices,
 			Units: slices.Clone(grant.Units), Actions: slices.Clone(grant.Actions),
 		}
 	}
@@ -128,11 +128,11 @@ func (s *Service) Capability(ctx context.Context) *v1.Capability {
 			Version:      "1",
 			Domain:       "services",
 			Mode:         "unary",
-			Description:  "Explicitly granted native systemd unit operations with separate submission and completion evidence",
+			Description:  "Explicitly granted native systemd operations with separate submission, job, and recovery evidence",
 			Platforms:    []string{"linux"},
 			Operations:   []v1.Operation{v1.Operation_OPERATION_SERVICE_CONTROL},
 			Facilities:   []string{"systemd system-bus D-Bus API"},
-			Privileges:   []string{"explicit broker unit/action grant and independent native manage-units permission"},
+			Privileges:   []string{"explicit broker policy and independent native manage-units permission"},
 			Dependencies: []string{"org.freedesktop.systemd1 on the local system bus"},
 			Cost:         "four admitted operations, ten-second default and thirty-second maximum wait",
 			Sensitivity:  "unit names, native state and explicitly requested unit side effects",
@@ -163,7 +163,7 @@ func (s *Service) Capability(ctx context.Context) *v1.Capability {
 	} else if len(s.grants) == 0 {
 		capability.Status = v1.CapabilityStatus_CAP_POLICY_DENIED
 		capability.Reason = "No service actions were explicitly granted; read-only inspection remains available"
-		capability.Remediation = "Grant exact systemd system units and selected actions at broker startup"
+		capability.Remediation = "Explicitly grant exact units or restart of eligible system services at broker startup"
 	}
 	return capability
 }
@@ -221,7 +221,8 @@ func (s *Service) workContext(ctx context.Context) (context.Context, context.Can
 
 func (s *Service) grantedActions(unit string) []v1.ServiceControlAction {
 	for _, grant := range s.grants {
-		if grant.Manager == managerName && grant.Scope == systemScope && slices.Contains(grant.Units, unit) {
+		if slices.Contains(grant.Units, unit) ||
+			grant.AllSystemServices && publicservicecontrol.IsExactServiceUnit(unit) {
 			return grant.Actions
 		}
 	}
@@ -260,6 +261,11 @@ func fitResult(result *v1.ServiceControlResult, budget int) {
 	execution := result.GetExecute()
 	if execution != nil && proto.Size(result) > budget && execution.GetAfter() != nil {
 		execution.After = nil
+		switch execution.GetRecovery() {
+		case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING,
+			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN:
+			execution.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE
+		}
 		execution.Limitations = append(
 			execution.GetLimitations(),
 			"Fresh post-operation state omitted to fit the result budget",

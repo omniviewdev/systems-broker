@@ -191,8 +191,19 @@ type ServiceUnitDetails struct {
 	// next_elapse_estimated_realtime_us projects the monotonic elapse onto Unix
 	// time at observation; clock changes can invalidate this estimate.
 	NextElapseEstimatedRealtimeUs *uint64 `protobuf:"varint,13,opt,name=next_elapse_estimated_realtime_us,json=nextElapseEstimatedRealtimeUs,proto3,oneof" json:"next_elapse_estimated_realtime_us,omitempty"`
-	unknownFields                 protoimpl.UnknownFields
-	sizeCache                     protoimpl.SizeCache
+	// exec_main_exit_realtime_us is the native last-main-exit Unix time in microseconds.
+	ExecMainExitRealtimeUs *uint64 `protobuf:"varint,14,opt,name=exec_main_exit_realtime_us,json=execMainExitRealtimeUs,proto3,oneof" json:"exec_main_exit_realtime_us,omitempty"`
+	// state_change_realtime_us is the native last unit state change in Unix microseconds.
+	StateChangeRealtimeUs *uint64 `protobuf:"varint,15,opt,name=state_change_realtime_us,json=stateChangeRealtimeUs,proto3,oneof" json:"state_change_realtime_us,omitempty"`
+	// active_enter_realtime_us is the native last entry into active state in Unix microseconds.
+	ActiveEnterRealtimeUs *uint64 `protobuf:"varint,16,opt,name=active_enter_realtime_us,json=activeEnterRealtimeUs,proto3,oneof" json:"active_enter_realtime_us,omitempty"`
+	// invocation_id is the observed systemd invocation as 32 lowercase hex digits.
+	InvocationId *string `protobuf:"bytes,17,opt,name=invocation_id,json=invocationId,proto3,oneof" json:"invocation_id,omitempty"`
+	// main_process_row_id links to a verified lifetime in the process inventory.
+	// An observed PID alone cannot supply this ID.
+	MainProcessRowId string `protobuf:"bytes,18,opt,name=main_process_row_id,json=mainProcessRowId,proto3" json:"main_process_row_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ServiceUnitDetails) Reset() {
@@ -316,6 +327,41 @@ func (x *ServiceUnitDetails) GetNextElapseEstimatedRealtimeUs() uint64 {
 	return 0
 }
 
+func (x *ServiceUnitDetails) GetExecMainExitRealtimeUs() uint64 {
+	if x != nil && x.ExecMainExitRealtimeUs != nil {
+		return *x.ExecMainExitRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceUnitDetails) GetStateChangeRealtimeUs() uint64 {
+	if x != nil && x.StateChangeRealtimeUs != nil {
+		return *x.StateChangeRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceUnitDetails) GetActiveEnterRealtimeUs() uint64 {
+	if x != nil && x.ActiveEnterRealtimeUs != nil {
+		return *x.ActiveEnterRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceUnitDetails) GetInvocationId() string {
+	if x != nil && x.InvocationId != nil {
+		return *x.InvocationId
+	}
+	return ""
+}
+
+func (x *ServiceUnitDetails) GetMainProcessRowId() string {
+	if x != nil {
+		return x.MainProcessRowId
+	}
+	return ""
+}
+
 var File_broker_v1_service_units_proto protoreflect.FileDescriptor
 
 const file_broker_v1_service_units_proto_rawDesc = "" +
@@ -334,7 +380,7 @@ const file_broker_v1_service_units_proto_rawDesc = "" +
 	"\x12manager_generation\x18\t \x01(\tR\x11managerGeneration\x12\x1a\n" +
 	"\brevision\x18\n" +
 	" \x01(\x04R\brevision\x127\n" +
-	"\adetails\x18\v \x01(\v2\x1d.broker.v1.ServiceUnitDetailsR\adetails\"\x97\x06\n" +
+	"\adetails\x18\v \x01(\v2\x1d.broker.v1.ServiceUnitDetailsR\adetails\"\x98\t\n" +
 	"\x12ServiceUnitDetails\x12&\n" +
 	"\fservice_type\x18\x01 \x01(\tH\x00R\vserviceType\x88\x01\x01\x12\x1e\n" +
 	"\bmain_pid\x18\x02 \x01(\rH\x01R\amainPid\x88\x01\x01\x12\x1b\n" +
@@ -349,7 +395,13 @@ const file_broker_v1_service_units_proto_rawDesc = "" +
 	" \x03(\tR\x05wants\x12 \n" +
 	"\vlimitations\x18\v \x03(\tR\vlimitations\x12<\n" +
 	"\x18next_elapse_monotonic_us\x18\f \x01(\x04H\aR\x15nextElapseMonotonicUs\x88\x01\x01\x12M\n" +
-	"!next_elapse_estimated_realtime_us\x18\r \x01(\x04H\bR\x1dnextElapseEstimatedRealtimeUs\x88\x01\x01B\x0f\n" +
+	"!next_elapse_estimated_realtime_us\x18\r \x01(\x04H\bR\x1dnextElapseEstimatedRealtimeUs\x88\x01\x01\x12?\n" +
+	"\x1aexec_main_exit_realtime_us\x18\x0e \x01(\x04H\tR\x16execMainExitRealtimeUs\x88\x01\x01\x12<\n" +
+	"\x18state_change_realtime_us\x18\x0f \x01(\x04H\n" +
+	"R\x15stateChangeRealtimeUs\x88\x01\x01\x12<\n" +
+	"\x18active_enter_realtime_us\x18\x10 \x01(\x04H\vR\x15activeEnterRealtimeUs\x88\x01\x01\x12(\n" +
+	"\rinvocation_id\x18\x11 \x01(\tH\fR\finvocationId\x88\x01\x01\x12-\n" +
+	"\x13main_process_row_id\x18\x12 \x01(\tR\x10mainProcessRowIdB\x0f\n" +
 	"\r_service_typeB\v\n" +
 	"\t_main_pidB\t\n" +
 	"\a_resultB\x11\n" +
@@ -358,7 +410,11 @@ const file_broker_v1_service_units_proto_rawDesc = "" +
 	"\x18_next_elapse_realtime_usB\x1b\n" +
 	"\x19_last_trigger_realtime_usB\x1b\n" +
 	"\x19_next_elapse_monotonic_usB$\n" +
-	"\"_next_elapse_estimated_realtime_usB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
+	"\"_next_elapse_estimated_realtime_usB\x1d\n" +
+	"\x1b_exec_main_exit_realtime_usB\x1b\n" +
+	"\x19_state_change_realtime_usB\x1b\n" +
+	"\x19_active_enter_realtime_usB\x10\n" +
+	"\x0e_invocation_idB1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
 
 var (
 	file_broker_v1_service_units_proto_rawDescOnce sync.Once

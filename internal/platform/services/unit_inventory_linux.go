@@ -120,7 +120,11 @@ func (*unitInventory) Collect(ctx context.Context, q *v1.Request) (*v1.Batch, er
 		}
 		patterns = []string{id}
 	}
-	conn, err := connectSystemBus(ctx)
+	var peer *serviceBusPeer
+	if id != "" {
+		peer = &serviceBusPeer{}
+	}
+	conn, err := openServiceBus(ctx, ctx, nil, peer)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +147,7 @@ func (*unitInventory) Collect(ctx context.Context, q *v1.Request) (*v1.Batch, er
 		if len(records) != 1 || records[0].GetId() != id {
 			return nil, extension.Status(v1.Code_STALE_IDENTITY, "systemd did not resolve the canonical unit name")
 		}
-		if err = manager.attachDetails(ctx, batch, records[0].GetServiceUnit()); err != nil {
+		if err = manager.attachDetails(ctx, batch, records[0].GetServiceUnit(), peer.pid); err != nil {
 			return nil, err
 		}
 	}

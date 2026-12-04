@@ -16,10 +16,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -136,56 +138,134 @@ func permissionDenied(diagnostic string) bool {
 		strings.Contains(diagnostic, "while sandboxed")
 }
 
-// sampleNative stops at the first satisfied visitor, byte limit, row limit, or
-// deadline. Even a successful bounded scan is not an exhaustive inventory.
-func sampleNative(ctx context.Context, path string, args []string, visit func([]byte) (bool, error)) (string, error) {
+type nativeScanBudget struct {
+	rows, bytes int
+}
+
+// sampleNative stops at a satisfied visitor or a read bound. limited means
+// the scan did not establish native EOF.
+func sampleNative(ctx context.Context, path string, args []string, visit func([]byte) (bool, error)) (diagnostic string, limited bool, err error) {
+	return scanNative(ctx, path, args, &nativeScanBudget{rows: maxSampleRows, bytes: maxSampleBytes}, visit)
+}
+
+func scanNative(ctx context.Context, path string, args []string, budget *nativeScanBudget,
+	visit func([]byte) (bool, error),
+) (diagnostic string, limited bool, err error) {
 	work, cancel := context.WithTimeout(ctx, sampleTimeout)
 	defer cancel()
 	r, err := openNative(work, path, args)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer r.close()
-	for rows, size := 0, 0; rows < maxSampleRows && size < maxSampleBytes; rows++ {
+	for budget.rows > 0 && budget.bytes > 0 {
 		line, err := r.read()
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", false, ctx.Err()
 		}
 		if work.Err() != nil {
-			return "", extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log discovery exceeded its time limit")
+			return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
 		}
 		if errors.Is(err, io.EOF) {
 			diagnostic, waitErr := r.wait()
 			if ctx.Err() != nil {
-				return "", ctx.Err()
+				return "", false, ctx.Err()
 			}
 			if work.Err() != nil {
-				return "", extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log discovery exceeded its time limit")
+				return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
 			}
 			if permissionDenied(diagnostic) {
-				return diagnostic, extension.Status(v1.Code_PERMISSION_DENIED, "native log access was denied for the current account")
+				return diagnostic, false, extension.Status(v1.Code_PERMISSION_DENIED, "native log access was denied for the current account")
 			}
 			if waitErr != nil {
-				return diagnostic, extension.Status(v1.Code_INTERNAL, "native log discovery failed")
+				return diagnostic, false, extension.Status(v1.Code_INTERNAL, "native log read failed")
 			}
-			return diagnostic, nil
+			return diagnostic, false, nil
 		}
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
-		size += len(line)
-		if size > maxSampleBytes {
+		budget.rows--
+		budget.bytes -= len(line)
+		if budget.bytes < 0 {
 			break
 		}
 		stop, err := visit(line)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if stop {
 			break
 		}
 	}
-	return "", nil
+	return "", true, ctx.Err()
+}
+
+type nativeHistory struct {
+	result         *v1.LogHistoryResult
+	entries, bytes int
+	scan           nativeScanBudget
+}
+
+func newNativeHistory(request *v1.LogHistoryRequest, source *v1.LogSource, budget int) (*nativeHistory, error) {
+	result := &v1.LogHistoryResult{
+		Source: source, StartUnixNano: request.GetStartUnixNano(), EndUnixNano: request.GetEndUnixNano(),
+	}
+	// Reserve room for the truncated flag before reading a single record.
+	remaining := budget - proto.Size(result) - 2
+	if remaining < 0 {
+		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native log history scope exceeds the response budget")
+	}
+	return &nativeHistory{
+		result: result, entries: nativelog.HistoryEntries(request), bytes: remaining,
+		scan: nativeScanBudget{rows: maxSampleRows, bytes: maxSampleBytes},
+	}, nil
+}
+
+func readNativeHistory(ctx context.Context, tool string, args []string, request *v1.LogHistoryRequest,
+	source *v1.LogSource, budget int, decode func([]byte) (*v1.LogEntry, error),
+) (*v1.LogHistoryResult, string, error) {
+	history, err := newNativeHistory(request, source, budget)
+	if err != nil {
+		return nil, "", err
+	}
+	diagnostic, err := history.read(ctx, tool, args, request.GetStartUnixNano(), request.GetEndUnixNano(), decode)
+	if err != nil {
+		return nil, diagnostic, err
+	}
+	return history.result, diagnostic, nil
+}
+
+func (h *nativeHistory) read(ctx context.Context, tool string, args []string, start, end int64,
+	decode func([]byte) (*v1.LogEntry, error),
+) (string, error) {
+	diagnostic, limited, err := scanNative(ctx, tool, args, &h.scan, func(line []byte) (bool, error) {
+		entry, err := decode(line)
+		if err != nil || entry == nil {
+			return false, err
+		}
+		stamp := entry.GetTimestampUnixNano()
+		if stamp == 0 {
+			return false, extension.Status(v1.Code_DATA_GAP, "native log history entry has no trustworthy timestamp")
+		}
+		if stamp < start || stamp > end {
+			return false, nil
+		}
+		if h.entries == 0 {
+			return true, nil
+		}
+		entry.IngestedUnixNano = time.Now().UnixNano()
+		size := protowire.SizeTag(4) + protowire.SizeBytes(proto.Size(entry))
+		if size > h.bytes {
+			return true, nil
+		}
+		h.entries--
+		h.bytes -= size
+		h.result.Entries = append(h.result.Entries, entry)
+		return false, nil
+	})
+	h.result.Truncated = limited
+	return diagnostic, err
 }
 
 func streamNative(ctx context.Context, path string, args []string, source string, initialTail uint32,

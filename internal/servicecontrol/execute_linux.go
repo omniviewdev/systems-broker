@@ -4,16 +4,19 @@ package servicecontrol
 
 import (
 	"context"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/services"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
 func (s *Service) executeNative(
 	ctx context.Context,
 	conn *dbus.Conn,
+	busPeer uint32,
 	signals *jobSignals,
 	operation operation,
 ) (*v1.ServiceControlResult, error) {
@@ -31,10 +34,25 @@ func (s *Service) executeNative(
 	if err = subscribeJobs(ctx, conn, signals, owner); err != nil {
 		return nil, err
 	}
+	restart := operation.action == v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART &&
+		strings.HasSuffix(operation.unit, ".service")
+	var before services.SystemdState
+	if restart {
+		before = services.ReadSystemdState(systemdReader(ctx, conn, owner, path))
+	}
 	// Revalidate after subscription, immediately before the only mutating call.
 	// Address the unique owner and loaded object, never a re-resolved name.
 	if err = verifyUnitID(ctx, conn, owner, path, operation.unit); err != nil {
 		return nil, err
+	}
+	if s.hasWideRestartGrant() {
+		load, readErr := readProperty(ctx, conn, owner, path, unitInterface, "LoadState")
+		if readErr != nil {
+			return nil, readErr
+		}
+		if load != "loaded" {
+			return nil, extension.Status(v1.Code_POLICY_DENIED, "wide restart requires a loaded canonical system service")
+		}
 	}
 	if err = verifyOwner(ctx, conn, owner); err != nil {
 		return nil, err
@@ -65,7 +83,7 @@ func (s *Service) executeNative(
 	} else {
 		result.Submission = v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_SUBMITTED
 		result.Job = string(job)
-		nativeResult, limitation := signals.wait(ctx, conn.Context().Done(), job)
+		nativeResult, limitation := waitNativeJob(ctx, conn, signals, job, restart)
 		if limitation != "" {
 			result.Limitations = []string{limitation}
 		} else {
@@ -73,7 +91,11 @@ func (s *Service) executeNative(
 			result.Outcome = nativeOutcome(nativeResult)
 		}
 	}
-	s.appendAfter(ctx, conn, operation.unit, owner, result)
+	if restart && result.GetSubmission() == v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_SUBMITTED {
+		s.observeRestart(ctx, conn, busPeer, owner, path, operation.unit, before, signals.changed, result)
+	} else {
+		s.appendAfter(ctx, conn, busPeer, owner, path, operation.unit, result)
+	}
 	return &v1.ServiceControlResult{Result: &v1.ServiceControlResult_Execute{Execute: result}}, nil
 }
 
@@ -104,14 +126,17 @@ func subscribeJobs(ctx context.Context, conn *dbus.Conn, signals *jobSignals, ow
 func (s *Service) appendAfter(
 	ctx context.Context,
 	conn *dbus.Conn,
-	unit, owner string,
+	busPeer uint32,
+	owner string,
+	path dbus.ObjectPath,
+	unit string,
 	result *v1.ServiceControlExecuteResult,
 ) {
 	if ctx.Err() != nil || conn.Context().Err() != nil {
 		result.Limitations = append(result.GetLimitations(), "Fresh post-operation state is unavailable")
 		return
 	}
-	after, err := s.inspectNative(ctx, conn, unit, owner)
+	after, _, err := s.inspectResolved(ctx, conn, busPeer, owner, path, unit)
 	if err != nil {
 		result.Limitations = append(result.GetLimitations(), "Fresh post-operation state is unavailable")
 		return

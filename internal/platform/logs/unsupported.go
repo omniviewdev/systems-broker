@@ -16,3 +16,7 @@ func Discover(context.Context) (*v1.LogSourcesResult, error) {
 func Subscribe(context.Context, *v1.LogSubscribeRequest, func(*v1.LogBatch) error) error {
 	return extension.Status(v1.Code_UNSUPPORTED, "native logs are not supported on this platform")
 }
+
+func History(context.Context, *v1.LogHistoryRequest, int) (*v1.LogHistoryResult, error) {
+	return nil, extension.Status(v1.Code_UNSUPPORTED, "native log history is not supported on this platform")
+}

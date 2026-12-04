@@ -135,6 +135,7 @@ func (c *busTransport) Write(buffer []byte) (int, error) {
 
 type nativeBus struct {
 	conn       *dbus.Conn
+	socket     *net.UnixConn
 	stopCancel func() bool
 }
 
@@ -172,7 +173,7 @@ func connectSystemBus(ctx context.Context, signals dbus.SignalHandler) (*nativeB
 		stop()
 		return nil, errors.Join(busError(ctx, err, "open system bus"), safeCloseSocket(socket))
 	}
-	bus := &nativeBus{conn: conn, stopCancel: stop}
+	bus := &nativeBus{conn: conn, socket: raw.(*net.UnixConn), stopCancel: stop}
 	if err = conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Geteuid()))}); err == nil {
 		err = conn.Hello()
 	}

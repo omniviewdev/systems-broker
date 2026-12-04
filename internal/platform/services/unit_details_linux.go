@@ -21,7 +21,7 @@ import (
 
 const maxDetailRelationships = 128
 
-func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *v1.ServiceUnit) error {
+func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *v1.ServiceUnit, busPeer uint32) error {
 	var path dbus.ObjectPath
 	if err := m.conn.Object(m.owner, systemdManagerPath).
 		CallWithContext(ctx, unitManagerInterface+".GetUnit", dbus.FlagNoAutoStart, unit.GetName()).Store(&path); err != nil {
@@ -34,12 +34,27 @@ func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *
 	details := reader.details
 	details.Requires = reader.relations("Requires")
 	details.Wants = reader.relations("Wants")
+	service := unit.GetKind() == "service"
+	evidence := InspectSystemdEvidence(ctx, m.conn, m.owner, busPeer, service, reader.read)
+	if evidence.LoadState != nil {
+		unit.LoadState = *evidence.LoadState
+	}
+	if evidence.Active != nil {
+		unit.ActiveState = *evidence.Active
+	}
+	if evidence.Sub != nil {
+		unit.SubState = *evidence.Sub
+	}
+	details.StateChangeRealtimeUs = evidence.ChangeRealtime
+	details.ActiveEnterRealtimeUs = evidence.ActiveEnterRealtime
+	details.Limitations = append(details.Limitations, evidence.Limitations...)
 	switch unit.GetKind() {
 	case "service":
 		details.ServiceType = reader.text(serviceInterface, "Type")
-		details.MainPid = unitProperty[uint32](&reader, serviceInterface, "MainPID")
-		details.Result = reader.text(serviceInterface, "Result")
-		reader.readExitStatus()
+		details.MainPid, details.Result = evidence.MainPID, evidence.Result
+		details.ExecMainCode, details.ExecMainStatus = evidence.ExitCode, evidence.ExitStatus
+		details.ExecMainExitRealtimeUs, details.InvocationId = evidence.ExitRealtime, evidence.InvocationID
+		details.MainProcessRowId = evidence.MainProcessRowID
 	case "timer":
 		details.Triggers = reader.relations("Triggers")
 		details.Result = reader.text(timerInterface, "Result")
@@ -73,36 +88,13 @@ type unitDetailReader struct {
 	err     error
 }
 
-func (r *unitDetailReader) readExitStatus() {
-	const exitStamp = "ExecMainExitTimestampMonotonic"
-	before := unitProperty[uint64](r, serviceInterface, exitStamp)
-	if before == nil || *before == 0 {
-		return
-	}
-	code := unitProperty[int32](r, serviceInterface, "ExecMainCode")
-	status := unitProperty[int32](r, serviceInterface, "ExecMainStatus")
-	after := unitProperty[uint64](r, serviceInterface, exitStamp)
-	if after == nil {
-		return
-	}
-	// The name and object path survive restarts. Pair the wait code and
-	// status only when both reads belong to the same observed exit.
-	if *before != *after || (code != nil && *code == 0) {
-		r.details.Limitations = append(r.details.GetLimitations(), "Service exit changed during inspection")
-		return
-	}
-	if code != nil && status != nil {
-		r.details.ExecMainCode, r.details.ExecMainStatus = code, status
-	}
-}
-
-func unitProperty[T any](r *unitDetailReader, iface, name string) *T {
+func (r *unitDetailReader) read(iface, name string) (any, error) {
 	if r.err != nil {
-		return nil
+		return nil, r.err
 	}
 	if err := r.ctx.Err(); err != nil {
 		r.err = err
-		return nil
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, propertyTimeout)
 	defer cancel()
@@ -113,14 +105,20 @@ func unitProperty[T any](r *unitDetailReader, iface, name string) *T {
 		native := busError(ctx, err, "read selected systemd unit property")
 		if status, ok := errors.AsType[*extension.Error](native); ok && status.Code == v1.Code_RESOURCE_GONE {
 			r.err = native
-			return nil
+			return nil, native
 		}
-		r.unavailable(name)
-		return nil
+		return nil, native
 	}
-	value, ok := property.Value().(T)
-	if !ok {
-		r.unavailable(name)
+	return property.Value(), nil
+}
+
+func unitProperty[T any](r *unitDetailReader, iface, name string) *T {
+	raw, err := r.read(iface, name)
+	value, ok := raw.(T)
+	if err != nil || !ok {
+		if r.err == nil {
+			r.unavailable(name)
+		}
 		return nil
 	}
 	return &value

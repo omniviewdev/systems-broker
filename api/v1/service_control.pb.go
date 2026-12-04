@@ -206,6 +206,68 @@ func (ServiceControlOutcome) EnumDescriptor() ([]byte, []int) {
 	return file_broker_v1_service_control_proto_rawDescGZIP(), []int{2}
 }
 
+// ServiceControlRecovery describes sampled state after an accepted service restart.
+// It is independent of the native job outcome and does not guarantee future health.
+type ServiceControlRecovery int32
+
+const (
+	// SERVICE_CONTROL_RECOVERY_UNSPECIFIED means recovery was not requested or started.
+	ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED ServiceControlRecovery = 0
+	// SERVICE_CONTROL_RECOVERY_RUNNING means an observed new activation was running.
+	ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING ServiceControlRecovery = 1
+	// SERVICE_CONTROL_RECOVERY_FAILED_AGAIN means another native failure was observed.
+	ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN ServiceControlRecovery = 2
+	// SERVICE_CONTROL_RECOVERY_TIMED_OUT means no decisive observation arrived within the bound.
+	ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT ServiceControlRecovery = 3
+	// SERVICE_CONTROL_RECOVERY_UNAVAILABLE means native state could not establish recovery.
+	ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE ServiceControlRecovery = 4
+)
+
+// Enum value maps for ServiceControlRecovery.
+var (
+	ServiceControlRecovery_name = map[int32]string{
+		0: "SERVICE_CONTROL_RECOVERY_UNSPECIFIED",
+		1: "SERVICE_CONTROL_RECOVERY_RUNNING",
+		2: "SERVICE_CONTROL_RECOVERY_FAILED_AGAIN",
+		3: "SERVICE_CONTROL_RECOVERY_TIMED_OUT",
+		4: "SERVICE_CONTROL_RECOVERY_UNAVAILABLE",
+	}
+	ServiceControlRecovery_value = map[string]int32{
+		"SERVICE_CONTROL_RECOVERY_UNSPECIFIED":  0,
+		"SERVICE_CONTROL_RECOVERY_RUNNING":      1,
+		"SERVICE_CONTROL_RECOVERY_FAILED_AGAIN": 2,
+		"SERVICE_CONTROL_RECOVERY_TIMED_OUT":    3,
+		"SERVICE_CONTROL_RECOVERY_UNAVAILABLE":  4,
+	}
+)
+
+func (x ServiceControlRecovery) Enum() *ServiceControlRecovery {
+	p := new(ServiceControlRecovery)
+	*p = x
+	return p
+}
+
+func (x ServiceControlRecovery) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ServiceControlRecovery) Descriptor() protoreflect.EnumDescriptor {
+	return file_broker_v1_service_control_proto_enumTypes[3].Descriptor()
+}
+
+func (ServiceControlRecovery) Type() protoreflect.EnumType {
+	return &file_broker_v1_service_control_proto_enumTypes[3]
+}
+
+func (x ServiceControlRecovery) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ServiceControlRecovery.Descriptor instead.
+func (ServiceControlRecovery) EnumDescriptor() ([]byte, []int) {
+	return file_broker_v1_service_control_proto_rawDescGZIP(), []int{3}
+}
+
 // ServiceControlRef binds an exact unit to broker and native-manager lifetimes.
 type ServiceControlRef struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -510,9 +572,25 @@ type ServiceControlInspectResult struct {
 	// allowed_actions reports broker grants, not a guarantee of native permission.
 	AllowedActions []ServiceControlAction `protobuf:"varint,6,rep,packed,name=allowed_actions,json=allowedActions,proto3,enum=broker.v1.ServiceControlAction" json:"allowed_actions,omitempty"`
 	// limitations records incomplete property visibility without fabricated values.
-	Limitations   []string `protobuf:"bytes,7,rep,name=limitations,proto3" json:"limitations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Limitations []string `protobuf:"bytes,7,rep,name=limitations,proto3" json:"limitations,omitempty"`
+	// result is the native service Result when available.
+	Result *string `protobuf:"bytes,8,opt,name=result,proto3,oneof" json:"result,omitempty"`
+	// exec_main_code is the wait code for the observed main-process exit.
+	ExecMainCode *int32 `protobuf:"varint,9,opt,name=exec_main_code,json=execMainCode,proto3,oneof" json:"exec_main_code,omitempty"`
+	// exec_main_status is qualified by the wait code, not always an exit code.
+	ExecMainStatus *int32 `protobuf:"varint,10,opt,name=exec_main_status,json=execMainStatus,proto3,oneof" json:"exec_main_status,omitempty"`
+	// exec_main_exit_realtime_us is the native main-process exit in Unix microseconds.
+	ExecMainExitRealtimeUs *uint64 `protobuf:"varint,11,opt,name=exec_main_exit_realtime_us,json=execMainExitRealtimeUs,proto3,oneof" json:"exec_main_exit_realtime_us,omitempty"`
+	// state_change_realtime_us is the native unit state change in Unix microseconds.
+	StateChangeRealtimeUs *uint64 `protobuf:"varint,12,opt,name=state_change_realtime_us,json=stateChangeRealtimeUs,proto3,oneof" json:"state_change_realtime_us,omitempty"`
+	// active_enter_realtime_us is native entry into active state in Unix microseconds.
+	ActiveEnterRealtimeUs *uint64 `protobuf:"varint,13,opt,name=active_enter_realtime_us,json=activeEnterRealtimeUs,proto3,oneof" json:"active_enter_realtime_us,omitempty"`
+	// invocation_id is the observed systemd invocation as 32 lowercase hex digits.
+	InvocationId *string `protobuf:"bytes,14,opt,name=invocation_id,json=invocationId,proto3,oneof" json:"invocation_id,omitempty"`
+	// main_process_row_id links to a verified lifetime, not a numeric PID.
+	MainProcessRowId string `protobuf:"bytes,15,opt,name=main_process_row_id,json=mainProcessRowId,proto3" json:"main_process_row_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ServiceControlInspectResult) Reset() {
@@ -594,6 +672,62 @@ func (x *ServiceControlInspectResult) GetLimitations() []string {
 	return nil
 }
 
+func (x *ServiceControlInspectResult) GetResult() string {
+	if x != nil && x.Result != nil {
+		return *x.Result
+	}
+	return ""
+}
+
+func (x *ServiceControlInspectResult) GetExecMainCode() int32 {
+	if x != nil && x.ExecMainCode != nil {
+		return *x.ExecMainCode
+	}
+	return 0
+}
+
+func (x *ServiceControlInspectResult) GetExecMainStatus() int32 {
+	if x != nil && x.ExecMainStatus != nil {
+		return *x.ExecMainStatus
+	}
+	return 0
+}
+
+func (x *ServiceControlInspectResult) GetExecMainExitRealtimeUs() uint64 {
+	if x != nil && x.ExecMainExitRealtimeUs != nil {
+		return *x.ExecMainExitRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceControlInspectResult) GetStateChangeRealtimeUs() uint64 {
+	if x != nil && x.StateChangeRealtimeUs != nil {
+		return *x.StateChangeRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceControlInspectResult) GetActiveEnterRealtimeUs() uint64 {
+	if x != nil && x.ActiveEnterRealtimeUs != nil {
+		return *x.ActiveEnterRealtimeUs
+	}
+	return 0
+}
+
+func (x *ServiceControlInspectResult) GetInvocationId() string {
+	if x != nil && x.InvocationId != nil {
+		return *x.InvocationId
+	}
+	return ""
+}
+
+func (x *ServiceControlInspectResult) GetMainProcessRowId() string {
+	if x != nil {
+		return x.MainProcessRowId
+	}
+	return ""
+}
+
 // ServiceControlExecuteResult preserves submission, native job, and outcome separately.
 type ServiceControlExecuteResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -612,7 +746,9 @@ type ServiceControlExecuteResult struct {
 	// after contains fresh post-operation state when available.
 	After *ServiceControlInspectResult `protobuf:"bytes,7,opt,name=after,proto3" json:"after,omitempty"`
 	// limitations describes uncertainty; cancellation does not undo native side effects.
-	Limitations   []string `protobuf:"bytes,8,rep,name=limitations,proto3" json:"limitations,omitempty"`
+	Limitations []string `protobuf:"bytes,8,rep,name=limitations,proto3" json:"limitations,omitempty"`
+	// recovery reports bounded native observation separately from job outcome.
+	Recovery      ServiceControlRecovery `protobuf:"varint,9,opt,name=recovery,proto3,enum=broker.v1.ServiceControlRecovery" json:"recovery,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -701,6 +837,13 @@ func (x *ServiceControlExecuteResult) GetLimitations() []string {
 		return x.Limitations
 	}
 	return nil
+}
+
+func (x *ServiceControlExecuteResult) GetRecovery() ServiceControlRecovery {
+	if x != nil {
+		return x.Recovery
+	}
+	return ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED
 }
 
 // ServiceControlResult carries exactly one matching typed unary result.
@@ -812,7 +955,7 @@ const file_broker_v1_service_control_proto_rawDesc = "" +
 	"\x15ServiceControlRequest\x12C\n" +
 	"\ainspect\x18\x01 \x01(\v2'.broker.v1.ServiceControlInspectRequestH\x00R\ainspect\x12C\n" +
 	"\aexecute\x18\x02 \x01(\v2'.broker.v1.ServiceControlExecuteRequestH\x00R\aexecuteB\v\n" +
-	"\toperation\"\x8e\x03\n" +
+	"\toperation\"\xb9\a\n" +
 	"\x1bServiceControlInspectResult\x12:\n" +
 	"\treference\x18\x01 \x01(\v2\x1c.broker.v1.ServiceControlRefR\treference\x12\"\n" +
 	"\n" +
@@ -821,12 +964,29 @@ const file_broker_v1_service_control_proto_rawDesc = "" +
 	"\tsub_state\x18\x04 \x01(\tH\x02R\bsubState\x88\x01\x01\x12\x1e\n" +
 	"\bmain_pid\x18\x05 \x01(\rH\x03R\amainPid\x88\x01\x01\x12H\n" +
 	"\x0fallowed_actions\x18\x06 \x03(\x0e2\x1f.broker.v1.ServiceControlActionR\x0eallowedActions\x12 \n" +
-	"\vlimitations\x18\a \x03(\tR\vlimitationsB\r\n" +
+	"\vlimitations\x18\a \x03(\tR\vlimitations\x12\x1b\n" +
+	"\x06result\x18\b \x01(\tH\x04R\x06result\x88\x01\x01\x12)\n" +
+	"\x0eexec_main_code\x18\t \x01(\x05H\x05R\fexecMainCode\x88\x01\x01\x12-\n" +
+	"\x10exec_main_status\x18\n" +
+	" \x01(\x05H\x06R\x0eexecMainStatus\x88\x01\x01\x12?\n" +
+	"\x1aexec_main_exit_realtime_us\x18\v \x01(\x04H\aR\x16execMainExitRealtimeUs\x88\x01\x01\x12<\n" +
+	"\x18state_change_realtime_us\x18\f \x01(\x04H\bR\x15stateChangeRealtimeUs\x88\x01\x01\x12<\n" +
+	"\x18active_enter_realtime_us\x18\r \x01(\x04H\tR\x15activeEnterRealtimeUs\x88\x01\x01\x12(\n" +
+	"\rinvocation_id\x18\x0e \x01(\tH\n" +
+	"R\finvocationId\x88\x01\x01\x12-\n" +
+	"\x13main_process_row_id\x18\x0f \x01(\tR\x10mainProcessRowIdB\r\n" +
 	"\v_load_stateB\x0f\n" +
 	"\r_active_stateB\f\n" +
 	"\n" +
 	"_sub_stateB\v\n" +
-	"\t_main_pid\"\xa4\x03\n" +
+	"\t_main_pidB\t\n" +
+	"\a_resultB\x11\n" +
+	"\x0f_exec_main_codeB\x13\n" +
+	"\x11_exec_main_statusB\x1d\n" +
+	"\x1b_exec_main_exit_realtime_usB\x1b\n" +
+	"\x19_state_change_realtime_usB\x1b\n" +
+	"\x19_active_enter_realtime_usB\x10\n" +
+	"\x0e_invocation_id\"\xe3\x03\n" +
 	"\x1bServiceControlExecuteResult\x124\n" +
 	"\x06target\x18\x01 \x01(\v2\x1c.broker.v1.ServiceControlRefR\x06target\x127\n" +
 	"\x06action\x18\x02 \x01(\x0e2\x1f.broker.v1.ServiceControlActionR\x06action\x12C\n" +
@@ -837,7 +997,8 @@ const file_broker_v1_service_control_proto_rawDesc = "" +
 	"\x03job\x18\x05 \x01(\tR\x03job\x12#\n" +
 	"\rnative_result\x18\x06 \x01(\tR\fnativeResult\x12<\n" +
 	"\x05after\x18\a \x01(\v2&.broker.v1.ServiceControlInspectResultR\x05after\x12 \n" +
-	"\vlimitations\x18\b \x03(\tR\vlimitations\"\xa8\x01\n" +
+	"\vlimitations\x18\b \x03(\tR\vlimitations\x12=\n" +
+	"\brecovery\x18\t \x01(\x0e2!.broker.v1.ServiceControlRecoveryR\brecovery\"\xa8\x01\n" +
 	"\x14ServiceControlResult\x12B\n" +
 	"\ainspect\x18\x01 \x01(\v2&.broker.v1.ServiceControlInspectResultH\x00R\ainspect\x12B\n" +
 	"\aexecute\x18\x02 \x01(\v2&.broker.v1.ServiceControlExecuteResultH\x00R\aexecuteB\b\n" +
@@ -859,7 +1020,13 @@ const file_broker_v1_service_control_proto_rawDesc = "" +
 	"\x1eSERVICE_CONTROL_OUTCOME_FAILED\x10\x02\x12$\n" +
 	" SERVICE_CONTROL_OUTCOME_CANCELED\x10\x03\x12%\n" +
 	"!SERVICE_CONTROL_OUTCOME_TIMED_OUT\x10\x04\x12#\n" +
-	"\x1fSERVICE_CONTROL_OUTCOME_UNKNOWN\x10\x05B1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
+	"\x1fSERVICE_CONTROL_OUTCOME_UNKNOWN\x10\x05*\xe5\x01\n" +
+	"\x16ServiceControlRecovery\x12(\n" +
+	"$SERVICE_CONTROL_RECOVERY_UNSPECIFIED\x10\x00\x12$\n" +
+	" SERVICE_CONTROL_RECOVERY_RUNNING\x10\x01\x12)\n" +
+	"%SERVICE_CONTROL_RECOVERY_FAILED_AGAIN\x10\x02\x12&\n" +
+	"\"SERVICE_CONTROL_RECOVERY_TIMED_OUT\x10\x03\x12(\n" +
+	"$SERVICE_CONTROL_RECOVERY_UNAVAILABLE\x10\x04B1Z/github.com/omniviewdev/systems-broker/api/v1;v1b\x06proto3"
 
 var (
 	file_broker_v1_service_control_proto_rawDescOnce sync.Once
@@ -873,39 +1040,41 @@ func file_broker_v1_service_control_proto_rawDescGZIP() []byte {
 	return file_broker_v1_service_control_proto_rawDescData
 }
 
-var file_broker_v1_service_control_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_broker_v1_service_control_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_broker_v1_service_control_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_broker_v1_service_control_proto_goTypes = []any{
 	(ServiceControlAction)(0),            // 0: broker.v1.ServiceControlAction
 	(ServiceControlSubmission)(0),        // 1: broker.v1.ServiceControlSubmission
 	(ServiceControlOutcome)(0),           // 2: broker.v1.ServiceControlOutcome
-	(*ServiceControlRef)(nil),            // 3: broker.v1.ServiceControlRef
-	(*ServiceControlInspectRequest)(nil), // 4: broker.v1.ServiceControlInspectRequest
-	(*ServiceControlExecuteRequest)(nil), // 5: broker.v1.ServiceControlExecuteRequest
-	(*ServiceControlRequest)(nil),        // 6: broker.v1.ServiceControlRequest
-	(*ServiceControlInspectResult)(nil),  // 7: broker.v1.ServiceControlInspectResult
-	(*ServiceControlExecuteResult)(nil),  // 8: broker.v1.ServiceControlExecuteResult
-	(*ServiceControlResult)(nil),         // 9: broker.v1.ServiceControlResult
+	(ServiceControlRecovery)(0),          // 3: broker.v1.ServiceControlRecovery
+	(*ServiceControlRef)(nil),            // 4: broker.v1.ServiceControlRef
+	(*ServiceControlInspectRequest)(nil), // 5: broker.v1.ServiceControlInspectRequest
+	(*ServiceControlExecuteRequest)(nil), // 6: broker.v1.ServiceControlExecuteRequest
+	(*ServiceControlRequest)(nil),        // 7: broker.v1.ServiceControlRequest
+	(*ServiceControlInspectResult)(nil),  // 8: broker.v1.ServiceControlInspectResult
+	(*ServiceControlExecuteResult)(nil),  // 9: broker.v1.ServiceControlExecuteResult
+	(*ServiceControlResult)(nil),         // 10: broker.v1.ServiceControlResult
 }
 var file_broker_v1_service_control_proto_depIdxs = []int32{
-	3,  // 0: broker.v1.ServiceControlExecuteRequest.target:type_name -> broker.v1.ServiceControlRef
+	4,  // 0: broker.v1.ServiceControlExecuteRequest.target:type_name -> broker.v1.ServiceControlRef
 	0,  // 1: broker.v1.ServiceControlExecuteRequest.action:type_name -> broker.v1.ServiceControlAction
-	4,  // 2: broker.v1.ServiceControlRequest.inspect:type_name -> broker.v1.ServiceControlInspectRequest
-	5,  // 3: broker.v1.ServiceControlRequest.execute:type_name -> broker.v1.ServiceControlExecuteRequest
-	3,  // 4: broker.v1.ServiceControlInspectResult.reference:type_name -> broker.v1.ServiceControlRef
+	5,  // 2: broker.v1.ServiceControlRequest.inspect:type_name -> broker.v1.ServiceControlInspectRequest
+	6,  // 3: broker.v1.ServiceControlRequest.execute:type_name -> broker.v1.ServiceControlExecuteRequest
+	4,  // 4: broker.v1.ServiceControlInspectResult.reference:type_name -> broker.v1.ServiceControlRef
 	0,  // 5: broker.v1.ServiceControlInspectResult.allowed_actions:type_name -> broker.v1.ServiceControlAction
-	3,  // 6: broker.v1.ServiceControlExecuteResult.target:type_name -> broker.v1.ServiceControlRef
+	4,  // 6: broker.v1.ServiceControlExecuteResult.target:type_name -> broker.v1.ServiceControlRef
 	0,  // 7: broker.v1.ServiceControlExecuteResult.action:type_name -> broker.v1.ServiceControlAction
 	1,  // 8: broker.v1.ServiceControlExecuteResult.submission:type_name -> broker.v1.ServiceControlSubmission
 	2,  // 9: broker.v1.ServiceControlExecuteResult.outcome:type_name -> broker.v1.ServiceControlOutcome
-	7,  // 10: broker.v1.ServiceControlExecuteResult.after:type_name -> broker.v1.ServiceControlInspectResult
-	7,  // 11: broker.v1.ServiceControlResult.inspect:type_name -> broker.v1.ServiceControlInspectResult
-	8,  // 12: broker.v1.ServiceControlResult.execute:type_name -> broker.v1.ServiceControlExecuteResult
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	8,  // 10: broker.v1.ServiceControlExecuteResult.after:type_name -> broker.v1.ServiceControlInspectResult
+	3,  // 11: broker.v1.ServiceControlExecuteResult.recovery:type_name -> broker.v1.ServiceControlRecovery
+	8,  // 12: broker.v1.ServiceControlResult.inspect:type_name -> broker.v1.ServiceControlInspectResult
+	9,  // 13: broker.v1.ServiceControlResult.execute:type_name -> broker.v1.ServiceControlExecuteResult
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_broker_v1_service_control_proto_init() }
@@ -927,7 +1096,7 @@ func file_broker_v1_service_control_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_broker_v1_service_control_proto_rawDesc), len(file_broker_v1_service_control_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,

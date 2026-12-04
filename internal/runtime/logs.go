@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	maxLogDiscoveries   = 4
-	logDiscoveryTimeout = 2 * time.Second
+	maxLogDiscoveries    = 4
+	maxLogHistoryReaders = 2
+	logDiscoveryTimeout  = 2 * time.Second
+	logHistoryTimeout    = 3 * time.Second
 )
 
 func (r *Runtime) handleLogs(ctx context.Context, request *v1.LogRequest, emit func(*v1.Batch) error) error {
@@ -25,11 +27,15 @@ func (r *Runtime) handleLogs(ctx context.Context, request *v1.LogRequest, emit f
 	}
 
 	subscribe := request.GetSubscribe()
+	history := request.GetHistory()
 	workers, timeout := r.logDiscoveries, min(r.opts.CollectionTimeout, logDiscoveryTimeout)
 	budget := logResponseBudget(ctx, nativelog.MaxDiscoveryBytes)
 	if subscribe != nil {
 		workers, timeout = r.logSubscriptions, nativelog.Lease(subscribe)
 		budget = min(budget, nativelog.MaxBatchBytes)
+	} else if history != nil {
+		workers, timeout = r.logHistoryReaders, min(r.opts.CollectionTimeout, logHistoryTimeout)
+		budget = min(budget, nativelog.MaxHistoryBytes)
 	}
 	if budget < nativelog.MinResponseBytes {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs")
@@ -49,6 +55,25 @@ func (r *Runtime) handleLogs(ctx context.Context, request *v1.LogRequest, emit f
 	// The transport owns its send context. A lease must also unblock emit at zero credit.
 	stopAbort := context.AfterFunc(readCtx, func() { extension.AbortResponse(ctx, readCtx.Err()) })
 	defer stopAbort()
+
+	if history != nil {
+		// Reserve the instance ID and the fixed history field's tag and length.
+		batch := &v1.Batch{InstanceId: r.instance}
+		payloadBudget := budget - proto.Size(batch) - protowire.SizeTag(nativelog.BatchHistoryField) -
+			protowire.SizeVarint(uint64(budget))
+		result, err := platformlogs.History(readCtx, history, payloadBudget)
+		if cancelled := readCtx.Err(); cancelled != nil {
+			return cancelled
+		}
+		if err != nil {
+			return err
+		}
+		batch.LogHistory = result
+		if size := proto.Size(batch); size > budget || !nativelog.ValidHistoryResponse(batch, size, history) {
+			return extension.Status(v1.Code_INTERNAL, "native log history returned an invalid scope, time window, or batch")
+		}
+		return emit(batch)
+	}
 
 	if subscribe == nil {
 		sources, err := platformlogs.Discover(readCtx)
@@ -207,7 +232,7 @@ func (p *logPublisher) close() {
 func logCapability(allowed bool, batchBytes int) *v1.Capability {
 	capability := &v1.Capability{Descriptor_: &v1.Descriptor{
 		Id: nativelog.Probe, Version: builtinProbeVersion, Domain: "logs",
-		Description: "Discover visible native log sources and follow one source live",
+		Description: "Discover native log sources, read a bounded history window, or follow a source live",
 		Mode: "live", Operations: []v1.Operation{v1.Operation_OPERATION_LOGS}, Platforms: []string{"darwin", "linux"},
 		Sensitivity: "Untrusted native log messages may contain secrets",
 	}}
@@ -224,7 +249,7 @@ func logCapability(allowed bool, batchBytes int) *v1.Capability {
 		capability.Source = "unified-log"
 	default:
 		capability.Status = v1.CapabilityStatus_UNSUPPORTED_OS
-		capability.Reason = "Native live logs require Linux or macOS"
+		capability.Reason = "Native logs require Linux or macOS"
 		return capability
 	}
 	if batchBytes < nativelog.MinResponseBytes {
@@ -233,8 +258,10 @@ func logCapability(allowed bool, batchBytes int) *v1.Capability {
 		return capability
 	}
 	capability.Status = v1.CapabilityStatus_CAP_NOT_ASSESSED
-	capability.Reason = "Native visibility is checked during discovery and attachment; live streams do not support replay"
+	capability.Reason = "Native visibility is checked on demand; history does not continue into live streams"
 	capability.Requirements = []string{"Native log access for the current OS identity"}
 	capability.LogLimits = nativelog.Limits(batchBytes)
+	capability.LogLimits.MaxHistoryEntries = nativelog.MaxHistoryEntries
+	capability.LogLimits.MaxHistoryWindowMs = uint32(nativelog.MaxHistoryWindow / time.Millisecond)
 	return capability
 }

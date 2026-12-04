@@ -224,7 +224,7 @@ type LocalOptions struct {
 	AllowProcessIcons bool
 	// AllowServiceProcesses independently enables one selected native service membership read.
 	AllowServiceProcesses bool
-	// AllowLogs opts into native source discovery and live log content, which may contain secrets.
+	// AllowLogs opts into native log discovery, bounded history, and live messages, which may contain secrets.
 	AllowLogs bool
 }
 

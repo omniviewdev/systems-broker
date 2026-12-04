@@ -383,6 +383,7 @@ type responseDomain struct {
 	iconKeys         []string
 	serviceProcesses *v1.ServiceProcessesRequest
 	logStream        *nativelog.Stream
+	logHistory       *v1.LogHistoryRequest
 }
 
 func responseDomainForRequest(request *v1.Request) responseDomain {
@@ -396,6 +397,7 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 	if subscription := request.GetLogs().GetSubscribe(); subscription != nil {
 		domain.logStream = &nativelog.Stream{SourceID: subscription.GetSourceId(), StartMode: subscription.GetStartMode()}
 	}
+	domain.logHistory = request.GetLogs().GetHistory()
 	return domain
 }
 
@@ -509,8 +511,16 @@ func managementRequestEnvelope(message protoreflect.Message) bool {
 
 func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
 	if domain.operation == v1.Operation_OPERATION_LOGS {
-		if domain.logStream != nil && domain.logStream.AcceptResponse(batch, size) ||
-			domain.logStream == nil && nativelog.ValidDiscoveryResponse(batch, size) {
+		var valid bool
+		switch {
+		case domain.logStream != nil:
+			valid = domain.logStream.AcceptResponse(batch, size)
+		case domain.logHistory != nil:
+			valid = nativelog.ValidHistoryResponse(batch, size, domain.logHistory)
+		default:
+			valid = nativelog.ValidDiscoveryResponse(batch, size)
+		}
+		if valid {
 			return nil
 		}
 		return invalid("native log response exceeds bounds or does not match the selected operation and source")
@@ -638,6 +648,8 @@ func strictEnvelopeWire(raw []byte, descriptor protoreflect.MessageDescriptor, p
 		maxRepeated = nativelog.MaxSources
 	case "broker.v1.LogBatch":
 		maxRepeated = nativelog.MaxBatchEntries
+	case "broker.v1.LogHistoryResult":
+		maxRepeated = nativelog.MaxHistoryEntries
 	}
 	for len(raw) != 0 {
 		number, wireType, tagBytes := protowire.ConsumeTag(raw)
