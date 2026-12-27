@@ -1,7 +1,7 @@
 {
   "policy": "ceph-osd",
   "version": "1.0.0",
-  "digest": "sha256:8b8f351dfc427cd05dad3f08aad3a6c657249ed31483eebc05cd81742388bfe7",
+  "digest": "sha256:3fb30c266072ed33abae8db557fc314a8c28480cf2c0d2ece39f5f85293b1432",
   "partial": false,
   "records": [
     {
@@ -207,6 +207,18 @@
         "count": "0",
         "sum": "0",
         "average": "0"
+      }
+    },
+    {
+      "type": "OsdAverage",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/bluestore/bluestore_txc",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "bluestore",
+        "counter": "bluestore_txc",
+        "sum": "4800",
+        "count": "12"
       }
     }
   ],

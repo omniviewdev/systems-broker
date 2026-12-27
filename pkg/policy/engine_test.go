@@ -98,7 +98,7 @@ func adversarial(groups, counters, width, sharedWidth int) map[string][]byte {
 }
 
 // TestMappingWorkIsLinear proves the static bound on adversarial input: the
-// engine inspects at most a small multiple of response nodes times fields,
+// engine's work is at most a small multiple of response size times fields,
 // and four times the input costs about four times the work.
 func TestMappingWorkIsLinear(t *testing.T) {
 	t.Parallel()
@@ -117,8 +117,14 @@ func TestMappingWorkIsLinear(t *testing.T) {
 			t.Fatalf("records = %d, partial = %v, limitations %v", len(result.Records), result.Partial,
 				result.Limitations)
 		}
-		if bound := 4 * result.Nodes * (fields + 1); result.Work > bound {
-			t.Fatalf("work %d exceeds 4 x nodes %d x (fields + 1) = %d", result.Work, result.Nodes, bound)
+		var size uint64
+		for _, response := range sources.responses {
+			size += uint64(len(response))
+		}
+		// Work counts nodes and the key and value bytes compared or decoded.
+		if bound := 4 * (result.Nodes + size) * (fields + 1); result.Work > bound {
+			t.Fatalf("work %d exceeds 4 x (nodes %d + bytes %d) x (fields + 1) = %d", result.Work, result.Nodes,
+				size, bound)
 		}
 		return result
 	}

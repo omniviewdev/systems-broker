@@ -72,6 +72,11 @@ const (
 	MaxHold = 5 * time.Second
 	// MaxArgBytes caps one catalog argument string.
 	MaxArgBytes = 128
+	// DefaultMemory is the memory budget of a collection that shares none.
+	DefaultMemory = 128 << 20
+	// MaxWork caps the work of one collection over all its instances: every
+	// inspected response node and every hashed, decoded or compared byte.
+	MaxWork = 1 << 27
 )
 
 // Defaults applied when a policy leaves a value out.
@@ -95,4 +100,9 @@ const (
 	maxFileResponseBytes    = mebibyte
 	socketMinInterval       = 5 * time.Second
 	maxMetadataVersionBytes = 64
+	nodeBytes               = 32   // memory of one parsed JSON value; see jsonNode
+	entryBytes              = 64   // memory of one map entry beside its key bytes
+	workChunk               = 4096 // work units between budget and context checks
+	maxNumberSpan           = 128  // raw bytes of a value a numeric transform reads
+	escapedCharBytes        = 6    // a \uXXXX escape decodes to at least one byte
 )

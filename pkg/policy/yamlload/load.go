@@ -78,15 +78,22 @@ type Problem struct {
 	Position Position
 }
 
-// String formats file:line:column: pointer: message.
+// String formats file:line:column: pointer: message, with every text part
+// passed through [Printable].
 func (p *Problem) String() string {
+	return FormatProblem(p.File, p.Position.Line, p.Position.Column, p.Pointer, p.Message)
+}
+
+// FormatProblem formats one problem line for a terminal. Empty pointers are
+// left out, and file, pointer and message are passed through [Printable].
+func FormatProblem(file string, line, column int, pointer, message string) string {
 	var builder strings.Builder
-	builder.WriteString(p.File)
-	builder.WriteString(":" + strconv.Itoa(p.Position.Line) + ":" + strconv.Itoa(p.Position.Column) + ": ")
-	if p.Pointer != "" {
-		builder.WriteString(p.Pointer + ": ")
+	builder.WriteString(Printable(file))
+	builder.WriteString(":" + strconv.Itoa(line) + ":" + strconv.Itoa(column) + ": ")
+	if pointer != "" {
+		builder.WriteString(Printable(pointer) + ": ")
 	}
-	builder.WriteString(p.Message)
+	builder.WriteString(Printable(message))
 	return builder.String()
 }
 

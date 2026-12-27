@@ -8,22 +8,28 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"google.golang.org/protobuf/proto"
+	"sync"
+	"sync/atomic"
 
 	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 // Instance is one endpoint a source found. Peer is the process behind a
-// socket, read by the engine after connecting; it is nil for files.
+// socket, read by the engine after connecting; it is nil for files. A
+// non-zero Problem reports an endpoint, or a directory on the way to one,
+// that failed the engine's checks; it is reported and never read.
 type Instance struct {
-	Path string
-	Peer *v1.ProcessRef
+	Path    string
+	Peer    *v1.ProcessRef
+	Problem pb.LimitationCode
 }
 
 // Sources performs the I/O of one collection. Implementations send only
-// [Request.Bytes] and enforce [Request.MaxResponseBytes] before allocating.
+// [Request.Bytes], enforce [Request.MaxResponseBytes] before allocating,
+// account the responses they hold, and must be safe for concurrent use:
+// instances of one source are mapped in parallel up to the source's
+// concurrency.
 type Sources interface {
 	// Instances lists the endpoints of a source that match its globs.
 	Instances(ctx context.Context, source *Source) ([]Instance, error)
@@ -43,9 +49,25 @@ func (e *FetchError) Error() string {
 
 // Options holds the grant-dependent switches of one collection.
 type Options struct {
-	// Classes lists the granted data classes. Requests of other classes are
-	// not sent; sensitive fields need DATA_CLASS_READ_SENSITIVE.
+	// Classes lists the data classes granted to every source. Requests of other
+	// classes are not sent; sensitive fields need DATA_CLASS_READ_SENSITIVE.
 	Classes []pb.DataClass
+	// SourceClasses replaces Classes for the named sources.
+	SourceClasses map[string][]pb.DataClass
+	// HashKey keys the hash transform. The broker sets a random key per
+	// session, so hashes of guessable values, such as object names, cannot
+	// be tested offline. Nil gives plain SHA-256, for fixture tests.
+	HashKey []byte
+	// Memory is the budget parsed responses and join indexes are charged to.
+	// Nil gives the collection a private budget of DefaultMemory.
+	Memory *Memory
+}
+
+func (o *Options) granted(source *Source, class pb.DataClass) bool {
+	if classes, ok := o.SourceClasses[source.name]; ok {
+		return slices.Contains(classes, class)
+	}
+	return slices.Contains(o.Classes, class)
 }
 
 // Record is one encoded record. Payload is the deterministic protobuf
@@ -59,11 +81,14 @@ type Record struct {
 }
 
 // Result is one collection. Work counts the response nodes the engine
-// inspected; Nodes counts the nodes of every parsed response.
+// inspected; Nodes counts the nodes of every parsed response. Incomplete
+// lists the record types whose enumeration this collection cannot prove
+// complete, because an instance, response or record was missing or dropped.
 type Result struct {
 	Records     []Record
 	Limitations []*pb.Limitation
 	Partial     bool
+	Incomplete  []string
 	Work        uint64
 	Nodes       uint64
 }
@@ -71,101 +96,118 @@ type Result struct {
 // ErrInstanceMismatch reports an instance path that matches no glob of its source.
 var ErrInstanceMismatch = errors.New("instance path matches no glob of its source")
 
-// Collect runs one poll. Instances are processed one at a time: responses are
-// parsed once per instance and request, each record type walks its foreach
-// response once, and the instance's responses are released before the next
-// instance, except for single-path sources that other instances reference.
-// Records are returned grouped by record type in declaration order. Errors
-// are returned only for Sources contract violations; source failures become
-// limitations.
+// Collect runs one poll. Single-path sources are read first and kept, because
+// other instances may reference them. Every other instance is read, mapped and
+// released by one worker; up to the source's concurrency run in parallel.
+// Results merge in path order, so output does not depend on scheduling.
+// Records are grouped by record type in declaration order. Errors are
+// returned only for Sources contract violations; source failures become
+// limitations. Work over all instances is capped by MaxWork, and memory by
+// the options' budget.
 func (p *Policy) Collect(ctx context.Context, sources Sources, options *Options) (*Result, error) {
-	run := &collection{
-		ctx: ctx, policy: p, sources: sources, result: &Result{},
-		classes: make(map[pb.DataClass]bool), limitations: map[string]*pb.Limitation{},
-		instances: map[*Source][]*instanceState{},
+	memory := options.Memory
+	if memory == nil {
+		memory = NewMemory(DefaultMemory)
 	}
-	for _, class := range options.Classes {
-		run.classes[class] = true
+	run := &collection{
+		ctx: ctx, policy: p, sources: sources, options: options, memory: memory, result: &Result{},
+		limitations: map[string]*pb.Limitation{}, instances: map[*Source][]*instanceState{},
+		ids: make([]map[string]bool, len(p.records)), incomplete: make([]bool, len(p.records)),
+		meter: meter{ctx: ctx, limit: MaxWork},
+	}
+	for index := range run.ids {
+		run.ids[index] = map[string]bool{}
 	}
 	for _, source := range p.sources {
 		if err := run.discover(source); err != nil {
 			return nil, err
 		}
 	}
-	run.ids = make([]map[string]bool, len(p.records))
-	for index := range run.ids {
-		run.ids[index] = map[string]bool{}
+	defer run.releaseSingletons()
+	for _, source := range p.sources {
+		if source.singleton {
+			for _, instance := range run.instances[source] {
+				run.merge(run.newPass(instance).mapAll())
+			}
+		}
 	}
 	for _, source := range p.sources {
-		for _, instance := range run.instances[source] {
-			run.collectInstance(instance)
+		if !source.singleton {
+			run.parallel(source)
 		}
 	}
-	slices.SortStableFunc(run.result.Records, func(a, b Record) int { return a.order - b.order })
-	run.result.Work = run.walker.work
-	run.result.Partial = run.dropped
-	for _, key := range run.order {
-		limitation := run.limitations[key]
-		run.result.Limitations = append(run.result.Limitations, limitation)
-		if limitation.GetCode() != pb.LimitationCode_LIMITATION_CODE_SENSITIVE_OMITTED {
-			run.result.Partial = true
-		}
-	}
-	return run.result, nil
+	return run.finish(), nil
 }
 
 type collection struct {
 	ctx         context.Context //nolint:containedctx // one collection is one call
 	policy      *Policy
 	sources     Sources
+	options     *Options
+	memory      *Memory
+	meter       meter
+	emitted     atomic.Int64 // records emitted by all passes, before merging
+	emitBytes   atomic.Int64 // their encoded bytes
 	result      *Result
-	classes     map[pb.DataClass]bool
 	instances   map[*Source][]*instanceState
 	limitations map[string]*pb.Limitation
 	order       []string
-	walker      walker
+	work        uint64
 	bytes       int
 	full        bool
 	dropped     bool              // a limitation was not recorded because of MaxLimitations
 	ids         []map[string]bool // record IDs seen per record type
+	incomplete  []bool
 }
 
+// instanceState is one instance of a collection. Its responses are written
+// only by the pass that owns the instance; join indexes over them may be
+// built by any pass, under mu, once per request and index path.
 type instanceState struct {
 	source    *Source
 	path      string
 	labels    map[string]string
 	peer      *v1.ProcessRef
 	token     string
-	responses map[*Request]*document
+	responses map[*Request]*document // by shared exchange
 	tried     map[*Request]bool
-	paths     map[int]int32            // request path slot -> node, -1 when absent; kept on the read instance
-	indexes   map[int]map[string]int32 // join slot -> key -> entry; kept on the read instance
-	joined    map[int]map[int32]int32  // join slot -> entry -> selected node; kept on the read instance
+
+	mu      sync.Mutex
+	held    int64 // bytes charged to the memory budget for this instance
+	indexes map[indexKey]map[string]int32
 }
 
-// collectInstance maps every record type whose foreach reads the instance's
-// source, then releases the instance unless other instances may reference it.
-func (c *collection) collectInstance(instance *instanceState) {
-	for _, record := range c.policy.records {
-		if record.request.source == instance.source && !c.full {
-			c.collect(record, instance)
-		}
-	}
-	if !instance.source.singleton {
-		instance.release()
-	}
+type indexKey struct {
+	request *Request
+	path    string
 }
 
-// release drops the parsed responses and caches of a finished instance.
-func (s *instanceState) release() {
-	s.responses, s.paths, s.indexes, s.joined = nil, nil, nil, nil
+// charge reserves memory for an instance's parsed data.
+func (c *collection) charge(state *instanceState, n int64) error {
+	if err := c.memory.Acquire(n); err != nil {
+		return err
+	}
+	state.mu.Lock()
+	state.held += n
+	state.mu.Unlock()
+	return nil
+}
+
+// release returns an instance's memory and drops its responses.
+func (c *collection) release(state *instanceState) {
+	state.mu.Lock()
+	held := state.held
+	state.held, state.responses, state.indexes = 0, nil, nil
+	state.mu.Unlock()
+	c.memory.Release(held)
 }
 
 func (c *collection) discover(source *Source) error {
 	found, err := c.sources.Instances(c.ctx, source)
 	if err != nil {
 		if fetchErr, ok := errors.AsType[*FetchError](err); ok {
-			c.limit(fetchErr.Code, source.pointer, nil, "")
+			c.limit(fetchErr.Code, source.pointer, nil, "", "")
+			c.markSource(source)
 			return nil
 		}
 		return fmt.Errorf("list instances of source %q: %w", source.name, err)
@@ -174,21 +216,27 @@ func (c *collection) discover(source *Source) error {
 	for index := range found {
 		instance := &found[index]
 		labels, ok := source.Labels(instance.Path)
+		if instance.Problem != pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED {
+			c.limit(instance.Problem, source.pointer, labels, "", "")
+			c.markSource(source)
+			continue
+		}
 		if !ok {
 			return fmt.Errorf("%w: source %q, path %q", ErrInstanceMismatch, source.name, instance.Path)
 		}
 		if deniedPath(instance.Path) != "" {
-			c.limit(pb.LimitationCode_LIMITATION_CODE_DENIED, source.pointer, labels, "")
+			c.limit(pb.LimitationCode_LIMITATION_CODE_DENIED, source.pointer, labels, "", "")
+			c.markSource(source)
 			continue
 		}
 		if len(c.instances[source]) == source.maxInstances {
-			c.limit(pb.LimitationCode_LIMITATION_CODE_INSTANCE_LIMIT, source.pointer.Key("max_instances"), nil, "")
+			c.limit(pb.LimitationCode_LIMITATION_CODE_INSTANCE_LIMIT, source.pointer.Key("max_instances"), nil, "", "")
+			c.markSource(source)
 			break
 		}
 		state := &instanceState{
 			source: source, path: instance.Path, labels: labels, peer: instance.Peer,
-			responses: map[*Request]*document{}, tried: map[*Request]bool{}, paths: map[int]int32{},
-			indexes: map[int]map[string]int32{}, joined: map[int]map[int32]int32{},
+			responses: map[*Request]*document{}, tried: map[*Request]bool{}, indexes: map[indexKey]map[string]int32{},
 		}
 		if instance.Peer != nil {
 			state.token = strconv.FormatUint(instance.Peer.GetStartToken(), 10)
@@ -198,305 +246,147 @@ func (c *collection) discover(source *Source) error {
 	return nil
 }
 
-// response fetches, caps, parses and masks one response once per instance.
-func (c *collection) response(request *Request, instance *instanceState) *document {
-	if c.ctx.Err() != nil {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_TIMEOUT, request.pointer, instance.labels, request.name)
-		return nil
-	}
-	if instance.tried[request] {
-		return instance.responses[request]
-	}
-	instance.tried[request] = true
-	if !c.classes[request.class] {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_SENSITIVE_OMITTED, request.pointer, instance.labels, request.name)
-		return nil
-	}
-	raw, err := c.sources.Fetch(c.ctx, request, &Instance{Path: instance.path, Peer: instance.peer})
-	if err != nil {
-		code := pb.LimitationCode_LIMITATION_CODE_UNAVAILABLE
-		if fetchErr, ok := errors.AsType[*FetchError](err); ok {
-			code = fetchErr.Code
+// markSource marks every record type of a source incomplete.
+func (c *collection) markSource(source *Source) {
+	for _, record := range c.policy.records {
+		if record.request.source == source {
+			c.incomplete[record.index] = true
 		}
-		c.limit(code, request.pointer, instance.labels, request.name)
-		return nil
-	}
-	if uint64(len(raw)) > request.maxResponseBytes {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_TOO_LARGE, request.pointer, instance.labels, request.name)
-		return nil
-	}
-	doc, err := parseDocument(raw)
-	if err != nil {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_UNPARSABLE, request.pointer, instance.labels, request.name)
-		return nil
-	}
-	c.result.Nodes += uint64(len(doc.nodes))
-	if request.entry != nil && request.entry.Mask != nil {
-		c.mask(doc, request.entry.Mask)
-	}
-	instance.responses[request] = doc
-	return doc
-}
-
-func (c *collection) mask(doc *document, mask *ResponseMask) {
-	path, err := parsePath(mask.Object)
-	if err != nil {
-		return
-	}
-	object := c.walker.selectOne(doc, 0, path)
-	if object < 0 || doc.nodes[object].kind != kindObject {
-		return
-	}
-	doc.children(object, func(child int32) bool {
-		if mask.Secret(doc.key(child)) {
-			doc.nodes[child].flags |= flagMasked
-		}
-		return true
-	})
-}
-
-// related returns the instance a referenced request reads: the same instance,
-// or the only instance of a single-path source.
-func (c *collection) related(request *Request, instance *instanceState) *instanceState {
-	if request.source == instance.source {
-		return instance
-	}
-	others := c.instances[request.source]
-	if len(others) != 1 {
-		return nil
-	}
-	return others[0]
-}
-
-func (c *collection) collect(record *recordType, instance *instanceState) {
-	doc := c.response(record.request, instance)
-	if doc == nil {
-		return
-	}
-	c.walker.selectAll(doc, 0, record.path, func(selected match) bool {
-		if c.accepts(record, doc, selected) {
-			c.emit(record, instance, doc, selected)
-		}
-		return !c.full && c.ctx.Err() == nil
-	})
-}
-
-func (c *collection) accepts(record *recordType, doc *document, selected match) bool {
-	kind := doc.nodes[selected.node].kind
-	fraction := doc.nodes[selected.node].flags&flagFraction != 0
-	switch record.is {
-	case pb.JsonKind_JSON_KIND_OBJECT:
-		return kind == kindObject && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_ARRAY:
-		return kind == kindArray && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_STRING:
-		return kind == kindString && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_NUMBER:
-		return kind == kindNumber && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_INTEGER:
-		return kind == kindNumber && !fraction && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_FRACTION:
-		return kind == kindNumber && fraction && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_BOOL:
-		return kind == kindBool && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_NULL:
-		return kind == kindNull && c.existsOK(record, doc, selected)
-	case pb.JsonKind_JSON_KIND_UNSPECIFIED:
-		return c.existsOK(record, doc, selected)
-	default:
-		return false
 	}
 }
 
-func (c *collection) existsOK(record *recordType, doc *document, selected match) bool {
-	return record.exists == nil || c.walker.selectOne(doc, selected.node, record.exists) >= 0
-}
-
-func (c *collection) emit(record *recordType, instance *instanceState, doc *document, selected match) {
-	values := make([]typed, len(record.fields))
-	present := make([]bool, len(record.fields))
-	for index, member := range record.fields {
-		if member.sensitive && !c.classes[pb.DataClass_DATA_CLASS_READ_SENSITIVE] {
-			c.limit(pb.LimitationCode_LIMITATION_CODE_SENSITIVE_OMITTED, member.pointer, nil, "")
-			continue
-		}
-		c.walker.work++
-		converted, found, valid := c.evaluate(member, instance, doc, selected)
-		if !found || !valid {
-			code := pb.LimitationCode_LIMITATION_CODE_FIELD_INVALID
-			if !found {
-				code = pb.LimitationCode_LIMITATION_CODE_MISSING_REQUIRED
-			}
-			if !valid || member.required {
-				c.limitAt(code, member.pointer, instance.labels, record.request.name, doc, selected.node)
-			}
-			if member.required {
-				return
-			}
-			continue
-		}
-		values[index], present[index] = converted, true
-	}
-	c.store(record, instance, values, present)
-}
-
-func (c *collection) store(record *recordType, instance *instanceState, values []typed, present []bool) {
-	parts := make([]string, 0, len(record.identity)+1)
-	if instance.token != "" {
-		parts = append(parts, instance.token)
-	}
-	for _, member := range record.identity {
-		for index, candidate := range record.fields {
-			if candidate == member {
-				parts = append(parts, identityText(member, values[index]))
+func (c *collection) releaseSingletons() {
+	for _, source := range c.policy.sources {
+		if source.singleton {
+			for _, instance := range c.instances[source] {
+				c.release(instance)
 			}
 		}
 	}
-	id := strings.Join(parts, "/")
-	if c.ids[record.index][id] {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_IDENTITY_CONFLICT, record.pointer.Key("identity"), instance.labels,
-			record.request.name)
-		return
-	}
-	var payload []byte
-	for index, member := range record.fields {
-		if present[index] {
-			payload = appendField(payload, member, values[index])
-		}
-	}
-	size := len(payload) + len(id)
-	if len(c.result.Records) >= c.policy.maxRecords || c.bytes+size > c.policy.maxBytes {
-		c.limit(pb.LimitationCode_LIMITATION_CODE_TRUNCATED, "/spec/limits", nil, "")
-		c.full = true
-		return
-	}
-	c.ids[record.index][id] = true
-	c.bytes += size
-	c.result.Records = append(
-		c.result.Records,
-		Record{Type: record.name, ID: id, Payload: payload, order: record.index},
-	)
 }
 
-// evaluate selects and converts one field. found is false when the selection
-// is absent; valid is false when a present value does not convert.
-func (c *collection) evaluate(
-	member *field, instance *instanceState, doc *document, selected match,
-) (typed, bool, bool) {
-	var input value
-	switch member.selector {
-	case fromPath:
-		node := c.walker.selectOne(doc, selected.node, member.path)
-		if node < 0 {
-			return c.absent(member)
+// parallel maps the instances of one source with at most its concurrency in
+// flight, then merges their results in path order.
+func (c *collection) parallel(source *Source) {
+	instances := c.instances[source]
+	results := make([]*pass, len(instances))
+	slots := make(chan struct{}, source.concurrency)
+	var workers sync.WaitGroup
+	for index, instance := range instances {
+		if c.ctx.Err() != nil {
+			break
 		}
-		input = nodeValue(doc, node)
-	case fromRequestPath:
-		other, node := c.requestPath(member, instance)
-		if node < 0 {
-			return c.absent(member)
-		}
-		input = nodeValue(other, node)
-	case fromBind:
-		input = textValue(selected.binds[member.bind])
-	case fromLabel:
-		input = textValue(instance.labels[member.label])
-	case fromJoin:
-		other, node := c.joinLookup(member, instance, doc, selected)
-		if node < 0 {
-			return c.absent(member)
-		}
-		input = nodeValue(other, node)
-	case fromBuiltin:
-		if instance.peer == nil {
-			return typed{}, false, true
-		}
-		encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(instance.peer)
-		return typed{bytes: encoded}, true, err == nil
-	}
-	converted, ok := convert(member, input)
-	return converted, true, ok
-}
-
-func (c *collection) absent(member *field) (typed, bool, bool) {
-	if member.transform == pb.Transform_TRANSFORM_EXISTS {
-		return typed{b: false}, true, true
-	}
-	return typed{}, false, true
-}
-
-func (c *collection) requestPath(member *field, instance *instanceState) (*document, int32) {
-	target := c.related(member.request, instance)
-	if target == nil {
-		return nil, -1
-	}
-	doc := c.response(member.request, target)
-	if doc == nil {
-		return nil, -1
-	}
-	if node, cached := target.paths[member.slot]; cached {
-		return doc, node
-	}
-	node := c.walker.selectOne(doc, 0, member.path)
-	target.paths[member.slot] = node
-	return doc, node
-}
-
-func (c *collection) joinLookup(member *field, instance *instanceState, doc *document, selected match) (*document,
-	int32,
-) {
-	spec := member.join
-	target := c.related(spec.request, instance)
-	if target == nil {
-		return nil, -1
-	}
-	other := c.response(spec.request, target)
-	if other == nil {
-		return nil, -1
-	}
-	index, built := target.indexes[member.slot]
-	if !built {
-		index = map[string]int32{}
-		c.walker.selectAll(other, 0, spec.index, func(entry match) bool {
-			key := strings.Join(entry.binds, "\x00")
-			if _, taken := index[key]; !taken {
-				index[key] = entry.node
-			}
-			return true
+		slots <- struct{}{}
+		workers.Go(func() {
+			defer func() { <-slots }()
+			current := c.newPass(instance)
+			current.mapAll()
+			c.release(instance)
+			results[index] = current
 		})
-		target.indexes[member.slot] = index
-		target.joined[member.slot] = map[int32]int32{}
 	}
-	parts := make([]string, 0, len(spec.keys))
-	for _, key := range spec.keys {
-		if key.bind >= 0 {
-			parts = append(parts, selected.binds[key.bind])
+	workers.Wait()
+	for index, current := range results {
+		if current == nil {
+			c.limit(pb.LimitationCode_LIMITATION_CODE_TIMEOUT, source.pointer, instances[index].labels, "", "")
+			c.markSource(source)
 			continue
 		}
-		node := c.walker.selectOne(doc, selected.node, key.path)
-		if node < 0 || doc.nodes[node].kind == kindObject || doc.nodes[node].kind == kindArray {
-			return nil, -1
+		c.merge(current)
+	}
+}
+
+// merge adds one instance's output in a fixed order: limitations, then records
+// subject to the identity, record and byte caps.
+func (c *collection) merge(current *pass) {
+	c.work += current.walker.work
+	c.result.Nodes += current.nodes
+	for index, incomplete := range current.incomplete {
+		c.incomplete[index] = c.incomplete[index] || incomplete
+	}
+	for _, pending := range current.limits {
+		key := limitKey(pending.code, pending.pointer, pending.labels, pending.request)
+		if existing, ok := c.limitations[key]; ok {
+			existing.Count += pending.count
+			continue
 		}
-		parts = append(parts, doc.text(node))
+		if limitation := c.limit(pending.code, pending.pointer, pending.labels, pending.request,
+			pending.responsePointer); limitation != nil {
+			limitation.Count = pending.count
+		}
 	}
-	entry, found := index[strings.Join(parts, "\x00")]
-	if !found {
-		return nil, -1
+	for index := range current.records {
+		c.store(&current.records[index], current.instance)
 	}
-	if node, cached := target.joined[member.slot][entry]; cached {
-		return other, node
+}
+
+func (c *collection) store(record *pendingRecord, instance *instanceState) {
+	if c.full {
+		return
 	}
-	node := c.walker.selectOne(other, entry, spec.path)
-	target.joined[member.slot][entry] = node
-	return other, node
+	if c.ids[record.order][record.ID] {
+		c.limit(
+			pb.LimitationCode_LIMITATION_CODE_IDENTITY_CONFLICT,
+			record.pointer,
+			instance.labels,
+			record.request,
+			"",
+		)
+		c.incomplete[record.order] = true
+		return
+	}
+	size := len(record.Payload) + len(record.ID)
+	if len(c.result.Records) >= c.policy.maxRecords || c.bytes+size > c.policy.maxBytes {
+		c.limit(pb.LimitationCode_LIMITATION_CODE_TRUNCATED, "/spec/limits", nil, "", "")
+		c.full = true
+		for index := range c.incomplete {
+			c.incomplete[index] = true
+		}
+		return
+	}
+	c.ids[record.order][record.ID] = true
+	c.bytes += size
+	c.result.Records = append(c.result.Records, record.Record)
+}
+
+func (c *collection) finish() *Result {
+	stopped := pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED
+	switch {
+	case c.ctx.Err() != nil:
+		stopped = pb.LimitationCode_LIMITATION_CODE_TIMEOUT
+	case c.meter.used.Load() > c.meter.limit:
+		stopped = pb.LimitationCode_LIMITATION_CODE_WORK_LIMIT
+	}
+	if stopped != pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED {
+		c.limit(stopped, "", nil, "", "")
+		for index := range c.incomplete {
+			c.incomplete[index] = true
+		}
+	}
+	slices.SortStableFunc(c.result.Records, func(a, b Record) int { return a.order - b.order })
+	c.result.Work = c.work
+	c.result.Partial = c.dropped
+	for _, key := range c.order {
+		limitation := c.limitations[key]
+		c.result.Limitations = append(c.result.Limitations, limitation)
+		if limitation.GetCode() != pb.LimitationCode_LIMITATION_CODE_SENSITIVE_OMITTED {
+			c.result.Partial = true
+		}
+	}
+	for index, record := range c.policy.records {
+		if c.incomplete[index] {
+			c.result.Incomplete = append(c.result.Incomplete, record.name)
+		}
+	}
+	return c.result
 }
 
 // limit records a limitation once per code, element, instance and request,
 // counting repeats. It returns the limitation only when it is new.
 func (c *collection) limit(
-	code pb.LimitationCode, pointer Pointer, labels map[string]string, request string,
+	code pb.LimitationCode, pointer Pointer, labels map[string]string, request, responsePointer string,
 ) *pb.Limitation {
-	key := fmt.Sprint(int32(code), "\x00", pointer, "\x00", labelKey(labels), "\x00", request)
+	key := limitKey(code, pointer, labels, request)
 	if existing, ok := c.limitations[key]; ok {
 		existing.Count++
 		return nil
@@ -507,11 +397,15 @@ func (c *collection) limit(
 	}
 	limitation := &pb.Limitation{
 		Code: code, PolicyPointer: string(pointer), Instance: labels, Request: request,
-		Count: 1,
+		ResponsePointer: responsePointer, Count: 1,
 	}
 	c.limitations[key] = limitation
 	c.order = append(c.order, key)
 	return limitation
+}
+
+func limitKey(code pb.LimitationCode, pointer Pointer, labels map[string]string, request string) string {
+	return fmt.Sprint(int32(code), "\x00", pointer, "\x00", labelKey(labels), "\x00", request)
 }
 
 func labelKey(labels map[string]string) string {
@@ -521,14 +415,4 @@ func labelKey(labels map[string]string) string {
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, ",")
-}
-
-// limitAt records a limitation about one response node. The response pointer
-// is computed only for the first occurrence, so repeated failures stay linear.
-func (c *collection) limitAt(
-	code pb.LimitationCode, pointer Pointer, labels map[string]string, request string, doc *document, node int32,
-) {
-	if limitation := c.limit(code, pointer, labels, request); limitation != nil {
-		limitation.ResponsePointer = doc.pointer(node, &c.walker.work)
-	}
 }

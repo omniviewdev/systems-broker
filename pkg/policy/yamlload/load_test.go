@@ -113,9 +113,11 @@ func TestJSONSchemaDescribesTheYAMLForm(t *testing.T) {
 	root := string(schema.Defs["broker.policy.v1alpha1.CollectionPolicy"])
 	source := string(schema.Defs["broker.policy.v1alpha1.Source"])
 	collector := string(schema.Defs["broker.policy.v1alpha1.Collector"])
+	from := string(schema.Defs["broker.policy.v1alpha1.FieldSource"])
 	for _, want := range []struct{ in, text string }{
 		{root, `"apiVersion"`}, {source, `"ceph_admin_socket"`}, {source, `"max_response_bytes"`},
 		{source, `"additionalProperties": false`}, {collector, `"rules"`},
+		{root, `"required": [`}, {from, `"not"`},
 	} {
 		if !strings.Contains(want.in, want.text) {
 			t.Fatalf("schema lacks %s", want.text)

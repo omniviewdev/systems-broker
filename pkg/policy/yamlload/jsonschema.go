@@ -53,11 +53,63 @@ func (b *schemaBuilder) define(message protoreflect.MessageDescriptor) {
 		properties[keyOf(member)] = b.field(member)
 	}
 	object := map[string]any{keyType: typeObject, keyAdditional: false, "properties": properties}
+	if required := requiredKeys(message); len(required) != 0 {
+		object["required"] = required
+	}
+	if exclusive := exclusiveKeys(message); len(exclusive) != 0 {
+		object["allOf"] = exclusive
+	}
 	if choices := emptyChoices(message); len(choices) != 0 {
 		b.definitions[name] = map[string]any{"anyOf": []any{object, map[string]any{"enum": choices}}}
 		return
 	}
 	b.definitions[name] = object
+}
+
+// requiredFields lists, by message name, the fields the validator requires.
+// TestSchemaRequiredFieldsExist keeps it in step with the protobuf schema.
+func requiredFields() map[protoreflect.Name][]protoreflect.Name {
+	const name protoreflect.Name = "name"
+	return map[protoreflect.Name][]protoreflect.Name{
+		"CollectionPolicy": {"api_version", "kind", "metadata", "spec"},
+		"Metadata":         {name, "version"},
+		"Spec":             {"platforms", "sources", "requests", "records"},
+		"Source":           {name, "kind", "instances", "owners", "data_class"},
+		"InstanceGlob":     {"glob"},
+		"Request":          {name, "source"},
+		"RecordType":       {"type", "foreach", "identity", "fields"},
+		"Foreach":          {"request", "path"},
+		"Field":            {name, "id", "type", "from"},
+		"Join":             {"request", "index", "key", "path"},
+		"WasmCollector":    {"module", "digest"},
+	}
+}
+
+func requiredKeys(message protoreflect.MessageDescriptor) []string {
+	var keys []string
+	for _, name := range requiredFields()[message.Name()] {
+		if member := message.Fields().ByName(name); member != nil {
+			keys = append(keys, keyOf(member))
+		}
+	}
+	return keys
+}
+
+// exclusiveKeys forbids two members of one oneof together, such as path and
+// bind in from.
+func exclusiveKeys(message protoreflect.MessageDescriptor) []any {
+	var rules []any
+	oneofs := message.Oneofs()
+	for index := range oneofs.Len() {
+		members := oneofs.Get(index).Fields()
+		for first := range members.Len() {
+			for second := first + 1; second < members.Len(); second++ {
+				pair := []string{keyOf(members.Get(first)), keyOf(members.Get(second))}
+				rules = append(rules, map[string]any{"not": map[string]any{"required": pair}})
+			}
+		}
+	}
+	return rules
 }
 
 func emptyChoices(message protoreflect.MessageDescriptor) []string {

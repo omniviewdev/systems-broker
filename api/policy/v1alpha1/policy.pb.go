@@ -708,6 +708,10 @@ const (
 	DiagnosticCode_DIAGNOSTIC_CODE_DENIED_PATH DiagnosticCode = 10
 	// DIAGNOSTIC_CODE_UNSUPPORTED is valid syntax this engine does not implement.
 	DiagnosticCode_DIAGNOSTIC_CODE_UNSUPPORTED DiagnosticCode = 11
+	// DIAGNOSTIC_CODE_NOT_GRANTED is a source the session grant does not cover.
+	DiagnosticCode_DIAGNOSTIC_CODE_NOT_GRANTED DiagnosticCode = 12
+	// DIAGNOSTIC_CODE_CONFLICT is a load that collides with a loaded policy.
+	DiagnosticCode_DIAGNOSTIC_CODE_CONFLICT DiagnosticCode = 13
 )
 
 // Enum value maps for DiagnosticCode.
@@ -725,6 +729,8 @@ var (
 		9:  "DIAGNOSTIC_CODE_NOT_IN_CATALOG",
 		10: "DIAGNOSTIC_CODE_DENIED_PATH",
 		11: "DIAGNOSTIC_CODE_UNSUPPORTED",
+		12: "DIAGNOSTIC_CODE_NOT_GRANTED",
+		13: "DIAGNOSTIC_CODE_CONFLICT",
 	}
 	DiagnosticCode_value = map[string]int32{
 		"DIAGNOSTIC_CODE_UNSPECIFIED":    0,
@@ -739,6 +745,8 @@ var (
 		"DIAGNOSTIC_CODE_NOT_IN_CATALOG": 9,
 		"DIAGNOSTIC_CODE_DENIED_PATH":    10,
 		"DIAGNOSTIC_CODE_UNSUPPORTED":    11,
+		"DIAGNOSTIC_CODE_NOT_GRANTED":    12,
+		"DIAGNOSTIC_CODE_CONFLICT":       13,
 	}
 )
 
@@ -805,6 +813,9 @@ const (
 	LimitationCode_LIMITATION_CODE_SENSITIVE_OMITTED LimitationCode = 14
 	// LIMITATION_CODE_INSTANCE_LIMIT means more instances matched than allowed.
 	LimitationCode_LIMITATION_CODE_INSTANCE_LIMIT LimitationCode = 15
+	// LIMITATION_CODE_WORK_LIMIT means the collection inspected, decoded or
+	// hashed more than the engine's work limit and stopped.
+	LimitationCode_LIMITATION_CODE_WORK_LIMIT LimitationCode = 16
 )
 
 // Enum value maps for LimitationCode.
@@ -826,6 +837,7 @@ var (
 		13: "LIMITATION_CODE_IDENTITY_CONFLICT",
 		14: "LIMITATION_CODE_SENSITIVE_OMITTED",
 		15: "LIMITATION_CODE_INSTANCE_LIMIT",
+		16: "LIMITATION_CODE_WORK_LIMIT",
 	}
 	LimitationCode_value = map[string]int32{
 		"LIMITATION_CODE_UNSPECIFIED":         0,
@@ -844,6 +856,7 @@ var (
 		"LIMITATION_CODE_IDENTITY_CONFLICT":   13,
 		"LIMITATION_CODE_SENSITIVE_OMITTED":   14,
 		"LIMITATION_CODE_INSTANCE_LIMIT":      15,
+		"LIMITATION_CODE_WORK_LIMIT":          16,
 	}
 )
 
@@ -3290,7 +3303,7 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"\rTRANSFORM_LEN\x10\b\x12\x14\n" +
 	"\x10TRANSFORM_EXISTS\x10\t\x12\x12\n" +
 	"\x0eTRANSFORM_HASH\x10\n" +
-	"*\x83\x03\n" +
+	"*\xc2\x03\n" +
 	"\x0eDiagnosticCode\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16DIAGNOSTIC_CODE_SYNTAX\x10\x01\x12!\n" +
@@ -3304,7 +3317,9 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"\x1eDIAGNOSTIC_CODE_NOT_IN_CATALOG\x10\t\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_CODE_DENIED_PATH\x10\n" +
 	"\x12\x1f\n" +
-	"\x1bDIAGNOSTIC_CODE_UNSUPPORTED\x10\v*\xa6\x04\n" +
+	"\x1bDIAGNOSTIC_CODE_UNSUPPORTED\x10\v\x12\x1f\n" +
+	"\x1bDIAGNOSTIC_CODE_NOT_GRANTED\x10\f\x12\x1c\n" +
+	"\x18DIAGNOSTIC_CODE_CONFLICT\x10\r*\xc6\x04\n" +
 	"\x0eLimitationCode\x12\x1f\n" +
 	"\x1bLIMITATION_CODE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMITATION_CODE_BUSY\x10\x01\x12\x1b\n" +
@@ -3322,7 +3337,8 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	" LIMITATION_CODE_MISSING_REQUIRED\x10\f\x12%\n" +
 	"!LIMITATION_CODE_IDENTITY_CONFLICT\x10\r\x12%\n" +
 	"!LIMITATION_CODE_SENSITIVE_OMITTED\x10\x0e\x12\"\n" +
-	"\x1eLIMITATION_CODE_INSTANCE_LIMIT\x10\x0fBJZHgithub.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1b\x06proto3"
+	"\x1eLIMITATION_CODE_INSTANCE_LIMIT\x10\x0f\x12\x1e\n" +
+	"\x1aLIMITATION_CODE_WORK_LIMIT\x10\x10BJZHgithub.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1b\x06proto3"
 
 var (
 	file_broker_policy_v1alpha1_policy_proto_rawDescOnce sync.Once

@@ -47,9 +47,12 @@ type jsonNode struct {
 
 // document is one parsed response. Parsing is linear in the input, bounded in
 // depth and node count, and never recursive beyond [MaxResponseDepth].
+// Escaped object keys are decoded once while parsing, so lookups compare
+// decoded text without decoding again.
 type document struct {
 	data  []byte
 	nodes []jsonNode
+	keys  map[int32]string // decoded keys of members with escaped keys
 }
 
 var (
@@ -59,14 +62,28 @@ var (
 )
 
 type jsonParser struct {
-	data  []byte
-	pos   int
-	nodes []jsonNode
+	data   []byte
+	pos    int
+	nodes  []jsonNode
+	keys   map[int32]string
+	charge func(int64) error
 }
 
+// initialNodes is the node capacity a parse starts with; it grows by
+// nodeGrowth, charging each new array.
+const (
+	initialNodes = 64
+	nodeGrowth   = 2
+)
+
 // parseDocument parses one JSON value that fills data apart from white space.
-func parseDocument(data []byte) (*document, error) {
-	parser := jsonParser{data: data, nodes: make([]jsonNode, 0, min(len(data)/8+1, MaxResponseNodes))}
+// charge is called with the bytes of every node array and decoded key before
+// they are allocated; its error stops the parse and is returned as is.
+func parseDocument(data []byte, charge func(int64) error) (*document, error) {
+	parser := jsonParser{data: data, charge: charge}
+	if err := parser.reserve(initialNodes); err != nil {
+		return nil, err
+	}
 	parser.skipSpace()
 	if err := parser.value(noParent, 0); err != nil {
 		return nil, err
@@ -75,7 +92,20 @@ func parseDocument(data []byte) (*document, error) {
 	if parser.pos != len(data) {
 		return nil, errJSONSyntax
 	}
-	return &document{data: data, nodes: parser.nodes}, nil
+	return &document{data: data, nodes: parser.nodes, keys: parser.keys}, nil
+}
+
+// reserve grows the node array to capacity nodes, charging the new array.
+func (p *jsonParser) reserve(capacity int) error {
+	if p.charge != nil {
+		if err := p.charge(int64(capacity) * nodeBytes); err != nil {
+			return err
+		}
+	}
+	grown := make([]jsonNode, len(p.nodes), capacity)
+	copy(grown, p.nodes)
+	p.nodes = grown
+	return nil
 }
 
 func (p *jsonParser) skipSpace() {
@@ -92,6 +122,11 @@ func (p *jsonParser) skipSpace() {
 func (p *jsonParser) push(kind jsonKind, parent uint32) (int, error) {
 	if len(p.nodes) >= MaxResponseNodes {
 		return 0, errJSONNodes
+	}
+	if len(p.nodes) == cap(p.nodes) {
+		if err := p.reserve(min(nodeGrowth*cap(p.nodes), MaxResponseNodes)); err != nil {
+			return 0, err
+		}
 	}
 	p.nodes = append(p.nodes, jsonNode{kind: kind, parent: parent, size: 1})
 	index := len(p.nodes) - 1
@@ -185,32 +220,56 @@ func (p *jsonParser) members(object int, depth int) error {
 		return nil
 	}
 	for {
-		p.skipSpace()
-		if p.pos >= len(p.data) || p.data[p.pos] != '"' {
-			return errJSONSyntax
-		}
-		keyStart, keyEnd, keyEscaped, err := p.str()
-		if err != nil {
+		if err := p.member(object, depth); err != nil {
 			return err
-		}
-		p.skipSpace()
-		if p.pos >= len(p.data) || p.data[p.pos] != ':' {
-			return errJSONSyntax
-		}
-		p.pos++
-		p.skipSpace()
-		member := len(p.nodes)
-		if valueErr := p.value(offset(object), depth+1); valueErr != nil {
-			return valueErr
-		}
-		p.nodes[member].keyStart, p.nodes[member].keyEnd = keyStart, keyEnd
-		if keyEscaped {
-			p.nodes[member].flags |= flagKeyEscaped
 		}
 		if done, separatorErr := p.separator('}'); done || separatorErr != nil {
 			return separatorErr
 		}
 	}
+}
+
+// member parses one "key": value pair of an object.
+func (p *jsonParser) member(object int, depth int) error {
+	p.skipSpace()
+	if p.pos >= len(p.data) || p.data[p.pos] != '"' {
+		return errJSONSyntax
+	}
+	keyStart, keyEnd, keyEscaped, err := p.str()
+	if err != nil {
+		return err
+	}
+	p.skipSpace()
+	if p.pos >= len(p.data) || p.data[p.pos] != ':' {
+		return errJSONSyntax
+	}
+	p.pos++
+	p.skipSpace()
+	member := len(p.nodes)
+	if err = p.value(offset(object), depth+1); err != nil {
+		return err
+	}
+	p.nodes[member].keyStart, p.nodes[member].keyEnd = keyStart, keyEnd
+	if keyEscaped {
+		return p.decodeKey(member, keyStart, keyEnd)
+	}
+	return nil
+}
+
+// decodeKey decodes an escaped key once and keeps it for every lookup.
+func (p *jsonParser) decodeKey(member int, start, end uint32) error {
+	key := decodeSpan(p.data, start, end, true)
+	if p.charge != nil {
+		if err := p.charge(int64(len(key)) + entryBytes); err != nil {
+			return err
+		}
+	}
+	if p.keys == nil {
+		p.keys = map[int32]string{}
+	}
+	p.keys[int32(member)] = key //nolint:gosec // bounded by MaxResponseNodes
+	p.nodes[member].flags |= flagKeyEscaped
+	return nil
 }
 
 func (p *jsonParser) elements(array int, depth int) error {
@@ -382,16 +441,26 @@ func (d *document) text(index int32) string {
 // key returns the decoded object key of a member node.
 func (d *document) key(index int32) string {
 	node := &d.nodes[index]
-	return decodeSpan(d.data, node.keyStart, node.keyEnd, node.flags&flagKeyEscaped != 0)
+	if node.flags&flagKeyEscaped != 0 {
+		return d.keys[index]
+	}
+	return decodeSpan(d.data, node.keyStart, node.keyEnd, false)
 }
 
-// keyEquals compares a member key without allocating when it has no escapes.
+// keyEquals compares a member key without allocating.
 func (d *document) keyEquals(index int32, want string) bool {
 	node := &d.nodes[index]
-	if node.flags&flagKeyEscaped == 0 {
-		return string(d.data[node.keyStart:node.keyEnd]) == want
+	if node.flags&flagKeyEscaped != 0 {
+		return d.keys[index] == want
 	}
-	return d.key(index) == want
+	return string(d.data[node.keyStart:node.keyEnd]) == want
+}
+
+// span returns the raw byte length of a value: string content between the
+// quotes, number or literal text, or the whole container.
+func (d *document) span(index int32) uint64 {
+	node := &d.nodes[index]
+	return uint64(node.end - node.start)
 }
 
 // raw returns the exact source bytes of a value, including container brackets.

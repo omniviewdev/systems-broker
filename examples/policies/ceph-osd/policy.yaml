@@ -95,6 +95,27 @@ spec:
         - {name: average, id: 7, type: duration, kind: gauge, from: {path: .avgtime, transform: decimal_seconds_to_ns}, display: {column: 5}}
       display: {plural: OSD latencies, group_by: [osd, group]}
 
+    - type: OsdAverage
+      description: >-
+        Long-running averages of integers, such as bytes per write, with a
+        count and an integer sum. The sum selects them: time averages have a
+        decimal sum.
+      foreach: {request: perf, path: '.{group}.{counter}.sum', when: {is: integer}}
+      identity: [fsid, osd, group, counter]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}}
+        - {name: group, id: 3, type: string, max_length: 128, from: {bind: group}, display: {column: 1}}
+        - {name: counter, id: 4, type: string, max_length: 128, from: {bind: counter}, display: {column: 2}}
+        - {name: sum, id: 5, type: uint64, kind: counter, from: {path: .}, display: {column: 3}}
+        - name: count
+          id: 6
+          type: uint64
+          kind: counter
+          from: {join: {request: perf, index: '.{group}.{counter}', key: [group, counter], path: .avgcount}}
+          display: {column: 4}
+      display: {plural: OSD averages, group_by: [osd, group]}
+
     - type: OsdHistoricOp
       description: >-
         Recent operations from the OSD's history ring. A removed record was

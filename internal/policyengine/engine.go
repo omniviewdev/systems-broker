@@ -1,0 +1,276 @@
+// Package policyengine loads collection policies into a broker session. It
+// checks each policy against the launch grant, registers one probe per record
+// type, and performs all source I/O for the policies' collections: discovery,
+// rooted file reads and admin socket exchanges with owner and peer checks.
+// Policies never supply request bytes and never widen the grant.
+package policyengine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	goruntime "runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/pkg/extension"
+	"github.com/omniviewdev/systems-broker/pkg/policy"
+)
+
+// Engine limits.
+const (
+	// MaxPolicies caps the policies loaded in one session.
+	MaxPolicies = 16
+	// DefaultMemoryBudget caps response and parse memory over all policies,
+	// instances and cached responses at once.
+	DefaultMemoryBudget = 128 << 20
+	// DefaultCollectionTimeout bounds one policy collection. It stays below the
+	// runtime's 5 s collection deadline, so a slow source yields a partial
+	// result instead of a failed collection.
+	DefaultCollectionTimeout = 4500 * time.Millisecond
+	handleBytes              = 16
+	hashKeyBytes             = 32
+)
+
+// Registry adds and removes the probes of loaded policies. The runtime
+// implements it; removing a probe ends its collections and watches.
+type Registry interface {
+	AddProbes(probes []extension.Probe) error
+	RemoveProbes(ids []string)
+}
+
+// Options configure an engine. Grants is the immutable launch grant; nil and
+// empty allow nothing to be read.
+type Options struct {
+	Grants            *pb.CollectionGrants
+	Registry          Registry
+	MemoryBudget      int64
+	CollectionTimeout time.Duration
+	// Transport performs native I/O; nil selects the native transport.
+	Transport Transport
+	// Resolve maps owner names to user IDs; nil uses the operating system's user database.
+	Resolve policy.OwnerResolver
+}
+
+// Engine owns the loaded policies of one session.
+type Engine struct {
+	ctx       context.Context //nolint:containedctx // the engine lives exactly as long as its session
+	cancel    context.CancelFunc
+	options   Options
+	exchanges *exchangeCache
+	memory    *policy.Memory
+	hashKey   []byte // keys the hash transform for this session
+
+	mu     sync.Mutex
+	loaded map[string]*loaded // by handle
+	order  []string
+	closed bool
+}
+
+// New creates an engine. It validates the grant again, so a decoded flag and
+// an embedded caller get the same checks.
+func New(parent context.Context, options *Options) (*Engine, error) {
+	owned := *options
+	if err := policy.ValidateGrants(owned.Grants); err != nil {
+		return nil, err
+	}
+	if owned.Registry == nil {
+		return nil, errors.New("policyengine: registry is required")
+	}
+	if owned.MemoryBudget <= 0 {
+		owned.MemoryBudget = DefaultMemoryBudget
+	}
+	if owned.CollectionTimeout <= 0 {
+		owned.CollectionTimeout = DefaultCollectionTimeout
+	}
+	if owned.Transport == nil {
+		owned.Transport = NativeTransport()
+	}
+	if owned.Resolve == nil {
+		owned.Resolve = lookupOwner
+	}
+	ctx, cancel := context.WithCancel(parent)
+	memory := policy.NewMemory(owned.MemoryBudget)
+	hashKey := make([]byte, hashKeyBytes)
+	if _, err := rand.Read(hashKey); err != nil {
+		cancel()
+		return nil, fmt.Errorf("policyengine: hash key: %w", err)
+	}
+	return &Engine{
+		ctx: ctx, cancel: cancel, options: owned, memory: memory, hashKey: hashKey,
+		exchanges: newExchangeCache(memory), loaded: map[string]*loaded{},
+	}, nil
+}
+
+// Close unloads every policy and cancels running collections.
+func (e *Engine) Close() {
+	e.mu.Lock()
+	e.closed = true
+	handles := slices.Clone(e.order)
+	e.mu.Unlock()
+	for _, handle := range handles {
+		_ = e.unload(handle)
+	}
+	e.cancel()
+	e.exchanges.clear()
+}
+
+// Granted reports whether the launch grant allows any source.
+func (e *Engine) Granted() bool { return len(e.options.Grants.GetSources()) != 0 }
+
+// Handle runs one policy action. It returns the result, the capability
+// records of the probes a load or list concerns, or a status error.
+func (e *Engine) Handle(ctx context.Context, request *pb.CollectionPolicyRequest) (
+	*pb.CollectionPolicyResult, []*v1.Record, error,
+) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	switch action := request.GetAction().(type) {
+	case *pb.CollectionPolicyRequest_Validate:
+		result, _, _ := e.check(action.Validate)
+		return result, nil, nil
+	case *pb.CollectionPolicyRequest_Load:
+		return e.load(ctx, action.Load)
+	case *pb.CollectionPolicyRequest_Unload:
+		if err := e.unload(action.Unload); err != nil {
+			return nil, nil, err
+		}
+		return &pb.CollectionPolicyResult{Handle: action.Unload}, nil, nil
+	case *pb.CollectionPolicyRequest_List:
+		return e.list(ctx)
+	default:
+		return nil, nil, extension.Status(v1.Code_INVALID_ARGUMENT, "collection policy request requires one action")
+	}
+}
+
+// check validates a policy and its grant coverage without side effects.
+func (e *Engine) check(document *pb.CollectionPolicy) (*pb.CollectionPolicyResult, *policy.Policy,
+	[]policy.Coverage,
+) {
+	compiled, diagnostics := policy.Compile(document)
+	result := &pb.CollectionPolicyResult{}
+	if compiled == nil {
+		result.Diagnostics = protoDiagnostics(diagnostics)
+		return result, nil, nil
+	}
+	digest := compiled.Digest()
+	result.Digest = digest[:]
+	result.Schema = compiled.Schema()
+	if !supportsHost(compiled) {
+		diagnostics = append(diagnostics, policy.Diagnostic{
+			Pointer: "/spec/platforms", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_UNSUPPORTED,
+			Message: fmt.Sprintf("this broker runs on %s, which the policy does not list", goruntime.GOOS),
+		})
+	}
+	coverage, denied := compiled.Cover(e.options.Grants, e.options.Resolve)
+	diagnostics = append(diagnostics, denied...)
+	result.Diagnostics = protoDiagnostics(diagnostics)
+	if len(diagnostics) != 0 {
+		return result, nil, nil
+	}
+	return result, compiled, coverage
+}
+
+func supportsHost(compiled *policy.Policy) bool {
+	for _, platform := range compiled.Platforms() {
+		if strings.EqualFold(strings.TrimPrefix(platform.String(), "PLATFORM_"), goruntime.GOOS) {
+			return true
+		}
+	}
+	return false
+}
+
+func protoDiagnostics(diagnostics policy.Diagnostics) []*pb.PolicyDiagnostic {
+	out := make([]*pb.PolicyDiagnostic, 0, len(diagnostics))
+	for index := range diagnostics {
+		out = append(out, diagnostics[index].Proto())
+	}
+	return out
+}
+
+func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (
+	*pb.CollectionPolicyResult, []*v1.Record, error,
+) {
+	result, compiled, coverage := e.check(document)
+	if compiled == nil {
+		return result, nil, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return nil, nil, extension.Status(v1.Code_CANCELLED, "session closed")
+	}
+	for _, handle := range e.order {
+		existing := e.loaded[handle]
+		if existing.policy.Name() != compiled.Name() {
+			continue
+		}
+		if existing.policy.Digest() == compiled.Digest() {
+			result.Handle = handle
+			return result, existing.capabilities(ctx), nil
+		}
+		result.Diagnostics = append(result.Diagnostics, &pb.PolicyDiagnostic{
+			Pointer: "/metadata/name", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_CONFLICT,
+			Message: fmt.Sprintf("a different policy named %q (version %s) is loaded; unload it first",
+				compiled.Name(), existing.policy.Version()),
+		})
+		return result, nil, nil
+	}
+	if len(e.order) >= MaxPolicies {
+		return nil, nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "at most %d policies per session", MaxPolicies)
+	}
+	var nonce [handleBytes]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, nil, extension.Status(v1.Code_INTERNAL, "policy handle unavailable")
+	}
+	entry := newLoaded(e, compiled, coverage, hex.EncodeToString(nonce[:]))
+	if err := e.options.Registry.AddProbes(entry.probes()); err != nil {
+		entry.stop()
+		return nil, nil, err
+	}
+	e.loaded[entry.handle] = entry
+	e.order = append(e.order, entry.handle)
+	result.Handle = entry.handle
+	return result, entry.capabilities(ctx), nil
+}
+
+func (e *Engine) unload(handle string) error {
+	e.mu.Lock()
+	entry := e.loaded[handle]
+	if entry == nil {
+		e.mu.Unlock()
+		return extension.Status(v1.Code_NOT_FOUND, "no loaded policy has this handle")
+	}
+	delete(e.loaded, handle)
+	e.order = slices.DeleteFunc(e.order, func(candidate string) bool { return candidate == handle })
+	e.mu.Unlock()
+	entry.stop()
+	e.options.Registry.RemoveProbes(entry.probeIDs())
+	return nil
+}
+
+func (e *Engine) list(ctx context.Context) (*pb.CollectionPolicyResult, []*v1.Record, error) {
+	e.mu.Lock()
+	entries := make([]*loaded, 0, len(e.order))
+	for _, handle := range e.order {
+		entries = append(entries, e.loaded[handle])
+	}
+	e.mu.Unlock()
+	result := &pb.CollectionPolicyResult{}
+	records := make([]*v1.Record, 0, len(entries))
+	for _, entry := range entries {
+		digest := entry.policy.Digest()
+		result.Loaded = append(result.Loaded, &pb.CollectionPolicyResult{
+			Handle: entry.handle, Digest: digest[:], Schema: entry.policy.Schema(),
+		})
+		records = append(records, entry.capabilities(ctx)...)
+	}
+	return result, records, nil
+}

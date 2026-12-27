@@ -1,8 +1,10 @@
 package policy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
@@ -41,7 +43,8 @@ func TestDecimalSecondsToNS(t *testing.T) {
 func TestConversionsAreExact(t *testing.T) {
 	t.Parallel()
 	doc, err := parseDocument([]byte(
-		`[18446744073709551615, 18446744073709551616, "42", "-3", 1.5, true, 1, 0, "2026-12-27T10:15:02.123456+0100"]`))
+		`[18446744073709551615, 18446744073709551616, "42", "-3", 1.5, true, 1, 0, "2026-12-27T10:15:02.123456+0100"]`,
+	), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +86,7 @@ func FuzzParseDocument(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		doc, err := parseDocument(data)
+		doc, err := parseDocument(data, nil)
 		valid := json.Valid(data)
 		if err == nil && !valid {
 			t.Fatalf("parser accepted invalid JSON %q", data)
@@ -107,4 +110,36 @@ func FuzzParseDocument(f *testing.F) {
 			_ = doc.pointer(int32(index), &work)
 		}
 	})
+}
+
+// TestWalkerStopsInsideAMatch proves the work limit and the context are
+// checked while one path is walked, not only between matches.
+func TestWalkerStopsInsideAMatch(t *testing.T) {
+	t.Parallel()
+	const elements = 100000
+	data := []byte("[" + strings.Repeat("1,", elements-1) + "1]")
+	doc, err := parseDocument(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := parsePath("[*]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, current := range map[string]*meter{
+		"work limit": {ctx: context.Background(), limit: 2 * workChunk},
+		"cancelled":  {ctx: cancelled, limit: MaxWork},
+	} {
+		w := walker{meter: current}
+		matches := 0
+		w.selectAll(doc, 0, path, func(match) bool {
+			matches++
+			return true
+		})
+		if !w.stopped || matches >= elements/2 {
+			t.Errorf("%s: stopped = %v after %d of %d matches", name, w.stopped, matches, elements)
+		}
+	}
 }

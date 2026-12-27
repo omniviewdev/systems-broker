@@ -235,6 +235,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign("FilesystemPolicy", o.FilesystemPolicy)
 	assign("ServicePolicy", o.ServicePolicy)
 	assign("PackagePolicy", o.PackagePolicy)
+	assign("CollectionGrants", o.CollectionGrants)
 	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
 	b.WriteString("$DeviceDetails=$" + strconv.FormatBool(o.DeviceDetails) + "\n")
 	b.WriteString("$DriveTopology=$" + strconv.FormatBool(o.DriveTopology) + "\n")
@@ -384,6 +385,7 @@ function New-BrokerStartInfo([string]$Path){
     if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
     if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
     if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}
+    if($CollectionGrants){$Info.Arguments+=' --collection-grants '+$CollectionGrants}
     if($ProcessControl){$Info.Arguments+=' --allow-process-control'}
     if($ProcessDetail){$Info.Arguments+=' --allow-process-detail'}
     if($ProcessIcons){$Info.Arguments+=' --allow-process-icons'}

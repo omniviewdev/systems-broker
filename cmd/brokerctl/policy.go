@@ -27,6 +27,9 @@ const (
 
 var (
 	errPolicyInvalid   = errors.New("policy validation failed")
+	errFixtureInvalid  = errors.New("fixture validation failed")
+	errPolicyRefused   = errors.New("the broker refused the policy")
+	errPolicyPartial   = errors.New("the collection is partial")
 	errGoldenDiffers   = errors.New("output differs from the golden file")
 	errPolicyArguments = errors.New("invalid policy arguments")
 )
@@ -35,13 +38,15 @@ var (
 // validator, catalog and mapping engine as the broker and never connect.
 func runPolicy(ctx context.Context, args []string, out, diagnostics io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("%w: use policy validate, test or schema", errPolicyArguments)
+		return fmt.Errorf("%w: use policy validate, test, run or schema", errPolicyArguments)
 	}
 	switch args[0] {
 	case "validate":
 		return policyValidate(args[1:], out, diagnostics)
 	case "test":
 		return policyTest(ctx, args[1:], out, diagnostics)
+	case "run":
+		return policyRun(ctx, args[1:], out, diagnostics)
 	case "schema":
 		if len(args) != 1 {
 			return fmt.Errorf("%w: policy schema takes no arguments", errPolicyArguments)
@@ -52,7 +57,8 @@ func runPolicy(ctx context.Context, args []string, out, diagnostics io.Writer) e
 		}
 		return writeAll(out, schema)
 	default:
-		return fmt.Errorf("%w: unknown policy command %q; use validate, test or schema", errPolicyArguments, args[0])
+		return fmt.Errorf("%w: unknown policy command %q; use validate, test, run or schema", errPolicyArguments,
+			args[0])
 	}
 }
 
@@ -66,23 +72,28 @@ func writeAll(out io.Writer, data []byte) error {
 // loadPolicy reads, converts and compiles one policy file. Problems carry
 // file, line, column and JSON Pointer.
 func loadPolicy(file string) (*policy.Policy, []yamlload.Problem, error) {
+	compiled, _, problems, err := loadPolicyPositions(file)
+	return compiled, problems, err
+}
+
+func loadPolicyPositions(file string) (*policy.Policy, *yamlload.Positions, []yamlload.Problem, error) {
 	data, err := readBounded(file, yamlload.MaxInputBytes)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	document, positions, err := yamlload.Policy(file, data)
 	if err != nil {
 		if loadErr, ok := errors.AsType[*yamlload.Error](err); ok {
-			return nil, loadErr.Problems, nil
+			return nil, nil, loadErr.Problems, nil
 		}
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	compiled, diagnostics := policy.Compile(document)
 	problems := make([]yamlload.Problem, 0, len(diagnostics))
 	for _, diagnostic := range diagnostics {
 		problems = append(problems, positions.Locate(diagnostic))
 	}
-	return compiled, problems, nil
+	return compiled, positions, problems, nil
 }
 
 type validationReport struct {
@@ -106,18 +117,19 @@ func policyValidate(args []string, out, diagnostics io.Writer) error {
 	flags := flag.NewFlagSet("policy validate", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	format := flags.String("format", policyFormatText, "text or json")
-	if err := flags.Parse(args); err != nil {
+	files, err := parseInterleaved(flags, args)
+	if err != nil {
 		return fmt.Errorf("%w: %w", errPolicyArguments, err)
 	}
-	if flags.NArg() == 0 || (*format != policyFormatText && *format != policyFormatJSON) {
+	if len(files) == 0 || (*format != policyFormatText && *format != policyFormatJSON) {
 		return fmt.Errorf("%w: usage: policy validate [--format text|json] FILE [FILE]", errPolicyArguments)
 	}
-	reports := make([]validationReport, 0, flags.NArg())
+	reports := make([]validationReport, 0, len(files))
 	invalid := 0
-	for _, file := range flags.Args() {
-		compiled, problems, err := loadPolicy(file)
-		if err != nil {
-			return err
+	for _, file := range files {
+		compiled, problems, loadErr := loadPolicy(file)
+		if loadErr != nil {
+			return loadErr
 		}
 		report := validationReport{File: file, Valid: len(problems) == 0, Problems: []problemReport{}}
 		for index := range problems {
@@ -133,7 +145,7 @@ func policyValidate(args []string, out, diagnostics io.Writer) error {
 		}
 		reports = append(reports, report)
 	}
-	if err := printValidation(reports, *format, out, diagnostics); err != nil {
+	if err = printValidation(reports, *format, out, diagnostics); err != nil {
 		return err
 	}
 	if invalid != 0 {
@@ -161,12 +173,12 @@ func printValidation(reports []validationReport, format string, out, diagnostics
 	var problems, summary bytes.Buffer
 	for _, report := range reports {
 		for _, problem := range report.Problems {
-			fmt.Fprintf(&problems, "%s:%d:%d: %s: %s\n", problem.File, problem.Line, problem.Column,
-				problem.Pointer, problem.Message)
+			problems.WriteString(yamlload.FormatProblem(problem.File, problem.Line, problem.Column,
+				problem.Pointer, problem.Message) + "\n")
 		}
 		if report.Valid {
-			fmt.Fprintf(&summary, "%s: valid, %s, record types %s\n", report.File, report.Digest,
-				strings.Join(report.RecordTypes, ", "))
+			summary.WriteString(yamlload.Printable(report.File) + ": valid, " + report.Digest + ", record types " +
+				strings.Join(report.RecordTypes, ", ") + "\n")
 		}
 	}
 	if err := writeAll(diagnostics, problems.Bytes()); err != nil {
@@ -190,28 +202,25 @@ func policyTest(ctx context.Context, args []string, out, diagnostics io.Writer) 
 	flags.StringVar(&options.golden, "golden", "", "expected output file")
 	flags.BoolVar(&options.update, "update", false, "rewrite the golden file")
 	flags.BoolVar(&options.grantSensitive, "grant-sensitive", false, "simulate a grant that includes read_sensitive")
-	file, rest := "", args
-	if len(args) != 0 && !strings.HasPrefix(args[0], "-") {
-		file, rest = args[0], args[1:]
-	}
-	if err := flags.Parse(rest); err != nil {
+	files, err := parseInterleaved(flags, args)
+	if err != nil {
 		return fmt.Errorf("%w: %w", errPolicyArguments, err)
 	}
-	if file == "" || flags.NArg() != 0 || options.fixtures == "" || (options.update && options.golden == "") {
+	if len(files) != 1 || options.fixtures == "" || (options.update && options.golden == "") {
 		return fmt.Errorf("%w: usage: policy test FILE --fixtures DIR [--golden FILE [--update]] [--grant-sensitive]",
 			errPolicyArguments)
 	}
-	compiled, problems, err := loadPolicy(file)
+	compiled, problems, err := loadPolicy(files[0])
 	if err != nil {
 		return err
 	}
 	if len(problems) != 0 {
-		return reportProblems(problems, diagnostics)
+		return reportProblems(problems, diagnostics, errPolicyInvalid)
 	}
 	sources, err := fixture.Load(options.fixtures, compiled)
 	if err != nil {
 		if loadErr, ok := errors.AsType[*yamlload.Error](err); ok {
-			return reportProblems(loadErr.Problems, diagnostics)
+			return reportProblems(loadErr.Problems, diagnostics, errFixtureInvalid)
 		}
 		return err
 	}
@@ -227,10 +236,36 @@ func policyTest(ctx context.Context, args []string, out, diagnostics io.Writer) 
 	if err != nil {
 		return err
 	}
-	return compareGolden(rendered, &options, out)
+	if err = compareGolden(rendered, &options, out); err != nil {
+		return err
+	}
+	// A golden file pins the expected limitations; without one, any
+	// limitation other than an omitted sensitive field is a problem.
+	if options.golden == "" && result.Partial {
+		return fmt.Errorf("%w: %d limitations; see the limitations in the output", errPolicyPartial,
+			len(result.Limitations))
+	}
+	return nil
 }
 
-func reportProblems(problems []yamlload.Problem, diagnostics io.Writer) error {
+// parseInterleaved parses flags that may follow, precede or sit between
+// positional arguments, and returns the positional arguments in order.
+func parseInterleaved(flags *flag.FlagSet, args []string) ([]string, error) {
+	var positional []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, err
+		}
+		args = flags.Args()
+		if len(args) == 0 {
+			return positional, nil
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
+	}
+}
+
+func reportProblems(problems []yamlload.Problem, diagnostics io.Writer, kind error) error {
 	var buffer bytes.Buffer
 	for index := range problems {
 		buffer.WriteString(problems[index].String())
@@ -239,7 +274,7 @@ func reportProblems(problems []yamlload.Problem, diagnostics io.Writer) error {
 	if err := writeAll(diagnostics, buffer.Bytes()); err != nil {
 		return err
 	}
-	return fmt.Errorf("%w: %d problems", errPolicyInvalid, len(problems))
+	return fmt.Errorf("%w: %d problems", kind, len(problems))
 }
 
 func compareGolden(rendered []byte, options *testOptions, out io.Writer) error {

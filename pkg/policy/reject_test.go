@@ -191,6 +191,13 @@ func TestRejections(t *testing.T) {
 			"data_class: [read]\n  requests:\n    - {name: perf, source: osd, command: dump_historic_ops}",
 			pb.DiagnosticCode_DIAGNOSTIC_CODE_INVALID, "/spec/requests/0/command", "add read_sensitive",
 		},
+		{
+			"enum values collide across fields",
+			"- {name: value, id: 3, type: uint64, from: {path: .}}",
+			"- {name: a_b, id: 3, type: enum, values: [c], from: {path: .x}}\n" +
+				"        - {name: a, id: 4, type: enum, values: [b_c], from: {path: .y}}",
+			pb.DiagnosticCode_DIAGNOSTIC_CODE_DUPLICATE, "/spec/records/0/fields/3/values", "both become A_B_C",
+		},
 		{"interval below floor", "default: 15s", "default: 1s", pb.DiagnosticCode_DIAGNOSTIC_CODE_INVALID,
 			"/spec/interval/default", "below the minimum 5s"},
 		{

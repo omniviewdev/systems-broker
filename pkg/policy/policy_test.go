@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
@@ -144,13 +145,16 @@ func TestSensitiveDataNeedsOptIn(t *testing.T) {
 type recordingSources struct {
 	*fixture.Sources
 
+	mu   sync.Mutex
 	sent []string
 }
 
 func (r *recordingSources) Fetch(ctx context.Context, request *policy.Request, instance *policy.Instance) ([]byte,
 	error,
 ) {
+	r.mu.Lock()
 	r.sent = append(r.sent, request.Command())
+	r.mu.Unlock()
 	return r.Sources.Fetch(ctx, request, instance)
 }
 

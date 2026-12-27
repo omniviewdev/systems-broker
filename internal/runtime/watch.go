@@ -137,6 +137,12 @@ func (r *Runtime) watchPolling(
 		case <-r.ctx.Done():
 			return r.ctx.Err()
 		case <-sub.failed:
+			r.mu.Lock()
+			removed := g.removed
+			r.mu.Unlock()
+			if removed {
+				return extension.Status(v1.Code_RESYNC_REQUIRED, "collection policy was unloaded")
+			}
 			return extension.Status(v1.Code_RESYNC_REQUIRED, "slow subscriber exceeded bounded queue")
 		case next := <-sub.updates:
 			if next.err != nil {

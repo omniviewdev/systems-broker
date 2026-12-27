@@ -270,7 +270,7 @@ func inventoryOperation(operation v1.Operation) bool {
 		v1.Operation_OPERATION_FILESYSTEM_OBSERVE, v1.Operation_OPERATION_PACKAGE_MANAGEMENT,
 		v1.Operation_OPERATION_PROCESS_DETAIL, v1.Operation_OPERATION_PROCESS_INVENTORY,
 		v1.Operation_OPERATION_PROCESS_ICONS, v1.Operation_OPERATION_SERVICE_PROCESSES,
-		v1.Operation_OPERATION_LOGS:
+		v1.Operation_OPERATION_LOGS, v1.Operation_OPERATION_COLLECTION_POLICY:
 		return false
 	}
 	return false

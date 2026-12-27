@@ -1,11 +1,13 @@
 package policy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // segmentKind is one step of a response path.
@@ -228,10 +230,52 @@ type match struct {
 	binds []string
 }
 
-// walker evaluates paths and counts every node it inspects, which is the
-// engine's work measure.
+// meter counts the work of one collection over all its passes. Walkers
+// report to it every workChunk units; at MaxWork or when the context ends,
+// every walker stops.
+type meter struct {
+	ctx   context.Context //nolint:containedctx // one meter is one collection
+	used  atomic.Uint64
+	limit uint64
+}
+
+// walker evaluates paths and charges every node it inspects and every key
+// byte it compares or decodes. A stopped walker selects nothing more.
 type walker struct {
-	work uint64
+	work    uint64
+	pending uint64
+	meter   *meter
+	stopped bool
+}
+
+// charge adds n work units and reports whether the walk may continue.
+func (w *walker) charge(n uint64) bool {
+	w.work += n
+	w.pending += n
+	if w.pending >= workChunk {
+		w.flush()
+	}
+	return !w.stopped
+}
+
+// flush reports pending work to the meter and stops the walker at the limit
+// or when the context has ended.
+func (w *walker) flush() {
+	if w.meter == nil {
+		w.pending = 0
+		return
+	}
+	total := w.meter.used.Add(w.pending)
+	w.pending = 0
+	if total > w.meter.limit || w.meter.ctx.Err() != nil {
+		w.stopped = true
+	}
+}
+
+// keyCost is the work of decoding or comparing one member key.
+func keyCost(doc *document, member int32) uint64 {
+	node := &doc.nodes[member]
+	return 1 + uint64(node.keyEnd-node.keyStart)
 }
 
 // selectOne evaluates a single-valued path from a node. It returns -1 when
@@ -240,55 +284,66 @@ type walker struct {
 func (w *walker) selectOne(doc *document, from int32, path *responsePath) int32 {
 	current := from
 	for _, step := range path.segments {
-		w.work++
-		next := int32(-1)
-		node := &doc.nodes[current]
-		switch step.kind {
-		case segmentKey:
-			if node.kind == kindObject {
-				doc.children(current, func(child int32) bool {
-					w.work++
-					if doc.keyEquals(child, step.name) {
-						next = child
-						return false
-					}
-					return true
-				})
-			}
-		case segmentFilter:
-			if node.kind == kindArray {
-				next = w.filter(doc, current, step)
-			}
-		case segmentBindKey, segmentEach, segmentBindIndex:
+		if !w.charge(1) {
 			return -1
 		}
-		if next < 0 {
+		current = w.step(doc, current, step)
+		if current < 0 || w.stopped {
 			return -1
 		}
-		current = next
 	}
 	return current
+}
+
+// step follows one single-valued segment, or returns -1.
+func (w *walker) step(doc *document, current int32, step segment) int32 {
+	node := &doc.nodes[current]
+	switch step.kind {
+	case segmentKey:
+		next := int32(-1)
+		if node.kind == kindObject {
+			doc.children(current, func(child int32) bool {
+				if !w.charge(keyCost(doc, child)) {
+					return false
+				}
+				if doc.keyEquals(child, step.name) {
+					next = child
+					return false
+				}
+				return true
+			})
+		}
+		return next
+	case segmentFilter:
+		if node.kind == kindArray {
+			return w.filter(doc, current, step)
+		}
+	case segmentBindKey, segmentEach, segmentBindIndex:
+	}
+	return -1
 }
 
 func (w *walker) filter(doc *document, array int32, step segment) int32 {
 	found := int32(-1)
 	doc.children(array, func(element int32) bool {
-		w.work++
+		if !w.charge(1) {
+			return false
+		}
 		if doc.nodes[element].kind != kindObject {
 			return true
 		}
 		doc.children(element, func(member int32) bool {
-			w.work++
-			if !doc.keyEquals(member, step.name) {
-				return true
+			if !w.charge(keyCost(doc, member)) || !doc.keyEquals(member, step.name) {
+				return !w.stopped
 			}
 			kind := doc.nodes[member].kind
-			if kind != kindObject && kind != kindArray && kind != kindNull && doc.text(member) == step.literal {
+			if kind != kindObject && kind != kindArray && kind != kindNull &&
+				w.charge(doc.span(member)) && doc.text(member) == step.literal {
 				found = element
 			}
 			return false
 		})
-		return found < 0
+		return found < 0 && !w.stopped
 	})
 	return found
 }
@@ -304,7 +359,9 @@ func (w *walker) expand(doc *document, current int32, steps []segment, binds []s
 	if len(steps) == 0 {
 		return visit(match{node: current, binds: append([]string(nil), binds...)})
 	}
-	w.work++
+	if !w.charge(1) {
+		return false
+	}
 	step := steps[0]
 	node := &doc.nodes[current]
 	switch step.kind {
@@ -312,7 +369,7 @@ func (w *walker) expand(doc *document, current int32, steps []segment, binds []s
 		single := &responsePath{segments: steps[:1]}
 		next := w.selectOne(doc, current, single)
 		if next < 0 {
-			return true
+			return !w.stopped
 		}
 		return w.expand(doc, next, steps[1:], binds, visit)
 	case segmentBindKey:
@@ -321,8 +378,8 @@ func (w *walker) expand(doc *document, current int32, steps []segment, binds []s
 		}
 		keep := true
 		doc.children(current, func(child int32) bool {
-			w.work++
-			keep = w.expand(doc, child, steps[1:], append(binds, doc.key(child)), visit)
+			keep = w.charge(keyCost(doc, child)) &&
+				w.expand(doc, child, steps[1:], append(binds, doc.key(child)), visit)
 			return keep
 		})
 		return keep
@@ -333,7 +390,10 @@ func (w *walker) expand(doc *document, current int32, steps []segment, binds []s
 		keep := true
 		position := 0
 		doc.children(current, func(child int32) bool {
-			w.work++
+			if !w.charge(1) {
+				keep = false
+				return false
+			}
 			next := binds
 			if step.kind == segmentBindIndex {
 				next = append(next, itoa(position))

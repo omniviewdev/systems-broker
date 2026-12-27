@@ -2,9 +2,13 @@ package policy
 
 import (
 	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 
@@ -79,6 +83,11 @@ type Source struct {
 	hold             time.Duration
 	concurrency      int
 	singleton        bool
+	document         *pb.CollectionPolicy
+}
+
+func (s *Source) policyRequest(index int) *pb.Request {
+	return s.document.GetSpec().GetRequests()[index]
 }
 
 // Name returns the source name.
@@ -132,6 +141,32 @@ type Request struct {
 	class            pb.DataClass
 	maxResponseBytes uint64
 	used             bool
+	exchange         *Request // the first request of the same source, bytes and refresh
+	fetchBytes       uint64   // the largest response cap of the requests sharing the exchange
+}
+
+// shareExchanges makes requests that send the same bytes to the same source
+// on the same schedule share one exchange per instance and poll, read with
+// the largest of their response caps.
+func shareExchanges(requests []*Request) {
+	type exchangeKey struct {
+		source   *Source
+		bytes    string
+		every    time.Duration
+		lifetime bool
+	}
+	first := make(map[exchangeKey]*Request, len(requests))
+	for _, request := range requests {
+		every, lifetime := request.Refresh()
+		key := exchangeKey{source: request.source, bytes: string(request.bytes), every: every, lifetime: lifetime}
+		shared, ok := first[key]
+		if !ok {
+			first[key] = request
+			shared = request
+		}
+		request.exchange = shared
+		shared.fetchBytes = max(shared.fetchBytes, request.maxResponseBytes)
+	}
 }
 
 // Name returns the request name.
@@ -156,7 +191,7 @@ func (r *Request) Bytes() []byte { return r.bytes }
 func (r *Request) Class() pb.DataClass { return r.class }
 
 // MaxResponseBytes returns the response cap the transport enforces before allocation.
-func (r *Request) MaxResponseBytes() uint64 { return r.maxResponseBytes }
+func (r *Request) MaxResponseBytes() uint64 { return r.fetchBytes }
 
 // recordType is one validated record type.
 type recordType struct {
@@ -215,4 +250,125 @@ type join struct {
 type joinKey struct {
 	bind int // -1 when path is set
 	path *responsePath
+}
+
+// Document returns a copy of the validated document.
+func (p *Policy) Document() *pb.CollectionPolicy { return proto.CloneOf(p.document) }
+
+// Platforms returns the operating systems the policy supports.
+func (p *Policy) Platforms() []pb.Platform { return p.document.GetSpec().GetPlatforms() }
+
+// RecordInfo describes one record type for probe registration.
+type RecordInfo struct {
+	Type        string
+	ProbeID     string
+	Description string
+	Message     protoreflect.MessageDescriptor
+	Sensitive   bool
+}
+
+// Records describes the record types in declaration order.
+func (p *Policy) Records() []RecordInfo {
+	declared := p.document.GetSpec().GetRecords()
+	infos := make([]RecordInfo, 0, len(p.records))
+	for index, record := range p.records {
+		info := RecordInfo{
+			Type: record.name, ProbeID: ProbeID(p.Name(), record.name), Message: record.message,
+			Description: declared[index].GetDescription(),
+			Sensitive:   record.request.class == pb.DataClass_DATA_CLASS_READ_SENSITIVE,
+		}
+		for _, member := range record.fields {
+			info.Sensitive = info.Sensitive || member.sensitive
+		}
+		infos = append(infos, info)
+	}
+	return infos
+}
+
+// ProbeID returns policy.<name>.<record_type in snake case>.
+func ProbeID(policyName, recordType string) string {
+	var builder strings.Builder
+	builder.WriteString(ProbePrefix + policyName + ".")
+	for index, r := range recordType {
+		if r >= 'A' && r <= 'Z' {
+			if index > 0 {
+				builder.WriteByte('_')
+			}
+			r += 'a' - 'A'
+		}
+		builder.WriteRune(r)
+	}
+	return builder.String()
+}
+
+// ProbePrefix starts every policy probe ID. Core probes may not use it.
+const ProbePrefix = "policy."
+
+// floor returns the engine's minimum polling period for the source kind.
+func (s *Source) floor() time.Duration {
+	rules, _ := rulesFor(s.kind)
+	return rules.minInterval
+}
+
+// Floor returns the engine's minimum polling period for the source kind.
+func (s *Source) Floor() time.Duration { return s.floor() }
+
+// Singleton reports whether the source names exactly one literal path.
+func (s *Source) Singleton() bool { return s.singleton }
+
+// Refresh returns how often a request runs: every poll (zero, false), at
+// most once per period, or once per instance lifetime.
+func (r *Request) Refresh() (time.Duration, bool) {
+	refresh := r.source.policyRequest(r.index).GetRefresh()
+	if refresh.GetPerInstanceLifetime() != nil {
+		return 0, true
+	}
+	return refresh.GetEvery().AsDuration(), false
+}
+
+// expandPart extends every candidate directory by one glob segment: a
+// literal is appended without listing, a pattern lists the directory.
+// Directories that cannot be listed contribute nothing.
+func expandPart(candidates []string, part globPart, readDir func(dir string) ([]string, error)) []string {
+	var next []string
+	for _, dir := range candidates {
+		if part.pattern == nil {
+			next = append(next, dir+"/"+part.text)
+			continue
+		}
+		names, err := readDir(dir + "/")
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			if part.pattern.MatchString(name) {
+				next = append(next, dir+"/"+name)
+			}
+		}
+	}
+	return next
+}
+
+// Expand lists the candidate paths of the source's globs. readDir returns the
+// entry names of one directory; it must not follow symbolic links, and the
+// caller must check every returned path before reading it. Literal segments
+// are appended without listing. At most limit paths are returned; truncated
+// reports more.
+func (s *Source) Expand(readDir func(dir string) ([]string, error), limit int) ([]string, bool, error) {
+	var paths []string
+	for _, glob := range s.globs {
+		candidates := []string{""}
+		for _, part := range glob.parts {
+			candidates = expandPart(candidates, part, readDir)
+			if len(candidates) > limit {
+				return nil, false, fmt.Errorf("%w: glob %q matches more than %d entries", errGlob, glob.text, limit)
+			}
+		}
+		paths = appendNew(paths, candidates...)
+	}
+	slices.Sort(paths)
+	if len(paths) > limit {
+		return paths[:limit], true, nil
+	}
+	return paths, false, nil
 }

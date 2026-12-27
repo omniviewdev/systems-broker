@@ -16,8 +16,10 @@ import (
 	"sync"
 	"time"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	collectionpolicy "github.com/omniviewdev/systems-broker/pkg/policy"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -153,6 +155,9 @@ type ExecOptions struct {
 	// PackageManagement grants only explicitly selected package authority.
 	// Deployment paths never imply grants; bootstrap never starts an owner.
 	PackageManagement packagecontrol.Policy
+	// CollectionGrants lists the local sources session collection policies may
+	// read. Nil grants nothing; policies then validate but read no source.
+	CollectionGrants *policyv1alpha1.CollectionGrants
 }
 
 type normalizedOptions struct {
@@ -173,6 +178,7 @@ type normalizedOptions struct {
 	FilesystemPolicy   string
 	ServicePolicy      string
 	PackagePolicy      string
+	CollectionGrants   string
 	ProcessControl     bool
 	DeviceDetails      bool
 	DriveTopology      bool
@@ -562,6 +568,10 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 	if options.AllowEnclosureQueries && !options.AllowDriveTopology {
 		return nil, errors.New("bootstrap: AllowEnclosureQueries requires AllowDriveTopology")
 	}
+	collectionGrants, err := collectionpolicy.EncodeGrants(options.CollectionGrants)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid collection grants: %w", err)
+	}
 	manifest, err := snapshotManifest(options)
 	if err != nil {
 		return nil, err
@@ -578,6 +588,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
 		DriveTopology:    options.AllowDriveTopology,
 		EnclosureQueries: options.AllowEnclosureQueries,
+		CollectionGrants: collectionGrants,
 		ProcessDetail:    options.AllowProcessDetail,
 		ProcessInventory: options.AllowProcessInventory,
 		ProcessIcons:     options.AllowProcessIcons,

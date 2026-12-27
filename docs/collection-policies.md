@@ -134,7 +134,7 @@ matching path is one instance, and records are produced per instance.
 | Key | Meaning |
 | --- | --- |
 | `name` | `^[a-z][a-z0-9_]{0,31}$`. |
-| `kind` | `ceph_admin_socket` (Linux) or `file` (Linux, macOS). |
+| `kind` | `ceph_admin_socket` (Linux) or `file` (Linux). |
 | `instances` | 1 to 8 `{glob: /absolute/path}` entries. |
 | `max_instances` | Instances read per collection; default 128, at most 512. Extra instances are skipped and reported. |
 | `owners` | 1 to 8 accepted owners: a user name such as `ceph`, or `"uid:167"`. |
@@ -199,8 +199,29 @@ Not in the catalog, because they change state, act or write files:
 `injectargs`, `config set`/`unset`, `perf reset`, `log flush`/`dump`/`reopen`,
 `bench`, `compact`, `heap`, `flush_journal`, scrubbing and the generic
 `output-file` argument. `config diff` responses lose every option named `key`,
-`*_key`, `*_keys`, or containing `secret`, `password`, `passwd`, `token` or
-`credential`, whatever the grant.
+`*_key`, `*_keys`, `*_url`, `*_urls`, `*_uri`, `*_uris`, or containing
+`secret`, `password`, `passwd`, `token` or `credential`, whatever the grant.
+No transform can see a masked member: `hash` accepts only scalars, so it never
+hashes an object that contains one.
+
+What the catalog gives per daemon: `version`, `perf dump`, `perf schema` and
+`config diff` work on every daemon, monitors included; `status` and
+`dump_historic_ops` are OSD commands. A monitor's `perf dump` keeps the
+`{"mon": …}` group nesting; a monitor has no fsid in these commands, so take
+it from the socket path. A daemon that does not know a command answers
+`ERROR: …`, which becomes an `unavailable` limitation. `status` takes the
+OSD's `osd_lock`, and `dump_historic_ops` drops history entries older than
+their age limit, as the OSD does on its own. Ceph v18 prints `oldest_map` and
+`newest_map` in `status`; the citations cover v19 and v21.
+
+A placeholder may have a different shape in each glob, as long as its name is
+the same. Both socket name forms of one cluster feed one identity this way:
+
+```yaml
+instances:
+  - {glob: '/var/run/ceph/{cluster:name}-mon.{mon:name}.asok'}
+  - {glob: '/var/run/ceph/{cluster:uuid}/ceph-mon.{mon:name}.asok'}
+```
 
 ### Records
 
@@ -264,11 +285,11 @@ applies. Conversions are exact; numbers never pass through floating point.
 | `double` | Number or numeric string | `double` |
 | `bool` | `true`, `false`, `0` or `1` | `bool` |
 | `string` | String, or the text of a number or boolean | `string` |
-| `decimal_seconds_to_ns` | Decimal seconds such as Ceph's `12.000000123` or `1.5e-05`, truncated to ns | `duration`, `int64` |
+| `decimal_seconds_to_ns` | Decimal seconds such as Ceph's `12.000000123`, `1.5e-05` or Unix seconds `1766844000`, truncated to ns | `duration`, `int64`, `timestamp` |
 | `ceph_utime` | Ceph `utime_t` text `2026-12-27T10:15:02.123456+0100` | `timestamp` |
 | `len` | Member count of an array or object | `uint64` |
 | `exists` | True when the path selects a node, false otherwise | `bool` |
-| `hash` | 16 hex digits of the SHA-256 of the value | `string` (max_length ≥ 16) |
+| `hash` | 16 hex digits of the HMAC-SHA-256 of a scalar, keyed with a random key per broker session, so a guessed object name cannot be tested against it; offline `test` uses plain SHA-256. Objects and arrays are refused | `string` (max_length ≥ 16) |
 
 An enum field matches the value's text against `values`.
 
@@ -378,8 +399,12 @@ Save real responses with the daemon's own client, for example
 | Mapping work | Linear: each `foreach` match evaluates each field once; request paths and join entries are evaluated once per response |
 
 The mapping language has no loops, recursion or expressions. Its cost is
-bounded by the number of response nodes times the number of fields, which a
-test checks on adversarial input.
+bounded by the response size times the number of fields, which a test checks
+on adversarial input. Joins with the same request and index path share one
+index. Values are refused by their raw length before they are decoded. JSON
+`null` counts as absent. Enum numbers without a name are refused, in policies
+and grants alike. Limitations in record metadata carry no response pointer,
+since its keys come from the response.
 
 ## Commands
 
@@ -389,5 +414,68 @@ brokerctl policy test FILE --fixtures DIR [--golden FILE [--update]] [--grant-se
 brokerctl policy schema
 ```
 
-All three work offline and use the same validator, catalog and mapping engine
-as the broker. `validate` and `test` exit with status 1 on any problem.
+`validate`, `test` and `schema` work offline and use the same validator,
+catalog and mapping engine as the broker. Flags may come before or after the
+file. `validate` and `test` exit with status 1 on any problem: invalid policy
+or fixtures, a differing golden file, or, without `--golden`, a partial
+collection (a golden file pins expected limitations). Problems print with
+every control character escaped, so a file cannot drive the terminal.
+
+## Loading policies into a broker
+
+```text
+brokerctl policy run FILE --collection-grants GRANTS.yaml [--host user@host | --broker PATH]
+```
+
+A broker reads nothing for a policy unless its launch grant covers the
+policy's sources. The grant is fixed when the broker starts
+(`--collection-grants`, a base64url `CollectionGrants`, set by
+`bootstrap.Options.CollectionGrants` or `client.LocalOptions.CollectionGrants`)
+and no request can widen it. Without a grant, the `collection.policy`
+capability is `CAP_POLICY_DENIED` and policies only validate.
+
+```yaml
+sources:
+  - kind: ceph_admin_socket
+    path_globs: ['/var/run/ceph/{cluster:name}-osd.{osd:uint}.asok']
+    owners: [ceph]
+    data_classes: [read]        # add read_sensitive only after the user opts in
+    min_interval: 30s           # optional; raises the policy's polling floor
+```
+
+A grant entry covers a policy source of the same kind when every policy glob
+lies inside a grant glob, the owners resolve to granted users, and they share
+a data class. Requests of classes the grant lacks are not sent and are
+reported as `sensitive_omitted`; a source no entry covers refuses the load
+with `not_granted` and a pointer to the source.
+
+`client.LoadPolicy` registers one probe per record type, named
+`policy.<name>.<record_type>`, with `Descriptor.record_type` naming the
+message in the returned schema; `LoadedPolicy.Decode` decodes
+`Record.payload`. Loading the same policy again returns the same handle; a
+different policy of the same name is refused until the first is unloaded. At
+most 16 policies load per session. `UnloadPolicy` removes the probes at once:
+watches end with `RESYNC_REQUIRED` "collection policy was unloaded". A broker
+that predates policies answers `UNSUPPORTED`.
+
+Sources run on Linux only. The broker reads:
+
+- files through a no-follow open in a directory whose every ancestor is owned
+  by root or a granted owner and is not writable by others unless sticky, and
+  whose symbolic links are root-owned; never a FIFO, device or symbolic link,
+  never on procfs, sysfs, cgroupfs, debugfs, tracefs, bpffs, devpts, efivarfs,
+  pstore, securityfs or a bind mount of `/proc`, `/sys` or `/dev`; and never
+  below `/home`, `/root`, `/run/credentials` (also as `/var/run/...`) or a
+  hidden directory;
+- admin sockets owned by a granted user, whose peer (`SO_PEERCRED`) is a
+  granted user, and whose process lifetime is unchanged since discovery.
+
+Each distinct catalog request is sent to one socket at most once per minimum
+interval (at least 5 s), shared by every policy of the session, with one
+exchange per socket at a time; failures are cached the same way. Identical
+requests in one policy are sent once per poll. One memory budget (128 MiB)
+covers cached responses, parsed values and join indexes of all policies; a
+read that would exceed it reports `memory_limit` instead of waiting. One
+collection does at most 2^27 units of work (inspected values and hashed,
+decoded or compared bytes), then stops with `work_limit`. A collection has
+4.5 s, below the runtime deadline, so a slow source yields a partial result.

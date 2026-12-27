@@ -101,6 +101,7 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 		AllowProcessInventory: options.allowProcessInventory,
 		AllowDriveTopology:    options.allowDriveTopology,
 		AllowEnclosureQueries: options.allowEnclosureQueries,
+		CollectionGrants:      options.collectionGrants,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start local broker: %w", err)

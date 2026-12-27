@@ -35,7 +35,7 @@ func TestPolicyValidateReportsPositions(t *testing.T) {
 		t.Fatalf("diagnostics = %q, want prefix %q", diagnostics.String(), want)
 	}
 	out.Reset()
-	err = runPolicy(context.Background(), []string{"validate", "--format", "json", broken}, &out, &diagnostics)
+	err = runPolicy(context.Background(), []string{"validate", broken, "--format", "json"}, &out, &diagnostics)
 	if !errors.Is(err, errPolicyInvalid) {
 		t.Fatalf("error = %v", err)
 	}
@@ -75,5 +75,48 @@ func TestPolicySchemaIsJSON(t *testing.T) {
 	}
 	if !json.Valid(out.Bytes()) {
 		t.Fatal("schema is not JSON")
+	}
+}
+
+// TestPolicyProblemsCannotDriveTheTerminal puts terminal escapes into a key.
+// The printed problem shows them escaped.
+func TestPolicyProblemsCannotDriveTheTerminal(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "hostile.yaml")
+	text := "apiVersion: broker.omniview.dev/v1alpha1\nkind: CollectionPolicy\n\"\\e]0;pwned\\a\\e[31mRED\\u202e\": 1\n"
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	if err := runPolicy(context.Background(), []string{"validate", file}, &out, &diagnostics); !errors.Is(err,
+		errPolicyInvalid) {
+		t.Fatalf("error = %v", err)
+	}
+	printed := diagnostics.String()
+	if strings.ContainsAny(printed, "\x1b\a\u202e") || !strings.Contains(printed, `\x1b]0;pwned`) {
+		t.Fatalf("diagnostics carry raw control characters: %q", printed)
+	}
+}
+
+// TestPolicyTestFailsOnPartialResults replays fixtures without a golden file:
+// a partial collection is a problem.
+func TestPolicyTestFailsOnPartialResults(t *testing.T) {
+	t.Parallel()
+	base := filepath.Join(examplePolicies, "pve-cluster")
+	fixtures := t.TempDir()
+	if err := os.CopyFS(fixtures, os.DirFS(filepath.Join(base, "fixtures"))); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := filepath.Glob(filepath.Join(fixtures, "*", "*.json"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no fixture responses: %v", err)
+	}
+	if err = os.WriteFile(entries[0], []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diagnostics bytes.Buffer
+	args := []string{"test", filepath.Join(base, "policy.yaml"), "--fixtures", fixtures}
+	if err = runPolicy(context.Background(), args, &out, &diagnostics); !errors.Is(err, errPolicyPartial) {
+		t.Fatalf("error = %v\n%s", err, out.String())
 	}
 }

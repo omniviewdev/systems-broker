@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
@@ -34,6 +35,19 @@ func (v value) fraction() bool {
 	return v.doc != nil && v.doc.nodes[v.node].flags&flagFraction != 0
 }
 
+// span is the raw byte length of a scalar, or the member count of a
+// container: the work a transform does with the value.
+func (v value) span() uint64 {
+	switch {
+	case v.doc == nil:
+		return uint64(len(v.text))
+	case v.kind() == kindObject || v.kind() == kindArray:
+		return uint64(v.doc.nodes[v.node].count)
+	default:
+		return v.doc.span(v.node)
+	}
+}
+
 func (v value) literal() string {
 	if v.doc == nil {
 		return v.text
@@ -52,11 +66,16 @@ type typed struct {
 }
 
 // convert applies the field's transform. It returns false when the input
-// does not convert; it never returns input text in an error.
-func convert(member *field, input value) (typed, bool) {
+// does not convert; it never returns input text in an error. Every
+// transform that decodes refuses a raw value too long for its result before
+// decoding it.
+func convert(member *field, input value, hashKey []byte) (typed, bool) {
 	transform := member.transform
 	if transform == pb.Transform_TRANSFORM_UNSPECIFIED {
 		transform = naturalTransform(member.kind)
+	}
+	if !spanFits(member, transform, input) {
+		return typed{}, false
 	}
 	switch transform {
 	case pb.Transform_TRANSFORM_UINT64:
@@ -85,13 +104,30 @@ func convert(member *field, input value) (typed, bool) {
 	case pb.Transform_TRANSFORM_LEN:
 		return toLen(input)
 	case pb.Transform_TRANSFORM_HASH:
-		return typed{s: hashValue(input)}, true
+		return hashValue(input, hashKey)
 	case pb.Transform_TRANSFORM_EXISTS:
 		return typed{b: true}, true
 	case pb.Transform_TRANSFORM_UNSPECIFIED:
 		return toEnum(member, input)
 	default:
 		return typed{}, false
+	}
+}
+
+// spanFits bounds the raw input of decoding transforms. A decoded byte takes
+// at most escapedCharBytes raw bytes, so a longer span cannot fit the result.
+func spanFits(member *field, transform pb.Transform, input value) bool {
+	switch transform {
+	case pb.Transform_TRANSFORM_UINT64, pb.Transform_TRANSFORM_INT64, pb.Transform_TRANSFORM_DOUBLE,
+		pb.Transform_TRANSFORM_BOOL, pb.Transform_TRANSFORM_DECIMAL_SECONDS_TO_NS,
+		pb.Transform_TRANSFORM_CEPH_UTIME:
+		return input.span() <= maxNumberSpan
+	case pb.Transform_TRANSFORM_STRING, pb.Transform_TRANSFORM_UNSPECIFIED:
+		return input.span() <= escapedCharBytes*uint64(member.maxLength) //nolint:gosec // max_length is at most 4096
+	case pb.Transform_TRANSFORM_LEN, pb.Transform_TRANSFORM_HASH, pb.Transform_TRANSFORM_EXISTS:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -239,15 +275,27 @@ func toLen(input value) (typed, bool) {
 	return typed{u: count}, true
 }
 
-func hashValue(input value) string {
+// hashValue hashes one scalar. Objects and arrays are refused: their raw
+// bytes include members the engine masks, so a hash would reveal them. With
+// a key, the hash is HMAC-SHA-256, so nobody without the key can test a
+// guessed value against it.
+func hashValue(input value, key []byte) (typed, bool) {
 	var data []byte
-	if input.doc == nil || input.kind() == kindString {
+	switch kind := input.kind(); {
+	case kind == kindObject || kind == kindArray || kind == kindNull:
+		return typed{}, false
+	case input.doc == nil || kind == kindString:
 		data = []byte(input.literal())
-	} else {
+	default:
 		data = input.doc.raw(input.node)
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:hashHexDigits/2])
+	if key == nil {
+		sum := sha256.Sum256(data)
+		return typed{s: hex.EncodeToString(sum[:hashHexDigits/2])}, true
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(data)
+	return typed{s: hex.EncodeToString(mac.Sum(nil)[:hashHexDigits/2])}, true
 }
 
 // cephUtime parses utime_t's absolute form, "%Y-%m-%dT%H:%M:%S.%06d%z" (Ceph

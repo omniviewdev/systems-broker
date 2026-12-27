@@ -45,6 +45,11 @@ func (c *compiler) record(pointer Pointer, index int, declared *pb.RecordType) *
 		c.addf(pointer.Key("type"), codeInvalid, "type %q must be UpperCamelCase matching ^[A-Z][A-Za-z0-9]{0,62}$",
 			declared.GetType())
 	}
+	const maxProbeIDBytes = 128
+	if id := ProbeID(c.policy.document.GetMetadata().GetName(), declared.GetType()); len(id) > maxProbeIDBytes {
+		c.addf(pointer.Key("type"), codeLimit, "probe ID %q is longer than %d bytes; shorten the policy name or the "+
+			"record type", id, maxProbeIDBytes)
+	}
 	if len(declared.GetDescription()) > MaxDescriptionBytes {
 		c.addf(pointer.Key("description"), codeLimit, "description has %d bytes; shorten it to %d",
 			len(declared.GetDescription()), MaxDescriptionBytes)
@@ -52,6 +57,7 @@ func (c *compiler) record(pointer Pointer, index int, declared *pb.RecordType) *
 	compiled := &recordType{index: index, name: declared.GetType(), pointer: pointer}
 	reserved := c.reserved(pointer.Key("reserved"), declared.GetReserved())
 	c.fieldDeclarations(pointer, declared, compiled, reserved)
+	c.enumScope(compiled)
 	c.identity(pointer, declared, compiled)
 	c.recordDisplay(pointer.Key("display"), declared.GetDisplay(), compiled)
 	if !c.wasm {
@@ -68,6 +74,29 @@ func (c *compiler) record(pointer Pointer, index int, declared *pb.RecordType) *
 	}
 	slices.SortFunc(compiled.fields, func(a, b *field) int { return int(a.number - b.number) })
 	return compiled
+}
+
+// enumScope reports enum values of two fields that get the same protobuf
+// name. Values are named FIELD_VALUE and share the record message's scope,
+// so a_b: [c] and a: [b_c] both become A_B_C.
+func (c *compiler) enumScope(compiled *recordType) {
+	owners := map[string]string{}
+	for _, member := range compiled.fields {
+		if member.values == nil {
+			continue
+		}
+		prefix := strings.ToUpper(member.name) + "_"
+		for _, value := range append([]string{"UNSPECIFIED"}, member.names...) {
+			name := prefix + enumValueName(value)
+			if owner, taken := owners[name]; taken && owner != member.name {
+				c.addf(member.pointer.Key("values"), codeDuplicate,
+					"value %q of field %q and a value of field %q both become %s in the record's schema; rename "+
+						"one", value, member.name, owner, name)
+				return
+			}
+			owners[name] = member.name
+		}
+	}
 }
 
 func (r *recordType) lookup(name string) *field {
@@ -491,7 +520,8 @@ func transformAllowed(transform pb.Transform, kind pb.FieldType) bool {
 	case pb.Transform_TRANSFORM_STRING, pb.Transform_TRANSFORM_HASH:
 		return kind == pb.FieldType_FIELD_TYPE_STRING
 	case pb.Transform_TRANSFORM_DECIMAL_SECONDS_TO_NS:
-		return kind == pb.FieldType_FIELD_TYPE_DURATION || kind == pb.FieldType_FIELD_TYPE_INT64
+		return kind == pb.FieldType_FIELD_TYPE_DURATION || kind == pb.FieldType_FIELD_TYPE_INT64 ||
+			kind == pb.FieldType_FIELD_TYPE_TIMESTAMP
 	case pb.Transform_TRANSFORM_CEPH_UTIME:
 		return kind == pb.FieldType_FIELD_TYPE_TIMESTAMP
 	default:

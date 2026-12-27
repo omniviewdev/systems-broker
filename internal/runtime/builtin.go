@@ -112,6 +112,10 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 		Id:    packageManagementID,
 		Value: &v1.Record_Capability{Capability: p.runtime.packageManagement.Capability(ctx)},
 	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    collectionPolicyID,
+		Value: &v1.Record_Capability{Capability: p.runtime.collectionPolicyCapability()},
+	})
 
 	return out, nil
 }
@@ -129,6 +133,8 @@ func (r *Runtime) capabilityDeclaration(ctx context.Context, id string, emit fun
 		c = serviceProcessesCapability(r.opts.AllowServiceProcesses)
 	case nativelog.Probe:
 		c = logCapability(r.opts.AllowLogs, logResponseBudget(ctx, nativelog.MaxBatchBytes))
+	case collectionPolicyID:
+		c = r.collectionPolicyCapability()
 	default:
 		probe, err := r.lookup(id)
 		if err != nil {

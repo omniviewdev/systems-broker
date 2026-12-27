@@ -32,6 +32,15 @@ type instanceGlob struct {
 	labels  []string
 	pattern *regexp.Regexp
 	literal bool // no placeholders: the glob names exactly one path
+	parts   []globPart
+}
+
+// globPart is one path segment. pattern is nil for a literal segment; shape
+// replaces each placeholder by its type, so equal shapes match equal names.
+type globPart struct {
+	text    string
+	pattern *regexp.Regexp
+	shape   string
 }
 
 var errGlob = errors.New("glob")
@@ -57,10 +66,16 @@ func parseGlob(text string) (*instanceGlob, error) {
 				text,
 			)
 		}
-		expression.WriteString("/")
-		if err := glob.segment(part, &expression); err != nil {
+		var segment, shape strings.Builder
+		if err := glob.segment(part, &segment, &shape); err != nil {
 			return nil, err
 		}
+		expression.WriteString("/" + segment.String())
+		compiled := globPart{text: part, shape: shape.String()}
+		if shape.String() != part {
+			compiled.pattern = regexp.MustCompile("^" + segment.String() + "$")
+		}
+		glob.parts = append(glob.parts, compiled)
 	}
 	expression.WriteString("$")
 	pattern, err := regexp.Compile(expression.String())
@@ -71,7 +86,7 @@ func parseGlob(text string) (*instanceGlob, error) {
 	return glob, nil
 }
 
-func (g *instanceGlob) segment(part string, expression *strings.Builder) error {
+func (g *instanceGlob) segment(part string, expression, shape *strings.Builder) error {
 	previousPlaceholder := false
 	for part != "" {
 		open := strings.IndexByte(part, '{')
@@ -80,6 +95,7 @@ func (g *instanceGlob) segment(part string, expression *strings.Builder) error {
 				return err
 			}
 			expression.WriteString(regexp.QuoteMeta(part))
+			shape.WriteString(part)
 			return nil
 		}
 		if open == 0 && previousPlaceholder {
@@ -89,6 +105,7 @@ func (g *instanceGlob) segment(part string, expression *strings.Builder) error {
 			return err
 		}
 		expression.WriteString(regexp.QuoteMeta(part[:open]))
+		shape.WriteString(part[:open])
 		end := strings.IndexByte(part[open:], '}')
 		if end < 0 {
 			return fmt.Errorf("%w: %q has an unclosed {", errGlob, g.text)
@@ -106,6 +123,7 @@ func (g *instanceGlob) segment(part string, expression *strings.Builder) error {
 		g.labels = append(g.labels, label)
 		g.literal = false
 		expression.WriteString(pattern)
+		shape.WriteString("{" + kind + "}")
 		part = part[open+end+1:]
 		previousPlaceholder = true
 	}
@@ -147,24 +165,64 @@ func (g *instanceGlob) literalPrefix() string {
 }
 
 // deniedRoots are never read by any source kind. Kernel interfaces belong to
-// native core probes; the rest hold credentials.
+// native core probes; home directories and the rest hold credentials.
 func deniedRoots() []string {
 	return []string{
 		"/proc", "/sys", "/dev",
 		"/etc/pve/priv", "/etc/ssh", "/etc/shadow", "/etc/gshadow", "/etc/sudoers",
-		"/root", "/run/credentials",
+		"/root", "/home", "/users", "/var/root", "/run/credentials",
 	}
 }
 
-// deniedPath reports why a concrete or literal path is refused, or "".
+// aliasedRoots adds the other spellings of every refused root: /var/run is
+// /run, and macOS keeps /etc and /var below /private.
+func aliasedRoots() []string {
+	roots := deniedRoots()
+	aliases := slices.Clone(roots)
+	for _, root := range roots {
+		aliases = append(aliases, "/private"+root)
+		if strings.HasPrefix(root, "/run/") {
+			aliases = append(aliases, "/var"+root, "/private/var"+root)
+		}
+	}
+	return aliases
+}
+
+// canonicalText folds a path to the spelling deniedRoots uses: lower case,
+// because macOS file systems ignore case, without /private, and with /var/run
+// as /run.
+func canonicalText(path string) string {
+	text := strings.ToLower(path)
+	if text == "/private" || strings.HasPrefix(text, "/private/") {
+		text = strings.TrimPrefix(text, "/private")
+	}
+	if text == "/var/run" || strings.HasPrefix(text, "/var/run/") {
+		text = strings.TrimPrefix(text, "/var")
+	}
+	return text
+}
+
+// DeniedPath reports why the engine refuses a concrete path, or "".
+func DeniedPath(path string) string { return deniedPath(path) }
+
+// deniedPath reports why a concrete or literal path is refused, or "". Hidden
+// directories are refused because they commonly hold credentials (.ssh,
+// .docker, .config), and "." and ".." because a path must name its target
+// directly. Hidden files in a plain directory, such as /etc/pve/.vmlist, are
+// allowed.
 func deniedPath(path string) string {
+	canonical := canonicalText(path)
 	for _, root := range deniedRoots() {
-		if path == root || strings.HasPrefix(path, root+"/") {
+		if canonical == root || strings.HasPrefix(canonical, root+"/") {
 			return "it is below " + root
 		}
 	}
-	for part := range strings.SplitSeq(path, "/") {
+	parts := strings.Split(path, "/")
+	for index, part := range parts {
 		lower := strings.ToLower(part)
+		if part == "." || part == ".." || (strings.HasPrefix(part, ".") && index < len(parts)-1) {
+			return "segment " + strconv.Quote(part) + " is a hidden or relative directory"
+		}
 		if strings.Contains(lower, ".key") || lower == "keyring" || strings.HasSuffix(lower, "keyring") {
 			return "segment " + strconv.Quote(part) + " names a key or keyring"
 		}
@@ -184,14 +242,19 @@ func deniedGlob(glob *instanceGlob) string {
 	if reason := deniedPath(strings.TrimSuffix(prefix, "/")); reason != "" {
 		return reason
 	}
-	for _, root := range deniedRoots() {
-		if strings.HasPrefix(root, prefix) {
+	for _, root := range aliasedRoots() {
+		if strings.HasPrefix(root, strings.ToLower(prefix)) {
 			return "its placeholders can reach " + root + "; start the glob with a more specific directory"
 		}
 	}
-	for part := range strings.SplitSeq(glob.text, "/") {
+	parts := strings.Split(glob.text, "/")
+	for index, part := range parts {
+		if part == "." || part == ".." || (strings.HasPrefix(part, ".") && index < len(parts)-1) {
+			return "segment " + strconv.Quote(part) + " is a hidden or relative directory"
+		}
 		literal := placeholderText.ReplaceAllString(part, "")
-		if reason := deniedPath("/" + literal); reason != "" && !strings.HasPrefix(reason, "it is below") {
+		// Only key names matter here: the part itself was checked above.
+		if reason := deniedPath("/" + literal); strings.HasSuffix(reason, "names a key or keyring") {
 			return reason
 		}
 	}

@@ -48,8 +48,8 @@ func Compile(document *pb.CollectionPolicy) (*Policy, Diagnostics) {
 		return nil, r.diagnostics
 	}
 	if hasUnknownFields(document.ProtoReflect()) {
-		r.addf("", codeUnknownField, "the policy carries fields this engine does not know; upgrade the broker "+
-			"or remove fields added by a newer schema")
+		r.addf("", codeUnknownField, "the policy carries fields or enum values this engine does not know; "+
+			"upgrade the broker or remove what a newer schema added")
 	}
 	canonical, err := proto.MarshalOptions{Deterministic: true}.Marshal(document)
 	if err != nil {
@@ -81,7 +81,10 @@ func Compile(document *pb.CollectionPolicy) (*Policy, Diagnostics) {
 	return compiled, nil
 }
 
-// hasUnknownFields reports unknown fields anywhere in a message tree.
+// hasUnknownFields reports content anywhere in a message tree that this
+// engine does not define: unknown fields, and enum numbers without a name.
+// Protobuf keeps both silently, so a newer document would otherwise load and
+// quietly do less.
 func hasUnknownFields(message protoreflect.Message) bool {
 	if len(message.GetUnknown()) != 0 {
 		return true
@@ -90,26 +93,29 @@ func hasUnknownFields(message protoreflect.Message) bool {
 	message.Range(func(member protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		switch {
 		case member.IsMap():
-			if member.MapValue().Kind() == protoreflect.MessageKind {
-				value.Map().Range(func(_ protoreflect.MapKey, entry protoreflect.Value) bool {
-					found = hasUnknownFields(entry.Message())
-					return !found
-				})
-			}
+			value.Map().Range(func(_ protoreflect.MapKey, entry protoreflect.Value) bool {
+				found = foreignValue(member.MapValue(), entry)
+				return !found
+			})
 		case member.IsList():
-			if member.Kind() == protoreflect.MessageKind {
-				for index := range value.List().Len() {
-					if found = hasUnknownFields(value.List().Get(index).Message()); found {
-						break
-					}
+			for index := range value.List().Len() {
+				if found = foreignValue(member, value.List().Get(index)); found {
+					break
 				}
 			}
-		case member.Kind() == protoreflect.MessageKind:
-			found = hasUnknownFields(value.Message())
+		default:
+			found = foreignValue(member, value)
 		}
 		return !found
 	})
 	return found
+}
+
+func foreignValue(member protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+	if kind := member.Kind(); kind == protoreflect.MessageKind || kind == protoreflect.GroupKind {
+		return hasUnknownFields(value.Message())
+	}
+	return member.Kind() == protoreflect.EnumKind && member.Enum().Values().ByNumber(value.Enum()) == nil
 }
 
 type compiler struct {
@@ -161,6 +167,9 @@ func (c *compiler) spec(spec *pb.Spec) {
 	c.timing(spec)
 	c.limits(spec.GetLimits())
 	c.requests(spec.GetRequests())
+	if c.count() == 0 {
+		shareExchanges(c.policy.requests)
+	}
 	c.records(spec.GetRecords())
 	for _, source := range c.policy.sources {
 		if !c.declared["read:"+source.name] {
@@ -213,7 +222,7 @@ func rulesFor(kind pb.SourceKind) (kindRules, bool) {
 	case pb.SourceKind_SOURCE_KIND_FILE:
 		return kindRules{
 			label:            "file",
-			platforms:        []pb.Platform{pb.Platform_PLATFORM_LINUX, pb.Platform_PLATFORM_DARWIN},
+			platforms:        []pb.Platform{pb.Platform_PLATFORM_LINUX},
 			maxResponseBytes: maxFileResponseBytes, minInterval: time.Second,
 		}, true
 	case pb.SourceKind_SOURCE_KIND_UNSPECIFIED:
@@ -265,7 +274,7 @@ func (c *compiler) source(pointer Pointer, index int, declared *pb.Source) *Sour
 	}
 	compiled := &Source{
 		index: index, name: declared.GetName(), pointer: pointer, kind: declared.GetKind(),
-		owners: declared.GetOwners(), classes: make(map[pb.DataClass]bool),
+		owners: declared.GetOwners(), classes: make(map[pb.DataClass]bool), document: c.policy.document,
 	}
 	c.globs(pointer, declared, compiled)
 	c.owners(pointer, declared)
@@ -422,7 +431,7 @@ func (c *compiler) classes(pointer Pointer, declared *pb.Source, compiled *Sourc
 		compiled.classes[class] = true
 	}
 	if declared.GetKind() == pb.SourceKind_SOURCE_KIND_FILE && len(declared.GetDataClass()) > 1 {
-		c.addf(at, codeInvalid, "a file source has one data class: [read] or [read_sensitive]")
+		c.addf(at, codeInvalid, "a file source has exactly one data class: read, read_sensitive or read_expensive")
 	}
 }
 

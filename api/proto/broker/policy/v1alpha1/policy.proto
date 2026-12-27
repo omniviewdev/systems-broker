@@ -545,6 +545,10 @@ enum DiagnosticCode {
   DIAGNOSTIC_CODE_DENIED_PATH = 10;
   // DIAGNOSTIC_CODE_UNSUPPORTED is valid syntax this engine does not implement.
   DIAGNOSTIC_CODE_UNSUPPORTED = 11;
+  // DIAGNOSTIC_CODE_NOT_GRANTED is a source the session grant does not cover.
+  DIAGNOSTIC_CODE_NOT_GRANTED = 12;
+  // DIAGNOSTIC_CODE_CONFLICT is a load that collides with a loaded policy.
+  DIAGNOSTIC_CODE_CONFLICT = 13;
 }
 
 // Limitation reports one collection problem. It never carries response
@@ -598,4 +602,7 @@ enum LimitationCode {
   LIMITATION_CODE_SENSITIVE_OMITTED = 14;
   // LIMITATION_CODE_INSTANCE_LIMIT means more instances matched than allowed.
   LIMITATION_CODE_INSTANCE_LIMIT = 15;
+  // LIMITATION_CODE_WORK_LIMIT means the collection inspected, decoded or
+  // hashed more than the engine's work limit and stopped.
+  LIMITATION_CODE_WORK_LIMIT = 16;
 }

@@ -139,7 +139,7 @@ func cephProof(command string) []Citation {
 			registers,
 			cephOSD+":2841",
 			`else if (prefix == "status") {`,
-			"dumps superblock fields under osd_lock and changes nothing",
+			"dumps superblock fields and changes nothing; it takes osd_lock, so a busy OSD answers late",
 		)
 	case "perf dump":
 		return cite(
@@ -164,7 +164,7 @@ func cephProof(command string) []Citation {
 			"registers the command; the optional filterstr argument is not in the catalog",
 			cephOSD+":2898",
 			`if (prefix == "dump_historic_ops") {`,
-			"calls op_tracker.dump_historic_ops and changes nothing",
+			"calls op_tracker.dump_historic_ops, which also drops history entries older than their age limit (OpHistory::cleanup), as the tracker does on its own; it changes no other state",
 			"src/common/TrackedOp.cc:624",
 			`f->dump_string("description", get_desc());`,
 			"op descriptions carry object names, so the class is read_sensitive",
@@ -200,6 +200,12 @@ func secretOptionName(name string) bool {
 	lower := strings.ToLower(name)
 	if lower == "key" || strings.HasSuffix(lower, "_key") || strings.HasSuffix(lower, "_keys") {
 		return true
+	}
+	// URLs and URIs can embed user:password, as in dbstore_config_uri.
+	for _, suffix := range []string{"_url", "_urls", "_uri", "_uris"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
 	}
 	for _, word := range []string{"secret", "password", "passwd", "token", "credential"} {
 		if strings.Contains(lower, word) {
