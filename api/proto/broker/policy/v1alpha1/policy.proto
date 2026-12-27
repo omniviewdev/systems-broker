@@ -507,6 +507,9 @@ message CollectionPolicyResult {
   bytes schema = 4;
   // loaded lists the loaded policies for a list request.
   repeated CollectionPolicyResult loaded = 5;
+  // warnings lists problems that do not stop a load, such as a command rate
+  // above half of a socket's budget.
+  repeated PolicyDiagnostic warnings = 6;
 }
 
 // PolicyDiagnostic is one problem in a policy document.
@@ -549,6 +552,9 @@ enum DiagnosticCode {
   DIAGNOSTIC_CODE_NOT_GRANTED = 12;
   // DIAGNOSTIC_CODE_CONFLICT is a load that collides with a loaded policy.
   DIAGNOSTIC_CODE_CONFLICT = 13;
+  // DIAGNOSTIC_CODE_COMMAND_BUDGET is a warning: the policy alone needs more
+  // than half of a socket's command budget.
+  DIAGNOSTIC_CODE_COMMAND_BUDGET = 14;
 }
 
 // Limitation reports one collection problem. It never carries response
@@ -605,4 +611,8 @@ enum LimitationCode {
   // LIMITATION_CODE_WORK_LIMIT means the collection inspected, decoded or
   // hashed more than the engine's work limit and stopped.
   LIMITATION_CODE_WORK_LIMIT = 16;
+  // LIMITATION_CODE_COMMAND_BUDGET means the command budget of a socket is
+  // used up by the rules of this session, so the request was not sent. The
+  // daemon itself is not busy.
+  LIMITATION_CODE_COMMAND_BUDGET = 17;
 }

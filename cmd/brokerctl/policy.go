@@ -71,9 +71,29 @@ func writeAll(out io.Writer, data []byte) error {
 
 // loadPolicy reads, converts and compiles one policy file. Problems carry
 // file, line, column and JSON Pointer.
-func loadPolicy(file string) (*policy.Policy, []yamlload.Problem, error) {
-	compiled, _, problems, err := loadPolicyPositions(file)
-	return compiled, problems, err
+func loadPolicy(file string) (*policy.Policy, []yamlload.Problem, []yamlload.Problem, error) {
+	compiled, positions, problems, err := loadPolicyPositions(file)
+	if compiled == nil {
+		return nil, problems, nil, err
+	}
+	return compiled, problems, locateAll(positions, compiled.Warnings()), err
+}
+
+func locateAll(positions *yamlload.Positions, diagnostics policy.Diagnostics) []yamlload.Problem {
+	located := make([]yamlload.Problem, 0, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		located = append(located, positions.Locate(diagnostic))
+	}
+	return located
+}
+
+// printWarnings writes warnings, which never fail a command, one per line.
+func printWarnings(warnings []yamlload.Problem, diagnostics io.Writer) error {
+	var buffer bytes.Buffer
+	for index := range warnings {
+		buffer.WriteString("warning: " + warnings[index].String() + "\n")
+	}
+	return writeAll(diagnostics, buffer.Bytes())
 }
 
 func loadPolicyPositions(file string) (*policy.Policy, *yamlload.Positions, []yamlload.Problem, error) {
@@ -102,6 +122,7 @@ type validationReport struct {
 	Digest      string          `json:"digest,omitempty"`
 	RecordTypes []string        `json:"record_types,omitempty"`
 	Problems    []problemReport `json:"problems"`
+	Warnings    []problemReport `json:"warnings"`
 }
 
 type problemReport struct {
@@ -127,13 +148,18 @@ func policyValidate(args []string, out, diagnostics io.Writer) error {
 	reports := make([]validationReport, 0, len(files))
 	invalid := 0
 	for _, file := range files {
-		compiled, problems, loadErr := loadPolicy(file)
+		compiled, problems, warnings, loadErr := loadPolicy(file)
 		if loadErr != nil {
 			return loadErr
 		}
-		report := validationReport{File: file, Valid: len(problems) == 0, Problems: []problemReport{}}
+		report := validationReport{
+			File: file, Valid: len(problems) == 0, Problems: []problemReport{}, Warnings: []problemReport{},
+		}
 		for index := range problems {
 			report.Problems = append(report.Problems, toProblemReport(&problems[index]))
+		}
+		for index := range warnings {
+			report.Warnings = append(report.Warnings, toProblemReport(&warnings[index]))
 		}
 		if compiled != nil {
 			digest := compiled.Digest()
@@ -172,6 +198,10 @@ func printValidation(reports []validationReport, format string, out, diagnostics
 	}
 	var problems, summary bytes.Buffer
 	for _, report := range reports {
+		for _, warning := range report.Warnings {
+			problems.WriteString("warning: " + yamlload.FormatProblem(warning.File, warning.Line, warning.Column,
+				warning.Pointer, warning.Message) + "\n")
+		}
 		for _, problem := range report.Problems {
 			problems.WriteString(yamlload.FormatProblem(problem.File, problem.Line, problem.Column,
 				problem.Pointer, problem.Message) + "\n")
@@ -210,12 +240,15 @@ func policyTest(ctx context.Context, args []string, out, diagnostics io.Writer) 
 		return fmt.Errorf("%w: usage: policy test FILE --fixtures DIR [--golden FILE [--update]] [--grant-sensitive]",
 			errPolicyArguments)
 	}
-	compiled, problems, err := loadPolicy(files[0])
+	compiled, problems, warnings, err := loadPolicy(files[0])
 	if err != nil {
 		return err
 	}
 	if len(problems) != 0 {
 		return reportProblems(problems, diagnostics, errPolicyInvalid)
+	}
+	if err = printWarnings(warnings, diagnostics); err != nil {
+		return err
 	}
 	sources, err := fixture.Load(options.fixtures, compiled)
 	if err != nil {

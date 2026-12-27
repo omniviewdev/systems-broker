@@ -179,6 +179,7 @@ func (e *Engine) check(document *pb.CollectionPolicy) (*pb.CollectionPolicyResul
 	digest := compiled.Digest()
 	result.Digest = digest[:]
 	result.Schema = compiled.Schema()
+	result.Warnings = protoDiagnostics(compiled.Warnings())
 	if !supportsHost(compiled) {
 		diagnostics = append(diagnostics, policy.Diagnostic{
 			Pointer: "/spec/platforms", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_UNSUPPORTED,

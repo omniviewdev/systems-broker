@@ -115,7 +115,7 @@ func (l *loaded) listResult() *pb.CollectionPolicyResult {
 // engine's collection timeout, so one cancelled caller does not fail others.
 func (l *loaded) collect(ctx context.Context) (*collected, error) {
 	l.mu.Lock()
-	if l.last != nil && l.last.err == nil && time.Since(l.last.start) < l.interval {
+	if l.last != nil && l.last.err == nil && l.engine.exchanges.now().Sub(l.last.start) < l.interval {
 		last := l.last
 		l.mu.Unlock()
 		return last, nil
@@ -139,12 +139,12 @@ func (l *loaded) collect(ctx context.Context) (*collected, error) {
 }
 
 func (l *loaded) run(done chan struct{}) {
-	start := time.Now()
+	start := l.engine.exchanges.now()
 	ctx, cancel := context.WithTimeout(l.ctx, l.engine.options.CollectionTimeout)
 	result, err := l.policy.Collect(ctx, &liveSources{loaded: l}, l.options)
 	cancel()
 	l.mu.Lock()
-	l.last = &collected{result: result, err: err, observed: time.Now(), start: start}
+	l.last = &collected{result: result, err: err, observed: l.engine.exchanges.now(), start: start}
 	l.inflight = nil
 	l.mu.Unlock()
 	close(done)
@@ -263,6 +263,9 @@ func limitationTexts(limitations []*pb.Limitation) []string {
 		var builder strings.Builder
 		builder.WriteString("policy: " + strings.ToLower(strings.TrimPrefix(limitation.GetCode().String(),
 			"LIMITATION_CODE_")))
+		if limitation.GetCode() == pb.LimitationCode_LIMITATION_CODE_COMMAND_BUDGET {
+			builder.WriteString(" (the command budget of this socket is used up by the rules of this session)")
+		}
 		if request := limitation.GetRequest(); request != "" {
 			builder.WriteString(" request=" + request)
 		}

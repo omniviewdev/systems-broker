@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -143,20 +144,116 @@ func TestOnePolicysLimitsDoNotFailAnother(t *testing.T) {
 	}
 }
 
-// TestSocketCommandRateIsBounded admits MaxSocketCommandsPerMinute
-// exchanges per socket and minute, whatever the arguments.
+// fakeClock is time the test moves by hand.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func newFakeClock() *fakeClock {
+	return &fakeClock{now: time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func socketKey(request string) exchangeKey {
+	return exchangeKey{kind: pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET, path: "/run/ceph/a.asok", request: request}
+}
+
+func newClockedCache(t *testing.T) (*exchangeCache, *fakeClock) {
+	t.Helper()
+	cache := newExchangeCache(t.Context(), policy.NewMemory(1))
+	clock := newFakeClock()
+	cache.now = clock.Now
+	return cache, clock
+}
+
+// TestSocketCommandRateIsBounded admits policy.MaxSocketCommandsPerMinute
+// exchanges per socket and minute to a lone policy, whatever the arguments,
+// and admits again once they are a minute old.
 func TestSocketCommandRateIsBounded(t *testing.T) {
 	t.Parallel()
-	cache := newExchangeCache(t.Context(), policy.NewMemory(1))
-	for index := range MaxSocketCommandsPerMinute + 1 {
-		key := exchangeKey{kind: pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET, path: "/run/ceph/a.asok",
-			request: strconv.Itoa(index)}
-		if admitted := cache.admit(key); admitted != (index < MaxSocketCommandsPerMinute) {
+	cache, clock := newClockedCache(t)
+	for index := range policy.MaxSocketCommandsPerMinute + 1 {
+		if admitted := cache.admit(
+			socketKey(strconv.Itoa(index)),
+			"a",
+		); admitted != (index < policy.MaxSocketCommandsPerMinute) {
 			t.Fatalf("command %d admitted = %v", index, admitted)
 		}
 	}
-	if !cache.admit(exchangeKey{kind: pb.SourceKind_SOURCE_KIND_FILE, path: "/run/ceph/a.asok"}) {
+	if !cache.admit(exchangeKey{kind: pb.SourceKind_SOURCE_KIND_FILE, path: "/run/ceph/a.asok"}, "a") {
 		t.Fatal("a file read counted against a socket's command rate")
+	}
+	clock.advance(time.Minute)
+	if !cache.admit(socketKey("again"), "a") {
+		t.Fatal("a minute later the socket was still refused")
+	}
+}
+
+// TestLenderGetsItsPartBack lets one policy borrow the whole budget while
+// the other is idle; when the other asks, it is admitted at once, and the
+// borrower is held to its own part again.
+func TestLenderGetsItsPartBack(t *testing.T) {
+	t.Parallel()
+	cache, _ := newClockedCache(t)
+	for index := range policy.MaxSocketCommandsPerMinute {
+		if !cache.admit(socketKey(strconv.Itoa(index)), "borrower") {
+			t.Fatalf("the lone borrower was refused command %d", index)
+		}
+	}
+	for index := range policy.MaxSocketCommandsPerMinute / 2 {
+		if !cache.admit(socketKey("lender"+strconv.Itoa(index)), "lender") {
+			t.Fatalf("the lender was refused its part at command %d", index)
+		}
+	}
+	if cache.admit(socketKey("lender-more"), "lender") {
+		t.Fatal("the lender went beyond its part on a spent socket")
+	}
+	if cache.admit(socketKey("0"), "borrower") {
+		t.Fatal("the borrower kept the lender's part")
+	}
+}
+
+// TestRequestsOfOnePolicyTakeTurns fills a policy's part with 15 variants of
+// one command beside a second policy. The unspent rest of the budget then
+// goes to the variants in turn, the least used first, and stops at the
+// budget.
+func TestRequestsOfOnePolicyTakeTurns(t *testing.T) {
+	t.Parallel()
+	cache, _ := newClockedCache(t)
+	variant := func(index int) exchangeKey { return socketKey("variant" + strconv.Itoa(index)) }
+	if !cache.admit(socketKey("other"), "other") {
+		t.Fatal("the second policy was refused")
+	}
+	for index := range 15 {
+		if !cache.admit(variant(index), "hostile") {
+			t.Fatalf("variant %d was refused within the policy's part", index)
+		}
+	}
+	if !cache.admit(variant(0), "hostile") {
+		t.Fatal("the first borrowed turn was refused")
+	}
+	if cache.admit(variant(0), "hostile") {
+		t.Fatal("a variant took a second turn before its siblings")
+	}
+	for index := 1; index < 14; index++ {
+		if !cache.admit(variant(index), "hostile") {
+			t.Fatalf("variant %d was refused its turn", index)
+		}
+	}
+	if cache.admit(variant(14), "hostile") {
+		t.Fatal("the budget was exceeded by borrowing")
 	}
 }
 

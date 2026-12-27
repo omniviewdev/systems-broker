@@ -46,6 +46,46 @@ func TestPolicyValidateReportsPositions(t *testing.T) {
 	}
 }
 
+// TestPolicyValidateWarnsAboutTheCommandBudget keeps a policy that needs
+// more than half of a socket's command budget valid, and tells where and how
+// much, in text and in JSON.
+func TestPolicyValidateWarnsAboutTheCommandBudget(t *testing.T) {
+	t.Parallel()
+	text, err := os.ReadFile(filepath.Join(examplePolicies, "ceph-osd", "policy.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast := bytes.Replace(text, []byte("min: 10s}"), []byte("min: 5s}"), 1)
+	fast = bytes.Replace(fast, []byte("command: perf dump, refresh: {every: 20s}"), []byte("command: perf dump"), 1)
+	file := filepath.Join(t.TempDir(), "fast.yaml")
+	if writeErr := os.WriteFile(file, fast, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	var out, diagnostics bytes.Buffer
+	if err = runPolicy(context.Background(), []string{"validate", file}, &out, &diagnostics); err != nil {
+		t.Fatalf("a warning failed the command: %v", err)
+	}
+	for _, want := range []string{file + ":", "warning: ", "26.5 commands per minute", "30 per minute"} {
+		if !strings.Contains(diagnostics.String()+out.String(), want) {
+			t.Errorf("output lacks %q: %q %q", want, diagnostics.String(), out.String())
+		}
+	}
+	out.Reset()
+	if err = runPolicy(
+		context.Background(),
+		[]string{"validate", file, "--format", "json"},
+		&out,
+		&diagnostics,
+	); err != nil {
+		t.Fatal(err)
+	}
+	var reports []validationReport
+	if decodeErr := json.Unmarshal(out.Bytes(), &reports); decodeErr != nil || len(reports) != 1 || !reports[0].Valid ||
+		len(reports[0].Warnings) != 1 || reports[0].Warnings[0].Code != "command_budget" {
+		t.Fatalf("json report = %s (%v)", out.String(), decodeErr)
+	}
+}
+
 func TestPolicyTestComparesGolden(t *testing.T) {
 	t.Parallel()
 	base := filepath.Join(examplePolicies, "pve-cluster")

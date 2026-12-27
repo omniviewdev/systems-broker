@@ -158,7 +158,7 @@ instances:
 **Refused paths.** The engine never reads below `/proc`, `/sys`, `/dev`,
 `/etc/pve/priv`, `/etc/ssh`, `/etc/shadow`, `/etc/gshadow`, `/etc/sudoers`,
 `/root`, `/home`, `/run/credentials`, `/run/user`, `/run/containers` or
-`/etc/containers/auth.json`, in any spelling (`/var/run`, `/private`, case),
+`/etc/containers/auth.json` or `/var/lib/kubelet/config.json`, in any spelling (`/var/run`, `/private`, case),
 nor inside a hidden directory, nor files named `auth.json` or whose name
 contains `.key` or ends in `keyring`. A glob with a placeholder directly in a directory that contains a
 refused root, such as `/{x:name}/...`, is refused too. Kernel interfaces belong
@@ -351,6 +351,7 @@ Limitations never contain response values or daemon error text.
 | Code | Cause |
 | --- | --- |
 | `BUSY`, `TIMEOUT`, `DENIED`, `UNAVAILABLE` | The exchange failed. |
+| `COMMAND_BUDGET` | The command budget of the socket is used up by the rules of this session; the request was not sent and the daemon is not busy. See [the command budget](#the-command-budget). |
 | `TOO_LARGE` | The response exceeded its cap. |
 | `UNPARSABLE` | Not JSON, nested deeper than 64 levels, or more than 1,048,576 values. |
 | `FIELD_INVALID` | A present value did not convert. |
@@ -478,8 +479,8 @@ exchange per socket at a time; failures are cached the same way. A shared
 exchange runs with the engine's limits (the catalog's response cap, 1 s to
 connect, 5 s to answer); each policy then applies its own cap and waits only
 its own timeout, so one policy's small limits never fail another's request.
-Over all policies of a session, a socket gets at most 30 commands per minute,
-whatever the arguments; further requests report `busy`. The limits are per
+Commands are budgeted per socket: see [the command budget](#the-command-budget).
+The limits are per
 broker session: N sessions on one host can send N times as much, and each
 pays its own parsing cost (about one core and the 128 MiB budget for 16
 hostile policies). A file read that does not end within the policy's request
@@ -487,7 +488,34 @@ timeout, as on a hung NFS, FUSE or pmxcfs mount, reports `timeout`; no
 second read of that path starts until the first one ends, and its reserved
 memory is released at the timeout.
 
-Known limits:
+### The command budget
+
+A socket gets 30 commands per minute over all policies of a session,
+whatever the arguments. The budget is shared fairly:
+
+- Each policy that used the socket in the last minute is guaranteed 30
+  divided by the number of those policies per minute. A policy may use what
+  others leave unused. A policy that needs its part back gets it at once, so
+  while others borrow, the socket may briefly see up to twice 30 commands in
+  a minute, never more.
+- Within one policy, the distinct requests to a socket are guaranteed an
+  equal part of the policy's part, and a request that has used nothing keeps
+  one command free from its siblings. Beyond the policy's part, the unspent
+  budget goes to the requests in turn, the least used first: a policy that
+  sends 15 variants of one command cannot starve its other requests.
+- A refused request is not sent and reports `COMMAND_BUDGET`
+  (`policy: command_budget`), never `busy`. Only the policy that started an
+  exchange pays for it; policies that ask the same question within its
+  interval share the answer free.
+
+A request runs at most once per effective interval: the largest of
+`interval.min`, 5 s and its `refresh.every`. Per-lifetime requests count as
+zero. `policy validate`, `policy run` and the broker's validate and load
+actions warn with the calculation when a source needs more than half of the
+budget on its own, so two such policies fit side by side. The Ceph example
+needs about 11.5 commands per minute and socket.
+
+### Known limits
 
 - The peer check sees the process that called `listen()`. A granted owner
   that hands its listening socket to another process, as systemd socket

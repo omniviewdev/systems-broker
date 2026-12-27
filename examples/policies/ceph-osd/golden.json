@@ -1,7 +1,7 @@
 {
   "policy": "ceph-osd",
   "version": "1.0.0",
-  "digest": "sha256:fc896f639010c42773175f1680d7df8ff5ba6c21482724032624e3c8959f6b44",
+  "digest": "sha256:5ef5b9be93176465ef0fcd70e8e541a1dd90d5fa1b34e5efb1c19a2d821e5288",
   "partial": false,
   "records": [
     {

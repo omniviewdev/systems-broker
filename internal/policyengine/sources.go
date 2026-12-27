@@ -85,7 +85,7 @@ func (s *liveSources) Fetch(ctx context.Context, request *policy.Request, instan
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	limits := engineLimits(request)
-	return engine.exchanges.get(wait, key, freshness,
+	return engine.exchanges.get(wait, key, s.loaded.handle, freshness,
 		func(fetch context.Context, reserve func(int64) error) ([]byte, error) {
 			return engine.options.Transport.Exchange(fetch, request, instance, covered.UIDs, limits, reserve)
 		})
@@ -123,12 +123,12 @@ func (f freshness) accepts(entry *cacheEntry, now time.Time) bool {
 
 // Cache limits. Entries unused for idleEntry are dropped; failures are
 // cached like responses, so a failing endpoint is not retried faster than
-// allowed. A socket gets at most MaxSocketCommandsPerMinute exchanges per
-// minute over all policies of the session, whatever the arguments.
+// allowed. A socket gets at most policy.MaxSocketCommandsPerMinute exchanges
+// per minute over all policies of the session, whatever the arguments, shared
+// fairly between policies and between the requests of one policy.
 const (
-	idleEntry                  = 10 * time.Minute
-	MaxSocketCommandsPerMinute = 30
-	fetchTimeout               = 2 * (policy.MaxConnectTimeout + policy.MaxHold)
+	idleEntry    = 10 * time.Minute
+	fetchTimeout = 2 * (policy.MaxConnectTimeout + policy.MaxHold)
 )
 
 // flight is one shared exchange in progress; callers wait on done with their
@@ -151,13 +151,21 @@ type exchangeCache struct {
 	entries map[exchangeKey]*cacheEntry
 	flights map[exchangeKey]*flight
 	paths   map[string]chan struct{}
-	recent  map[string][]time.Time // socket exchanges in the last minute
+	recent  map[string][]command // socket exchanges in the last minute
+	now     func() time.Time
+}
+
+// command is one socket exchange charged to the policy that started it.
+type command struct {
+	at      time.Time
+	owner   string
+	request string
 }
 
 func newExchangeCache(ctx context.Context, memory *policy.Memory) *exchangeCache {
 	return &exchangeCache{
 		ctx: ctx, memory: memory, entries: map[exchangeKey]*cacheEntry{}, flights: map[exchangeKey]*flight{},
-		paths: map[string]chan struct{}{}, recent: map[string][]time.Time{},
+		paths: map[string]chan struct{}{}, recent: map[string][]command{}, now: time.Now,
 	}
 }
 
@@ -178,10 +186,10 @@ func (c *exchangeCache) lockPath(ctx context.Context, path string) (func(), erro
 }
 
 // get serves a fresh cached exchange, joins one in flight, or starts one.
-func (c *exchangeCache) get(ctx context.Context, key exchangeKey, fresh freshness,
+func (c *exchangeCache) get(ctx context.Context, key exchangeKey, owner string, fresh freshness,
 	run func(ctx context.Context, reserve func(int64) error) ([]byte, error),
 ) ([]byte, error) {
-	now := time.Now()
+	now := c.now()
 	c.mu.Lock()
 	c.sweepLocked(now)
 	if entry := c.entries[key]; entry != nil && fresh.accepts(entry, now) {
@@ -193,7 +201,7 @@ func (c *exchangeCache) get(ctx context.Context, key exchangeKey, fresh freshnes
 	if current == nil {
 		current = &flight{done: make(chan struct{})}
 		c.flights[key] = current
-		go c.fetch(key, fresh, current, run)
+		go c.fetch(key, owner, fresh, current, run)
 	}
 	c.mu.Unlock()
 	select {
@@ -206,13 +214,13 @@ func (c *exchangeCache) get(ctx context.Context, key exchangeKey, fresh freshnes
 
 // fetch runs one shared exchange with the engine's limits and caches its
 // outcome, unless the engine closed meanwhile or the socket's rate was spent.
-func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
+func (c *exchangeCache) fetch(key exchangeKey, owner string, fresh freshness, current *flight,
 	run func(ctx context.Context, reserve func(int64) error) ([]byte, error),
 ) {
 	ctx, cancel := context.WithTimeout(c.ctx, fetchTimeout)
 	defer cancel()
 	var reserved int64
-	data, cacheable, err := c.exchange(ctx, key, func(reserve func(int64) error) ([]byte, error) {
+	data, cacheable, err := c.exchange(ctx, key, owner, func(reserve func(int64) error) ([]byte, error) {
 		return run(ctx, reserve)
 	}, &reserved)
 	c.mu.Lock()
@@ -221,7 +229,7 @@ func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
 		if previous := c.entries[key]; previous != nil {
 			c.memory.Release(previous.reserved)
 		}
-		now := time.Now()
+		now := c.now()
 		c.entries[key] = &cacheEntry{data: data, err: err, at: now, used: now, token: fresh.token, reserved: reserved}
 	} else {
 		c.memory.Release(reserved)
@@ -231,11 +239,11 @@ func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
 	close(current.done)
 }
 
-func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
+func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey, owner string,
 	run func(reserve func(int64) error) ([]byte, error), reserved *int64,
 ) ([]byte, bool, error) {
-	if !c.admit(key) {
-		return nil, false, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_BUSY}
+	if !c.admit(key, owner) {
+		return nil, false, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_COMMAND_BUDGET}
 	}
 	unlock, err := c.lockPath(ctx, key.path)
 	if err != nil {
@@ -257,23 +265,59 @@ func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
 	return data, true, nil
 }
 
-// admit counts one socket exchange against the per-minute limit.
-func (c *exchangeCache) admit(key exchangeKey) bool {
+// admit charges one socket exchange of a policy against the socket's
+// command budget, shared in two levels:
+//
+// Between policies, each policy that used the socket within the last minute
+// is guaranteed an equal part of the budget. A policy below its part is
+// always admitted, so a lender gets its part back at once; the socket may
+// then briefly exceed the budget by the parts handed back. A policy over its
+// part may take what is unspent, while the socket stays within the budget.
+//
+// Within a policy, each request type is guaranteed an equal part of the
+// policy's part, and a type that used nothing keeps one command free from its
+// siblings. A policy over its part gives the unspent budget to its request
+// types in turn, the least used first.
+func (c *exchangeCache) admit(key exchangeKey, owner string) bool {
 	if key.kind != pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET {
 		return true
 	}
-	now := time.Now()
+	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	recent := c.recent[key.path]
-	for len(recent) != 0 && now.Sub(recent[0]) >= time.Minute {
+	for len(recent) != 0 && now.Sub(recent[0].at) >= time.Minute {
 		recent = recent[1:]
 	}
-	if len(recent) >= MaxSocketCommandsPerMinute {
+	policies := map[string]bool{owner: true}
+	requests := map[string]int{key.request: 0}
+	ownCount := 0
+	for _, charged := range recent {
+		policies[charged.owner] = true
+		if charged.owner == owner {
+			ownCount++
+			requests[charged.request]++
+		}
+	}
+	share := max(1, policy.MaxSocketCommandsPerMinute/len(policies))
+	perRequest := max(1, share/len(requests))
+	count := requests[key.request]
+	reserved, leastUsed := 0, count
+	for request, used := range requests {
+		leastUsed = min(leastUsed, used)
+		if request != key.request {
+			if used == 0 {
+				reserved++
+			}
+		}
+	}
+	admit := (count < perRequest && ownCount < share) || ownCount+reserved < share ||
+		(ownCount >= share && len(recent) < policy.MaxSocketCommandsPerMinute && count <= leastUsed)
+	if !admit {
 		c.recent[key.path] = recent
 		return false
 	}
-	c.recent[key.path] = append(recent, now)
+	c.recent[key.path] = append(recent, command{at: now, owner: owner, request: key.request})
 	return true
 }
 

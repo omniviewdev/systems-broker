@@ -171,7 +171,7 @@ func deniedRoots() []string {
 		"/proc", "/sys", "/dev",
 		"/etc/pve/priv", "/etc/ssh", "/etc/shadow", "/etc/gshadow", "/etc/sudoers",
 		"/root", "/home", "/users", "/var/root", "/run/credentials", "/run/user", "/run/containers",
-		"/etc/containers/auth.json",
+		"/etc/containers/auth.json", "/var/lib/kubelet/config.json",
 	}
 }
 

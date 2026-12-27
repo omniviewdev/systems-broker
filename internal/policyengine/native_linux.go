@@ -396,7 +396,9 @@ func (n *native) readFile(ctx context.Context, path string, uids []uint32, limit
 	reserve func(int64) error,
 ) ([]byte, error) {
 	limit := int64(limits.MaxBytes) //nolint:gosec // response caps are at most 8 MiB
-	return n.readWith(ctx, path, limits, reserve, func() ([]byte, error) { return n.readFileNow(path, uids, limit) })
+	// The stuck mark and the exchange lock name a path alike: by its resolved directory.
+	return n.readWith(ctx, n.Endpoint(path), limits, reserve,
+		func() ([]byte, error) { return n.readFileNow(path, uids, limit) })
 }
 
 func (n *native) readWith(ctx context.Context, path string, limits Limits, reserve func(int64) error,

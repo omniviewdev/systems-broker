@@ -49,7 +49,9 @@ type LoadedPolicy struct {
 	Digest []byte
 	// Probes holds the capability of each record type's probe.
 	Probes []*v1.Capability
-	files  *protoregistry.Files
+	// Warnings lists problems that did not stop the load.
+	Warnings []*policyv1alpha1.PolicyDiagnostic
+	files    *protoregistry.Files
 }
 
 // ValidatePolicy checks a policy in the broker without loading it. The
@@ -140,7 +142,12 @@ func newLoadedPolicy(result *policyv1alpha1.CollectionPolicyResult, records []*v
 	if err != nil {
 		return nil, err
 	}
-	loaded := &LoadedPolicy{Handle: result.GetHandle(), Digest: result.GetDigest(), files: files}
+	loaded := &LoadedPolicy{
+		Handle:   result.GetHandle(),
+		Digest:   result.GetDigest(),
+		Warnings: result.GetWarnings(),
+		files:    files,
+	}
 	for _, record := range records {
 		capability := record.GetCapability()
 		if capability.GetDescriptor_().GetPolicy().GetHandle() == loaded.Handle {

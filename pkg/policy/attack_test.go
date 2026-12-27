@@ -318,7 +318,7 @@ func TestDeniedPathAliases(t *testing.T) {
 		"/ETC/SSH/ssh_host_rsa_key.pub", "/private/etc/ssh/x", "/private/var/run/credentials/x",
 		"/srv/.hidden/state.json", "/root/x", "/Proc/1/status", "/srv/app/../../etc/shadow",
 		"/run/containers/0/auth.json", "/etc/containers/auth.json", "/var/run/user/1000/x.json",
-		"/srv/registry/auth.json",
+		"/srv/registry/auth.json", "/var/lib/kubelet/config.json", "/private/var/lib/kubelet/config.json",
 	} {
 		if policy.DeniedPath(path) == "" {
 			t.Errorf("%s is not refused", path)

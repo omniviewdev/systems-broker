@@ -712,6 +712,9 @@ const (
 	DiagnosticCode_DIAGNOSTIC_CODE_NOT_GRANTED DiagnosticCode = 12
 	// DIAGNOSTIC_CODE_CONFLICT is a load that collides with a loaded policy.
 	DiagnosticCode_DIAGNOSTIC_CODE_CONFLICT DiagnosticCode = 13
+	// DIAGNOSTIC_CODE_COMMAND_BUDGET is a warning: the policy alone needs more
+	// than half of a socket's command budget.
+	DiagnosticCode_DIAGNOSTIC_CODE_COMMAND_BUDGET DiagnosticCode = 14
 )
 
 // Enum value maps for DiagnosticCode.
@@ -731,6 +734,7 @@ var (
 		11: "DIAGNOSTIC_CODE_UNSUPPORTED",
 		12: "DIAGNOSTIC_CODE_NOT_GRANTED",
 		13: "DIAGNOSTIC_CODE_CONFLICT",
+		14: "DIAGNOSTIC_CODE_COMMAND_BUDGET",
 	}
 	DiagnosticCode_value = map[string]int32{
 		"DIAGNOSTIC_CODE_UNSPECIFIED":    0,
@@ -747,6 +751,7 @@ var (
 		"DIAGNOSTIC_CODE_UNSUPPORTED":    11,
 		"DIAGNOSTIC_CODE_NOT_GRANTED":    12,
 		"DIAGNOSTIC_CODE_CONFLICT":       13,
+		"DIAGNOSTIC_CODE_COMMAND_BUDGET": 14,
 	}
 )
 
@@ -816,6 +821,10 @@ const (
 	// LIMITATION_CODE_WORK_LIMIT means the collection inspected, decoded or
 	// hashed more than the engine's work limit and stopped.
 	LimitationCode_LIMITATION_CODE_WORK_LIMIT LimitationCode = 16
+	// LIMITATION_CODE_COMMAND_BUDGET means the command budget of a socket is
+	// used up by the rules of this session, so the request was not sent. The
+	// daemon itself is not busy.
+	LimitationCode_LIMITATION_CODE_COMMAND_BUDGET LimitationCode = 17
 )
 
 // Enum value maps for LimitationCode.
@@ -838,6 +847,7 @@ var (
 		14: "LIMITATION_CODE_SENSITIVE_OMITTED",
 		15: "LIMITATION_CODE_INSTANCE_LIMIT",
 		16: "LIMITATION_CODE_WORK_LIMIT",
+		17: "LIMITATION_CODE_COMMAND_BUDGET",
 	}
 	LimitationCode_value = map[string]int32{
 		"LIMITATION_CODE_UNSPECIFIED":         0,
@@ -857,6 +867,7 @@ var (
 		"LIMITATION_CODE_SENSITIVE_OMITTED":   14,
 		"LIMITATION_CODE_INSTANCE_LIMIT":      15,
 		"LIMITATION_CODE_WORK_LIMIT":          16,
+		"LIMITATION_CODE_COMMAND_BUDGET":      17,
 	}
 )
 
@@ -2837,7 +2848,10 @@ type CollectionPolicyResult struct {
 	// types. Imported broker.v1 files are not repeated in it.
 	Schema []byte `protobuf:"bytes,4,opt,name=schema,proto3" json:"schema,omitempty"`
 	// loaded lists the loaded policies for a list request.
-	Loaded        []*CollectionPolicyResult `protobuf:"bytes,5,rep,name=loaded,proto3" json:"loaded,omitempty"`
+	Loaded []*CollectionPolicyResult `protobuf:"bytes,5,rep,name=loaded,proto3" json:"loaded,omitempty"`
+	// warnings lists problems that do not stop a load, such as a command rate
+	// above half of a socket's budget.
+	Warnings      []*PolicyDiagnostic `protobuf:"bytes,6,rep,name=warnings,proto3" json:"warnings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2903,6 +2917,13 @@ func (x *CollectionPolicyResult) GetSchema() []byte {
 func (x *CollectionPolicyResult) GetLoaded() []*CollectionPolicyResult {
 	if x != nil {
 		return x.Loaded
+	}
+	return nil
+}
+
+func (x *CollectionPolicyResult) GetWarnings() []*PolicyDiagnostic {
+	if x != nil {
+		return x.Warnings
 	}
 	return nil
 }
@@ -3206,13 +3227,14 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"\x04load\x18\x02 \x01(\v2(.broker.policy.v1alpha1.CollectionPolicyH\x00R\x04load\x12\x18\n" +
 	"\x06unload\x18\x03 \x01(\tH\x00R\x06unload\x12\x14\n" +
 	"\x04list\x18\x04 \x01(\bH\x00R\x04listB\b\n" +
-	"\x06action\"\xf4\x01\n" +
+	"\x06action\"\xba\x02\n" +
 	"\x16CollectionPolicyResult\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\fR\x06digest\x12J\n" +
 	"\vdiagnostics\x18\x03 \x03(\v2(.broker.policy.v1alpha1.PolicyDiagnosticR\vdiagnostics\x12\x16\n" +
 	"\x06schema\x18\x04 \x01(\fR\x06schema\x12F\n" +
-	"\x06loaded\x18\x05 \x03(\v2..broker.policy.v1alpha1.CollectionPolicyResultR\x06loaded\"\x82\x01\n" +
+	"\x06loaded\x18\x05 \x03(\v2..broker.policy.v1alpha1.CollectionPolicyResultR\x06loaded\x12D\n" +
+	"\bwarnings\x18\x06 \x03(\v2(.broker.policy.v1alpha1.PolicyDiagnosticR\bwarnings\"\x82\x01\n" +
 	"\x10PolicyDiagnostic\x12\x18\n" +
 	"\apointer\x18\x01 \x01(\tR\apointer\x12:\n" +
 	"\x04code\x18\x02 \x01(\x0e2&.broker.policy.v1alpha1.DiagnosticCodeR\x04code\x12\x18\n" +
@@ -3303,7 +3325,7 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"\rTRANSFORM_LEN\x10\b\x12\x14\n" +
 	"\x10TRANSFORM_EXISTS\x10\t\x12\x12\n" +
 	"\x0eTRANSFORM_HASH\x10\n" +
-	"*\xc2\x03\n" +
+	"*\xe6\x03\n" +
 	"\x0eDiagnosticCode\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_CODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16DIAGNOSTIC_CODE_SYNTAX\x10\x01\x12!\n" +
@@ -3319,7 +3341,8 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_CODE_UNSUPPORTED\x10\v\x12\x1f\n" +
 	"\x1bDIAGNOSTIC_CODE_NOT_GRANTED\x10\f\x12\x1c\n" +
-	"\x18DIAGNOSTIC_CODE_CONFLICT\x10\r*\xc6\x04\n" +
+	"\x18DIAGNOSTIC_CODE_CONFLICT\x10\r\x12\"\n" +
+	"\x1eDIAGNOSTIC_CODE_COMMAND_BUDGET\x10\x0e*\xea\x04\n" +
 	"\x0eLimitationCode\x12\x1f\n" +
 	"\x1bLIMITATION_CODE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMITATION_CODE_BUSY\x10\x01\x12\x1b\n" +
@@ -3338,7 +3361,8 @@ const file_broker_policy_v1alpha1_policy_proto_rawDesc = "" +
 	"!LIMITATION_CODE_IDENTITY_CONFLICT\x10\r\x12%\n" +
 	"!LIMITATION_CODE_SENSITIVE_OMITTED\x10\x0e\x12\"\n" +
 	"\x1eLIMITATION_CODE_INSTANCE_LIMIT\x10\x0f\x12\x1e\n" +
-	"\x1aLIMITATION_CODE_WORK_LIMIT\x10\x10BJZHgithub.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1b\x06proto3"
+	"\x1aLIMITATION_CODE_WORK_LIMIT\x10\x10\x12\"\n" +
+	"\x1eLIMITATION_CODE_COMMAND_BUDGET\x10\x11BJZHgithub.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1b\x06proto3"
 
 var (
 	file_broker_policy_v1alpha1_policy_proto_rawDescOnce sync.Once
@@ -3448,15 +3472,16 @@ var file_broker_policy_v1alpha1_policy_proto_depIdxs = []int32{
 	12, // 45: broker.policy.v1alpha1.CollectionPolicyRequest.load:type_name -> broker.policy.v1alpha1.CollectionPolicy
 	36, // 46: broker.policy.v1alpha1.CollectionPolicyResult.diagnostics:type_name -> broker.policy.v1alpha1.PolicyDiagnostic
 	35, // 47: broker.policy.v1alpha1.CollectionPolicyResult.loaded:type_name -> broker.policy.v1alpha1.CollectionPolicyResult
-	10, // 48: broker.policy.v1alpha1.PolicyDiagnostic.code:type_name -> broker.policy.v1alpha1.DiagnosticCode
-	11, // 49: broker.policy.v1alpha1.Limitation.code:type_name -> broker.policy.v1alpha1.LimitationCode
-	39, // 50: broker.policy.v1alpha1.Limitation.instance:type_name -> broker.policy.v1alpha1.Limitation.InstanceEntry
-	42, // 51: broker.policy.v1alpha1.Request.ArgsEntry.value:type_name -> google.protobuf.Value
-	52, // [52:52] is the sub-list for method output_type
-	52, // [52:52] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	36, // 48: broker.policy.v1alpha1.CollectionPolicyResult.warnings:type_name -> broker.policy.v1alpha1.PolicyDiagnostic
+	10, // 49: broker.policy.v1alpha1.PolicyDiagnostic.code:type_name -> broker.policy.v1alpha1.DiagnosticCode
+	11, // 50: broker.policy.v1alpha1.Limitation.code:type_name -> broker.policy.v1alpha1.LimitationCode
+	39, // 51: broker.policy.v1alpha1.Limitation.instance:type_name -> broker.policy.v1alpha1.Limitation.InstanceEntry
+	42, // 52: broker.policy.v1alpha1.Request.ArgsEntry.value:type_name -> google.protobuf.Value
+	53, // [53:53] is the sub-list for method output_type
+	53, // [53:53] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_broker_policy_v1alpha1_policy_proto_init() }

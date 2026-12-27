@@ -10,7 +10,7 @@ metadata:
   description: Ceph OSD state, counters, latencies, recent operations and configuration overrides from local admin sockets.
 spec:
   platforms: [linux]
-  interval: {default: 15s, min: 5s}
+  interval: {default: 15s, min: 10s}   # status runs every 10 s: 6 of the 30 commands per minute a socket allows
   limits: {max_records: 40000, max_bytes: 6MiB}
   sources:
     - name: osd
@@ -27,7 +27,7 @@ spec:
   requests:
     - {name: version, source: osd, command: version, refresh: per_instance_lifetime}
     - {name: status, source: osd, command: status}
-    - {name: perf, source: osd, command: perf dump}
+    - {name: perf, source: osd, command: perf dump, refresh: {every: 20s}}   # the dearest command, 3 per minute
     - {name: schema, source: osd, command: perf schema, refresh: per_instance_lifetime}
     - {name: ops, source: osd, command: dump_historic_ops, refresh: {every: 30s}}
     - {name: config, source: osd, command: config diff, refresh: {every: 120s}}

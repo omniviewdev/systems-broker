@@ -495,6 +495,30 @@ func TestStuckFileReadTimesOut(t *testing.T) {
 	}
 }
 
+// TestStuckMarkUsesTheResolvedPath marks a path stuck by its resolved
+// spelling, so a second spelling of the same file starts no second read.
+func TestStuckMarkUsesTheResolvedPath(t *testing.T) {
+	t.Parallel()
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "a.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+	transport := NativeTransport().(*native)
+	canonical, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport.stuck[filepath.Join(canonical, "a.json")] = true
+	limits := Limits{MaxBytes: 64 << 10, Request: testRequestTimeout}
+	_, err = transport.readFile(t.Context(), filepath.Join(alias, "a.json"), []uint32{myUID(t)}, limits,
+		func(int64) error { return nil })
+	wantCode(t, err, pb.LimitationCode_LIMITATION_CODE_TIMEOUT)
+}
+
 type hungReader struct {
 	started, release chan struct{}
 	reads            *atomic.Int64

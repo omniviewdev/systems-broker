@@ -68,23 +68,31 @@ func policyRun(ctx context.Context, args []string, out, diagnostics io.Writer) e
 	}
 	loaded, err := connection.LoadPolicy(ctx, compiled.Document())
 	if refused, ok := errors.AsType[*client.PolicyError](err); ok {
-		located := make([]yamlload.Problem, 0, len(refused.Diagnostics))
-		for _, diagnostic := range refused.Diagnostics {
-			located = append(located, positions.Locate(policy.Diagnostic{
-				Pointer: diagnostic.GetPointer(), Code: diagnostic.GetCode(), Message: diagnostic.GetMessage(),
-			}))
-		}
+		located := locateAll(positions, diagnosticsOf(refused.Diagnostics))
 		return errors.Join(reportProblems(located, diagnostics, errPolicyRefused), closeConnection(connection))
 	}
 	if err != nil {
 		return errors.Join(fmt.Errorf("load policy: %w", err), closeConnection(connection))
 	}
-	runErr := printPolicyRecords(ctx, connection, loaded, out, diagnostics)
+	runErr := printWarnings(locateAll(positions, diagnosticsOf(loaded.Warnings)), diagnostics)
+	if runErr == nil {
+		runErr = printPolicyRecords(ctx, connection, loaded, out, diagnostics)
+	}
 	unloadErr := connection.UnloadPolicy(ctx, loaded.Handle)
 	if unloadErr != nil {
 		unloadErr = fmt.Errorf("unload policy: %w", unloadErr)
 	}
 	return errors.Join(runErr, unloadErr, closeConnection(connection))
+}
+
+func diagnosticsOf(wire []*pb.PolicyDiagnostic) policy.Diagnostics {
+	diagnostics := make(policy.Diagnostics, 0, len(wire))
+	for _, diagnostic := range wire {
+		diagnostics = append(diagnostics, policy.Diagnostic{
+			Pointer: diagnostic.GetPointer(), Code: diagnostic.GetCode(), Message: diagnostic.GetMessage(),
+		})
+	}
+	return diagnostics
 }
 
 func closeConnection(connection *client.Client) error {
