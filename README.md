@@ -12,13 +12,15 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square" alt="Go 1.27.4 minimum build toolchain" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7C6DAA?style=flat-square" alt="MIT license" /></a>
   <a href="docs/protocol.md"><img src="https://img.shields.io/badge/protocol-v1-397DA8?style=flat-square" alt="Wire protocol version 1" /></a>
-  <a href="docs/implementation-plan.md"><img src="https://img.shields.io/badge/status-private%20draft-D99535?style=flat-square" alt="Private draft" /></a>
+  <a href="#where-it-stands"><img src="https://img.shields.io/badge/status-no%20release%20yet-D99535?style=flat-square" alt="No release yet" /></a>
 </p>
 
 <p align="center">
   <a href="#why-it-exists">Why it exists</a> ·
-  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-it-reads">What it reads</a> ·
   <a href="#try-it-locally">Try it locally</a> ·
+  <a href="#use-it-from-go">Use it from Go</a> ·
+  <a href="#where-it-stands">Where it stands</a> ·
   <a href="#go-deeper">Go deeper</a>
 </p>
 
@@ -39,6 +41,27 @@ Systems Broker separates those jobs:
 - **Embed the API.** Use the Go SDK in your application; `brokerctl` uses that same SDK.
 
 It is **not a terminal emulator or an arbitrary command runner**. The broker speaks a binary systems protocol over stdin/stdout, not an interactive shell. Normal broker mode is a session process, not a daemon to install.
+
+## What it reads
+
+Each probe reads a native interface: procfs, sysfs, netlink, D-Bus, libproc, Mach, IOKit, or Windows APIs. No probe parses the output of a command. A probe that cannot read its source reports that in its capability; a missing value stays absent and never becomes zero.
+
+| Area | What you get | Platforms |
+| --- | --- | --- |
+| Processes | Lifetime-aware process list and watch; CPU and memory; arguments and other sensitive fields only when requested | Linux, macOS, Windows |
+| Host | CPU counters, memory, swap, boot time, mounts and filesystem usage, disk counters; load averages on Linux and macOS | Linux, macOS, Windows |
+| Memory detail and clock | Page cache, slab, dirty pages, huge pages, commit; OOM kills, faults and reclaim; memory, I/O and IRQ pressure; kernel clock sync state and error | Linux |
+| Control groups | cgroup v2 CPU, memory, swap, PIDs, I/O and pressure for groups below roots you name; the broker never writes a cgroup file | Linux |
+| ZFS | ARC size, hit and miss counters, and the evictable size that `MemAvailable` leaves out; the state of each imported pool; from kstats only, without `zpool` or `zfs` | Linux |
+| Sensors | hwmon temperatures, fans, voltages, power and current, with limits and alarms; each chip has its own worker, and chips other than the CPU are read at most once per 30 s | Linux |
+| Drives and shelves | Block topology, drive identity (WWN, serial), enclosures and slots from sysfs. Passive by default: no command goes to any device. Read-only SES enclosure queries need a second grant | Linux, with `--allow-drive-topology` |
+| Network | Interfaces, addresses, counters and sockets on all three; on Linux also links with carrier, carrier changes, bonds, bridges and VLANs, routes and neighbors | Linux, macOS, Windows |
+| Identity and services | Local users, groups and the broker's credentials; systemd units, launchd jobs and Windows services, read-only unless you grant exact systemd unit actions | Linux, macOS, Windows |
+| Packages | Installed dpkg, APK and Homebrew facts, read from their databases without running a package tool | Linux, macOS |
+| Files | Directory pages and byte ranges below roots you grant | Linux, macOS; Windows experimental |
+| Collection policies | Records from local product interfaces, such as a Ceph admin socket or Proxmox status files, described in a YAML rule file instead of Go code. The broker reads only sources its launch grant names | Linux |
+
+See [probes](docs/probes.md), [metrics](docs/metrics.md), [networking](docs/networking.md), [identity and services](docs/identity-services.md) and [collection policies](docs/collection-policies.md) for sources, units and limits.
 
 ## How it works
 
@@ -74,22 +97,34 @@ That choice also makes multiplexing and compatibility our responsibility—not a
 
 ## Try it locally
 
-From this checkout, use **Go 1.27.4** and keep the standalone module outside any neighboring Go workspace. This build minimum includes required rooted-filesystem security fixes; see the [toolchain rationale](docs/development.md#environment).
+No installable release exists yet, so build from source. Use **Go 1.27.4** and keep the standalone module outside any neighboring Go workspace. This build minimum includes required rooted-filesystem security fixes; see the [toolchain rationale](docs/development.md#environment).
 
 ```sh
+git clone https://github.com/omniviewdev/systems-broker.git
+cd systems-broker
 export GOWORK=off
 mkdir -p .tools
 go build -o .tools/broker ./cmd/broker
 go build -o .tools/brokerctl ./cmd/brokerctl
 
-.tools/brokerctl capabilities --local --broker .tools/broker --json
+.tools/brokerctl capabilities --local --broker .tools/broker
 .tools/brokerctl processes list --local --broker .tools/broker
 .tools/brokerctl processes watch --local --broker .tools/broker --duration 10s
 ```
 
 Start with `capabilities`: availability depends on the OS, account permissions, and native facilities. Add `--json` for newline-delimited Protobuf JSON; filesystem commands return typed operation results rather than telemetry batches. On Windows, use `.exe` filenames and native paths.
 
-Want another view? Try `host metrics` or `network sockets` in place of `processes list`. Running `broker --stdio` directly expects binary protocol input; use `brokerctl` for human-readable output.
+Want another view? Try `host metrics`, `network interfaces` or `network sockets` in place of `processes list`. On Linux, also try:
+
+```sh
+.tools/brokerctl host sensors --local --broker .tools/broker
+.tools/brokerctl host zfs --local --broker .tools/broker
+.tools/brokerctl cgroups list --local --broker .tools/broker \
+  --root system.slice --depth 1 --max-groups 64 --fields cpu,memory,pressure
+.tools/brokerctl host drives --local --broker .tools/broker --allow-drive-topology
+```
+
+`brokerctl --help` lists every command. Running `broker --stdio` directly expects binary protocol input; use `brokerctl` for human-readable output.
 
 ### Browse only what you grant
 
@@ -106,12 +141,25 @@ No filesystem root is implicit. Grant a named directory when launching a session
 
 The first command grants names and metadata, not file contents. The second adds explicit content access. Directory pages stay lazy and in native order; they are live observations, not snapshots. File ranges are bounded binary bytes. No filesystem watches, edits, or arbitrary commands are hidden behind these operations. See the [filesystem contract and acceptance limits](docs/filesystem.md).
 
-### Take it over SSH
+### Collect with a rule file
 
-Prepare development artifacts from a real Git checkout, then connect to a host whose SSH key you have already verified:
+A [collection policy](docs/collection-policies.md) turns a local product interface into typed records. Validate and test one offline, without a broker:
 
 ```sh
-VERSION=v0.1.0 make release
+.tools/brokerctl policy validate examples/policies/pve-cluster/policy.yaml
+.tools/brokerctl policy test examples/policies/pve-cluster/policy.yaml \
+  --fixtures examples/policies/pve-cluster/fixtures \
+  --golden examples/policies/pve-cluster/golden.json
+```
+
+`policy run` loads a policy into a broker for one session. The broker reads only the sources that its launch grant (`--collection-grants`) names; without a grant, policies validate but read nothing.
+
+### Take it over SSH
+
+Build the release artifacts from a Git checkout (this also needs Git, `jq`, and `sha256sum` or `shasum`), then connect to a host whose SSH key you have already verified:
+
+```sh
+VERSION=dev make release
 
 .tools/brokerctl processes watch \
   --host user@example.test:22 \
@@ -121,7 +169,38 @@ VERSION=v0.1.0 make release
   --duration 10s
 ```
 
-Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
+The SDK uploads the artifact that matches the remote OS and architecture, checks its size and SHA-256 against the manifest, and runs it. Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
+
+## Use it from Go
+
+The module is `github.com/omniviewdev/systems-broker`. It has no public release yet, so pin a commit:
+
+```sh
+go get github.com/omniviewdev/systems-broker@main
+```
+
+`client.Local` starts a broker executable as a child process. `client.Remote` does the same over SSH with [`bootstrap.Options`](docs/bootstrap.md): host-key check, artifact selection, upload, and launch. Both return the same `*client.Client`.
+
+```go
+broker, err := client.Local(ctx, ".tools/broker", &client.LocalOptions{})
+if err != nil {
+	return err
+}
+defer broker.Close()
+
+batch, err := broker.HostMetrics(ctx)
+if err != nil {
+	return err
+}
+for _, record := range batch.GetRecords() {
+	host := record.GetHost()
+	fmt.Println(host.GetHostname(), host.GetMemoryAvailableBytes())
+}
+```
+
+Every grant in `LocalOptions` and `bootstrap.Options` is off by default: filesystem roots, process and service control, device details, drive topology, enclosure queries and collection grants. `Client.Call` and `Client.Watch` take any typed request; the [protocol reference](docs/protocol.md) lists probes and fields. `pkg/observation` derives rates for node health, control groups and ZFS from two samples.
+
+The module also holds SSH client packages that a program can use without the broker: `pkg/sshtarget`, `pkg/sshconfig` (a bounded subset of OpenSSH configuration), `pkg/sshauth` (keys, agent, certificates and strict known-hosts checks), `pkg/sshroute` (jump hosts), `pkg/sshshell` (a terminal on a shared connection), and `pkg/sshsection` with `pkg/sshaccess` (one shared SSH connection per cluster node). `bootstrap.NewSSHTransport` runs the broker on a connection the program already owns. See [SSH client packages](docs/bootstrap.md#ssh-client-packages) and [SSH access to cluster nodes](docs/ssh-access.md).
 
 ## Packages: three separate doors
 
@@ -137,28 +216,31 @@ Approval covers a **native current-policy effect envelope**, not a frozen depend
 
 ## Small on purpose
 
-The defaults keep a useful visit from becoming a permanent foothold:
+The defaults keep a useful visit from becoming a permanent foothold. The broker never:
 
-- **No default listener, daemon installation, PTY, or automatic elevation.**
-- **Read-only by default.** Typed process, systemd, and native package actions require independent explicit policy and OS permission. Package updates also require a separately started owner.
-- **No arbitrary command API or environment collection.** Sensitive process enrichment, including arguments, is opt-in.
-- **Bounded work and memory.** Queues, subscriptions, and history have limits. Restricted visibility and data loss must be explicit.
+- **opens a network listener, installs a daemon, allocates a PTY, or raises its privileges;**
+- **runs arbitrary commands or parses command output** for its data;
+- **collects environment variables or credentials;**
+- **writes to the host** unless you grant a typed action: process signals, exact systemd unit actions, and package updates through a separately started owner each need their own grant and native OS permission;
+- **sends a command to a drive or enclosure** unless you grant enclosure queries.
 
-These are design boundaries, not a security certification. Read the [security model](docs/security.md) before deploying beyond a trusted development environment.
+Sensitive process fields, including arguments, are opt-in. Queues, subscriptions, and history have limits; restricted visibility and data loss are explicit.
 
 ## Where it stands
 
-**Private [`v0.1.0` draft](https://github.com/omniviewdev/systems-broker/releases).** Native tests pass Linux, macOS, and Windows across amd64/arm64. Real Linux and Windows SSH scenarios cover verified deployment, typed snapshots, live updates, and executable cleanup. Native systemd updates and privileged process/TCP tracing have recorded runtime evidence.
+**No release exists yet that you can install.** `v0.1.0` was an unpublished draft with no users. The first public release will be `v0.2.0`; until then, build from source and expect the API to change.
 
-The draft includes six CGO-disabled broker binaries, an integrity manifest, and complete license/source packaging. Repeated clean builds matched all ten asset hashes; uploaded sizes and hashes were verified. GitHub billing blocked the hosted packaging runner, so the draft uses those locally verified builds—not a claimed hosted release pass.
+Hosted CI runs native tests and `go vet` on Linux, macOS and Windows, each on amd64 and arm64, for every push and pull request. It also runs Linux integration tests with a real SSH server, the race detector, fuzzing, lint on three systems, and a build of Systems Console against this broker. Pushes also run real Windows SSH and native systemd tests. The newest changes were compiled and linted for macOS and Windows, but not run there before hosted CI first passes on them.
 
-See the [release acceptance plan](docs/implementation-plan.md), [current delivery ledger](docs/implementation-progress.md), [platform support](docs/platform-support.md), and [performance evidence](docs/performance.md) for tested conditions and limits. Cross-compilation alone is not platform support; a private draft is not a security certification.
+Earlier native results cover the `v0.1.0` telemetry on all six targets, real Linux and Windows SSH deployment and cleanup, native systemd updates, and privileged process and TCP tracing. Most newer probes (control groups, memory detail, ZFS, sensors, drives, links, collection policies) are Linux only; on other systems their capabilities say so. Windows file browsing is experimental and has not run natively. Cross-compilation alone is not platform support. See [platform support](docs/platform-support.md), [performance](docs/performance.md) and the [delivery ledger](docs/implementation-progress.md) for tested conditions and limits.
 
-The new read-only filesystem slice has its own acceptance gates. The `v0.1.0` native results above do **not** establish filesystem support; see [filesystem delivery status](docs/filesystem.md#scope-and-acceptance).
+The separate [Systems Console](https://github.com/omniviewdev/systems-console) is a terminal UI built on this SDK.
 
-The newer inspection and service-control slices have their own scoped evidence. Launchd exposes typed manager scopes and caller-visible jobs; Homebrew inventory reads installed metadata without invoking Ruby or a package command. These observations do not establish acceptance for the separate native package owner. See [package inventory](docs/packages.md), [platform support](docs/platform-support.md), and [service control](docs/service-control.md).
+## Security
 
-The separate [Systems Console](https://github.com/omniviewdev/systems-console) consumes this SDK for interactive terminal navigation. Its local mode grants read-only Home browsing; Broker and SDK defaults do not acquire that frontend-specific authority. The shared transport now bounds outstanding frame delivery as well as bytes; [local profiling evidence](docs/evidence/local-darwin-performance.json) separates native collection, SDK reconstruction and synthetic drain comparisons.
+The broker runs as the SSH account that started it; OS permissions stay the upper bound. The SDK refuses unknown or changed host keys, checks every artifact against the manifest before it runs, and passes each grant to the broker at launch, where no request can widen it. These are design boundaries, not an audit: no external security review has taken place. Read the [security model](docs/security.md) before you deploy beyond a trusted environment.
+
+To report a vulnerability, use GitHub's [private vulnerability reporting](https://github.com/omniviewdev/systems-broker/security/advisories/new) for this repository. Do not open a public issue, and do not post secrets or exploit details in public. See the [security policy](SECURITY.md).
 
 ## Go deeper
 
@@ -170,18 +252,18 @@ Keep this page for the big picture. Take the details where they belong:
 | Build against the wire contract | [Protocol v1](docs/protocol.md) |
 | Collect from local product interfaces without Go code | [Collection policies](docs/collection-policies.md) |
 | Understand snapshots, gaps, and resume | [Transient history](docs/history.md) |
-| Explore or add native probes | [Probe contracts and runtime](docs/probes.md) |
+| Explore or add native probes | [Probe contracts and runtime](docs/probes.md) · [Metrics, control groups, ZFS, sensors and drives](docs/metrics.md) |
 | Separate installed facts, public catalogs, and managed formula updates | [Package inventory](docs/packages.md) · [Package management](docs/package-management.md) |
-| Connect to remote hosts safely | [SSH bootstrap](docs/bootstrap.md) · [Security model](docs/security.md) |
+| Connect to remote hosts safely | [SSH bootstrap](docs/bootstrap.md) · [SSH access to cluster nodes](docs/ssh-access.md) · [Security model](docs/security.md) |
 | Check coverage and measured costs | [Platform support](docs/platform-support.md) · [Performance](docs/performance.md) |
-| Work on the project | [Development](docs/development.md) · [Strict lint policy](docs/linting.md) |
-| See what remains before acceptance | [Implementation plan](docs/implementation-plan.md) |
+| Work on the project | [Development](docs/development.md) · [Testing](docs/testing.md) · [Strict lint policy](docs/linting.md) |
+| See the history of the first acceptance | [Implementation plan](docs/implementation-plan.md) |
 | Explore filesystem, command, and package workflows | [Investigation and remediation roadmap](docs/investigation-roadmap.md) |
 | Understand Broker, SDK, Console, IDE and fleet ownership | [Server-management architecture](docs/server-management-architecture.md) |
 | Explore sourced administration and software-management improvements | [Webmin, Cockpit, packages, SBOM and agent catalogue](docs/research/README.md) |
 | Plan native host-management expansion without frontend collectors | [Prioritized roadmap](docs/management-roadmap.md) · [Bounded implementation plans](docs/plans/README.md) |
 | See which management-plan slices have shipped | [Implementation progress and acceptance](docs/implementation-progress.md) |
 
----
+## License
 
 [MIT licensed Go code](LICENSE), with separately attributed dependencies and dual-licensed optional BPF sources. See [third-party notices](THIRD_PARTY_NOTICES.md). The courier is original SVG artwork.

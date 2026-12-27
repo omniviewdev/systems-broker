@@ -1,6 +1,6 @@
 # Native network diagnostics and policy
 
-Status: proposed implementation plan, not an implemented network-management API. Source baseline: `a3c18a2`. This document adds no collectors, grants, dependencies, probes, configuration changes, or native runtime evidence.
+Status: proposed implementation plan, not an implemented network-management API. Source baseline: `73bb8dc`. This document adds no collectors, grants, dependencies, probes, configuration changes, or native runtime evidence.
 
 ## 1. Decision and ownership
 

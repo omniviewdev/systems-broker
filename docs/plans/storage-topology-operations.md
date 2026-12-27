@@ -1,6 +1,6 @@
 # Storage topology and protected native operations
 
-Status: proposed implementation plan, not shipped storage APIs. The source baseline is `a3c18a2`. This document changes no host state and introduces no dependency, protocol, collector or operation implementation.
+Status: proposed implementation plan, not shipped storage APIs. The source baseline is `73bb8dc`. This document changes no host state and introduces no dependency, protocol, collector or operation implementation.
 
 ## Decision and scope
 

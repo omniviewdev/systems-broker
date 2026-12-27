@@ -700,7 +700,7 @@ Catalogue notation: **V** = inspect/view; **O** = observe/query/watch; **C** = c
 
 ## Source index
 
-All links below are primary documentation or inspected source. Broker links point into a private repository; local relative contracts provide the same material to authorized checkout users. Moving latest documentation does not replace the pinned source evidence above. License references are for research traceability, not a legal compatibility determination.
+All links below are primary documentation or inspected source. Broker links point into this repository; the local relative contracts below give the same material in a checkout. Moving latest documentation does not replace the pinned source evidence above. License references are for research traceability, not a legal compatibility determination.
 
 - Broker local contracts: [schema](../../api/proto/broker/v1/broker.proto), [SDK](../../pkg/client/client.go), [runtime](../runtime.md), [service control](../service-control.md), [filesystem](../filesystem.md), [packages](../packages.md), [platform support](../platform-support.md).
 - License notices: [Linux COPYING](https://github.com/torvalds/linux/blob/23c62304dde29abe92013d85910d03a77dada35d/COPYING), [systemd library/core SPDX](https://github.com/systemd/systemd/blob/6bd4689f43c9f24e98efe63e743a67f8fba1ee1b/src/systemd/sd-journal.h), [Apple proc header](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/sys/proc_info.h), [Windows metadata disclaimer](https://github.com/microsoft/win32metadata/blob/15fc870a5e96df7c560877ff30136c0fb5a21e9b/LICENSE), [PCP COPYING](https://github.com/performancecopilot/pcp/blob/fdd30b634c13570bb9679b34b871a59291380998/COPYING).

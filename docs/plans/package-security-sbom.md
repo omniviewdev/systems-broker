@@ -20,7 +20,7 @@ The following boundaries are non-negotiable:
 
 ### Source and research contract
 
-The normative ownership direction is [native server-management architecture](../server-management-architecture.md). Its package and vulnerability boundaries apply here. The supplied baseline is `a3c18a2`; Console's recorded dependency is `v0.1.1-0.20261115015627-a3c18a2aef0d`. This document does not claim a runtime result from that source reference.
+The normative ownership direction is [native server-management architecture](../server-management-architecture.md). Its package and vulnerability boundaries apply here. The supplied baseline is `73bb8dc`; Console's recorded dependency is `v0.1.1-0.20261115015627-a3c18a2aef0d`. This document does not claim a runtime result from that source reference.
 
 Primary inputs are [security research](../research/sbom-vulnerability-integration.md) and its [123-record JSONL](../research/sbom-vulnerability-integration.jsonl), [native package research](../research/native-package-management.md) and [JSONL](../research/native-package-management.jsonl), and [Homebrew administration research](../research/homebrew-administration-ux.md) and [JSONL](../research/homebrew-administration-ux.jsonl). Feature IDs below identify exact JSONL records, including their pinned source URLs, reference capability and documentary confidence. Documentary confidence is not match confidence or native runtime acceptance.
 

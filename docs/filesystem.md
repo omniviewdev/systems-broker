@@ -105,7 +105,7 @@ Console delegates undelivered preview bytes and one-time transfer to this SDK ow
 - An authenticated non-root Linux OpenSSH deployment passed binary ranges, metadata-only content denial, link containment, traversal denial, and a root pathname containing literal shell syntax.
 - The actual Darwin CLI displayed native entry types and link metadata, denied a metadata-only content read, and returned exact bytes `ff 0a 1b 78` without transformation.
 - Golden Go lint reports zero issues for the changed Darwin/Linux surfaces and the Windows surface including `windows_live`. Protobuf formatting, lint, and generation pass.
-- Windows arm64 native-test/live-test executables and broker cross-build. Hosted billing, unavailable Parallels initialization, and no repository self-hosted runner prevented native execution. Windows capability reasons expose the experimental status.
+- Windows arm64 native-test/live-test executables and broker cross-build. Unavailable hosted runners, failed Parallels initialization, and no repository self-hosted runner prevented native execution. Windows capability reasons expose the experimental status.
 - Independent native, service, consumer, and directory-parser reviews found three actionable gaps: lost Unix directory types, NT root reopening, and Intel Darwin's `$INODE64` libc symbols. All were fixed; Windows and Intel Darwin native execution remain unverified.
 - Additional architecture execution attempts failed before tests: Darwin amd64 reported `bad CPU type in executable`; Docker amd64 reported `exec format error`. No emulation or native acceptance is claimed from those attempts.
 

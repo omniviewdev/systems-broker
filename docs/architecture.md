@@ -2,7 +2,7 @@
 
 ## Status and repository inventory
 
-This is a new, private `omniviewdev/systems-broker` repository and a standalone Go module, `github.com/omniviewdev/systems-broker`. Private repository visibility is not a security boundary for deployed binaries. Publication is a separate repository-owner decision.
+`omniviewdev/systems-broker` started as a new repository and is a standalone Go module, `github.com/omniviewdev/systems-broker`. Repository visibility is not a security boundary for deployed binaries.
 
 Initial inventory contained `AGENTS.md`, `.gitignore`, `go.mod`, `api/proto/broker/v1/broker.proto`, and `pkg/extension/probe.go`. There was no pre-existing broker implementation, test suite, CI, release process, or reusable package to migrate. Workspace discovery in `omniview` and `plugin-sdk` found no reusable systems collector, SSH deployment layer, or broker protocol. Existing application UI and plugin architecture are not dependencies.
 

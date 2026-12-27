@@ -36,10 +36,11 @@ jobs:
         with:
           ref: ${{ env.VERSION }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.4'
-          cache: true
+          cache: false
       - name: Populate pinned dependency sources for retained licenses
         run: go mod download
       - name: Linux tests before packaging

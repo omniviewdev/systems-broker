@@ -1,6 +1,6 @@
 # Identity, schedules, and reviewed application configuration
 
-Status: proposed implementation plan, not an implemented management API or a declaration of native support. This plan changes documentation only. The source baseline is `a3c18a2`; subsequent documentation commits do not add the operations described here.
+Status: proposed implementation plan, not an implemented management API or a declaration of native support. This plan changes documentation only. The source baseline is `73bb8dc`; subsequent documentation commits do not add the operations described here.
 
 ## Decision and ownership
 

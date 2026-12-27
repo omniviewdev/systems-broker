@@ -101,7 +101,7 @@ wire-version and runtime semantics.
 
 ## Compatibility baseline
 
-`v0.1.0` was a private draft with no users, so it is not a compatibility baseline.
+`v0.1.0` was an unpublished draft with no users, so it is not a compatibility baseline.
 The baseline starts with the first public release, `v0.2.0`. The `breaking` job in
 `.github/workflows/protobuf.yml` runs `buf breaking` (rule set `FILE`) against the latest
 `vMAJOR.MINOR.PATCH` release tag from `v0.2.0` on. While no such tag exists, it prints that

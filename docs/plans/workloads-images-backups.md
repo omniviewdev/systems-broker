@@ -1,6 +1,6 @@
 # Native workloads, images, immutable deployments and backup jobs
 
-Status: proposed implementation plan, not shipped APIs or native runtime acceptance. Source baseline is `a3c18a2`. This document changes no code, dependency, host resource, manager state or repository metadata.
+Status: proposed implementation plan, not shipped APIs or native runtime acceptance. Source baseline is `73bb8dc`. This document changes no code, dependency, host resource, manager state or repository metadata.
 
 ## Decision and scope
 

@@ -85,4 +85,4 @@ Known baseline gaps: no completed security audit, dependency vulnerability asses
 
 ## Reporting
 
-The repository is private during development. Report suspected vulnerabilities through the repository's private security advisory mechanism when enabled, or directly to repository maintainers through an existing private channel. Do not post secrets or exploit payloads publicly. No dedicated security contact, response SLA, or external audit has been established.
+Report suspected vulnerabilities through GitHub's [private vulnerability reporting](https://github.com/omniviewdev/systems-broker/security/advisories/new) for this repository, not through a public issue. Do not post secrets or exploit payloads publicly. No dedicated security contact, response SLA, or external audit has been established.

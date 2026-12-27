@@ -156,7 +156,7 @@ Before starting a child, the supervisor selects UTF-8 without a preamble for `Pr
 
 Windows path and marker values enter fixed scripts as base64-encoded UTF-8 data. Both the main script and detached watcher decode data expressions instead of inserting caller paths into PowerShell string literals, including paths containing Unicode quotation marks.
 
-Real Windows OpenSSH deployment passed on native amd64 and arm64 in [run 43598109519](https://github.com/omniviewdev/systems-broker/actions/runs/43598109519): verified upload/launch, typed SDK snapshots and process watches, executable removal, and owned fixture cleanup. The fixture uses verified isolated OpenSSH 10.4; older built-in 9.5.6.4 leaked its disposable user profile independently of broker executable cleanup. See [tested conditions](platform-support.md) and [fixture lifecycle](testing.md#isolated-windows-native-and-ssh-target). Local macOS conformance does not establish macOS SSH deployment, and cross-compilation is not runtime proof.
+Real Windows OpenSSH deployment passed on native amd64 and arm64 in run 43598109519 of 2026-11-14 (no longer available): verified upload/launch, typed SDK snapshots and process watches, executable removal, and owned fixture cleanup. The fixture uses verified isolated OpenSSH 10.4; older built-in 9.5.6.4 leaked its disposable user profile independently of broker executable cleanup. See [tested conditions](platform-support.md) and [fixture lifecycle](testing.md#isolated-windows-native-and-ssh-target). Local macOS conformance does not establish macOS SSH deployment, and cross-compilation is not runtime proof.
 
 ## Lifecycle and diagnostics
 
