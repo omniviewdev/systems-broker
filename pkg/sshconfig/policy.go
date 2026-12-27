@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/omniviewdev/systems-broker/internal/sshalgorithms"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
 
@@ -102,17 +103,23 @@ const (
 	maxAlgorithms       = 64
 )
 
-// cryptography imports algorithm restrictions. Only complete lists are
-// supported: the +, -, and ^ forms edit OpenSSH's own defaults, which differ
-// from this client's, so they are refused rather than guessed.
+// cryptography imports algorithm restrictions. A complete list is kept as
+// written; sshauth keeps the named algorithms that this client offers, in
+// the written order, and fails when none remains. A list that begins with
+// +, - or ^ edits the set this client offers, as OpenSSH edits its own
+// defaults; see editAlgorithms.
 func (s *resolution) cryptography(target *sshtarget.Target) error {
 	lists := []struct {
-		field *[]string
-		key   string
+		field   *[]string
+		key     string
+		offered func() []string
 	}{
-		{&target.Ciphers, "ciphers"}, {&target.MACs, "macs"}, {&target.KeyExchanges, "kexalgorithms"},
-		{&target.HostKeyAlgorithms, "hostkeyalgorithms"}, {&target.PublicKeyAlgorithms, publicKeyAlgorithms},
-		{&target.CASignatureAlgorithms, "casignaturealgorithms"},
+		{&target.Ciphers, "ciphers", sshalgorithms.Ciphers},
+		{&target.MACs, "macs", sshalgorithms.MACs},
+		{&target.KeyExchanges, "kexalgorithms", sshalgorithms.KeyExchanges},
+		{&target.HostKeyAlgorithms, "hostkeyalgorithms", sshalgorithms.HostKeys},
+		{&target.PublicKeyAlgorithms, publicKeyAlgorithms, sshalgorithms.PublicKeys},
+		{&target.CASignatureAlgorithms, "casignaturealgorithms", sshalgorithms.Signatures},
 	}
 	for _, list := range lists {
 		node := s.options[list.key]
@@ -124,7 +131,10 @@ func (s *resolution) cryptography(target *sshtarget.Target) error {
 			return err
 		}
 		if strings.ContainsAny(value[:1], "+-^") {
-			return incompatible(node, "algorithm list modifiers are unsupported; give the complete list")
+			if *list.field, err = editAlgorithms(node, value, list.offered()); err != nil {
+				return err
+			}
+			continue
 		}
 		names := strings.Split(value, ",")
 		if len(names) > maxAlgorithms || slices.Contains(names, "") || strings.ContainsAny(value, "*?!") {
@@ -144,4 +154,58 @@ func (s *resolution) cryptography(target *sshtarget.Target) error {
 		target.RequiredRSASize = size
 	}
 	return nil
+}
+
+// editAlgorithms follows OpenSSH's kex_assemble_names for a list that begins
+// with +, - or ^, with offered, the set this client offers when the option is
+// unset, in place of OpenSSH's defaults:
+//
+//   - "+names" appends the named algorithms that the defaults lack. offered is
+//     already every algorithm this client supports without known security
+//     issues, so nothing is added: a named insecure or unknown algorithm stays
+//     off, as it does in a complete list.
+//   - "-patterns" removes each algorithm that matches a pattern; '*' and '?'
+//     are wildcards.
+//   - "^patterns" moves the matching algorithms to the front, in the order of
+//     the patterns, and keeps the others behind them.
+//
+// A name this client does not know matches nothing and is ignored, as OpenSSH
+// ignores a name that its build lacks. A list that leaves no algorithm is an
+// error. A negated pattern, which OpenSSH refuses here, is refused too.
+func editAlgorithms(node *directive, value string, offered []string) ([]string, error) {
+	patterns := strings.Split(value[1:], ",")
+	if len(patterns) > maxAlgorithms || slices.Contains(patterns, "") || strings.Contains(value, "!") {
+		return nil, incompatible(node, "invalid algorithm list")
+	}
+	matches := func(algorithm string) bool {
+		return slices.ContainsFunc(
+			patterns,
+			func(pattern string) bool { return matchPattern(pattern, algorithm, false) },
+		)
+	}
+	var names []string
+	switch value[0] {
+	case '+':
+		names = offered
+	case '-':
+		names = slices.DeleteFunc(offered, matches)
+	default:
+		names = make([]string, 0, len(offered))
+		for _, pattern := range patterns {
+			for _, algorithm := range offered {
+				if matchPattern(pattern, algorithm, false) && !slices.Contains(names, algorithm) {
+					names = append(names, algorithm)
+				}
+			}
+		}
+		for _, algorithm := range offered {
+			if !slices.Contains(names, algorithm) {
+				names = append(names, algorithm)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil, incompatible(node, "the list leaves no algorithm that this client supports")
+	}
+	return names, nil
 }

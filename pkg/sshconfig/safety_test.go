@@ -29,7 +29,7 @@ func TestIncompatibleSettingsNeverRunCommands(t *testing.T) {
 		{"accept-new-trust", "StrictHostKeyChecking accept-new"},
 		{"null-trust", "UserKnownHostsFile /dev/null"},
 		{"no-trust", "UserKnownHostsFile none\n GlobalKnownHostsFile none"},
-		{"user-algorithms", "PubkeyAcceptedAlgorithms -ssh-rsa"},
+		{"user-algorithms", "PubkeyAcceptedAlgorithms -*"},
 		{"revocation", "RevokedHostKeys ~/.ssh/revoked"},
 		{"dns-trust", "VerifyHostKeyDNS yes"},
 		{"canonicalization", "CanonicalizeHostname yes"},

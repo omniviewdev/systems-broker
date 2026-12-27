@@ -55,7 +55,7 @@ func sprintfInclude(systemPath string) string {
 
 func TestSystemOptionsThatApplyAreRefusedByName(t *testing.T) {
 	t.Parallel()
-	for _, option := range []string{"ProxyCommand nc %h %p", "RevokedHostKeys /etc/ssh/revoked", "HostKeyAlgorithms +ssh-rsa"} {
+	for _, option := range []string{"ProxyCommand nc %h %p", "RevokedHostKeys /etc/ssh/revoked", "HostKeyAlgorithms -*"} {
 		sources := writeSystemTree(t, "Host node\n HostName node.example\n", "Host *\n "+option+"\n")
 		_, err := resolveAlias(t.Context(), sources, "node")
 		incompatible, found := errors.AsType[*IncompatibilityError](err)
@@ -137,18 +137,6 @@ func TestMatchFinalAppliesInTheFinalPass(t *testing.T) {
 	// The first pass sets Port; the final pass adds only what is still unset.
 	if target.Port != 2200 || target.User != "final-user" || !target.IdentitiesOnly {
 		t.Fatalf("final pass: %+v", target)
-	}
-}
-
-func TestAlgorithmListModifiersAreRefused(t *testing.T) {
-	t.Parallel()
-	for _, list := range []string{"+ssh-rsa", "-aes128-ctr", "^aes256-ctr"} {
-		sources := writeSystemTree(t, "Host node\n Ciphers "+list+"\n", "")
-		_, err := resolveAlias(t.Context(), sources, "node")
-		incompatible, found := errors.AsType[*IncompatibilityError](err)
-		if !found || incompatible.Directive != "ciphers" {
-			t.Fatalf("Ciphers %s: %v", list, err)
-		}
 	}
 }
 
