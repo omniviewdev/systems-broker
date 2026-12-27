@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -76,7 +77,6 @@ const (
 	maxSourceGenerationBytes = 128
 	maxEnrichmentFields      = 16
 	maxEnrichmentBytes       = 64
-	maxRequestTimeoutMs      = 300000
 	maxRequestIntervalMs     = 60000
 	maxFilterPort            = 65535
 	maxFilterAddressBytes    = 128
@@ -178,6 +178,9 @@ func validateRequestSelectors(q *v1.Request) error {
 	}
 	if q.GetFilter().GetResourceGroups() != nil && q.GetProbe() != linuxcgroup.Probe {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "resource group selection is only for %s", linuxcgroup.Probe)
+	}
+	if q.GetFilter().GetCgroupSubtree() != "" && q.GetProbe() != processesProbeID {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "cgroup subtree selection is only for %s", processesProbeID)
 	}
 	if !validProcessRef(q.GetAction().GetProcess()) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid process identity")
@@ -401,14 +404,15 @@ func validRequestText(q *v1.Request) bool {
 
 func validRequestLimits(q *v1.Request) bool {
 	return len(q.GetFields()) <= maxEnrichmentFields && q.GetLimit() <= maxPageRecords &&
-		q.GetTimeoutMs() <= maxRequestTimeoutMs && q.GetIntervalMs() <= maxRequestIntervalMs
+		q.GetTimeoutMs() <= protocol.MaxRequestTimeoutMs && q.GetIntervalMs() <= maxRequestIntervalMs
 }
 
 func validFilter(filter *v1.Filter) bool {
 	return filter.GetPort() <= maxFilterPort && validText(filter.GetAddress(), maxFilterAddressBytes) &&
 		validText(filter.GetProtocol(), maxFilterProtocolBytes) &&
 		validText(filter.GetState(), maxFilterStateBytes) && validText(filter.GetNamespace(), maxNamespaceBytes) &&
-		(filter.GetResourceGroups() == nil || linuxcgroup.ValidSelection(filter.GetResourceGroups()))
+		(filter.GetResourceGroups() == nil || linuxcgroup.ValidSelection(filter.GetResourceGroups())) &&
+		(filter.GetCgroupSubtree() == "" || linuxcgroup.ValidSubtree(filter.GetCgroupSubtree()))
 }
 
 func validProcessRef(ref *v1.ProcessRef) bool {

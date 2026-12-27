@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -260,6 +262,99 @@ func TestCollectRejectsUnsupportedFilters(t *testing.T) {
 				t.Fatalf("unsupported filter returned records: %v", batch)
 			}
 		})
+	}
+}
+
+// A cgroup subtree selects whole path components of the v2 line, read in the
+// same verified lifetime as the record, and the record carries it as proof.
+func TestCollectCgroupSubtreeSelectsWholeComponents(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20, 30, 40, 50, 60)
+	for pid, cgroup := range map[string]string{
+		"10": "0::/lxc/201\n",
+		"20": "0::/lxc/201/ns/user.slice\n",
+		"30": "0::/lxc/2010\n",
+		"40": "0::/lxc.monitor/201\n",
+		"60": "12:pids:/lxc/201\n0::/system.slice/pve-container@201.service\n",
+	} {
+		fixtureWrite(t, root, "proc/"+pid+"/cgroup", cgroup)
+	}
+	statusReads := 0
+	p.readFile = func(ctx context.Context, dir *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
+		if name == "status" && (strings.HasSuffix(dir.Name(), "/30") || strings.HasSuffix(dir.Name(), "/40")) {
+			statusReads++
+		}
+		return readNative(ctx, dir, name, limit, buffer)
+	}
+	var consumer extension.Probe = p
+	batch, err := consumer.Collect(
+		t.Context(),
+		&v1.Request{Fields: []string{"cpu_cores"}, Filter: &v1.Filter{CgroupSubtree: "lxc/201"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batch.GetRecords()) != 2 || statusReads != 0 {
+		t.Fatalf("selection %v read %d unselected processes", batch.GetRecords(), statusReads)
+	}
+	for pid, want := range map[uint32]string{10: "0::/lxc/201", 20: "0::/lxc/201/ns/user.slice"} {
+		if got := processRecord(t, batch, pid).GetProcess().GetCgroup(); got != want {
+			t.Fatalf("PID %d carries cgroup %q, want %q", pid, got, want)
+		}
+	}
+	// PID 50 has no cgroup file: its membership is unknown, so the selection is not complete.
+	if !batch.GetMetadata().GetPartial() || batch.GetMetadata().GetEnumerationComplete() || len(p.previous) != 2 {
+		t.Fatalf("unknown membership was treated as absent: %v", batch.GetMetadata())
+	}
+	selected, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: 20, CgroupSubtree: "lxc/201"}})
+	if err != nil || len(selected.GetRecords()) != 1 || !selected.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("PID inside the subtree: %v %v", selected, err)
+	}
+	outside, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: 30, CgroupSubtree: "lxc/201"}})
+	if err != nil || len(outside.GetRecords()) != 0 || !outside.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("PID outside the subtree: %v %v", outside, err)
+	}
+	all, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: "."}})
+	if err != nil || len(all.GetRecords()) != 5 {
+		t.Fatalf("the root subtree: %v %v", all, err)
+	}
+}
+
+// A process whose PID is reused while its cgroup is read is never selected.
+func TestCollectCgroupSubtreeRejectsAChangedLifetime(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 42)
+	fixtureWrite(t, root, "proc/42/cgroup", "0::/qemu.slice/300.scope\n")
+	changeFixtureOnSecondStat(t, p, root, true)
+	batch, err := p.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: "qemu.slice/300.scope"}})
+	if err != nil || len(batch.GetRecords()) != 0 || batch.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("a reused PID was selected: %v %v", batch, err)
+	}
+}
+
+func TestCollectRejectsInvalidCgroupSubtrees(t *testing.T) {
+	t.Parallel()
+	for _, subtree := range []string{"/lxc/201", "lxc/201/", "lxc//201", "lxc/../201", "./lxc", "lxc/\x00", "\xff", strings.Repeat("a", 1025)} {
+		_, err := NewAt(t.TempDir()).Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: subtree}})
+		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+	}
+}
+
+// A live process that left the subtree is proved absent from the selection.
+func TestConfirmAbsentCgroupSubtree(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20)
+	fixtureWrite(t, root, "proc/10/cgroup", "0::/lxc/201\n")
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/lxc/201/ns\n")
+	request := &v1.Request{Filter: &v1.Filter{CgroupSubtree: "lxc/201"}}
+	before, err := p.Collect(t.Context(), request)
+	if err != nil || len(before.GetRecords()) != 2 {
+		t.Fatalf("%v %v", before, err)
+	}
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/system.slice\n")
+	absent, err := p.ConfirmAbsent(t.Context(), request, before.GetRecords())
+	if len(absent) != 1 || absent[0] != processRecord(t, before, 20).GetId() || err == nil {
+		t.Fatalf("moved process not proved absent, or the staying one was: absent=%v err=%v", absent, err)
 	}
 }
 
@@ -661,6 +756,113 @@ func TestCollectRejectsAncestorProcfsPIDView(t *testing.T) {
 	requireCode(t, err, v1.Code_UNSUPPORTED)
 	if batch != nil {
 		t.Fatal("mismatched PID namespace emitted process references")
+	}
+}
+
+// A filtered read updates only the samples of what it selected: a full read
+// one interval after its own first read still measures every process, and
+// each rate uses the times of its own two samples.
+func TestCollectCPUFilteredReadsKeepOtherBaselines(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20, 30)
+	fixtureWrite(t, root, "proc/10/cgroup", "0::/lxc/201\n")
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/system.slice\n")
+	fixtureWrite(t, root, "proc/30/cgroup", "0::/system.slice\n")
+	when := time.Now()
+	p.now = func() time.Time { return when }
+	collect := func(filter *v1.Filter) *v1.Batch {
+		t.Helper()
+		batch, err := p.Collect(t.Context(), &v1.Request{Fields: []string{"cpu_cores"}, Filter: filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	collect(nil)
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 201, 29, 5))
+	if c := processRecord(t, collect(&v1.Filter{CgroupSubtree: "lxc/201"}), 10).GetProcess(); c.GetCpuCores() != 1 {
+		t.Fatalf("filtered rate over its own 0.5 s: %v", c.CpuCores)
+	}
+	collect(&v1.Filter{Pid: 30})
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 251, 29, 5))
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 251, 29, 5))
+	full := collect(nil)
+	for pid, want := range map[uint32]float64{10: 1, 20: 1, 30: 0} {
+		if c := processRecord(t, full, pid).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != want {
+			t.Errorf("PID %d after interleaved filtered reads: %v, want %v", pid, c.CpuCores, want)
+		}
+	}
+	if slices.ContainsFunc(
+		full.GetMetadata().GetLimitations(),
+		func(l string) bool { return strings.HasPrefix(l, "cpu_cores") },
+	) {
+		t.Fatalf("baselines lost: %v", full.GetMetadata().GetLimitations())
+	}
+	// A read sooner than the shortest interval after the latest sample
+	// measures against the earlier one, never over 10 ms, and keeps the
+	// latest, so the next read still has a long enough interval.
+	when = when.Add(10 * time.Millisecond)
+	if c := processRecord(
+		t,
+		collect(&v1.Filter{Pid: 20}),
+		20,
+	).GetProcess(); c.CpuCores == nil ||
+		math.Abs(c.GetCpuCores()-1/1.01) > 1e-9 {
+		t.Fatalf("a rate 10 ms after the latest sample: %v, want 1 s of CPU over 1.01 s", c.CpuCores)
+	}
+	when = when.Add(490 * time.Millisecond)
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 301, 29, 5))
+	if c := processRecord(t, collect(nil), 20).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != 1 {
+		t.Fatalf("rate after a too-early read: %v", c.CpuCores)
+	}
+	// Samples of processes no complete read can use any more are dropped.
+	if err := os.RemoveAll(filepath.Join(root, "proc/30")); err != nil {
+		t.Fatal(err)
+	}
+	collect(&v1.Filter{Pid: 30})
+	if _, kept := p.previous[processRecord(t, full, 30).GetId()]; kept {
+		t.Fatal("a selected process that exited kept its sample")
+	}
+	when = when.Add(31 * time.Second)
+	collect(&v1.Filter{Pid: 10})
+	if len(p.previous) != 1 {
+		t.Fatalf("samples older than the longest interval kept: %d", len(p.previous))
+	}
+}
+
+// A read just after another view's read measures against the older sample
+// of each lifetime: the newest one at least minCPUInterval before it.
+func TestCollectCPUBackToBackReadsUseTheOlderSample(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 42)
+	when := time.Now()
+	p.now = func() time.Time { return when }
+	mustCollect(t, p, "cpu_cores") // A primes
+	when = when.Add(time.Second)
+	fixtureWrite(t, root, "proc/42/stat", statFixture(42, 0, "worker", 420, 251, 29, 5))
+	mustCollect(t, p, "cpu_cores") // B primes, one second later
+	when = when.Add(50 * time.Millisecond)
+	fixtureWrite(t, root, "proc/42/stat", statFixture(42, 0, "worker", 420, 256, 29, 5))
+	value := processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess() // A reads at once
+	if value.CpuCores == nil || value.GetCpuCores() != 1 {
+		t.Fatalf("A's read 50 ms after B's: %v, want 1 over 1.05 s", value.CpuCores)
+	}
+	// A reader every 200 ms gets a rate from its third read on.
+	when = when.Add(time.Minute)
+	got := 0
+	for range 6 {
+		if processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess().CpuCores != nil {
+			got++
+		}
+		when = when.Add(200 * time.Millisecond)
+	}
+	if got != 4 {
+		t.Fatalf("%d of 6 reads 200 ms apart had a rate, want 4", got)
+	}
+	if len(p.previous) != 1 {
+		t.Fatalf("%d lifetimes kept", len(p.previous))
 	}
 }
 

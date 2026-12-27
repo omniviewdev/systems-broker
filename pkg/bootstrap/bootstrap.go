@@ -191,6 +191,13 @@ type Platform struct {
 	Kernel string
 }
 
+// ErrUnsupportedTarget is a target that answered discovery, but not as a
+// platform this deployment supports: an unexpected or malformed answer, an
+// unsupported OS or architecture, or one other than ExpectedOS and
+// ExpectedArch. Trying again repeats it. A discovery failure without it, such
+// as a transport error, may pass.
+var ErrUnsupportedTarget = errors.New("unsupported deployment target")
+
 // Error retains bounded remote diagnostics separately from the wrapped error.
 type Error struct {
 	Stage           string
@@ -299,7 +306,8 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 	}
 	if o.ExpectedOS != "" && platform.OS != o.ExpectedOS || o.ExpectedArch != "" && platform.Arch != o.ExpectedArch {
 		return failedStage(ctx, "discovery", fmt.Errorf(
-			"target platform %s/%s does not match expected OS or architecture", platform.OS, platform.Arch,
+			"target platform %s/%s does not match expected OS or architecture: %w",
+			platform.OS, platform.Arch, ErrUnsupportedTarget,
 		))
 	}
 	c.Platform = platform
@@ -761,13 +769,13 @@ func parseDiscovery(output string) (Platform, error) {
 	if len(lines) != 5 || lines[0] != "SB_DISCOVERY_V1" || lines[4] != "" ||
 		!metadataText(lines[3], discoveryKernelLimit) ||
 		lines[3] == "" {
-		return Platform{}, errors.New("invalid discovery response")
+		return Platform{}, fmt.Errorf("invalid discovery response: %w", ErrUnsupportedTarget)
 	}
 	if !supportedPlatform(lines[1]) {
-		return Platform{}, errors.New("unsupported remote operating system")
+		return Platform{}, fmt.Errorf("unsupported remote operating system: %w", ErrUnsupportedTarget)
 	}
 	if !supportedArchitecture(lines[2]) {
-		return Platform{}, errors.New("unsupported remote architecture")
+		return Platform{}, fmt.Errorf("unsupported remote architecture: %w", ErrUnsupportedTarget)
 	}
 	return Platform{OS: lines[1], Arch: lines[2], Kernel: lines[3]}, nil
 }

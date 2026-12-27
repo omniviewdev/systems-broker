@@ -99,6 +99,11 @@ type settings struct {
 	misses    int
 }
 
+// Received is how many bytes the target connection has received so far:
+// data, answers and keepalive replies alike. A caller that sees it grow
+// knows the connection is alive without sending anything.
+func (c *Conn) Received() uint64 { return c.received.Load() }
+
 // Client returns the authenticated target client. Closing it directly leaves
 // the jump connections open; call [Conn.Close] instead.
 func (c *Conn) Client() *ssh.Client { return c.client }

@@ -37,14 +37,19 @@ func (s *scan) enrich(root *os.Root, value *v1.Process, fields fieldSet) {
 		s.enrichIO(root, value, fields)
 	}
 	if fields.cgroup {
-		data, err = s.read(root, "cgroup", maxFileBytes)
-		if err == nil {
-			value.Cgroup, err = parseCgroup(data)
-		}
-		if err != nil {
+		if value.Cgroup, err = s.cgroup(root); err != nil {
 			s.issue(err)
 		}
 	}
+}
+
+// cgroup reads a process's control-group membership lines.
+func (s *scan) cgroup(root *os.Root) (string, error) {
+	data, err := s.read(root, "cgroup", maxFileBytes)
+	if err != nil {
+		return "", err
+	}
+	return parseCgroup(data)
 }
 
 func (s *scan) readArguments(root *os.Root) ([]string, error) {

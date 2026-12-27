@@ -1,0 +1,91 @@
+# SSH access to cluster nodes
+
+`pkg/sshsection` and `pkg/sshaccess` are client packages for plugins that reach the nodes of one cluster over SSH. Like the other SSH client packages, they are not part of the broker protocol.
+
+- `pkg/sshsection` defines the `ssh` section of a cluster in a plugin's cluster file: its types, its meaning and its strict parser. Every plugin that reads the same file uses this one definition. `testdata/valid.yaml` and `testdata/invalid.yaml` hold the examples that every reader must accept and refuse.
+- `pkg/sshaccess` keeps the SSH connections of one cluster. It opens them, shares them, closes them, and handles host-key approval.
+
+## The section
+
+- A cluster without an `ssh` section has no SSH. A key `ssh:` without a value is an error, not a missing section.
+- `user` is required. There is no default account.
+- The decode is strict wherever the section appears. An unknown key, a duplicate key, a YAML merge key, a value of the wrong type, or a value that `Validate` refuses fails the decode of the whole section. The error names the line of the offending key or value.
+- `host_keys` names compare in lower case without a trailing dot.
+  - A node is pinned by its node name. An `alias` node is pinned by its node name too, never by its alias or its address, and a pin under an alias name is refused.
+  - A jump host is pinned by the host that a `jump` entry or ssh_config's ProxyJump names, without user and port.
+  - An IP address, or a name that is not a node name, must be a jump host that some `nodes.*.jump` entry names. The exception is a section with an `alias` node, whose jump hosts come from ssh_config and cannot be checked.
+  - A pin in node-name form that names no node cannot be told from a typo by the section alone. `State` and `Check` add a note naming it when the `Resolver` gives a complete list of nodes and no node uses `alias`. With an alias node, jump hosts can come from ssh_config, so no pin is named.
+- A YAML alias (`ssh: *anchor`, or a node given as `*anchor`) is checked as strictly as the section it names.
+- `broker.enabled` (default false) says whether a plugin may upload and run the broker on the cluster's nodes over these connections. `broker.command_lines` (default false) lets a plugin show people the command lines of the nodes' processes; agents never get them. The section has no other broker key; grants are the plugin's own fixed, read-only choice.
+- A file that the section names (`ssh_config`, `identity_files`) must exist when a node is dialled. An identity file may be present only as its `.pub` file when the agent holds the private key, as OpenSSH allows. `identity_files` are offered before the other keys of the agent.
+
+## Lifetime
+
+`NewManager` connects to nothing. It returns an error when `Config.Resolver` is nil. `Config.Log` receives the manager's records: connects, failure classes, losses and approvals, with node names and classes but no accounts, addresses or paths. The calls are:
+
+| Call | What it does |
+|---|---|
+| `Acquire(ctx, node)` | Returns a `Lease` on the node's connection. It dials the connection when there is none. |
+| `Lease.Client()` | The shared client. Open channels on it; never close it. |
+| `Lease.Ended()`, `Lease.Err()` | When and why the connection ended. `ErrClosed` means the manager closed; an `*Error` of `ClassConnectionLost` means the connection was lost. |
+| `Lease.Release()` | Gives the lease back. It is safe to call more than once. |
+| `State(ctx, node)` | What a person sees about the node: connection state, address, a host key waiting for approval. It never dials. |
+| `Check(ctx, node)` | Dials once without taking a lease, to show the host key or the failure. |
+| `Trust(ctx, node, fingerprint)` | Approves the shown key. |
+| `Close()` | Ends every lease as stopped, closes every connection, and waits for them. |
+
+- There is at most one connection per node. Callers that wait for the same node share one dial, and leases on it share one client.
+- A dial runs while anyone waits for it. When the last waiter's context ends, the dial stops, and a later caller starts a new one. A stopped dial of a node does not count against the open-node limit when that node is asked for again.
+- A connection closes when its last lease is released and it stays idle for `IdleTimeout`.
+- At most `MaxSessionsPerNode` (9) leases share one connection: eight shells and a broker, which holds a lease of its own. OpenSSH's default of 10 sessions leaves one for the short sessions of a broker's start.
+- At most `MaxOpenNodes` connections are open. Above the limit, the least recently used idle one closes.
+- At most `MaxConcurrentDials` dials run at once.
+- Only sshroute's keepalive rule ends a connection as lost. Received data and keepalive answers both count as life.
+- Before a new lease takes a connection, the manager checks it for life:
+  - Bytes received since the last look are life, so a busy connection is taken at once.
+  - A connection quiet for `ProbeAfter` gets one keepalive. An answer, or any bytes that arrive within `ProbeTimeout`, is life.
+  - A keepalive request that fails is no answer. The probe waits on: when the connection ends, the caller dials a new one; otherwise the full `ProbeTimeout` decides.
+  - No life within `ProbeTimeout` gives only this caller a retryable `ClassNotAnswering` error. The connection and its leases stay until the keepalive rule decides.
+- Two limits follow from these rules:
+  - A link that still delivers data but can no longer send is alive by both rules, because received bytes count as life. New sessions on it hang until their own timeouts, and the connection ends only when nothing more arrives.
+  - After a failed probe, the connection stays until the keepalive rule ends it, up to about a minute. Until then, each new lease probes again and fails with `ClassNotAnswering`, while the existing shells keep running.
+- `Close` waits for dials and connections at most `CloseWait`. A dial that outlives it closes what it opened.
+- `Close` records "stopped" before it closes the connections, so a lease never reads a stop as a lost connection.
+
+## Addresses
+
+A node's address comes from, in order:
+
+1. its ssh_config `alias`;
+2. `nodes.<node>.address` of the section;
+3. the caller's `Resolver`;
+4. the node name itself.
+
+The `Resolver` returns a `Directory`:
+
+- `Nodes` maps node names to an `Address` with its source in words.
+- A node can be listed without an address. Its name is then used, and `Address.Note` says why.
+- `Complete` says the list holds every node. A name that a complete list lacks is refused with `ClassUnknownNode`, so a hostile node reference cannot make the manager dial a name of its choice.
+- `Note` says why a list is not complete, for example a missing privilege.
+- `Unlisted` is the message for a name that a complete list lacks. When it is empty, the message names the node.
+- `Directory` must return when its context ends, with the context's error; `Close` waits for it at most `CloseWait`. Any other failure should be an incomplete `Directory` with a `Note`. An error that is not the context's fails that call once, as `ClassUnknownFailure`, and is not retried.
+
+## Trust
+
+- Every hop of a route checks its own host key against the section's `known_hosts_files` and pins. This includes every jump host.
+- A key that no file and no pin holds is refused. The failure carries a `HostKey` with the hop, the address, the algorithm, the fingerprint, and a command that prints the key on the host itself. The manager remembers that offer for `PendingKeyTTL`.
+- `Trust` writes the key only when the fingerprint equals the latest offer for the node. It writes the key of that offer: the key of the hop that offered it, never a key that another hop or a later dial showed. `Trust` checks again that the known-hosts files did not change since the offer.
+- A changed or revoked key is always refused, and `Trust` cannot approve it. A pinned host accepts only its pins and is never offered for approval.
+- Trust belongs to the address and port, as in OpenSSH: an approved key is written for the host and port that offered it, not for the node name. Two nodes that a `Resolver` gives one address share that address's key. A caller whose nodes can share an address should pin them in `host_keys` or give each its own `address`.
+- Nothing in these packages approves a key by itself. A caller must expose `Trust` only to a person who saw the fingerprint, never to an automated agent.
+
+## Errors and texts
+
+- Every failure is an `*Error` with a stable `Class`, a `Title`, a `Message`, a `Suggestion` and `Retryable`. `Error()` returns `Title: Message`.
+- Messages name the file of a local problem by its base name, not by its directory. The exception is a permission fix, which names the full path because the `chmod` command needs it.
+- Texts that belong to the calling plugin come from `Config.Texts`: the name of its cluster file, where a person compares a node's key, and where they approve it.
+- An unreachable agent is recognised by `sshauth.ErrAgentUnavailable`.
+- Two login failures are recognised by their text, and only for a hop whose host key was accepted, so a peer that showed no trusted key cannot choose them:
+  - x/crypto's "unable to authenticate";
+  - sshd's "too many authentication failures", matched without regard to case. For this one the message counts the agent's keys and suggests `identity_files` or `agent: false`.
+- The log receives classes and node names only, never server text or secrets.

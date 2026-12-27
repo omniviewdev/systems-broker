@@ -895,3 +895,20 @@ func TestClientRejectsInvalidOperationsWithoutPoisoningConnection(t *testing.T) 
 		t.Fatalf("valid Call after local errors: batch=%v err=%v", batch, err)
 	}
 }
+
+// A host deadline longer than the broker accepts (an SDK's ten minutes) is cut
+// to the protocol limit by every typed method, never refused as over limits.
+func TestTypedMethodsCutALongDeadlineToTheLimit(t *testing.T) {
+	t.Parallel()
+	captured := make(chan *v1.Request, 1)
+	sdk, _ := pipeClient(t, func(_ context.Context, got *v1.Request, emit func(*v1.Batch) error) error {
+		captured <- proto.Clone(got).(*v1.Request)
+		return emit(event(v1.EventKind_SNAPSHOT, 1))
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	_, _ = sdk.Processes(ctx)
+	if got := (<-captured).GetTimeoutMs(); got != protocol.MaxRequestTimeoutMs {
+		t.Fatalf("timeout %d ms, want %d", got, protocol.MaxRequestTimeoutMs)
+	}
+}

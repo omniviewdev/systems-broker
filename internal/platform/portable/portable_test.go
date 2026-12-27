@@ -53,6 +53,13 @@ func TestPortableEnvironmentPolicy(t *testing.T) {
 	}
 }
 
+// Darwin and Windows have no cgroup v2 membership: the selector is refused, never ignored.
+func TestPortableRefusesCgroupSubtree(t *testing.T) {
+	t.Parallel()
+	_, err := portable.Processes().Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: "lxc/201"}})
+	requirePortableErrorCode(t, err, v1.Code_UNSUPPORTED)
+}
+
 func TestPortableReadOnlyPolicy(t *testing.T) {
 	t.Parallel()
 	_, err := portable.Processes().Collect(t.Context(), &v1.Request{Operation: v1.Operation_EXECUTE})

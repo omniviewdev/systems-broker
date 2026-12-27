@@ -217,6 +217,13 @@ message Filter {
   string namespace = 6;
   // resource_groups selects Linux cgroup v2 groups; only the resource-groups probe accepts it.
   ResourceGroupSelection resource_groups = 7;
+  // cgroup_subtree selects processes whose Linux cgroup v2 group is this group or one below
+  // it. It names a directory relative to the cgroup2 root as ResourceGroupSelection roots do
+  // ("." is the root) and matches whole path components: "lxc/201" selects "/lxc/201" and
+  // "/lxc/201/ns", never "/lxc/2010". Membership is the "0::" line of the process's own cgroup
+  // file, read within the verified lifetime of the record, and every selected record carries
+  // that file as cgroup. Only the Linux processes probe accepts it; empty means no selector.
+  string cgroup_subtree = 8;
 }
 
 // ResourceGroupSelection bounds one Linux cgroup v2 collection. Every bound is explicit.

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/platform/procfs"
 	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -39,20 +40,44 @@ const (
 var (
 	errLimit   = errors.New("process collection resource limit")
 	errChanged = errors.New("process lifetime or parent changed during collection")
+	// errNotSelected is a process outside the requested cgroup subtree; it is no issue.
+	errNotSelected = errors.New("process outside the selected cgroup subtree")
 )
 
 type readFileFunc func(context.Context, *os.Root, string, int, []byte) ([]byte, error)
 type cpuSample struct {
 	user, system uint64
 	when         time.Time
+	pid          uint32
 }
+
+// cpuHistory is the two kept samples of one lifetime: the latest, and the
+// one before it, at least minCPUInterval older. A read just after another
+// read measures against the earlier one.
+type cpuHistory struct {
+	latest, earlier cpuSample
+	hasEarlier      bool
+}
+
+// A CPU rate is measured between two samples of one lifetime that are
+// minCPUInterval to maxCPUInterval apart. A sample older than the longest
+// interval can never be used, so it is not kept.
+const (
+	minCPUInterval = 250 * time.Millisecond
+	maxCPUInterval = 30 * time.Second
+	// maxCPULifetimes bounds the lifetimes with kept samples, two each:
+	// one complete collection, and the processes filtered collections
+	// selected since.
+	maxCPULifetimes = maxProcesses
+)
+
 type probe struct {
 	root     string
 	live     bool
 	hz, page uint64
 	clockErr error
 	gate     chan struct{}
-	previous map[string]cpuSample
+	previous map[string]cpuHistory
 	readFile readFileFunc
 	now      func() time.Time
 }
@@ -378,13 +403,20 @@ func (s *scan) limitations() []string {
 	return out
 }
 
-func requestedPID(request *v1.Request) (uint32, error) {
+// requestedSelection is the PID and cgroup subtree a request selects; zero and empty select all.
+func requestedSelection(request *v1.Request) (uint32, string, error) {
 	filter := request.GetFilter()
 	if filter.GetPort() != 0 || filter.GetProtocol() != "" || filter.GetAddress() != "" ||
 		filter.GetState() != "" || filter.GetNamespace() != "" {
-		return 0, extension.Status(v1.Code_INVALID_ARGUMENT, "process collection supports only the PID filter")
+		return 0, "", extension.Status(
+			v1.Code_INVALID_ARGUMENT, "process collection supports only the PID and cgroup subtree filters",
+		)
 	}
-	return filter.GetPid(), nil
+	subtree := filter.GetCgroupSubtree()
+	if subtree != "" && !linuxcgroup.ValidSubtree(subtree) {
+		return 0, "", extension.Status(v1.Code_INVALID_ARGUMENT, "invalid cgroup subtree")
+	}
+	return filter.GetPid(), subtree, nil
 }
 
 func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
@@ -392,7 +424,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	if err != nil {
 		return nil, err
 	}
-	pid, err := requestedPID(request)
+	pid, subtree, err := requestedSelection(request)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +464,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		return nil, err
 	}
 	if fields.cpu {
-		p.previous = table.samples
+		p.keepSamples(&table, pid, subtree)
 	}
 	batch := &v1.Batch{
 		Metadata: &v1.Metadata{
@@ -463,6 +495,37 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	ended := p.now()
 	batch.CollectionEndUnixNano, metadata.ObservedUnixNano = ended.UnixNano(), ended.UnixNano()
 	return batch, nil
+}
+
+// keepSamples keeps a collection's CPU samples for the next rates. A
+// complete unfiltered collection replaces them all, so processes that exited
+// go. A filtered or incomplete one updates only what it read and keeps the
+// samples of every other process with their own times; a complete PID
+// selection also drops the PID's ended lifetimes. Samples no rate can use any
+// more are dropped, and at most maxCPUSamples are kept.
+func (p *probe) keepSamples(table *processTable, pid uint32, subtree string) {
+	if pid == 0 && subtree == "" && table.complete {
+		p.previous = table.samples
+		return
+	}
+	if p.previous == nil {
+		p.previous = make(map[string]cpuHistory, len(table.samples))
+	}
+	now := p.now()
+	for id, history := range p.previous {
+		switch {
+		case now.Sub(history.latest.when) > maxCPUInterval || pid != 0 && subtree == "" && table.complete && history.latest.pid == pid:
+			delete(p.previous, id)
+		case history.hasEarlier && now.Sub(history.earlier.when) > maxCPUInterval:
+			history.hasEarlier = false
+			p.previous[id] = history
+		}
+	}
+	for id, history := range table.samples {
+		if _, known := p.previous[id]; known || len(p.previous) < maxCPULifetimes {
+			p.previous[id] = history
+		}
+	}
 }
 
 func (s *scan) stat(root *os.Root) (processStat, error) {
@@ -525,6 +588,17 @@ func (s *scan) processAt(
 		return nil, sample, errChanged
 	}
 	value := &v1.Process{}
+	if fields.subtree != "" {
+		// Membership is read before anything else of an unselected process,
+		// and within the lifetime the stat reads below verify.
+		if value.Cgroup, err = s.cgroup(root); err != nil {
+			return nil, sample, err
+		}
+		if !linuxcgroup.InSubtree(value.GetCgroup(), fields.subtree) {
+			return nil, sample, errNotSelected
+		}
+		fields.cgroup = false
+	}
 	s.enrich(root, value, fields)
 	var parentErr error
 	if first.parent != 0 {
@@ -555,7 +629,7 @@ func (s *scan) processAt(
 	if err = s.fillStats(value, &last, identity.bootNS); err != nil {
 		return nil, sample, err
 	}
-	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
+	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now(), pid: pid}
 	id := resourceid.Process(value.GetRef())
 	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
 }

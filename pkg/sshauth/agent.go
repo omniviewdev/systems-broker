@@ -94,7 +94,10 @@ func connectAgent(
 	}
 	connection, err := dialNativeAgent(ctx, path)
 	if err != nil {
-		return nil, nil, agentFailure(ctx, "cannot connect to the configured native SSH agent")
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, nil, ctxErr
+		}
+		return nil, nil, ErrAgentUnavailable
 	}
 	owned.connection = connection
 	owned.stop = context.AfterFunc(ctx, func() { _ = connection.Close() })
@@ -224,6 +227,10 @@ func (s *nativeAgentSigner) SignWithAlgorithm(_ io.Reader, data []byte, algorith
 
 	return signature, nil
 }
+
+// ErrAgentUnavailable reports that the configured native SSH agent cannot
+// be reached: its socket or pipe does not exist or does not answer.
+var ErrAgentUnavailable = errors.New("sshauth: cannot connect to the configured native SSH agent")
 
 func agentFailure(ctx context.Context, message string) error {
 	if err := ctx.Err(); err != nil {
