@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -585,5 +587,53 @@ func TestRefusedCommandIsNotAnUnknownOutcome(t *testing.T) {
 	err := <-startAsync(t.Context(), f, []string{"touch", "refused"})
 	if err == nil || errors.Is(err, sshshell.ErrOutcomeUnknown) {
 		t.Fatalf("explicitly refused command: %v", err)
+	}
+}
+
+// TestOutputFailingDuringStartEndsTheSession fails the first output write
+// while Start may still be running: the server writes as soon as the command
+// starts. The write error must be the result, and no channel or remote
+// process may stay.
+func TestOutputFailingDuringStartEndsTheSession(t *testing.T) {
+	t.Parallel()
+	var running atomic.Int64
+	f := newFixture(t, func(ctx context.Context, _ string, channel ssh.Channel, _ <-chan string) uint32 {
+		running.Add(1)
+		defer running.Add(-1)
+		_, _ = channel.Write([]byte("output at once\n"))
+		<-ctx.Done()
+		return 0
+	})
+	const starts, workers = 1000, 8
+	var group sync.WaitGroup
+	failures := make(chan error, starts)
+	for range workers {
+		group.Go(func() {
+			for range starts / workers {
+				input, writer := io.Pipe()
+				session, err := sshshell.Start(t.Context(), f.client, &sshshell.Options{
+					Stdin: input, Output: failingOutput{}, Command: []string{"true"}, Rows: 24, Columns: 80,
+				})
+				if err != nil {
+					failures <- err
+				} else if _, err = session.Wait(); !errors.Is(err, errOutputFull) {
+					failures <- fmt.Errorf("wait reported %w, not the output error", err)
+				}
+				_ = writer.Close()
+			}
+		})
+	}
+	group.Wait()
+	close(failures)
+	for err := range failures {
+		t.Fatal(err)
+	}
+	f.server.WaitSessions(t, 0)
+	deadline := time.Now().Add(shellTimeout)
+	for running.Load() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d remote commands still run", running.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

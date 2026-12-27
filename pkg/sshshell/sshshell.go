@@ -112,8 +112,10 @@ func Start(ctx context.Context, client *ssh.Client, options *Options) (*Session,
 	}
 	s := &Session{client: client, done: make(chan struct{})}
 	var stdin io.WriteCloser
-	session, err := sshsession.Start(ctx, nil, client, sshsession.Steps{
+	_, err = sshsession.Start(ctx, nil, client, sshsession.Steps{
 		Prepare: func(session *ssh.Session) error {
+			// Set once, before Run starts the output copies: a failed Output
+			// write can close the session before Start returns.
 			s.session = session
 			pipe, pipeErr := session.StdinPipe()
 			if pipeErr != nil {
@@ -134,7 +136,6 @@ func Start(ctx context.Context, client *ssh.Client, options *Options) (*Session,
 	if err != nil {
 		return nil, err
 	}
-	s.session = session
 	go copyInput(stdin, options.Stdin)
 	s.stop = context.AfterFunc(ctx, func() { s.closeWith(ctx.Err()) })
 	go s.wait()
