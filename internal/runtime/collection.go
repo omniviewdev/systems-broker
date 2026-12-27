@@ -203,6 +203,10 @@ func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *gro
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if g.removed {
+		g.running, g.cancel = false, nil
+		return
+	}
 	if g.stopping || r.ctx.Err() != nil {
 		r.finishAbandonedLocked(g)
 		return
@@ -235,6 +239,11 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	}
 	if nativelog.HasBatch(original) {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry snapshot")}
+	}
+	if hasCollectionPolicyBatch(original) {
+		return &snapshot{
+			err: extension.Status(v1.Code_INTERNAL, "collection policy results cannot enter a telemetry snapshot"),
+		}
 	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}

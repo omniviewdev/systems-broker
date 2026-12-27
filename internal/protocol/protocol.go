@@ -425,10 +425,12 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 
 func domainPayloadMatches(
 	operation v1.Operation,
-	filesystem, serviceControl, observation, management, detail, inventory, icons, membership bool,
+	filesystem, serviceControl, observation, management, detail, inventory, icons, membership, policies bool,
 ) bool {
 	count := 0
-	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons, membership} {
+	for _, present := range [...]bool{
+		filesystem, serviceControl, observation, management, detail, inventory, icons, membership, policies,
+	} {
 		if present {
 			count++
 		}
@@ -453,19 +455,22 @@ func domainPayloadMatches(
 		return operation == v1.Operation_OPERATION_PROCESS_ICONS
 	case membership:
 		return operation == v1.Operation_OPERATION_SERVICE_PROCESSES
+	case policies:
+		return operation == v1.Operation_OPERATION_COLLECTION_POLICY
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
 		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
 			operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
 			operation != v1.Operation_OPERATION_PROCESS_INVENTORY &&
 			operation != v1.Operation_OPERATION_PROCESS_ICONS &&
-			operation != v1.Operation_OPERATION_SERVICE_PROCESSES
+			operation != v1.Operation_OPERATION_SERVICE_PROCESSES &&
+			operation != v1.Operation_OPERATION_COLLECTION_POLICY
 	}
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
 	operation := request.GetOperation()
-	if operation < v1.Operation_LIST || operation > v1.Operation_OPERATION_LOGS {
+	if operation < v1.Operation_LIST || operation > v1.Operation_OPERATION_COLLECTION_POLICY {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if operation == v1.Operation_OPERATION_LOGS {
@@ -480,7 +485,7 @@ func validateRequestDomain(request *v1.Request, size int) error {
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
 		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil, request.GetProcessInventory() != nil,
-		request.GetProcessIcons() != nil, request.GetServiceProcesses() != nil) {
+		request.GetProcessIcons() != nil, request.GetServiceProcesses() != nil, request.GetCollectionPolicy() != nil) {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
 	}
 	if request.GetServiceProcesses() != nil && !serviceprocesses.ValidRequest(request, size) {
@@ -553,8 +558,11 @@ func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) er
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
 		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil,
-		batch.GetProcessIcons() != nil, batch.GetServiceProcesses() != nil) {
+		batch.GetProcessIcons() != nil, batch.GetServiceProcesses() != nil, batch.GetCollectionPolicy() != nil) {
 		return invalid("response contains a missing or mixed domain payload")
+	}
+	if !validCollectionPolicyBatch(batch, size) {
+		return invalid("collection policy response exceeds bounds or carries records that are not capabilities")
 	}
 	if batch.GetServiceProcesses() != nil && !serviceprocesses.ValidBatch(batch, size, domain.serviceProcesses) {
 		return invalid("service process response exceeds bounds or does not match the selected service")
@@ -763,4 +771,24 @@ func (c *Client) Watch(ctx context.Context, request *v1.Request) (*Stream, error
 		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires a streaming request")
 	}
 	return c.session.open(ctx, request)
+}
+
+// maxCollectionPolicyResponseBytes bounds a policy result, matching the broker.
+const maxCollectionPolicyResponseBytes = 512 << 10
+
+// validCollectionPolicyBatch accepts any batch without a policy result, and
+// a policy result whose records are only the capabilities of policy probes.
+func validCollectionPolicyBatch(batch *v1.Batch, size int) bool {
+	if batch.GetCollectionPolicy() == nil {
+		return true
+	}
+	if size > maxCollectionPolicyResponseBytes {
+		return false
+	}
+	for _, record := range batch.GetRecords() {
+		if record.GetCapability() == nil || record.GetCapability().GetDescriptor_().GetId() != record.GetId() {
+			return false
+		}
+	}
+	return true
 }

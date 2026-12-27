@@ -19,12 +19,14 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	collectionpolicy "github.com/omniviewdev/systems-broker/pkg/policy"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -93,6 +95,11 @@ func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
 		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_COLLECTION_POLICY || q.GetCollectionPolicy() != nil {
+		return nil, invalidPolicyRequest(
+			"collection policies require LoadPolicy, UnloadPolicy, ValidatePolicy or ListPolicies",
+		)
+	}
 	batch, err := c.wire.Call(ctx, q)
 	if err == nil && batch.GetFilesystemObservation() != nil {
 		return nil, invalidFilesystemResult("filesystem observation received outside its dedicated stream")
@@ -123,6 +130,11 @@ func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
 		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_COLLECTION_POLICY || q.GetCollectionPolicy() != nil {
+		return nil, invalidPolicyRequest(
+			"collection policies require LoadPolicy, UnloadPolicy, ValidatePolicy or ListPolicies",
+		)
 	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
@@ -239,6 +251,9 @@ type LocalOptions struct {
 	// processors. It requires AllowDriveTopology. Some enclosure modules are reported to stall on
 	// these commands and reset, dropping disks; known ones (NetApp IOM3/IOM6/IOM12) are refused.
 	AllowEnclosureQueries bool
+	// CollectionGrants lists the local sources session collection policies may
+	// read. Nil grants nothing: policies validate but read no source.
+	CollectionGrants *policyv1alpha1.CollectionGrants
 }
 
 // driveTopologyArgs returns the drive topology launch flags. Enclosure
@@ -280,9 +295,34 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if err != nil {
 		return nil, err
 	}
+	collectionGrants, err := collectionpolicy.EncodeGrants(settings.CollectionGrants)
+	if err != nil {
+		return nil, err
+	}
 	if path == "" {
 		path = "broker"
 	}
+	args := append(encodedArgs(policy, servicePolicy, packagePolicy, collectionGrants), switchArgs(&settings)...)
+	args = append(args, topologyArgs...)
+	stream, err := startProcess(ctx, path, settings.AllowLogs, args...)
+	if err != nil {
+		return nil, err
+	}
+	client, err := Dial(ctx, stream, Options{})
+	if errors.Is(err, io.EOF) && collectionGrants != "" {
+		// A broker that predates collection policies exits on the unknown flag.
+		return nil, &Error{Code: v1.Code_UNSUPPORTED, Message: "the broker exited at startup; it may not support " +
+			"collection policies (--collection-grants)"}
+	}
+	if err == nil && stream.killGroup != nil {
+		client.localLogProcess = stream
+	}
+	return client, err
+}
+
+// encodedArgs returns the stdio flag and the encoded authority flags that
+// are set, in the order the broker documents.
+func encodedArgs(policy, servicePolicy, packagePolicy, collectionGrants string) []string {
 	args := []string{"--stdio"}
 	if policy != "" {
 		args = append(args, "--filesystem-policy", policy)
@@ -293,6 +333,15 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if packagePolicy != "" {
 		args = append(args, "--package-policy", packagePolicy)
 	}
+	if collectionGrants != "" {
+		args = append(args, "--collection-grants", collectionGrants)
+	}
+	return args
+}
+
+// switchArgs returns the boolean authority flags that are set.
+func switchArgs(settings *LocalOptions) []string {
+	var args []string
 	if settings.AllowProcessControl {
 		args = append(args, "--allow-process-control")
 	}
@@ -314,16 +363,7 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if settings.AllowDeviceDetails {
 		args = append(args, "--allow-device-details")
 	}
-	args = append(args, topologyArgs...)
-	stream, err := startProcess(ctx, path, settings.AllowLogs, args...)
-	if err != nil {
-		return nil, err
-	}
-	client, err := Dial(ctx, stream, Options{})
-	if err == nil && stream.killGroup != nil {
-		client.localLogProcess = stream
-	}
-	return client, err
+	return args
 }
 
 func startProcess(ctx context.Context, path string, allowLogs bool, args ...string) (*processStream, error) {
@@ -677,4 +717,8 @@ func (c *Client) HostZFS(ctx context.Context) (*v1.Batch, error) {
 
 func (c *Client) Sockets(ctx context.Context) (*v1.Batch, error) {
 	return c.Call(ctx, &v1.Request{Probe: "network.sockets"})
+}
+
+func invalidPolicyRequest(message string) error {
+	return &Error{Code: v1.Code_INVALID_ARGUMENT, Message: message}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
@@ -39,6 +40,7 @@ type cliOptions struct {
 	allowProcessInventory     bool
 	allowDriveTopology        bool
 	allowEnclosureQueries     bool
+	collectionGrants          *policyv1alpha1.CollectionGrants
 	local                     bool
 	json                      bool
 	duration                  time.Duration
@@ -238,6 +240,15 @@ func connectionFlags(flags *flag.FlagSet, options *cliOptions, target string) {
 	flags.StringVar(&options.artifacts, "artifacts", "dist", "Broker artifact directory")
 	flags.StringVar(&options.manifest, "manifest", "dist/manifest.json", "Artifact manifest")
 	filesystemGrantFlags(flags, options)
+	flags.Func("collection-grants", "YAML file of local sources collection policies may read (none by default)",
+		func(path string) error {
+			grants, err := loadGrants(path)
+			if err != nil {
+				return err
+			}
+			options.collectionGrants = grants
+			return nil
+		})
 }
 
 func outputFlags(flags *flag.FlagSet, options *cliOptions) {
@@ -373,6 +384,13 @@ func usage(w io.Writer) error {
   history query --source PROBE --instance ID --generation GENERATION --after N
   trace process|network
   connect [user@host:port]
+  policy validate [--format text|json] FILE...
+  policy test FILE --fixtures DIR [--golden FILE [--update]] [--grant-sensitive]
+  policy schema
+    Offline collection policy tools; see docs/collection-policies.md.
+  policy run FILE --collection-grants GRANTS.yaml [--host TARGET]
+    Loads a policy into a broker started with the grant, lists each record
+    type once as JSON lines, then unloads it.
 Common flags: --local --broker PATH --host TARGET --key PATH --known-hosts PATH
               --artifacts DIR --manifest PATH --json --watch --interval 1s --duration 5s
               --limit 256 --id ID --fields executable,read_bytes --source PROBE
@@ -381,6 +399,8 @@ Common flags: --local --broker PATH --host TARGET --key PATH --known-hosts PATH
 Startup grants: --fs-root ID=PATH (repeatable) --fs-read-content ID (repeatable)
                 --fs-observe-metadata ID (repeatable; independent of content reads)
                 No implicit filesystem roots; --root does not grant access.
+                --collection-grants FILE: sources collection policies may read
+                (YAML or JSON CollectionGrants; none by default).
 Filesystem flags: --root ID --path RELATIVE/UNICODE --components-json '["BASE64"]'
                   --limit 128 --metadata (list); --offset 0 --length 4096 --raw (read)
                   --json --duration 5s (all); no telemetry/watch/resume selectors.

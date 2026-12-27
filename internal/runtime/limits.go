@@ -147,7 +147,7 @@ func validate(q *v1.Request) error {
 	if q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_LOGS {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_COLLECTION_POLICY {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
@@ -208,8 +208,9 @@ type requestDomain struct {
 
 // requestDomains are checked in order. A domain that claims the operation or
 // finds its payload ends validation, so earlier domains hide later ones.
-func requestDomains() [7]requestDomain {
+func requestDomains() [8]requestDomain {
 	return [...]requestDomain{
+		collectionPolicyDomain(),
 		{
 			v1.Operation_OPERATION_LOGS,
 			func(q *v1.Request) error {

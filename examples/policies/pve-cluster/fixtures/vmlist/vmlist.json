@@ -1,0 +1,9 @@
+{
+"version": 42,
+"ids": {
+"100": { "node": "pve1", "type": "qemu", "version": 5 },
+"101": { "node": "pve2", "type": "lxc", "version": 2 },
+"102": { "node": "pve3", "type": "qemu", "version": 9 },
+"103": { "node": "pve4", "type": "qemu", "version": 1 }}
+
+}

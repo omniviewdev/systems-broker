@@ -73,6 +73,8 @@ Polling notification overflow or expiration of a bounded active-delivery cursor 
 
 Native logs are off by default. Launch with `--allow-logs`, or set `AllowLogs` in SDK launch options. This grant includes message content visible to the broker's OS account. Messages can contain secrets. The broker does not elevate, change logging configuration, or accept a log path or arbitrary predicate.
 
+Collection policies read nothing by default. Launch with `--collection-grants` (SDK: `CollectionGrants`) to name the local sources, owners and data classes a session's policies may read; `read_sensitive` needs the user's opt-in for each connection. Loaded policies add probes named `policy.<name>.<type>` and leave the session when they are unloaded or the session ends. See [collection policies](collection-policies.md).
+
 `LogSources` reports bounded, potentially incomplete discovery. `LogHistory` reads a requested wall-clock window on demand, up to 15 minutes and 200 entries, subject to the response byte limit. Linux can match one exact systemd service; macOS history is target-wide because a launchd label does not identify a unified log subsystem. An empty result does not prove that no events occurred. Retention and permissions can hide events, and a truncated result means a read limit was reached.
 
 `LogSubscribe` follows a discovered or history source, or the platform default when its ID is empty. Use `LIVE` to open a separate reader after history; no cursor connects the two. Default Linux journal subscriptions include a best-effort tail of up to 100 recent entries. Kernel, service-unit, and macOS subscriptions start live. `Started` means the reader launched after preflight, not that the stream crossed a native tail boundary. Replay and resume are unavailable.

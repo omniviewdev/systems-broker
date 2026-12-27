@@ -66,6 +66,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("filesystem_policy", o.FilesystemPolicy)
 	assign("service_policy", o.ServicePolicy)
 	assign("package_policy", o.PackagePolicy)
+	assign("collection_grants", o.CollectionGrants)
 	assign("process_control", strconv.FormatBool(o.ProcessControl))
 	assign("device_details", strconv.FormatBool(o.DeviceDetails))
 	assign("drive_topology", strconv.FormatBool(o.DriveTopology))
@@ -293,6 +294,9 @@ if [ -n "$service_policy" ]; then
 fi
 if [ -n "$package_policy" ]; then
     set -- "$@" --package-policy "$package_policy"
+fi
+if [ -n "$collection_grants" ]; then
+    set -- "$@" --collection-grants "$collection_grants"
 fi
 if [ "$process_control" = true ]; then
     set -- "$@" --allow-process-control

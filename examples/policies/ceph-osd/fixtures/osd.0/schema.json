@@ -1,0 +1,19 @@
+{
+    "AsyncMessenger::Worker-0": {
+        "msgr_recv_messages": {"type": 10, "metric_type": "counter", "value_type": "integer", "description": "Network received messages", "nick": "", "priority": 5, "units": "none"},
+        "msgr_send_messages": {"type": 10, "metric_type": "counter", "value_type": "integer", "description": "Network sent messages", "nick": "", "priority": 5, "units": "none"},
+        "msgr_running_total_time": {"type": 1, "metric_type": "gauge", "value_type": "real", "description": "The total time of thread running", "nick": "", "priority": 5, "units": "none"}
+    },
+    "bluestore": {
+        "kv_flush_lat": {"type": 5, "metric_type": "gauge", "value_type": "real-integer-pair", "description": "Average kv_thread flush latency", "nick": "fl_l", "priority": 8, "units": "none"},
+        "bluestore_allocated": {"type": 2, "metric_type": "gauge", "value_type": "integer", "description": "Sum for allocated bytes", "nick": "al_b", "priority": 8, "units": "bytes"},
+        "bluestore_onodes": {"type": 2, "metric_type": "gauge", "value_type": "integer", "description": "Number of onodes in cache", "nick": "", "priority": 8, "units": "none"},
+        "bluestore_txc": {"type": 3, "metric_type": "gauge", "value_type": "integer-integer-pair", "description": "Transactions", "nick": "", "priority": 5, "units": "none"}
+    },
+    "osd": {
+        "op": {"type": 10, "metric_type": "counter", "value_type": "integer", "description": "Client operations", "nick": "ops", "priority": 10, "units": "none"},
+        "op_in_bytes": {"type": 10, "metric_type": "counter", "value_type": "integer", "description": "Client operations total write size", "nick": "wr", "priority": 8, "units": "bytes"},
+        "op_latency": {"type": 5, "metric_type": "gauge", "value_type": "real-integer-pair", "description": "Latency of client operations", "nick": "l", "priority": 9, "units": "none"},
+        "op_r_latency": {"type": 5, "metric_type": "gauge", "value_type": "real-integer-pair", "description": "Latency of read operation", "nick": "", "priority": 5, "units": "none"}
+    }
+}

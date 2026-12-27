@@ -25,6 +25,11 @@ func main() {
 }
 
 func run(args []string, out, diagnostics io.Writer) error {
+	if len(args) != 0 && args[0] == "policy" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runPolicy(ctx, args[1:], out, diagnostics)
+	}
 	invocation, err := parseInvocation(args)
 	if errors.Is(err, flag.ErrHelp) {
 		return usage(out)
@@ -96,6 +101,7 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 		AllowProcessInventory: options.allowProcessInventory,
 		AllowDriveTopology:    options.allowDriveTopology,
 		AllowEnclosureQueries: options.allowEnclosureQueries,
+		CollectionGrants:      options.collectionGrants,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start local broker: %w", err)

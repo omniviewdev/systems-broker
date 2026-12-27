@@ -8,10 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/packageowner"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	collectionpolicy "github.com/omniviewdev/systems-broker/pkg/policy"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -266,5 +270,35 @@ func TestBrokerEnclosureQueriesAreSeparateAndNeedDriveTopology(t *testing.T) {
 	}
 	if _, err = parseOptions([]string{"--allow-enclosure-queries"}, io.Discard); err == nil {
 		t.Fatal("enclosure queries were accepted without drive topology")
+	}
+}
+
+func TestBrokerCollectionGrantsAreExplicit(t *testing.T) {
+	t.Parallel()
+	options, err := parseOptions(nil, io.Discard)
+	if err != nil || len(options.collectionGrants.GetSources()) != 0 {
+		t.Fatalf("default grant = %v (%v)", options.collectionGrants, err)
+	}
+	grants := &policyv1alpha1.CollectionGrants{Sources: []*policyv1alpha1.SourceGrant{{
+		Kind: policyv1alpha1.SourceKind_SOURCE_KIND_FILE, PathGlobs: []string{"/var/lib/app/{n:name}.json"},
+		Owners: []string{"root"}, DataClasses: []policyv1alpha1.DataClass{policyv1alpha1.DataClass_DATA_CLASS_READ},
+	}}}
+	encoded, err := collectionpolicy.EncodeGrants(grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options, err = parseOptions([]string{"--collection-grants", encoded}, io.Discard)
+	if err != nil || !proto.Equal(options.collectionGrants, grants) {
+		t.Fatalf("grant = %v (%v)", options.collectionGrants, err)
+	}
+	grants.GetSources()[0].PathGlobs[0] = "/etc/shadow-secret-{n:name}"
+	raw, err := proto.Marshal(grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalid := base64.RawURLEncoding.EncodeToString(raw)
+	_, err = parseOptions([]string{"--collection-grants", invalid}, io.Discard)
+	if err == nil || strings.Contains(err.Error(), "shadow-secret") || strings.Contains(err.Error(), invalid) {
+		t.Fatalf("invalid grant error = %v", err)
 	}
 }

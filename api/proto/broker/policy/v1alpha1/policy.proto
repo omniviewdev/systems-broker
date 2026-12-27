@@ -1,0 +1,618 @@
+syntax = "proto3";
+
+// Package broker.policy.v1alpha1 is the canonical form of collection policies.
+// Authors write YAML; clients convert it strictly to these messages, and the
+// broker receives and validates only these messages. A policy requests access
+// to local sources; it never holds authority. The session grant decides.
+package broker.policy.v1alpha1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1";
+
+// CollectionPolicy declares local sources, read-only catalog requests and the
+// typed records the engine derives from their responses.
+message CollectionPolicy {
+  // api_version must be "broker.omniview.dev/v1alpha1". YAML spells it apiVersion.
+  string api_version = 1;
+  // kind must be "CollectionPolicy".
+  string kind = 2;
+  // metadata names and versions the document.
+  Metadata metadata = 3;
+  // spec holds the sources, requests and record types.
+  Spec spec = 4;
+}
+
+// Metadata identifies one policy document.
+message Metadata {
+  // name matches ^[a-z][a-z0-9-]{0,62}$. Probe IDs become policy.<name>.<record>.
+  string name = 1;
+  // version is the semantic version of this document. Its major selects the
+  // synthesized protobuf package policy.<name>.v<major>.
+  string version = 2;
+  // description is at most 512 bytes of author text.
+  string description = 3;
+}
+
+// Spec is the body of a policy.
+message Spec {
+  // platforms lists the operating systems where the policy may load.
+  repeated Platform platforms = 1;
+  // collector selects how records are computed. Absent means rules.
+  Collector collector = 2;
+  // interval sets the polling period.
+  Interval interval = 3;
+  // limits lowers the per-collection record and byte caps.
+  Limits limits = 4;
+  // sources lists the local endpoints the policy reads, at most 8.
+  repeated Source sources = 5;
+  // requests lists the catalog commands and file reads, at most 16.
+  repeated Request requests = 6;
+  // records lists the record types, at most 16.
+  repeated RecordType records = 7;
+}
+
+// Platform is an operating system a policy supports.
+enum Platform {
+  // PLATFORM_UNSPECIFIED is invalid in a policy.
+  PLATFORM_UNSPECIFIED = 0;
+  // PLATFORM_LINUX is Linux.
+  PLATFORM_LINUX = 1;
+  // PLATFORM_DARWIN is macOS.
+  PLATFORM_DARWIN = 2;
+  // PLATFORM_WINDOWS is Windows.
+  PLATFORM_WINDOWS = 3;
+}
+
+// Collector is a tagged union of the record computation tiers. Both tiers use
+// the same sources, requests, records, grants, limits and fixtures; the engine
+// performs all I/O for both.
+message Collector {
+  // kind selects the tier.
+  oneof kind {
+    // rules maps responses with the declarative select and transform form.
+    google.protobuf.Empty rules = 1;
+    // wasm computes records in a WebAssembly module. Engines without the
+    // WebAssembly tier reject it with an UNSUPPORTED diagnostic.
+    WasmCollector wasm = 2;
+  }
+}
+
+// WasmCollector names a WebAssembly module that computes records from the
+// responses the engine fetched. The module never performs I/O.
+message WasmCollector {
+  // module is the module file name beside the policy in its bundle.
+  string module = 1;
+  // digest is "sha256:" and the lower-case hex SHA-256 of the module bytes.
+  // The session grant must list the same digest.
+  string digest = 2;
+  // abi is the host ABI major the module implements.
+  uint32 abi = 3;
+  // memory_pages caps guest memory in 64 KiB pages.
+  uint32 memory_pages = 4;
+  // call_timeout bounds one collect call.
+  google.protobuf.Duration call_timeout = 5;
+  // engine selects the WebAssembly execution engine.
+  WasmEngine engine = 6;
+  // dynamic_requests lists catalog commands the guest may issue itself.
+  repeated string dynamic_requests = 7;
+}
+
+// WasmEngine selects how a module may run.
+enum WasmEngine {
+  // WASM_ENGINE_UNSPECIFIED means any engine.
+  WASM_ENGINE_UNSPECIFIED = 0;
+  // WASM_ENGINE_ANY runs compiled where possible and interpreted elsewhere.
+  WASM_ENGINE_ANY = 1;
+  // WASM_ENGINE_COMPILER refuses to run where only the interpreter works.
+  WASM_ENGINE_COMPILER = 2;
+}
+
+// Interval sets the polling period of all record types in the policy.
+message Interval {
+  // default is the period used when the client asks for none.
+  google.protobuf.Duration default = 1;
+  // min is the shortest period a client may request.
+  google.protobuf.Duration min = 2;
+}
+
+// Limits lowers the engine's per-collection caps. Values above the engine's
+// caps are rejected.
+message Limits {
+  // max_records caps the records of one collection across all record types.
+  uint32 max_records = 1;
+  // max_bytes caps the encoded record bytes of one collection.
+  uint64 max_bytes = 2;
+}
+
+// Source declares one kind of local endpoint and the instances to read.
+message Source {
+  // name matches ^[a-z][a-z0-9_]{0,31}$ and is unique in the policy.
+  string name = 1;
+  // kind selects the engine-owned transport and framing.
+  SourceKind kind = 2;
+  // instances lists absolute path globs with named placeholders.
+  repeated InstanceGlob instances = 3;
+  // max_instances caps the endpoints one collection reads.
+  uint32 max_instances = 4;
+  // owners lists the accepted file or socket owners: a user name or uid:N.
+  repeated string owners = 5;
+  // timeouts bound connection setup, each request and the connection lifetime.
+  Timeouts timeouts = 6;
+  // max_response_bytes caps one response before allocation.
+  uint64 max_response_bytes = 7;
+  // concurrency caps parallel instances. One instance is always serial.
+  uint32 concurrency = 8;
+  // data_class lists the data classes the grant must cover.
+  repeated DataClass data_class = 9;
+}
+
+// SourceKind is a transport the engine implements.
+enum SourceKind {
+  // SOURCE_KIND_UNSPECIFIED is invalid in a policy.
+  SOURCE_KIND_UNSPECIFIED = 0;
+  // SOURCE_KIND_CEPH_ADMIN_SOCKET is a Ceph daemon admin socket.
+  SOURCE_KIND_CEPH_ADMIN_SOCKET = 1;
+  // SOURCE_KIND_FILE is a regular JSON file below a granted root.
+  SOURCE_KIND_FILE = 2;
+}
+
+// DataClass classifies what a request reveals. Grants list the classes a user
+// allows; read_sensitive is off until the user opts in for the connection.
+enum DataClass {
+  // DATA_CLASS_UNSPECIFIED is invalid in a policy.
+  DATA_CLASS_UNSPECIFIED = 0;
+  // DATA_CLASS_READ is ordinary operational state.
+  DATA_CLASS_READ = 1;
+  // DATA_CLASS_READ_SENSITIVE can reveal object names or configuration values.
+  DATA_CLASS_READ_SENSITIVE = 2;
+  // DATA_CLASS_READ_EXPENSIVE costs the daemon noticeable work per request.
+  DATA_CLASS_READ_EXPENSIVE = 3;
+}
+
+// InstanceGlob is one absolute path pattern. Placeholders {name:type} match
+// inside one path segment; type is uint, uuid or name.
+message InstanceGlob {
+  // glob is the absolute path pattern, for example /var/run/ceph/{fsid:uuid}/ceph-osd.{osd:uint}.asok.
+  string glob = 1;
+}
+
+// Timeouts bound source I/O. Engine maxima apply.
+message Timeouts {
+  // connect bounds connection setup.
+  google.protobuf.Duration connect = 1;
+  // request bounds one request and its response.
+  google.protobuf.Duration request = 2;
+  // hold bounds the lifetime of one connection during a poll.
+  google.protobuf.Duration hold = 3;
+}
+
+// Request names one engine-owned catalog command, or a whole-file read for
+// file sources. The engine serializes every request; no request byte comes
+// from the policy.
+message Request {
+  // name matches ^[a-z][a-z0-9_]{0,31}$ and is unique in the policy.
+  string name = 1;
+  // source names the source the request reads.
+  string source = 2;
+  // command names a catalog entry of the source kind. File sources take none.
+  string command = 3;
+  // args holds typed catalog arguments. Only scalar values are accepted.
+  map<string, google.protobuf.Value> args = 4;
+  // refresh selects how often the request runs. Absent means every poll.
+  Refresh refresh = 5;
+}
+
+// Refresh selects when a request runs again.
+message Refresh {
+  // schedule selects the refresh rule.
+  oneof schedule {
+    // every_poll runs the request on every poll.
+    google.protobuf.Empty every_poll = 1;
+    // every runs the request at most once per period.
+    google.protobuf.Duration every = 2;
+    // per_instance_lifetime runs the request once per instance lifetime.
+    google.protobuf.Empty per_instance_lifetime = 3;
+  }
+}
+
+// RecordType declares one typed record and how the rules tier fills it.
+message RecordType {
+  // type matches ^[A-Z][A-Za-z0-9]{0,62}$ and names the synthesized message.
+  string type = 1;
+  // description explains the record to readers, at most 512 bytes.
+  string description = 2;
+  // foreach selects the response nodes that each produce one record.
+  Foreach foreach = 3;
+  // identity lists the field names that identify a record, in order.
+  repeated string identity = 4;
+  // fields lists at most 64 typed fields.
+  repeated Field fields = 5;
+  // reserved lists retired field IDs that must not be reused.
+  repeated uint32 reserved = 6;
+  // display holds rendering hints.
+  RecordDisplay display = 7;
+}
+
+// Foreach selects the nodes of one response.
+message Foreach {
+  // request names the response to walk.
+  string request = 1;
+  // path selects nodes, with at most three bindings such as .{group}.{counter}.
+  string path = 2;
+  // when filters selected nodes. All set conditions must hold.
+  Predicate when = 3;
+}
+
+// Predicate is a conjunction of fixed tests on one node.
+message Predicate {
+  // is requires the node's JSON kind.
+  JsonKind is = 1;
+  // exists requires a node at this relative path.
+  string exists = 2;
+}
+
+// JsonKind is a JSON value kind. INTEGER and FRACTION refine NUMBER.
+enum JsonKind {
+  // JSON_KIND_UNSPECIFIED means no kind test.
+  JSON_KIND_UNSPECIFIED = 0;
+  // JSON_KIND_OBJECT is an object.
+  JSON_KIND_OBJECT = 1;
+  // JSON_KIND_ARRAY is an array.
+  JSON_KIND_ARRAY = 2;
+  // JSON_KIND_STRING is a string.
+  JSON_KIND_STRING = 3;
+  // JSON_KIND_NUMBER is any number.
+  JSON_KIND_NUMBER = 4;
+  // JSON_KIND_INTEGER is a number without fraction or exponent.
+  JSON_KIND_INTEGER = 5;
+  // JSON_KIND_FRACTION is a number with a fraction or exponent.
+  JSON_KIND_FRACTION = 6;
+  // JSON_KIND_BOOL is true or false.
+  JSON_KIND_BOOL = 7;
+  // JSON_KIND_NULL is null.
+  JSON_KIND_NULL = 8;
+}
+
+// Field declares one record field with an explicit, stable protobuf number.
+message Field {
+  // name matches ^[a-z][a-z0-9]*(_[a-z0-9]+)*$, at most 63 bytes.
+  string name = 1;
+  // id is the protobuf field number, 1 to 536870911, outside 19000 to 19999.
+  uint32 id = 2;
+  // type is the field's value type.
+  FieldType type = 3;
+  // max_length caps string bytes. Required for strings.
+  uint32 max_length = 4;
+  // values lists the names of an enum field. Append only: a value's number is
+  // its position plus one.
+  repeated string values = 5;
+  // kind tells consumers how values evolve over time.
+  FieldKind kind = 6;
+  // unit is the value's unit.
+  Unit unit = 7;
+  // required drops the record when the field is absent or invalid. Identity
+  // fields are always required.
+  bool required = 8;
+  // sensitive omits the field unless the grant includes read_sensitive.
+  bool sensitive = 9;
+  // from selects the field's value.
+  FieldSource from = 10;
+  // display holds rendering hints.
+  FieldDisplay display = 11;
+}
+
+// FieldType is the value type of a field.
+enum FieldType {
+  // FIELD_TYPE_UNSPECIFIED is invalid in a policy.
+  FIELD_TYPE_UNSPECIFIED = 0;
+  // FIELD_TYPE_UINT64 is an unsigned 64-bit integer.
+  FIELD_TYPE_UINT64 = 1;
+  // FIELD_TYPE_INT64 is a signed 64-bit integer.
+  FIELD_TYPE_INT64 = 2;
+  // FIELD_TYPE_DOUBLE is a 64-bit float.
+  FIELD_TYPE_DOUBLE = 3;
+  // FIELD_TYPE_BOOL is a boolean.
+  FIELD_TYPE_BOOL = 4;
+  // FIELD_TYPE_STRING is UTF-8 text capped by max_length.
+  FIELD_TYPE_STRING = 5;
+  // FIELD_TYPE_ENUM is one of the declared values.
+  FIELD_TYPE_ENUM = 6;
+  // FIELD_TYPE_TIMESTAMP is Unix time in nanoseconds.
+  FIELD_TYPE_TIMESTAMP = 7;
+  // FIELD_TYPE_DURATION is a duration in nanoseconds.
+  FIELD_TYPE_DURATION = 8;
+  // FIELD_TYPE_PROCESS_REF is a broker.v1.ProcessRef filled by an engine built-in.
+  FIELD_TYPE_PROCESS_REF = 9;
+}
+
+// FieldKind tells consumers how a value evolves.
+enum FieldKind {
+  // FIELD_KIND_UNSPECIFIED makes no claim.
+  FIELD_KIND_UNSPECIFIED = 0;
+  // FIELD_KIND_COUNTER only grows until its source restarts.
+  FIELD_KIND_COUNTER = 1;
+  // FIELD_KIND_GAUGE moves both ways.
+  FIELD_KIND_GAUGE = 2;
+  // FIELD_KIND_STATE is a discrete state.
+  FIELD_KIND_STATE = 3;
+  // FIELD_KIND_LABEL is descriptive text.
+  FIELD_KIND_LABEL = 4;
+}
+
+// Unit is the unit of a numeric field.
+enum Unit {
+  // UNIT_UNSPECIFIED makes no claim.
+  UNIT_UNSPECIFIED = 0;
+  // UNIT_COUNT is a count of events or items.
+  UNIT_COUNT = 1;
+  // UNIT_BYTES is bytes.
+  UNIT_BYTES = 2;
+  // UNIT_BYTES_PER_SECOND is a byte rate.
+  UNIT_BYTES_PER_SECOND = 3;
+  // UNIT_NS is nanoseconds.
+  UNIT_NS = 4;
+  // UNIT_SECONDS is seconds.
+  UNIT_SECONDS = 5;
+  // UNIT_PERCENT is a percentage from 0 to 100.
+  UNIT_PERCENT = 6;
+  // UNIT_RATIO is a ratio from 0 to 1.
+  UNIT_RATIO = 7;
+  // UNIT_UNIX_NS is Unix time in nanoseconds.
+  UNIT_UNIX_NS = 8;
+}
+
+// FieldSource selects one value for a field. A future expression form is a new
+// selector, so adding one is not a breaking change.
+message FieldSource {
+  // request names another response. With path, the path is absolute in it.
+  string request = 1;
+  // selector chooses where the value comes from.
+  oneof selector {
+    // path is relative to the foreach match, or absolute in request.
+    string path = 2;
+    // bind names a foreach binding.
+    string bind = 3;
+    // label names an instance glob placeholder.
+    string label = 4;
+    // join looks the match up in an index over another response.
+    Join join = 5;
+    // builtin names an engine-computed value.
+    Builtin builtin = 6;
+  }
+  // transform converts the selected value. Absent means the field type's
+  // natural conversion.
+  Transform transform = 7;
+}
+
+// Join looks up one entry of another response by key.
+message Join {
+  // request names the indexed response.
+  string request = 1;
+  // index is a path whose bindings form the entry keys, such as .{group}.{counter}.
+  string index = 2;
+  // key lists one value per index binding: a foreach binding name or a
+  // relative path starting with "." or "[".
+  repeated string key = 3;
+  // path is relative to the joined entry.
+  string path = 4;
+}
+
+// Builtin is an engine-computed value.
+enum Builtin {
+  // BUILTIN_UNSPECIFIED is invalid in a policy.
+  BUILTIN_UNSPECIFIED = 0;
+  // BUILTIN_INSTANCE_PEER_PROCESS is the process lifetime behind a socket.
+  BUILTIN_INSTANCE_PEER_PROCESS = 1;
+}
+
+// Transform is a fixed conversion. None of them loops or recurses.
+enum Transform {
+  // TRANSFORM_UNSPECIFIED selects the field type's natural conversion.
+  TRANSFORM_UNSPECIFIED = 0;
+  // TRANSFORM_UINT64 accepts an integer or a decimal-digit string.
+  TRANSFORM_UINT64 = 1;
+  // TRANSFORM_INT64 accepts an integer or a signed decimal-digit string.
+  TRANSFORM_INT64 = 2;
+  // TRANSFORM_DOUBLE accepts a number or a numeric string.
+  TRANSFORM_DOUBLE = 3;
+  // TRANSFORM_BOOL accepts true, false, 0 or 1.
+  TRANSFORM_BOOL = 4;
+  // TRANSFORM_STRING accepts a string, or the literal text of a number or boolean.
+  TRANSFORM_STRING = 5;
+  // TRANSFORM_DECIMAL_SECONDS_TO_NS converts decimal seconds exactly to nanoseconds.
+  TRANSFORM_DECIMAL_SECONDS_TO_NS = 6;
+  // TRANSFORM_CEPH_UTIME converts Ceph's utime_t text to Unix nanoseconds.
+  TRANSFORM_CEPH_UTIME = 7;
+  // TRANSFORM_LEN counts the members of an array or object.
+  TRANSFORM_LEN = 8;
+  // TRANSFORM_EXISTS is true when the selected node exists.
+  TRANSFORM_EXISTS = 9;
+  // TRANSFORM_HASH is 16 hex digits of the SHA-256 of the value's text.
+  TRANSFORM_HASH = 10;
+}
+
+// FieldDisplay holds rendering hints for one field.
+message FieldDisplay {
+  // label is the column title.
+  string label = 1;
+  // column orders visible columns, starting at 1.
+  uint32 column = 2;
+  // hidden keeps the field out of default tables.
+  bool hidden = 3;
+}
+
+// RecordDisplay holds rendering hints for one record type.
+message RecordDisplay {
+  // title names one record.
+  string title = 1;
+  // plural names a list of records.
+  string plural = 2;
+  // group_by lists field names to group rows by.
+  repeated string group_by = 3;
+}
+
+// CollectionGrants is the user's session grant, fixed at broker launch. A
+// policy loads only when every source is covered by one source grant.
+message CollectionGrants {
+  // sources lists the granted source scopes.
+  repeated SourceGrant sources = 1;
+  // code_digests lists the WebAssembly module digests the user allows to run.
+  repeated string code_digests = 2;
+}
+
+// SourceGrant allows one source kind below path globs, for owners and data
+// classes.
+message SourceGrant {
+  // kind is the granted source kind.
+  SourceKind kind = 1;
+  // path_globs lists the granted instance globs.
+  repeated string path_globs = 2;
+  // owners lists the granted owners.
+  repeated string owners = 3;
+  // data_classes lists the granted classes. read_sensitive needs an explicit opt-in.
+  repeated DataClass data_classes = 4;
+  // min_interval is the shortest polling period the grant allows.
+  google.protobuf.Duration min_interval = 5;
+}
+
+// CollectionPolicyRequest is one policy action. New actions are new oneof
+// members, so they are additive.
+message CollectionPolicyRequest {
+  // action selects what the broker does.
+  oneof action {
+    // validate checks a policy without side effects.
+    CollectionPolicy validate = 1;
+    // load validates, checks grants and registers the policy's probes.
+    CollectionPolicy load = 2;
+    // unload removes a loaded policy by handle.
+    string unload = 3;
+    // list returns the loaded policies.
+    bool list = 4;
+  }
+}
+
+// CollectionPolicyResult answers one CollectionPolicyRequest.
+message CollectionPolicyResult {
+  // handle identifies a loaded policy within the session.
+  string handle = 1;
+  // digest is the SHA-256 of the policy's deterministic protobuf bytes.
+  bytes digest = 2;
+  // diagnostics lists validation and grant problems.
+  repeated PolicyDiagnostic diagnostics = 3;
+  // schema is a google.protobuf.FileDescriptorSet of the synthesized record
+  // types. Imported broker.v1 files are not repeated in it.
+  bytes schema = 4;
+  // loaded lists the loaded policies for a list request.
+  repeated CollectionPolicyResult loaded = 5;
+  // warnings lists problems that do not stop a load, such as a command rate
+  // above half of a socket's budget.
+  repeated PolicyDiagnostic warnings = 6;
+}
+
+// PolicyDiagnostic is one problem in a policy document.
+message PolicyDiagnostic {
+  // pointer is the RFC 6901 JSON Pointer of the offending element.
+  string pointer = 1;
+  // code classifies the problem.
+  DiagnosticCode code = 2;
+  // message states the problem and its correction. It never contains response data.
+  string message = 3;
+}
+
+// DiagnosticCode classifies a policy problem.
+enum DiagnosticCode {
+  // DIAGNOSTIC_CODE_UNSPECIFIED is never sent.
+  DIAGNOSTIC_CODE_UNSPECIFIED = 0;
+  // DIAGNOSTIC_CODE_SYNTAX is malformed document syntax.
+  DIAGNOSTIC_CODE_SYNTAX = 1;
+  // DIAGNOSTIC_CODE_UNKNOWN_FIELD is a key the schema does not define.
+  DIAGNOSTIC_CODE_UNKNOWN_FIELD = 2;
+  // DIAGNOSTIC_CODE_TYPE is a value of the wrong type.
+  DIAGNOSTIC_CODE_TYPE = 3;
+  // DIAGNOSTIC_CODE_MISSING is an absent required element.
+  DIAGNOSTIC_CODE_MISSING = 4;
+  // DIAGNOSTIC_CODE_INVALID is a value outside its grammar.
+  DIAGNOSTIC_CODE_INVALID = 5;
+  // DIAGNOSTIC_CODE_DUPLICATE is a repeated name, key or number.
+  DIAGNOSTIC_CODE_DUPLICATE = 6;
+  // DIAGNOSTIC_CODE_REFERENCE names an undeclared element.
+  DIAGNOSTIC_CODE_REFERENCE = 7;
+  // DIAGNOSTIC_CODE_LIMIT exceeds an engine limit.
+  DIAGNOSTIC_CODE_LIMIT = 8;
+  // DIAGNOSTIC_CODE_NOT_IN_CATALOG names a command outside the read-only catalog.
+  DIAGNOSTIC_CODE_NOT_IN_CATALOG = 9;
+  // DIAGNOSTIC_CODE_DENIED_PATH names a path the engine never reads.
+  DIAGNOSTIC_CODE_DENIED_PATH = 10;
+  // DIAGNOSTIC_CODE_UNSUPPORTED is valid syntax this engine does not implement.
+  DIAGNOSTIC_CODE_UNSUPPORTED = 11;
+  // DIAGNOSTIC_CODE_NOT_GRANTED is a source the session grant does not cover.
+  DIAGNOSTIC_CODE_NOT_GRANTED = 12;
+  // DIAGNOSTIC_CODE_CONFLICT is a load that collides with a loaded policy.
+  DIAGNOSTIC_CODE_CONFLICT = 13;
+  // DIAGNOSTIC_CODE_COMMAND_BUDGET is a warning: the policy alone needs more
+  // than half of a socket's command budget.
+  DIAGNOSTIC_CODE_COMMAND_BUDGET = 14;
+}
+
+// Limitation reports one collection problem. It never carries response
+// bytes, values or native error text.
+message Limitation {
+  // code classifies the problem.
+  LimitationCode code = 1;
+  // policy_pointer is the JSON Pointer of the policy element involved.
+  string policy_pointer = 2;
+  // instance holds the placeholder labels of the instance involved.
+  map<string, string> instance = 3;
+  // request names the request involved.
+  string request = 4;
+  // response_pointer is the JSON Pointer of the first response node involved.
+  string response_pointer = 5;
+  // count is how many times the same problem occurred in the collection.
+  uint32 count = 6;
+}
+
+// LimitationCode is a fixed problem code shared by both collector tiers.
+enum LimitationCode {
+  // LIMITATION_CODE_UNSPECIFIED is never sent.
+  LIMITATION_CODE_UNSPECIFIED = 0;
+  // LIMITATION_CODE_BUSY means the endpoint refused or was occupied.
+  LIMITATION_CODE_BUSY = 1;
+  // LIMITATION_CODE_TIMEOUT means a deadline expired.
+  LIMITATION_CODE_TIMEOUT = 2;
+  // LIMITATION_CODE_PARTIAL means some instances or records are missing.
+  LIMITATION_CODE_PARTIAL = 3;
+  // LIMITATION_CODE_UNPARSABLE means a response is not valid bounded JSON.
+  LIMITATION_CODE_UNPARSABLE = 4;
+  // LIMITATION_CODE_UNSUPPORTED_VERSION means the daemon's format is not supported.
+  LIMITATION_CODE_UNSUPPORTED_VERSION = 5;
+  // LIMITATION_CODE_TRUNCATED means a record or byte cap stopped the collection.
+  LIMITATION_CODE_TRUNCATED = 6;
+  // LIMITATION_CODE_MEMORY_LIMIT means a WebAssembly guest reached its memory limit.
+  LIMITATION_CODE_MEMORY_LIMIT = 7;
+  // LIMITATION_CODE_UNAVAILABLE means a request failed for another reason.
+  LIMITATION_CODE_UNAVAILABLE = 8;
+  // LIMITATION_CODE_DENIED means permission or ownership checks failed.
+  LIMITATION_CODE_DENIED = 9;
+  // LIMITATION_CODE_TOO_LARGE means a response exceeded its byte cap.
+  LIMITATION_CODE_TOO_LARGE = 10;
+  // LIMITATION_CODE_FIELD_INVALID means a value did not convert to its field type.
+  LIMITATION_CODE_FIELD_INVALID = 11;
+  // LIMITATION_CODE_MISSING_REQUIRED means a required field was absent.
+  LIMITATION_CODE_MISSING_REQUIRED = 12;
+  // LIMITATION_CODE_IDENTITY_CONFLICT means two records had the same identity.
+  LIMITATION_CODE_IDENTITY_CONFLICT = 13;
+  // LIMITATION_CODE_SENSITIVE_OMITTED means a sensitive field was not granted.
+  LIMITATION_CODE_SENSITIVE_OMITTED = 14;
+  // LIMITATION_CODE_INSTANCE_LIMIT means more instances matched than allowed.
+  LIMITATION_CODE_INSTANCE_LIMIT = 15;
+  // LIMITATION_CODE_WORK_LIMIT means the collection inspected, decoded or
+  // hashed more than the engine's work limit and stopped.
+  LIMITATION_CODE_WORK_LIMIT = 16;
+  // LIMITATION_CODE_COMMAND_BUDGET means the command budget of a socket is
+  // used up by the rules of this session, so the request was not sent. The
+  // daemon itself is not busy.
+  LIMITATION_CODE_COMMAND_BUDGET = 17;
+}

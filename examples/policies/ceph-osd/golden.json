@@ -1,0 +1,267 @@
+{
+  "policy": "ceph-osd",
+  "version": "1.0.0",
+  "digest": "sha256:5ef5b9be93176465ef0fcd70e8e541a1dd90d5fa1b34e5efb1c19a2d821e5288",
+  "partial": false,
+  "records": [
+    {
+      "type": "Osd",
+      "id": "1734567999001/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/1",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1",
+        "state": "booting",
+        "num_pgs": "0",
+        "newest_map": "410",
+        "version": "19.2.3-pve2 (2a1f1c8a0b3e5d7f9c1e3a5b7d9f1a3c5e7b9d1f) squid (stable)",
+        "process": {
+          "host_id": "4c1f0d2e9a7b4c3d8e5f6a7b8c9d0e1f",
+          "boot_id": "0b6d7c2e-1f3a-4b5c-8d9e-0f1a2b3c4d5e",
+          "namespace": "pid:[4026532201]",
+          "pid": 3307,
+          "start_token": "1734567999001"
+        }
+      }
+    },
+    {
+      "type": "Osd",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "state": "active",
+        "num_pgs": "129",
+        "newest_map": "412",
+        "version": "19.2.3-pve2 (2a1f1c8a0b3e5d7f9c1e3a5b7d9f1a3c5e7b9d1f) squid (stable)",
+        "process": {
+          "host_id": "4c1f0d2e9a7b4c3d8e5f6a7b8c9d0e1f",
+          "boot_id": "0b6d7c2e-1f3a-4b5c-8d9e-0f1a2b3c4d5e",
+          "namespace": "pid:[4026531836]",
+          "pid": 2101,
+          "start_token": "1734567890123"
+        }
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567999001/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/1/osd/op",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1",
+        "group": "osd",
+        "counter": "op",
+        "value": "7",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_NONE"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567999001/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/1/osd/op_in_bytes",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1",
+        "group": "osd",
+        "counter": "op_in_bytes",
+        "value": "4096",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_BYTES"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/AsyncMessenger%3A%3AWorker-0/msgr_recv_messages",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "AsyncMessenger::Worker-0",
+        "counter": "msgr_recv_messages",
+        "value": "48213",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_NONE"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/AsyncMessenger%3A%3AWorker-0/msgr_send_messages",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "AsyncMessenger::Worker-0",
+        "counter": "msgr_send_messages",
+        "value": "47110",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_NONE"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/bluestore/bluestore_allocated",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "bluestore",
+        "counter": "bluestore_allocated",
+        "value": "41943040000",
+        "metric_type": "METRIC_TYPE_GAUGE",
+        "units": "UNITS_BYTES"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/bluestore/bluestore_onodes",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "bluestore",
+        "counter": "bluestore_onodes",
+        "value": "18233",
+        "metric_type": "METRIC_TYPE_GAUGE",
+        "units": "UNITS_NONE"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/osd/op",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "osd",
+        "counter": "op",
+        "value": "18446744073709551000",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_NONE"
+      }
+    },
+    {
+      "type": "OsdCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/osd/op_in_bytes",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "osd",
+        "counter": "op_in_bytes",
+        "value": "1073741824",
+        "metric_type": "METRIC_TYPE_COUNTER",
+        "units": "UNITS_BYTES"
+      }
+    },
+    {
+      "type": "OsdTimeCounter",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/AsyncMessenger%3A%3AWorker-0/msgr_running_total_time",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "AsyncMessenger::Worker-0",
+        "counter": "msgr_running_total_time",
+        "total": "412530781234"
+      }
+    },
+    {
+      "type": "OsdLatency",
+      "id": "1734567999001/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/1/osd/op_latency",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1",
+        "group": "osd",
+        "counter": "op_latency",
+        "count": "7",
+        "sum": "70000007",
+        "average": "10000001"
+      }
+    },
+    {
+      "type": "OsdLatency",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/bluestore/kv_flush_lat",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "bluestore",
+        "counter": "kv_flush_lat",
+        "count": "1520",
+        "sum": "3040000000",
+        "average": "2000000"
+      }
+    },
+    {
+      "type": "OsdLatency",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/osd/op_latency",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "osd",
+        "counter": "op_latency",
+        "count": "250",
+        "sum": "1250000000",
+        "average": "5000000"
+      }
+    },
+    {
+      "type": "OsdLatency",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/osd/op_r_latency",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "osd",
+        "counter": "op_r_latency",
+        "count": "0",
+        "sum": "0",
+        "average": "0"
+      }
+    },
+    {
+      "type": "OsdAverage",
+      "id": "1734567890123/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/0/bluestore/bluestore_txc",
+      "fields": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "0",
+        "group": "bluestore",
+        "counter": "bluestore_txc",
+        "sum": "4800",
+        "count": "12"
+      }
+    }
+  ],
+  "limitations": [
+    {
+      "code": "LIMITATION_CODE_SENSITIVE_OMITTED",
+      "policy_pointer": "/spec/requests/4",
+      "instance": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1"
+      },
+      "request": "ops",
+      "count": 1
+    },
+    {
+      "code": "LIMITATION_CODE_SENSITIVE_OMITTED",
+      "policy_pointer": "/spec/requests/5",
+      "instance": {
+        "fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+        "osd": "1"
+      },
+      "request": "config",
+      "count": 1
+    },
+    {
+      "code": "LIMITATION_CODE_SENSITIVE_OMITTED",
+      "policy_pointer": "/spec/requests/4",
+      "instance": {
+        "cluster": "ceph",
+        "osd": "0"
+      },
+      "request": "ops",
+      "count": 1
+    },
+    {
+      "code": "LIMITATION_CODE_SENSITIVE_OMITTED",
+      "policy_pointer": "/spec/requests/5",
+      "instance": {
+        "cluster": "ceph",
+        "osd": "0"
+      },
+      "request": "config",
+      "count": 1
+    }
+  ]
+}

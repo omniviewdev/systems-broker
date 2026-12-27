@@ -3,6 +3,7 @@ syntax = "proto3";
 // Package broker.v1 defines typed payloads for the broker's framed transport.
 package broker.v1;
 
+import "broker/policy/v1alpha1/policy.proto";
 import "broker/v1/drive_topology.proto";
 import "broker/v1/filesystem.proto";
 import "broker/v1/filesystem_observe.proto";
@@ -147,6 +148,8 @@ enum Operation {
   OPERATION_SERVICE_PROCESSES = 12;
   // OPERATION_LOGS discovers and follows native logs outside telemetry retention.
   OPERATION_LOGS = 13;
+  // OPERATION_COLLECTION_POLICY validates, loads, unloads or lists session collection policies.
+  OPERATION_COLLECTION_POLICY = 14;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -199,6 +202,9 @@ message Request {
   ServiceProcessesRequest service_processes = 24;
   // logs selects bounded discovery or one live native log subscription.
   LogRequest logs = 25;
+  // collection_policy is the payload of OPERATION_COLLECTION_POLICY. Policies only
+  // request access; the launch grant decides what a loaded policy may read.
+  broker.policy.v1alpha1.CollectionPolicyRequest collection_policy = 26;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -1295,6 +1301,23 @@ message Descriptor {
   string fallback = 14;
   // operation_capabilities declares distinct assessable operations of this probe.
   repeated OperationCapabilityDeclaration operation_capabilities = 15;
+  // record_type is the fully qualified protobuf message of this probe's
+  // Record.payload values, or the record oneof message name for core probes.
+  string record_type = 16;
+  // policy identifies the collection policy that registered this probe.
+  PolicyRef policy = 17;
+}
+
+// PolicyRef identifies one loaded collection policy within a session.
+message PolicyRef {
+  // name is metadata.name of the policy.
+  string name = 1;
+  // version is metadata.version of the policy.
+  string version = 2;
+  // digest is the SHA-256 of the policy's deterministic protobuf bytes.
+  bytes digest = 3;
+  // handle is the session-scoped handle returned by the load.
+  string handle = 4;
 }
 
 // CapabilityEvidenceScope indicates which object an assessment describes.
@@ -1471,6 +1494,9 @@ message Record {
     ZfsArc zfs_arc = 26;
     // sensor describes one Linux hwmon sensor channel.
     Sensor sensor = 27;
+    // payload is a policy record encoded as the message named by the probe's
+    // Descriptor.record_type, using the schema returned when the policy loaded.
+    bytes payload = 30;
   }
 }
 
@@ -2060,4 +2086,7 @@ message Batch {
   LogBatch logs = 26;
   // log_history carries an on-demand native sample outside telemetry history.
   LogHistoryResult log_history = 27;
+  // collection_policy answers OPERATION_COLLECTION_POLICY. Records carry the
+  // capabilities of the probes a load registered.
+  broker.policy.v1alpha1.CollectionPolicyResult collection_policy = 28;
 }

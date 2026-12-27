@@ -8,17 +8,20 @@ import (
 	"errors"
 	goruntime "runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
+	"github.com/omniviewdev/systems-broker/internal/policyengine"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
@@ -26,6 +29,7 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
 	packagepolicy "github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	"github.com/omniviewdev/systems-broker/pkg/policy"
 	servicepolicy "github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -42,6 +46,9 @@ type Options struct {
 	FilesystemRoots   []filesystempolicy.RootGrant
 	ServiceGrants     []servicepolicy.Grant
 	PackageManagement packagepolicy.Policy
+	// CollectionGrants is the user's launch grant for collection policies.
+	// Nil and empty allow policies to validate but not to read anything.
+	CollectionGrants  *pb.CollectionGrants
 	MaxGroups         int
 	MaxSubscriptions  int
 	MaxSnapshotBytes  int
@@ -88,6 +95,7 @@ type group struct {
 	subscribers map[*subscriber]struct{}
 	refs        int
 	running     bool
+	removed     bool // the probe was unregistered; the group left the runtime
 	next        time.Time
 	lastUsed    time.Time
 	cancel      context.CancelFunc
@@ -124,6 +132,7 @@ type Runtime struct {
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
+	policies          *policyengine.Engine
 
 	serviceProcessesWorkers chan struct{}
 	logDiscoveries          chan struct{}
@@ -206,13 +215,20 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 		return nil, errors.Join(err, control.Close(), files.Close())
 	}
 	r.packageManagement = management
-
-	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
-	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
+	if err = r.startPolicies(ctx, &owned); err != nil {
+		cancel()
+		return nil, errors.Join(err, management.Close(), control.Close(), files.Close())
+	}
+	r.addBuiltinProbes()
 	r.wg.Add(1)
 	go r.schedule()
 
 	return r, nil
+}
+
+func (r *Runtime) addBuiltinProbes() {
+	r.probes[capabilitiesProbeID] = &capabilityProbe{runtime: r}
+	r.probes[diagnosticsProbeID] = &diagnosticProbe{runtime: r}
 }
 
 func (r *Runtime) register(probes []extension.Probe) error {
@@ -227,7 +243,8 @@ func (r *Runtime) register(probes []extension.Probe) error {
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
 			id == processDetailID || id == processinventory.Probe || id == processicon.Probe ||
 			id == serviceprocesses.Probe || id == nativelog.Probe ||
-			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
+			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID ||
+			id == collectionPolicyID || strings.HasPrefix(id, policy.ProbePrefix) {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -257,6 +274,7 @@ func (r *Runtime) Close() error {
 		}
 	}
 	r.mu.Unlock()
+	r.policies.Close()
 	filesystemErr := r.filesystem.Close()
 	serviceControlErr := r.serviceControl.Close()
 	packageManagementErr := r.packageManagement.Close()
@@ -353,6 +371,9 @@ func (r *Runtime) handleDedicatedDomain(
 	if operation == v1.Operation_OPERATION_LOGS {
 		return true, r.handleLogs(ctx, q.GetLogs(), output)
 	}
+	if operation == v1.Operation_OPERATION_COLLECTION_POLICY {
+		return true, r.handleCollectionPolicy(ctx, q.GetCollectionPolicy(), output)
+	}
 	return false, nil
 }
 
@@ -376,6 +397,9 @@ func guardDomainOutput(domainOutput func(*v1.Batch) error) func(*v1.Batch) error
 		}
 		if nativelog.HasBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "native logs cannot enter another runtime domain")
+		}
+		if hasCollectionPolicyBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "collection policy results cannot enter another runtime domain")
 		}
 		return domainOutput(batch)
 	}

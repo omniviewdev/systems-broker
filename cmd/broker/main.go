@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"github.com/omniviewdev/systems-broker/internal/packageowner"
 	"github.com/omniviewdev/systems-broker/internal/platform/host"
 	"github.com/omniviewdev/systems-broker/internal/platform/identity"
@@ -30,6 +31,7 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
+	collectionpolicy "github.com/omniviewdev/systems-broker/pkg/policy"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
@@ -53,6 +55,7 @@ type brokerOptions struct {
 	filesystemRoots       []filesystem.RootGrant
 	serviceGrants         []servicecontrol.Grant
 	packageManagement     packagecontrol.Policy
+	collectionGrants      *policyv1alpha1.CollectionGrants
 }
 
 type stdio struct{}
@@ -156,6 +159,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		"",
 		"Explicit bounded encoded package-management policy (disabled by default; never starts an owner)",
 	)
+	collectionGrants := flags.String(
+		"collection-grants",
+		"",
+		"Explicit bounded encoded grant of local sources that session collection policies may read (none by default)",
+	)
 	if err := flags.Parse(args); err != nil {
 		return brokerOptions{}, fmt.Errorf("parse broker flags: %w", err)
 	}
@@ -186,6 +194,11 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 		return brokerOptions{}, fmt.Errorf("parse package management policy: %w", err)
 	}
 	options.packageManagement = policy
+	options.collectionGrants, err = collectionpolicy.DecodeGrants(*collectionGrants)
+	if err != nil {
+		// The client validated the grant with the same rules; do not echo it.
+		return brokerOptions{}, errors.New("parse collection grants: invalid or unsupported grant")
+	}
 	return options, nil
 }
 
@@ -207,6 +220,7 @@ func serve(ctx context.Context, options *brokerOptions) error {
 		FilesystemRoots:       options.filesystemRoots,
 		ServiceGrants:         options.serviceGrants,
 		PackageManagement:     options.packageManagement,
+		CollectionGrants:      options.collectionGrants,
 	}, probes...)
 	if err != nil {
 		return fmt.Errorf("initialize native runtime: %w", err)

@@ -1,7 +1,9 @@
 # Protobuf schema quality
 
 `api/proto/broker/v1/broker.proto` is the handwritten source of the `broker.v1`
-contract. Keep messages expanded, one field per line, with useful leading comments.
+contract. `api/proto/broker/policy/v1alpha1` holds the canonical collection
+policy schema, its grant and fixture formats; bindings live in
+`api/policy/v1alpha1`. See [collection policies](collection-policies.md). Keep messages expanded, one field per line, with useful leading comments.
 Generated Go bindings live in `api/v1`; never edit those bindings manually.
 
 ## Pinned tools and commands

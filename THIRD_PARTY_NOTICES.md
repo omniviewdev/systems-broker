@@ -14,6 +14,7 @@ The release's `systems-broker_VERSION_licenses.tar.gz` contains full license tex
 | [golang/x/crypto](https://github.com/golang/crypto/tree/v0.59.0) | v0.59.0 | [BSD-3-Clause](modules/golang.org/x/crypto@v0.59.0/LICENSE) and retained PATENTS |
 | [golang/x/sys](https://github.com/golang/sys/tree/v0.50.0) | v0.50.0 | [BSD-3-Clause](modules/golang.org/x/sys@v0.50.0/LICENSE) and retained PATENTS |
 | [protobuf-go](https://github.com/protocolbuffers/protobuf-go/tree/v1.36.12) | v1.36.12 | [BSD-3-Clause](modules/google.golang.org/protobuf@v1.36.12/LICENSE) and retained PATENTS |
+| [yaml/go-yaml](https://github.com/yaml/go-yaml/tree/v3.0.6) | v3.0.6 | [MIT and Apache-2.0](modules/go.yaml.in/yaml/v3@v3.0.6/LICENSE) with retained [NOTICE](modules/go.yaml.in/yaml/v3@v3.0.6/NOTICE); linked by brokerctl and policy clients, not the broker |
 | [go-ole/go-ole](https://github.com/go-ole/go-ole/tree/v1.2.6) | v1.2.6 | [MIT](modules/github.com/go-ole/go-ole@v1.2.6/LICENSE) |
 | [lufia/plan9stats](https://github.com/lufia/plan9stats/tree/39d0f177ccd0) | v0.0.0-20211012122336-39d0f177ccd0 | [BSD-3-Clause](modules/github.com/lufia/plan9stats@v0.0.0-20211012122336-39d0f177ccd0/LICENSE) |
 | [power-devops/perfstat](https://github.com/power-devops/perfstat/tree/88456608a4f6) | v0.0.0-20260805114148-88456608a4f6 | [MIT](modules/github.com/power-devops/perfstat@v0.0.0-20260805114148-88456608a4f6/LICENSE) |

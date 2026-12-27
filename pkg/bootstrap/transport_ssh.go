@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"github.com/omniviewdev/systems-broker/internal/sshsession"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
@@ -54,6 +55,8 @@ type Options struct {
 	AllowServiceProcesses bool
 	AllowLogs             bool
 	PackageManagement     packagecontrol.Policy
+	// CollectionGrants lists the local sources session collection policies may read.
+	CollectionGrants *policyv1alpha1.CollectionGrants
 	// DialContext supports caller-owned routing, such as a proxy dialer.
 	DialContext func(context.Context, string, string) (net.Conn, error)
 }
@@ -118,6 +121,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		AllowProcessIcons: options.AllowProcessIcons, PackageManagement: options.PackageManagement,
 		AllowServiceProcesses: options.AllowServiceProcesses,
 		AllowLogs:             options.AllowLogs,
+		CollectionGrants:      options.CollectionGrants,
 	})
 }
 
