@@ -775,3 +775,41 @@ func TestPassiveFallbackKernelLinkContradictsHBA(t *testing.T) {
 		t.Fatalf("an HBA-only slot ignored a contradicting kernel link: %v", slot)
 	}
 }
+
+// TestPassiveBaysOfTwoFirmwareIdentifiersAreJoined: an enclosure known by two
+// HBA firmware enclosure identifiers (one per IOM) can number the same bay
+// for different drives. Both claimants stay on the slot, so it names no drive,
+// in every collection.
+func TestPassiveBaysOfTwoFirmwareIdentifiersAreJoined(t *testing.T) {
+	t.Parallel()
+	a := &v1.PhysicalDrive{Drive: &v1.DriveRef{Key: "wwn:naa.5000c500a1b2c3e1"}}
+	b := &v1.PhysicalDrive{Drive: &v1.DriveRef{Key: "wwn:naa.5000c500a1b2c3e2"}}
+	for range 64 {
+		g := &linuxEnclosureGroup{enclosure: &v1.Enclosure{}, ids: []uint64{0x129f, 0x109f}}
+		drives := &linuxDrives{byBay: map[firmwareBay][]*v1.PhysicalDrive{
+			{enclosure: 0x129f, bay: 0}: {a},
+			{enclosure: 0x109f, bay: 0}: {b},
+		}}
+		g.passiveSlots(nil, drives, nil)
+		if len(g.views) != 1 || len(g.views[0].drives()) != 2 {
+			t.Fatalf("bay 0 lost a claimant: %+v", g.views)
+		}
+	}
+}
+
+// TestFirmwareBaysOfADriveKeepOneOrder: conflict texts follow the order of a
+// drive's HBA bays, so the same collection must list them in the same order.
+func TestFirmwareBaysOfADriveKeepOneOrder(t *testing.T) {
+	t.Parallel()
+	drive := &v1.PhysicalDrive{Drive: &v1.DriveRef{Key: "wwn:naa.5000c500a1b2c3e1"}}
+	byBay := map[firmwareBay][]*v1.PhysicalDrive{}
+	for bay := range uint32(16) {
+		byBay[firmwareBay{enclosure: uint64(bay % 2), bay: bay}] = []*v1.PhysicalDrive{drive}
+	}
+	for range 32 {
+		bays := firmwareBaysByDrive(&linuxDrives{byBay: byBay})[drive]
+		if len(bays) != 16 || !slices.IsSortedFunc(bays, compareBay) {
+			t.Fatalf("bays out of order: %v", bays)
+		}
+	}
+}

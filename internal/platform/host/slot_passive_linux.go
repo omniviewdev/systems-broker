@@ -3,6 +3,8 @@
 package host
 
 import (
+	"cmp"
+	"maps"
 	"slices"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -31,12 +33,24 @@ func (g *linuxEnclosureGroup) passiveSlots(
 	processors []*linuxProcessor, drives *linuxDrives, baysOf map[*v1.PhysicalDrive][]firmwareBay,
 ) {
 	kernel := g.kernelComponents(processors, drives)
+	// An enclosure can carry several HBA firmware identifiers (one per IOM);
+	// every claimant of a bay number under any of them stays on that bay.
 	hba := map[uint32][]*v1.PhysicalDrive{}
-	for at, claimants := range drives.byBay {
-		if slices.Contains(g.ids, at.enclosure) {
-			hba[at.bay] = claimants
+	for _, at := range slices.SortedFunc(maps.Keys(drives.byBay), compareBay) {
+		if !slices.Contains(g.ids, at.enclosure) {
+			continue
+		}
+		for _, drive := range drives.byBay[at] {
+			if !slices.Contains(hba[at.bay], drive) {
+				hba[at.bay] = append(hba[at.bay], drive)
+			}
 		}
 	}
+	defer func() { // a stable record order
+		slices.SortFunc(g.views, func(a, b *linuxSlotView) int {
+			return cmp.Compare(a.slot.GetSlotNumber(), b.slot.GetSlotNumber())
+		})
+	}()
 	agreeing, disagree := g.agreement(kernel.links, baysOf)
 	switch {
 	case len(kernel.slots) != 0 && len(hba) != 0 && disagree:
@@ -46,8 +60,8 @@ func (g *linuxEnclosureGroup) passiveSlots(
 		g.listAgreedSlots(kernel, hba)
 	case len(hba) != 0:
 		g.scale = v1.SlotNumberSource_SLOT_NUMBER_SOURCE_FIRMWARE
-		for bay, claimants := range hba {
-			g.firmwareView(bay, v1.SlotNumberSource_SLOT_NUMBER_SOURCE_FIRMWARE).addAll(claimants,
+		for _, bay := range slices.Sorted(maps.Keys(hba)) {
+			g.firmwareView(bay, v1.SlotNumberSource_SLOT_NUMBER_SOURCE_FIRMWARE).addAll(hba[bay],
 				v1.SlotJoin_SLOT_JOIN_FIRMWARE_BAY)
 		}
 		g.kernelContradictions(kernel)
@@ -120,7 +134,8 @@ func (g *linuxEnclosureGroup) listAgreedSlots(kernel passiveKernel, hba map[uint
 			v.conflict("the HBA does not number drive " + l.drive.GetDrive().GetKey() + "; only the kernel places it")
 		}
 	}
-	for bay, claimants := range hba {
+	for _, bay := range slices.Sorted(maps.Keys(hba)) {
+		claimants := hba[bay]
 		v := g.firmwareView(bay, v1.SlotNumberSource_SLOT_NUMBER_SOURCE_FIRMWARE)
 		v.addAll(claimants, v1.SlotJoin_SLOT_JOIN_FIRMWARE_BAY)
 		linked := slices.ContainsFunc(v.candidates, func(c slotCandidate) bool {

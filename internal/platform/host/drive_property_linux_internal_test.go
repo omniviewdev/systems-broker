@@ -3,12 +3,16 @@
 package host
 
 import (
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
@@ -45,12 +49,28 @@ func TestJoinRuleNeverNamesAWrongDrive(t *testing.T) {
 	}
 }
 
+// determinismEvery selects the seeds collected twice.
+const determinismEvery = 2
+
+func sameRuns(a, b []map[string]*v1.Record) bool {
+	return slices.EqualFunc(a, b, func(x, y map[string]*v1.Record) bool {
+		return maps.EqualFunc(x, y, func(r, s *v1.Record) bool { return proto.Equal(r, s) })
+	})
+}
+
 func checkRandomShelf(t *testing.T, seed uint64, dir string, outcomes map[string]int) {
 	t.Helper()
 	m := randomShelf(rand.New(rand.NewPCG(seed, 0x5e5)))
 	runs, err := collectModel(t, m, dir)
 	if err != nil {
 		t.Fatalf("seed %d: %v\n%v", seed, err, m)
+	}
+	if seed%determinismEvery == 0 {
+		// The same shelf must give the same records: no map order may decide.
+		again, againErr := collectModel(t, randomShelf(rand.New(rand.NewPCG(seed, 0x5e5))), dir)
+		if againErr != nil || !sameRuns(runs, again) {
+			t.Fatalf("seed %d: a second collection differs (%v)\n%v", seed, againErr, m)
+		}
 	}
 	mode := "passive"
 	if m.active {

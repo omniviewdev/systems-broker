@@ -762,6 +762,10 @@ func checkEnclosureScales(
 func (m *shelfModel) checkSlotTruth(run int, id string, slot *v1.DriveSlot) error {
 	scale, n := slotKey(id)
 	named, occupancy := slot.GetDriveKey(), slot.GetOccupancy()
+	if named != "" && (slot.GetJoin() == v1.SlotJoin_SLOT_JOIN_UNSPECIFIED ||
+		slot.GetJoin() == v1.SlotJoin_SLOT_JOIN_KERNEL_LINK) {
+		return fmt.Errorf("%s names %s by %v, which never names a drive", id, named, slot.GetJoin())
+	}
 	switch scale {
 	case 'n', 'e':
 		return m.checkBayTruth(run, id, m.slotBay(scale, n), named, occupancy)

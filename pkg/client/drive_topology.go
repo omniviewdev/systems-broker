@@ -105,7 +105,8 @@ func projectDriveTopology(batch *v1.Batch) (*DriveTopology, bool) {
 		ids[record.GetId()] = true
 	}
 	// The broker names a drive only under its join rule: in at most one slot,
-	// with a drive record, as OCCUPIED and without conflicts.
+	// with a drive record, as OCCUPIED, without conflicts and with a join that
+	// can name a drive (a kernel link alone never does).
 	named := make(map[string]bool, len(t.Slots))
 	for _, slot := range t.Slots {
 		if !ids[slot.GetEnclosureId()] || !strings.HasPrefix(slot.GetEnclosureId(), driveTopologyEnclosure) {
@@ -113,7 +114,8 @@ func projectDriveTopology(batch *v1.Batch) (*DriveTopology, bool) {
 		}
 		if key := slot.GetDriveKey(); key != "" {
 			if named[key] || !ids[driveTopologyDrivePrefix+key] || len(slot.GetConflicts()) != 0 ||
-				slot.GetOccupancy() != v1.SlotOccupancy_SLOT_OCCUPANCY_OCCUPIED {
+				slot.GetOccupancy() != v1.SlotOccupancy_SLOT_OCCUPANCY_OCCUPIED ||
+				slot.GetJoin() == v1.SlotJoin_SLOT_JOIN_UNSPECIFIED || slot.GetJoin() == v1.SlotJoin_SLOT_JOIN_KERNEL_LINK {
 				return nil, false
 			}
 			named[key] = true

@@ -482,9 +482,13 @@ func TestDriveTopologyRAIDControllers(t *testing.T) {
 func buildVirtioHost(t *testing.T) *sysfsFixture {
 	t.Helper()
 	f := newSysfsFixture(t)
-	for i, test := range []struct{ name, bdf, serial string }{
-		{"vda", "0000:00:05.0", ""}, {"vdb", "0000:00:06.0", "VM-DISK-01"},
-		{"vdc", "0000:00:07.0", "CLONE"}, {"vdd", "0000:00:08.0", "CLONE"}, {"vde", "", ""},
+	// link is the udev by-id symlink line; vdf's names another serial and vdg
+	// has none, so neither udev serial is trusted.
+	for i, test := range []struct{ name, bdf, serial, link string }{
+		{"vda", "0000:00:05.0", "", ""}, {"vdb", "0000:00:06.0", "VM-DISK-01", "S:disk/by-id/virtio-VM-DISK-01"},
+		{"vdc", "0000:00:07.0", "CLONE", "S:disk/by-id/virtio-CLONE"},
+		{"vdd", "0000:00:08.0", "CLONE", "S:disk/by-id/virtio-CLONE"}, {"vde", "", "", ""},
+		{"vdf", "0000:00:09.0", "STALE", "S:disk/by-id/virtio-OTHER"}, {"vdg", "0000:00:0a.0", "BARE", ""},
 	} {
 		parent := "sys/devices/platform/virtio-mmio.0"
 		if test.bdf != "" {
@@ -498,7 +502,7 @@ func buildVirtioHost(t *testing.T) *sysfsFixture {
 		f.write(disk+"/serial", "SYSFS")
 		if test.serial != "" {
 			f.write("run/udev/data/b254:"+strconv.Itoa(i*16),
-				"S:disk/by-id/virtio-"+test.serial+"\nE:ID_SERIAL="+test.serial+"\nE:ID_PATH=pci-"+test.bdf)
+				test.link+"\nE:ID_SERIAL="+test.serial+"\nE:ID_PATH=pci-"+test.bdf)
 		}
 		if test.bdf != "" {
 			f.devLink("disk/by-path/pci-"+test.bdf, test.name)
@@ -517,6 +521,8 @@ func TestDriveTopologyVirtioIdentity(t *testing.T) {
 		"path:pci-0000:00:07.0": v1.DriveIdentityStrength_DRIVE_IDENTITY_STRENGTH_PATH,
 		"path:pci-0000:00:08.0": v1.DriveIdentityStrength_DRIVE_IDENTITY_STRENGTH_PATH,
 		"kernel:vde":            v1.DriveIdentityStrength_DRIVE_IDENTITY_STRENGTH_KERNEL_NAME,
+		"path:pci-0000:00:09.0": v1.DriveIdentityStrength_DRIVE_IDENTITY_STRENGTH_PATH,
+		"path:pci-0000:00:0a.0": v1.DriveIdentityStrength_DRIVE_IDENTITY_STRENGTH_PATH,
 	} {
 		drive := driveRecord(t, records, key)
 		if drive.GetDrive().GetStrength() != strength ||
@@ -529,7 +535,12 @@ func TestDriveTopologyVirtioIdentity(t *testing.T) {
 	if clone.GetDrive().GetSerial() != "CLONE" || len(clone.GetIdentityConflicts()) != 1 || len(clone.GetPaths()) != 1 {
 		t.Fatalf("cloned serial merged two drives: %v", clone)
 	}
-	if countRecords(records, driveRecordPrefix) != 5 {
+	for _, key := range []string{"path:pci-0000:00:09.0", "path:pci-0000:00:0a.0"} {
+		if serial := driveRecord(t, records, key).GetDrive().Serial; serial != nil {
+			t.Fatalf("%s: udev serial %q without its by-id link", key, *serial)
+		}
+	}
+	if countRecords(records, driveRecordPrefix) != 7 {
 		t.Fatal("virtio disks were merged or dropped")
 	}
 }

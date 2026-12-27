@@ -249,7 +249,7 @@ func readLinuxDriveRef(
 	case a.virtio:
 		// The virtio-blk "serial" attribute sends VIRTIO_BLK_T_GET_ID to the
 		// device and waits without a timeout; udev's copy is read instead.
-		ref.Serial = readUdevProperty(roots, node.disk, "ID_SERIAL")
+		ref.Serial = readVirtioUdevSerial(roots, node.disk)
 	}
 	ref.Wwn = linuxWWN(wwid)
 	if ref.Wwn != nil && path.SasAddress != nil &&
@@ -358,30 +358,33 @@ func readLinuxBounded(path string, limit int64) (string, error) {
 	return string(b), nil
 }
 
-// readUdevProperty reads one property from udev's device database
-// (run/udev/data/b<major>:<minor>), which udev wrote when the device was
-// added. It sends no command. A missing or oversized entry yields nil.
-func readUdevProperty(roots linuxRoots, disk *v1.DiskDetails, key string) *string {
+// readVirtioUdevSerial reads a virtio disk's serial from udev's device
+// database (run/udev/data/b<major>:<minor>), which udev wrote when it added
+// the device; it sends no command. The serial counts only when the same entry
+// also carries udev's disk/by-id/virtio-<serial> link, so a stale or foreign
+// ID_SERIAL is not taken. A missing or oversized entry yields nil.
+func readVirtioUdevSerial(roots linuxRoots, disk *v1.DiskDetails) *string {
 	if roots.run == "" || disk.Major == nil || disk.Minor == nil {
 		return nil
 	}
-	name := "b" + strconv.FormatUint(
-		uint64(disk.GetMajor()),
-		10,
-	) + ":" + strconv.FormatUint(
-		uint64(disk.GetMinor()),
-		10,
-	)
+	name := "b" + strconv.FormatUint(uint64(disk.GetMajor()), 10) + ":" +
+		strconv.FormatUint(uint64(disk.GetMinor()), 10)
 	data, err := readLinuxBounded(filepath.Join(roots.run, "udev", "data", name), linuxUdevDataBytes)
 	if err != nil {
 		return nil
 	}
+	serial, linked := "", map[string]bool{}
 	for line := range strings.SplitSeq(data, "\n") {
-		if value, ok := strings.CutPrefix(line, "E:"+key+"="); ok {
-			return identityText(value)
+		if value, ok := strings.CutPrefix(line, "E:ID_SERIAL="); ok && serial == "" {
+			serial = value
+		} else if value, ok = strings.CutPrefix(line, "S:disk/by-id/virtio-"); ok {
+			linked[value] = true
 		}
 	}
-	return nil
+	if serial == "" || !linked[serial] {
+		return nil
+	}
+	return identityText(serial)
 }
 
 // linuxEnclosureIdentifierSafe reports whether reading a SAS end device's

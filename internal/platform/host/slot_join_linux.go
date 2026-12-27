@@ -816,8 +816,8 @@ func compareBay(a, b firmwareBay) int {
 
 func firmwareBaysByDrive(drives *linuxDrives) map[*v1.PhysicalDrive][]firmwareBay {
 	baysOf := map[*v1.PhysicalDrive][]firmwareBay{}
-	for at, claimants := range drives.byBay {
-		for _, drive := range claimants {
+	for _, at := range slices.SortedFunc(maps.Keys(drives.byBay), compareBay) {
+		for _, drive := range drives.byBay[at] {
 			baysOf[drive] = append(baysOf[drive], at)
 		}
 	}

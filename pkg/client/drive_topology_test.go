@@ -29,7 +29,7 @@ func validTopologyRecords() []*v1.Record {
 		{Id: "enclosure/5003048001c0ffee", Value: &v1.Record_Enclosure{Enclosure: &v1.Enclosure{SlotCount: 1}}},
 		{Id: "slot/5003048001c0ffee/n0", Value: &v1.Record_DriveSlot{DriveSlot: &v1.DriveSlot{
 			EnclosureId: "enclosure/5003048001c0ffee", DriveKey: new(ref.GetKey()),
-			Occupancy: v1.SlotOccupancy_SLOT_OCCUPANCY_OCCUPIED,
+			Occupancy: v1.SlotOccupancy_SLOT_OCCUPANCY_OCCUPIED, Join: v1.SlotJoin_SLOT_JOIN_SAS_ADDRESS,
 		}}},
 	}
 }
@@ -86,6 +86,14 @@ func TestDriveTopologyRejectsInconsistentResults(t *testing.T) {
 		},
 		"drive-not-occupied": func(r []*v1.Record) []*v1.Record {
 			r[3].GetDriveSlot().Occupancy = v1.SlotOccupancy_SLOT_OCCUPANCY_NO_OS_DEVICE
+			return r
+		},
+		"drive-join-unspecified": func(r []*v1.Record) []*v1.Record {
+			r[3].GetDriveSlot().Join = v1.SlotJoin_SLOT_JOIN_UNSPECIFIED
+			return r
+		},
+		"drive-kernel-link-only": func(r []*v1.Record) []*v1.Record {
+			r[3].GetDriveSlot().Join = v1.SlotJoin_SLOT_JOIN_KERNEL_LINK
 			return r
 		},
 		"foreign-record": func(r []*v1.Record) []*v1.Record {
