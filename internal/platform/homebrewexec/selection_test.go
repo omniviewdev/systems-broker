@@ -2,6 +2,7 @@ package homebrewexec_test
 
 import (
 	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -154,6 +155,10 @@ func nativeReceiptJSON(t *testing.T, path, tap, spec string, options []string) [
 
 func TestNativeReceiptRequiresExactCanonicalStableSource(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Homebrew runs only on macOS and Linux: its receipts name POSIX paths, " +
+			"which are not absolute on Windows")
+	}
 	valid := nativeReceiptJSON(t, "/owned/tap/Formula/s/sample.rb", "vendor/tools", "stable", []string{})
 	if reason := homebrewexec.ValidateNativeReceiptForTest(valid, "sample", "vendor/tools"); reason != "" {
 		t.Fatalf("canonical stable receipt failed: %s", reason)

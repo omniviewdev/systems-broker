@@ -507,6 +507,8 @@ $FilesystemPolicy=[string]::new([char]97,16384)
 $ServicePolicy=''
 $PackagePolicy=[string]::new([char]99,4096)
 $ProcessControl=$false
+# The launcher always assigns $MaxLifetime; '0s' adds no --max-lifetime argument.
+$MaxLifetime='0s'
 function Status([string]$Value){
     $Bytes=[Text.Encoding]::ASCII.GetBytes("SB_BUDGET $Value"+[char]10)
     $Out.Write($Bytes,0,$Bytes.Length);$Out.Flush()
