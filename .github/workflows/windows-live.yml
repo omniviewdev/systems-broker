@@ -18,6 +18,7 @@ env:
 jobs:
   windows-live:
     name: Native Windows ${{ matrix.arch }} and real loopback SSH
+    if: ${{ !github.event.repository.private }}
     # This privileged fixture must never target self-hosted or persistent hosts.
     runs-on: ${{ matrix.os }}
     strategy:

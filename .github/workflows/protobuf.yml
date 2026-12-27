@@ -15,6 +15,7 @@ concurrency:
 jobs:
   quality:
     name: Protobuf quality (${{ matrix.os }})
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +36,7 @@ jobs:
 
   breaking:
     name: Protobuf compatibility with the latest public release
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

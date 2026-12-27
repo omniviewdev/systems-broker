@@ -23,6 +23,7 @@ concurrency:
 jobs:
   systemd:
     name: Real isolated systemd D-Bus and SDK
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
