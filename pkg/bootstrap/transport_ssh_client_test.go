@@ -91,19 +91,7 @@ func newSharedSSH(t *testing.T, options *sshtest.Options) *sharedSSH {
 // channel closes the command's pipes without a signal, and a signal request
 // signals the command's process.
 func (s *sharedSSH) run(ctx context.Context, command string, channel ssh.Channel, signals <-chan string) uint32 {
-	trace := ""
-	if dir := os.Getenv("SB_TRACE_DIR"); dir != "" && strings.Contains(command, "SB1") {
-		trace = filepath.Join(dir, strconv.FormatInt(time.Now().UnixNano(), 10)+".trace")
-		command = "exec 2>>'" + trace + "'\nset -x\n" + command
-	}
 	process := exec.Command("sh", "-c", command)
-	if trace != "" {
-		defer func() {
-			f, _ := os.OpenFile(trace, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o600)
-			_, _ = f.WriteString("\nPROCESS STATE: " + process.ProcessState.String() + "\n")
-			_ = f.Close()
-		}()
-	}
 	process.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := process.StdinPipe()
 	if err != nil {
@@ -529,15 +517,6 @@ func requireEmpty(t *testing.T, directory string) {
 			return
 		}
 		if time.Now().After(deadline) {
-			_ = filepath.WalkDir(directory, func(path string, d os.DirEntry, _ error) error {
-				info, _ := d.Info()
-				t.Logf("left: %s %v", path, info.Mode())
-				if d.Name() == ".owner" {
-					data, _ := os.ReadFile(path)
-					t.Logf("owner: %q", data)
-				}
-				return nil
-			})
 			t.Fatalf("temporary broker deployment remains: %v", entries)
 		}
 		time.Sleep(10 * time.Millisecond)

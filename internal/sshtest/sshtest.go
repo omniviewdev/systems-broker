@@ -380,10 +380,10 @@ func (s *Server) forward(incoming ssh.NewChannel) {
 }
 
 type sessionState struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	channel  ssh.Channel
-	signals  chan string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	channel ssh.Channel
+	signals chan string
 	// start runs the accepted shell or exec once its reply is sent: as sshd
 	// does, the answer reaches the client before any output or exit status.
 	start    func()

@@ -497,7 +497,7 @@ func EncryptedKey(t *testing.T, dir string) (ssh.Signer, string) {
 // /var/folders: the socket path then exceeds the 104 bytes of sun_path.
 func socketDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "sock")
+	dir, err := os.MkdirTemp("", "sock") //nolint:usetesting // t.TempDir is the long path this avoids.
 	if err != nil {
 		t.Fatal(err)
 	}

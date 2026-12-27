@@ -44,24 +44,11 @@ jobs:
         shell: bash
         run: |
           set -x
-          sw_vers || true
-          ls -la /etc/ssh /etc/ssh/ssh_config.d || true
-          cat /etc/ssh/ssh_config || true
-          for f in /etc/ssh/ssh_config.d/*; do echo "== $f"; cat "$f"; done || true
-          cat /etc/ssh/crypto.conf || true
-          ls -la /etc/ssh/crypto || true
-          ssh -V || true
-          ssh -G example.invalid | grep -Ei '^(ciphers|macs|kexalgorithms|hostkeyalgorithms|pubkeyacceptedalgorithms|casignaturealgorithms|requiredrsasize) ' || true
-          ssh -F /dev/null -G example.invalid | grep -Ei '^(ciphers|macs|kexalgorithms|hostkeyalgorithms|pubkeyacceptedalgorithms|casignaturealgorithms) ' || true
-          umask
-          echo "TMPDIR=$TMPDIR RUNNER_TEMP=$RUNNER_TEMP"
-          for p in / /Users "$HOME" "$HOME/Library" "$HOME/Library/Caches" /var /private/var/folders "$TMPDIR" /usr /usr/local /usr/local/bin /usr/local/Homebrew /opt /opt/homebrew /opt/homebrew/bin; do ls -ldeO "$p" || true; done
-          ls -l /usr/local/bin/brew /opt/homebrew/bin/brew || true
-          ls -l /bin/sh /private/var/select/sh || true
-          /bin/sh --version || true
-          mkdir -p "$RUNNER_TEMP/sbtrace"
-          SB_TRACE_DIR="$RUNNER_TEMP/sbtrace" go test -count=1 -run 'TestSSHTransportCancel|TestInspectReportsGeneratedFalse' -v ./pkg/bootstrap ./internal/platform/homebrewexec || true
-          for f in "$RUNNER_TEMP"/sbtrace/*; do echo "== $f"; tail -n 150 "$f"; done || true
+          cat /etc/ssh/crypto/fips.conf || true
+          ls -ldeO /usr/local/bin || true
+          # Does a failed stdout write leave its bytes for the next command substitution?
+          /bin/sh -c 'set -eu; trap '"'"'exec >/dev/null; printf ""; x=$(/bin/echo clean); echo "after-flush=[$x]" >&2'"'"' EXIT; trap "" PIPE; sleep 1; printf "SB1 UPLOAD stale\n"' | true || true
+          /bin/sh -c 'set -eu; trap '"'"'x=$(/bin/echo hi); echo "no-flush=[$x]" >&2'"'"' EXIT; trap "" PIPE; sleep 1; printf "SB1 UPLOAD stale\n"' | true || true
       - name: Native unit and platform tests
         shell: bash
         run: go test -count=1 -timeout=10m ./...
