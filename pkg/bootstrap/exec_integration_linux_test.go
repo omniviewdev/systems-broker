@@ -162,12 +162,7 @@ func TestRealExecRejectsUnsafeDeployment(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
 				t.Fatalf("missing deployment diagnostic %q: %v", tc.diagnostic, err)
 			}
-			if tc.stage != "" {
-				failure, ok := errors.AsType[*bootstrap.Error](err)
-				if !ok || failure.Stage != tc.stage {
-					t.Fatalf("wanted bootstrap stage %q: %v", tc.stage, err)
-				}
-			}
+			requireStage(t, err, tc.stage)
 			assertPrivateStageRemoved(t, base)
 		})
 	}
@@ -206,6 +201,22 @@ func realExecOptions(
 		OwnerID: "native-exec-test", Manifest: manifest, ArtifactDir: dir,
 		RequireSignature: true, ExpectedOS: "linux", ExpectedArch: runtime.GOARCH,
 		RemoteDirs: []string{base}, DisableReconcile: true,
+	}
+}
+
+// requireStage checks a failure's bootstrap stage when one is wanted; a
+// discovery failure of a running target is a platform mismatch.
+func requireStage(t *testing.T, err error, stage string) {
+	t.Helper()
+	if stage == "" {
+		return
+	}
+	failure, ok := errors.AsType[*bootstrap.Error](err)
+	if !ok || failure.Stage != stage {
+		t.Fatalf("wanted bootstrap stage %q: %v", stage, err)
+	}
+	if stage == "discovery" && !errors.Is(err, bootstrap.ErrUnsupportedTarget) {
+		t.Fatalf("a platform mismatch is not ErrUnsupportedTarget: %v", err)
 	}
 }
 

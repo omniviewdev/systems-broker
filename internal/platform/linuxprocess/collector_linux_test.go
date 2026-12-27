@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -754,6 +756,113 @@ func TestCollectRejectsAncestorProcfsPIDView(t *testing.T) {
 	requireCode(t, err, v1.Code_UNSUPPORTED)
 	if batch != nil {
 		t.Fatal("mismatched PID namespace emitted process references")
+	}
+}
+
+// A filtered read updates only the samples of what it selected: a full read
+// one interval after its own first read still measures every process, and
+// each rate uses the times of its own two samples.
+func TestCollectCPUFilteredReadsKeepOtherBaselines(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20, 30)
+	fixtureWrite(t, root, "proc/10/cgroup", "0::/lxc/201\n")
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/system.slice\n")
+	fixtureWrite(t, root, "proc/30/cgroup", "0::/system.slice\n")
+	when := time.Now()
+	p.now = func() time.Time { return when }
+	collect := func(filter *v1.Filter) *v1.Batch {
+		t.Helper()
+		batch, err := p.Collect(t.Context(), &v1.Request{Fields: []string{"cpu_cores"}, Filter: filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	collect(nil)
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 201, 29, 5))
+	if c := processRecord(t, collect(&v1.Filter{CgroupSubtree: "lxc/201"}), 10).GetProcess(); c.GetCpuCores() != 1 {
+		t.Fatalf("filtered rate over its own 0.5 s: %v", c.CpuCores)
+	}
+	collect(&v1.Filter{Pid: 30})
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 251, 29, 5))
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 251, 29, 5))
+	full := collect(nil)
+	for pid, want := range map[uint32]float64{10: 1, 20: 1, 30: 0} {
+		if c := processRecord(t, full, pid).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != want {
+			t.Errorf("PID %d after interleaved filtered reads: %v, want %v", pid, c.CpuCores, want)
+		}
+	}
+	if slices.ContainsFunc(
+		full.GetMetadata().GetLimitations(),
+		func(l string) bool { return strings.HasPrefix(l, "cpu_cores") },
+	) {
+		t.Fatalf("baselines lost: %v", full.GetMetadata().GetLimitations())
+	}
+	// A read sooner than the shortest interval after the latest sample
+	// measures against the earlier one, never over 10 ms, and keeps the
+	// latest, so the next read still has a long enough interval.
+	when = when.Add(10 * time.Millisecond)
+	if c := processRecord(
+		t,
+		collect(&v1.Filter{Pid: 20}),
+		20,
+	).GetProcess(); c.CpuCores == nil ||
+		math.Abs(c.GetCpuCores()-1/1.01) > 1e-9 {
+		t.Fatalf("a rate 10 ms after the latest sample: %v, want 1 s of CPU over 1.01 s", c.CpuCores)
+	}
+	when = when.Add(490 * time.Millisecond)
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 301, 29, 5))
+	if c := processRecord(t, collect(nil), 20).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != 1 {
+		t.Fatalf("rate after a too-early read: %v", c.CpuCores)
+	}
+	// Samples of processes no complete read can use any more are dropped.
+	if err := os.RemoveAll(filepath.Join(root, "proc/30")); err != nil {
+		t.Fatal(err)
+	}
+	collect(&v1.Filter{Pid: 30})
+	if _, kept := p.previous[processRecord(t, full, 30).GetId()]; kept {
+		t.Fatal("a selected process that exited kept its sample")
+	}
+	when = when.Add(31 * time.Second)
+	collect(&v1.Filter{Pid: 10})
+	if len(p.previous) != 1 {
+		t.Fatalf("samples older than the longest interval kept: %d", len(p.previous))
+	}
+}
+
+// A read just after another view's read measures against the older sample
+// of each lifetime: the newest one at least minCPUInterval before it.
+func TestCollectCPUBackToBackReadsUseTheOlderSample(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 42)
+	when := time.Now()
+	p.now = func() time.Time { return when }
+	mustCollect(t, p, "cpu_cores") // A primes
+	when = when.Add(time.Second)
+	fixtureWrite(t, root, "proc/42/stat", statFixture(42, 0, "worker", 420, 251, 29, 5))
+	mustCollect(t, p, "cpu_cores") // B primes, one second later
+	when = when.Add(50 * time.Millisecond)
+	fixtureWrite(t, root, "proc/42/stat", statFixture(42, 0, "worker", 420, 256, 29, 5))
+	value := processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess() // A reads at once
+	if value.CpuCores == nil || value.GetCpuCores() != 1 {
+		t.Fatalf("A's read 50 ms after B's: %v, want 1 over 1.05 s", value.CpuCores)
+	}
+	// A reader every 200 ms gets a rate from its third read on.
+	when = when.Add(time.Minute)
+	got := 0
+	for range 6 {
+		if processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess().CpuCores != nil {
+			got++
+		}
+		when = when.Add(200 * time.Millisecond)
+	}
+	if got != 4 {
+		t.Fatalf("%d of 6 reads 200 ms apart had a rate, want 4", got)
+	}
+	if len(p.previous) != 1 {
+		t.Fatalf("%d lifetimes kept", len(p.previous))
 	}
 }
 
