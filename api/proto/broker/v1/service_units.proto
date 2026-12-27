@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+// Package broker.v1 defines read-only native service-unit observations.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// ServiceUnit identifies one loaded canonical systemd system-manager unit.
+message ServiceUnit {
+  // name is the canonical native unit name, also used as Record.id.
+  string name = 1;
+  // manager identifies the native manager (systemd).
+  string manager = 2;
+  // scope identifies the manager scope (system).
+  string scope = 3;
+  // kind is the native unit kind (service or timer).
+  string kind = 4;
+  // description is the manager's observed description.
+  string description = 5;
+  // load_state preserves the manager's native load state.
+  string load_state = 6;
+  // active_state preserves the manager's native active state.
+  string active_state = 7;
+  // sub_state preserves the manager's type-specific active substate.
+  string sub_state = 8;
+  // manager_generation qualifies the name by bus and unique manager owner. It
+  // is observation evidence, not an authorization or ServiceControlRef.
+  string manager_generation = 9;
+  // revision changes on native invalidation within this watch. It is not a
+  // native identity, timestamp, or portable replay checkpoint.
+  uint64 revision = 10;
+  // details is present only on a selected unit GET, never in list or watch.
+  ServiceUnitDetails details = 11;
+}
+
+// ServiceUnitDetails contains whitelisted properties of one selected unit.
+message ServiceUnitDetails {
+  // service_type is the native Service.Type when known (such as oneshot).
+  optional string service_type = 1;
+  // main_pid is only an observed PID association, not a process lifetime.
+  optional uint32 main_pid = 2;
+  // result is the native service or timer Result when known.
+  optional string result = 3;
+  // exec_main_code is the native wait code for the service's main process.
+  optional int32 exec_main_code = 4;
+  // exec_main_status is the exit status or signal number as qualified by code.
+  optional int32 exec_main_status = 5;
+  // triggers contains native activation targets (not process parents).
+  repeated string triggers = 6;
+  // next_elapse_realtime_us is the native next realtime elapse in Unix microseconds.
+  optional uint64 next_elapse_realtime_us = 7;
+  // last_trigger_realtime_us is the last observed trigger in Unix microseconds.
+  optional uint64 last_trigger_realtime_us = 8;
+  // requires contains bounded direct native requirement relationships.
+  repeated string requires = 9;
+  // wants contains bounded direct native want relationships.
+  repeated string wants = 10;
+  // limitations reports unavailable properties or truncated relationships.
+  repeated string limitations = 11;
+  // next_elapse_monotonic_us is the native next monotonic elapse, not Unix time.
+  optional uint64 next_elapse_monotonic_us = 12;
+  // next_elapse_estimated_realtime_us projects the monotonic elapse onto Unix
+  // time at observation; clock changes can invalidate this estimate.
+  optional uint64 next_elapse_estimated_realtime_us = 13;
+  // exec_main_exit_realtime_us is the native last-main-exit Unix time in microseconds.
+  optional uint64 exec_main_exit_realtime_us = 14;
+  // state_change_realtime_us is the native last unit state change in Unix microseconds.
+  optional uint64 state_change_realtime_us = 15;
+  // active_enter_realtime_us is the native last entry into active state in Unix microseconds.
+  optional uint64 active_enter_realtime_us = 16;
+  // invocation_id is the observed systemd invocation as 32 lowercase hex digits.
+  optional string invocation_id = 17;
+  // main_process_row_id links to a verified lifetime in the process inventory.
+  // An observed PID alone cannot supply this ID.
+  string main_process_row_id = 18;
+}

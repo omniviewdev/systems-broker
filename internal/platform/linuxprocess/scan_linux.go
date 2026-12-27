@@ -3,17 +3,52 @@
 package linuxprocess
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"slices"
 	"strconv"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 )
+
+var errProcPIDNamespace = errors.New("procfs PID values do not belong to the broker PID namespace")
+
+func (s *scan) verifyProcPID(proc *os.Root) error {
+	pid := os.Getpid()
+	if pid <= 0 || pid > math.MaxInt32 {
+		return errProcPIDNamespace
+	}
+	return s.verifyNamespacePID(proc, "self/status", uint32(pid))
+}
+
+func (s *scan) verifyNamespacePID(proc *os.Root, status string, expected uint32) error {
+	data, err := s.read(proc, status, maxFileBytes)
+	if err != nil {
+		return err
+	}
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
+		value, ok := bytes.CutPrefix(line, []byte("NSpid:"))
+		if !ok {
+			continue
+		}
+		// The first PID is relative to this procfs mount. More than one
+		// means the mount belongs to an ancestor PID namespace.
+		pid, parseErr := decimal32(bytes.TrimSpace(value))
+		if parseErr == nil && pid == expected {
+			return nil
+		}
+		break
+	}
+	return errProcPIDNamespace
+}
 
 type processTable struct {
 	records  []*v1.Record
@@ -150,7 +185,9 @@ func (s *scan) scanNames(proc *os.Root, identity facts, fields fieldSet, names [
 
 func (s *scan) cpu(record *v1.Record, sample cpuSample) {
 	previous, ok := s.p.previous[record.GetId()]
-	if !ok || !sample.when.After(previous.when) {
+	const maxCPUInterval = 30 * time.Second
+	elapsed := sample.when.Sub(previous.when)
+	if !ok || elapsed <= 0 || elapsed > maxCPUInterval {
 		s.cpuBaseline++
 		return
 	}
@@ -160,7 +197,7 @@ func (s *scan) cpu(record *v1.Record, sample cpuSample) {
 		return
 	}
 	delta := float64(sample.user-previous.user) + float64(sample.system-previous.system)
-	cores := delta / float64(sample.when.Sub(previous.when).Nanoseconds())
+	cores := delta / float64(elapsed)
 	record.GetProcess().CpuCores = &cores
 }
 
@@ -221,14 +258,14 @@ func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidat
 func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candidate *v1.Record, visible bool) bool {
 	reference := candidate.GetProcess().GetRef()
 	if reference == nil || reference.GetPid() == 0 ||
-		candidate.GetId() != stableID(reference.GetHostId(), reference.GetBootId(), reference.GetNamespace(),
-			reference.GetPid(), reference.GetStartToken()) {
+		candidate.GetId() != resourceid.Process(reference) {
 		return false
 	}
 	if pid != 0 && reference.GetPid() != pid {
 		return true
 	}
-	if reference.GetHostId() != identity.host || reference.GetBootId() != identity.boot {
+	if reference.GetHostId() != identity.host || reference.GetBootId() != identity.boot ||
+		reference.GetNamespace() != identity.namespace {
 		return true
 	}
 	root, err := proc.OpenRoot(strconv.FormatUint(uint64(reference.GetPid()), 10))
@@ -239,6 +276,6 @@ func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candid
 	defer root.Close()
 	current, err := s.stat(root)
 	// A different verified start token proves the old lifetime ended. A
-	// matching token, unreadable namespace, or failed stat never proves exit.
+	// matching token or failed stat never proves exit.
 	return err == nil && current.pid == reference.GetPid() && current.start != reference.GetStartToken()
 }

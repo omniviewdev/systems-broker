@@ -420,7 +420,7 @@ func TestWindowsNativeCaseSensitiveDirectory(t *testing.T) {
 	t.Parallel()
 	root := windowsTestRoot(t, t.TempDir())
 	handle, err := windowsOpenAt(root.handle, []byte{'.', 0},
-		windowsListAccess|windows.FILE_WRITE_ATTRIBUTES, windows.FILE_DIRECTORY_FILE)
+		windowsListAccess|windows.FILE_WRITE_ATTRIBUTES, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

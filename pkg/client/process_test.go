@@ -31,7 +31,7 @@ func TestLocalProcessReapingPreservesUnreadResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, err := startProcess(ctx, executable, "-test.run=^TestLocalPipeHelper$", "--", "broker-pipe-helper")
+	stream, err := startProcess(ctx, executable, false, "-test.run=^TestLocalPipeHelper$", "--", "broker-pipe-helper")
 	if err != nil {
 		t.Fatal(err)
 	}

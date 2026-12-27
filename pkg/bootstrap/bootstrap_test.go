@@ -91,19 +91,17 @@ func TestDialHonorsContextDuringSSHHandshake(t *testing.T) {
 	t.Parallel()
 	local, remote := net.Pipe()
 	t.Cleanup(func() { _ = local.Close(); _ = remote.Close() })
-	o, err := normalize(testOptions())
-	if err != nil {
-		t.Fatal(err)
-	}
+	options := testOptions()
+	o := &SSHOptions{Address: options.Address, SSHConfig: options.SSHConfig}
 	called := make(chan struct{})
 	o.DialContext = func(context.Context, string, string) (net.Conn, error) { close(called); return local, nil }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		client, _, dialErr := dialSSH(ctx, o)
-		if client != nil {
-			_ = client.Close()
+		transport, dialErr := OpenSSH(ctx, o)
+		if transport != nil {
+			_ = transport.Close()
 		}
 		result <- dialErr
 	}()
@@ -224,7 +222,11 @@ func TestBoundedDiagnosticsConcurrent(t *testing.T) {
 func TestPowerShellLoaderBoundAndQuoting(t *testing.T) {
 	t.Parallel()
 	script := strings.Repeat("# controlled script\n", 2000)
-	command, payload := powershellStreamCommand(script)
+	argv, payload := powershellStreamCommand(script)
+	command, err := sshExecCommand(argv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(command) >= 8191 || string(payload) != script {
 		t.Fatal("PowerShell loader exceeded cmd.exe limit or changed payload")
 	}
@@ -271,9 +273,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if empty.ServicePolicy != "" || empty.ProcessControl || empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
-		t.Fatal("empty options granted launch authority")
-	}
+	requireNoLaunchAuthority(t, empty)
 	options := testOptions()
 	options.FilesystemRoots = []filesystem.RootGrant{{ID: "selected", Path: "/selected", ReadContent: true}}
 	options.ServiceGrants = []servicecontrol.Grant{{
@@ -281,6 +281,12 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		Actions: []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART},
 	}}
 	options.AllowProcessControl = true
+	options.AllowDeviceDetails = true
+	options.AllowProcessDetail = true
+	options.AllowProcessInventory = true
+	options.AllowProcessIcons = true
+	options.AllowServiceProcesses = true
+	options.AllowLogs = true
 	options.PackageManagement = packagecontrol.Policy{
 		OwnerSocket: "/private/package-owner.sock", AllowCatalogue: true, AllowQueries: true, AllowUpgrades: true,
 	}
@@ -308,28 +314,79 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START,
 	)
 	options.AllowProcessControl = false
+	options.AllowDeviceDetails = false
+	options.AllowProcessDetail = false
+	options.AllowProcessInventory = false
+	options.AllowProcessIcons = false
+	options.AllowServiceProcesses = false
+	options.AllowLogs = false
 	options.PackageManagement = packagecontrol.Policy{OwnerSocket: "/private/changed.sock"}
-	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
-		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl {
-		t.Fatal("caller mutation changed normalized launch authority")
-	}
+	requireSnapshotAuthority(t, normalized, filesystemPolicy, servicePolicy, packagePolicy)
 	const token = "snapshot"
-	config := windowsConfig(normalized, token)
-	if !strings.Contains(config, "$ServicePolicy="+powershellQuote(servicePolicy)+"\n") ||
-		!strings.Contains(config, "$FilesystemPolicy="+powershellQuote(filesystemPolicy)+"\n") ||
-		!strings.Contains(config, "$PackagePolicy="+powershellQuote(packagePolicy)+"\n") ||
-		!strings.Contains(config, "$ProcessControl=$true\n") ||
-		strings.Contains(config, "changed.service") {
-		t.Fatal("Windows configuration did not retain encoded policy snapshot")
-	}
+	requireWindowsConfigSnapshot(t, windowsConfig(normalized, token), filesystemPolicy, servicePolicy, packagePolicy)
 	requireRawURLPolicyArgument(t, filesystemPolicy)
 	requireRawURLPolicyArgument(t, servicePolicy)
 	requireRawURLPolicyArgument(t, packagePolicy)
+	requireWindowsLauncherArguments(t)
+}
+
+func requireNoLaunchAuthority(t *testing.T, empty *normalizedOptions) {
+	t.Helper()
+	if empty.ServicePolicy != "" || empty.ProcessControl || empty.DeviceDetails || empty.ProcessDetail ||
+		empty.ProcessInventory || empty.ProcessIcons || empty.ServiceProcesses || empty.Logs ||
+		empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
+		t.Fatal("empty options granted launch authority")
+	}
+}
+
+func requireSnapshotAuthority(
+	t *testing.T, normalized *normalizedOptions, filesystemPolicy, servicePolicy, packagePolicy string,
+) {
+	t.Helper()
+	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
+		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl || !normalized.DeviceDetails ||
+		!normalized.ProcessDetail || !normalized.ProcessInventory || !normalized.ProcessIcons ||
+		!normalized.ServiceProcesses || !normalized.Logs {
+		t.Fatal("caller mutation changed normalized launch authority")
+	}
+}
+
+func requireWindowsConfigSnapshot(t *testing.T, config, filesystemPolicy, servicePolicy, packagePolicy string) {
+	t.Helper()
+	for _, line := range []string{
+		"$ServicePolicy=" + powershellQuote(servicePolicy) + "\n",
+		"$FilesystemPolicy=" + powershellQuote(filesystemPolicy) + "\n",
+		"$PackagePolicy=" + powershellQuote(packagePolicy) + "\n",
+		"$ProcessControl=$true\n",
+		"$DeviceDetails=$true\n",
+		"$ProcessDetail=$true\n",
+		"$ProcessInventory=$true\n",
+		"$ProcessIcons=$true\n",
+		"$ServiceProcesses=$true\n",
+		"$Logs=$true\n",
+	} {
+		if !strings.Contains(config, line) {
+			t.Fatal("Windows configuration did not retain encoded policy snapshot")
+		}
+	}
+	if strings.Contains(config, "changed.service") {
+		t.Fatal("Windows configuration did not retain encoded policy snapshot")
+	}
+}
+
+func requireWindowsLauncherArguments(t *testing.T) {
+	t.Helper()
 	for _, fixed := range []string{
 		"$Info.Arguments='--stdio'",
 		"if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}",
 		"if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}",
 		"if($ProcessControl){$Info.Arguments+=' --allow-process-control'}",
+		"if($DeviceDetails){$Info.Arguments+=' --allow-device-details'}",
+		"if($ProcessDetail){$Info.Arguments+=' --allow-process-detail'}",
+		"if($ProcessInventory){$Info.Arguments+=' --allow-process-inventory'}",
+		"if($ProcessIcons){$Info.Arguments+=' --allow-process-icons'}",
+		"if($ServiceProcesses){$Info.Arguments+=' --allow-service-processes'}",
+		"if($Logs){$Info.Arguments+=' --allow-logs'}",
 		"$Info.UseShellExecute=$false",
 	} {
 		if !strings.Contains(windowsLifecycleBody, fixed) {

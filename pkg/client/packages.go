@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"errors"
 
 	"google.golang.org/protobuf/proto"
 
@@ -45,8 +44,7 @@ func (c *Client) InspectPackage(ctx context.Context, recordID string) (*v1.Batch
 func (c *Client) packageBatch(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
 	batch, err := c.Call(ctx, request)
 	if err != nil {
-		var status *Error
-		if errors.As(err, &status) && status.Code == v1.Code_NOT_FOUND && status.Message == "unknown probe" {
+		if IsUnknownProbe(err) {
 			return nil, &Error{Code: v1.Code_UNSUPPORTED, Message: "broker does not support package inventory"}
 		}
 		return nil, err

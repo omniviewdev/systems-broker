@@ -17,6 +17,10 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -27,6 +31,7 @@ const (
 	heartbeatTimeoutRatio             = 3
 	maxInstanceIDBytes                = 256
 	maxStatusMessageBytes             = 512
+	maxStatusReasonBytes              = 64
 	statusEnvelopeBytes               = 5
 	instanceIDEntropyBytes            = 16
 	managementContractVersion  uint32 = 1
@@ -59,6 +64,8 @@ type Options struct {
 type Error struct {
 	Code    v1.Code
 	Message string
+	// Reason is an optional stable refinement of Code sent by newer brokers.
+	Reason string
 }
 
 func (e *Error) Error() string {
@@ -135,17 +142,20 @@ func wireStatus(err error) *v1.Error {
 	case errors.Is(err, context.Canceled):
 		p.Code, p.Message = v1.Code_CANCELLED, "request cancelled"
 	case errors.As(err, &remote):
-		p.Code, p.Message = remote.Code, remote.Message
+		p.Code, p.Message, p.Reason = remote.Code, remote.Message, remote.Reason
 	case errors.As(err, &ext):
-		p.Code, p.Message = ext.Code, ext.Message
+		p.Code, p.Message, p.Reason = ext.Code, ext.Message, ext.Reason
 	}
 	if p.GetCode() <= v1.Code_OK || p.GetCode() > v1.Code_INCOMPATIBLE_VERSION {
-		p.Code, p.Message = v1.Code_INTERNAL, "handler returned an invalid status"
+		p.Code, p.Message, p.Reason = v1.Code_INTERNAL, "handler returned an invalid status", ""
 	}
 	if len(p.GetMessage()) > maxStatusMessageBytes {
 		p.Message = p.GetMessage()[:maxStatusMessageBytes]
 	}
 	p.Message = strings.ToValidUTF8(p.GetMessage(), "")
+	if len(p.GetReason()) > maxStatusReasonBytes || !utf8.ValidString(p.GetReason()) {
+		p.Reason = ""
+	}
 	return p
 }
 
@@ -159,6 +169,11 @@ func (c *session) statusPayload(err error) []byte {
 
 func encodeStatus(err error, maximum int) []byte {
 	p := wireStatus(err)
+	if proto.Size(p) > maximum {
+		// The optional reason goes first, so that the code and message keep the
+		// shape that peers without reasons already understand.
+		p.Reason = ""
+	}
 	if proto.Size(p) > maximum {
 		// Reserve the code, message tag, and two-byte message length.
 		messageLimit := max(0, maximum-statusEnvelopeBytes)
@@ -177,13 +192,14 @@ func decodeStatus(p []byte, allowOK bool) (*Error, error) {
 		(!allowOK && e.GetCode() == v1.Code_OK) {
 		return nil, invalid("invalid error code")
 	}
-	return &Error{Code: e.GetCode(), Message: e.GetMessage()}, nil
+	return &Error{Code: e.GetCode(), Message: e.GetMessage(), Reason: e.GetReason()}, nil
 }
 
 type negotiated struct {
-	maximum  uint32
-	window   uint64
-	instance string
+	maximum            uint32
+	window             uint64
+	instance           string
+	declarationVersion uint32
 }
 
 func handshake(ctx context.Context, rw io.ReadWriteCloser, o Options, server bool) (_ negotiated, err error) {
@@ -237,7 +253,8 @@ func clientHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 		len(w.GetInstanceId()) > maxInstanceIDBytes || w.GetInstanceId() == "" {
 		return negotiated{}, invalid("invalid negotiated parameters")
 	}
-	return negotiated{maximum: w.GetMaxFrame(), window: w.GetInitialWindow(), instance: w.GetInstanceId()}, nil
+	return negotiated{maximum: w.GetMaxFrame(), window: w.GetInitialWindow(), instance: w.GetInstanceId(),
+		declarationVersion: w.GetCapabilityDeclarationVersion()}, nil
 }
 func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 	var n negotiated
@@ -283,7 +300,8 @@ func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 		n.instance = hex.EncodeToString(id[:])
 	}
 	p, marshalErr := proto.Marshal(&v1.Welcome{Version: wireVersion, MaxFrame: n.maximum,
-		InitialWindow: n.window, InstanceId: n.instance, Implementation: implementation})
+		InitialWindow: n.window, InstanceId: n.instance, Implementation: implementation,
+		CapabilityDeclarationVersion: 1})
 	if marshalErr != nil {
 		return n, marshalErr
 	}
@@ -298,7 +316,10 @@ func serverHandshake(rw io.ReadWriter, o *Options) (negotiated, error) {
 type Handler func(context.Context, *v1.Request, func(*v1.Batch) error) error
 
 // Client multiplexes bounded operations over an owned bidirectional transport.
-type Client struct{ session *session }
+type Client struct {
+	session            *session
+	declarationVersion uint32
+}
 
 // Dial negotiates version 1. Dial owns rw, including when negotiation fails.
 func Dial(ctx context.Context, rw io.ReadWriteCloser, options Options) (*Client, error) {
@@ -315,7 +336,7 @@ func Dial(ctx context.Context, rw io.ReadWriteCloser, options Options) (*Client,
 	}
 	c := newSession(ctx, rw, o, n, nil)
 	c.start()
-	return &Client{session: c}, nil
+	return &Client{session: c, declarationVersion: n.declarationVersion}, nil
 }
 
 // Serve negotiates version 1 and serves until cancellation, GOAWAY, or transport failure.
@@ -349,6 +370,8 @@ func Serve(ctx context.Context, rw io.ReadWriteCloser, options Options, handler 
 
 func (c *Client) InstanceID() string { return c.session.instance }
 
+func (c *Client) CapabilityDeclarationVersion() uint32 { return c.declarationVersion }
+
 // Close sends GOAWAY when the transport is writable and always releases the transport promptly.
 func (c *Client) Close() error {
 	c.session.closeGracefully(ErrClosed)
@@ -356,15 +379,22 @@ func (c *Client) Close() error {
 	return nil
 }
 
-func streamingOperation(operation v1.Operation) bool {
+func streamingRequest(request *v1.Request) bool {
+	operation := request.GetOperation()
 	return operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY ||
-		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
+		operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE ||
+		operation == v1.Operation_OPERATION_LOGS && request.GetLogs().GetSubscribe() != nil
 }
 
-// responseDomain keeps only the operation and matching management branch, not request secrets.
+// responseDomain keeps bounded selectors needed to verify the typed reply.
 type responseDomain struct {
 	operation        v1.Operation
 	managementAction protoreflect.FieldNumber
+	inventorySection v1.ProcessInventorySection
+	iconKeys         []string
+	serviceProcesses *v1.ServiceProcessesRequest
+	logStream        *nativelog.Stream
+	logHistory       *v1.LogHistoryRequest
 }
 
 func responseDomainForRequest(request *v1.Request) responseDomain {
@@ -372,6 +402,16 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 	if management := request.GetPackageManagement(); management != nil {
 		domain.managementAction = managementBranch(management.ProtoReflect(), "action")
 	}
+	domain.inventorySection = request.GetProcessInventory().GetSection()
+	domain.iconKeys = request.GetProcessIcons().GetKeys()
+	domain.serviceProcesses = request.GetServiceProcesses()
+	if subscription := request.GetLogs().GetSubscribe(); subscription != nil {
+		domain.logStream = &nativelog.Stream{
+			SourceID:  subscription.GetSourceId(),
+			StartMode: subscription.GetStartMode(),
+		}
+	}
+	domain.logHistory = request.GetLogs().GetHistory()
 	return domain
 }
 
@@ -383,9 +423,12 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 	return 0
 }
 
-func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management bool) bool {
+func domainPayloadMatches(
+	operation v1.Operation,
+	filesystem, serviceControl, observation, management, detail, inventory, icons, membership bool,
+) bool {
 	count := 0
-	for _, present := range [...]bool{filesystem, serviceControl, observation, management} {
+	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons, membership} {
 		if present {
 			count++
 		}
@@ -402,21 +445,57 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 		return operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE
 	case management:
 		return operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+	case detail:
+		return operation == v1.Operation_OPERATION_PROCESS_DETAIL
+	case inventory:
+		return operation == v1.Operation_OPERATION_PROCESS_INVENTORY
+	case icons:
+		return operation == v1.Operation_OPERATION_PROCESS_ICONS
+	case membership:
+		return operation == v1.Operation_OPERATION_SERVICE_PROCESSES
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
-		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT
+		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
+			operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
+			operation != v1.Operation_OPERATION_PROCESS_INVENTORY &&
+			operation != v1.Operation_OPERATION_PROCESS_ICONS &&
+			operation != v1.Operation_OPERATION_SERVICE_PROCESSES
 	}
 }
 
 func validateRequestDomain(request *v1.Request, size int) error {
-	if request.GetOperation() < v1.Operation_LIST ||
-		request.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+	operation := request.GetOperation()
+	if operation < v1.Operation_LIST || operation > v1.Operation_OPERATION_LOGS {
 		return status(v1.Code_INVALID_ARGUMENT, "unknown operation")
+	}
+	if operation == v1.Operation_OPERATION_LOGS {
+		if !nativelog.ValidRequest(request, size) {
+			return status(v1.Code_INVALID_ARGUMENT, "native logs require one dedicated bounded operation")
+		}
+		return nil
+	}
+	if nativelog.HasRequest(request) {
+		return status(v1.Code_INVALID_ARGUMENT, "native logs require their dedicated operation")
 	}
 	if !domainPayloadMatches(request.GetOperation(), request.GetFilesystem() != nil,
 		request.GetServiceControl() != nil, request.GetFilesystemObserve() != nil,
-		request.GetPackageManagement() != nil) {
+		request.GetPackageManagement() != nil, request.GetProcessDetail() != nil, request.GetProcessInventory() != nil,
+		request.GetProcessIcons() != nil, request.GetServiceProcesses() != nil) {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
+	}
+	if request.GetServiceProcesses() != nil && !serviceprocesses.ValidRequest(request, size) {
+		return status(
+			v1.Code_INVALID_ARGUMENT,
+			"service processes require a dedicated request for one exact native service",
+		)
+	}
+	if request.GetProcessIcons() != nil && !processicon.ValidRequest(request, size) {
+		return status(v1.Code_INVALID_ARGUMENT, "process icons require a bounded set of distinct opaque keys")
+	}
+	if inventory := request.GetProcessInventory(); inventory != nil &&
+		(request.GetProbe() != processinventory.Probe || !processinventory.ValidSection(inventory.GetSection()) ||
+			!processinventory.ValidRef(inventory.GetRef())) {
+		return status(v1.Code_INVALID_ARGUMENT, "process inventory requires one section and a complete lifetime")
 	}
 	if request.GetPackageManagement() == nil {
 		return nil
@@ -453,10 +532,39 @@ func managementRequestEnvelope(message protoreflect.Message) bool {
 }
 
 func validateResponseDomain(domain responseDomain, batch *v1.Batch, size int) error {
+	if domain.operation == v1.Operation_OPERATION_LOGS {
+		var valid bool
+		switch {
+		case domain.logStream != nil:
+			valid = domain.logStream.AcceptResponse(batch, size)
+		case domain.logHistory != nil:
+			valid = nativelog.ValidHistoryResponse(batch, size, domain.logHistory)
+		default:
+			valid = nativelog.ValidDiscoveryResponse(batch, size)
+		}
+		if valid {
+			return nil
+		}
+		return invalid("native log response exceeds bounds or does not match the selected operation and source")
+	}
+	if nativelog.HasBatch(batch) {
+		return invalid("native log response received outside its dedicated operation")
+	}
 	if !domainPayloadMatches(domain.operation, batch.GetFilesystem() != nil,
 		batch.GetServiceControl() != nil, batch.GetFilesystemObservation() != nil,
-		batch.GetPackageManagement() != nil) {
+		batch.GetPackageManagement() != nil, batch.GetProcessDetail() != nil, batch.GetProcessInventory() != nil,
+		batch.GetProcessIcons() != nil, batch.GetServiceProcesses() != nil) {
 		return invalid("response contains a missing or mixed domain payload")
+	}
+	if batch.GetServiceProcesses() != nil && !serviceprocesses.ValidBatch(batch, size, domain.serviceProcesses) {
+		return invalid("service process response exceeds bounds or does not match the selected service")
+	}
+	if batch.GetProcessIcons() != nil && !processicon.ValidResult(batch, size, domain.iconKeys) {
+		return invalid("process icons response exceeds bounds or does not match the requested keys")
+	}
+	if inventory := batch.GetProcessInventory(); inventory != nil &&
+		(size > processinventory.MaxResponseBytes || !processinventory.MatchesSection(inventory, domain.inventorySection)) {
+		return invalid("process inventory response exceeds bounds or does not match the requested section")
 	}
 	management := batch.GetPackageManagement()
 	if management == nil {
@@ -543,17 +651,24 @@ func strictManagementScalar(field protoreflect.FieldDescriptor, value protorefle
 	}
 }
 
-// strictManagementWire rejects duplicate singular fields and mixed oneofs before
+// strictDomainWire rejects duplicate singular fields and mixed oneofs before
 // protobuf's merge and last-one-wins rules can erase the conflicting evidence.
-func strictManagementWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
+func strictDomainWire(raw []byte, descriptor protoreflect.MessageDescriptor) bool {
+	return strictEnvelopeWire(raw, descriptor, 0)
+}
+
+// A nonzero payload restricts the root Batch to instance_id and one log result.
+func strictEnvelopeWire(raw []byte, descriptor protoreflect.MessageDescriptor, payload protowire.Number) bool {
 	if descriptor.Fields().Len() > strictMessageMaxFields ||
 		descriptor.Oneofs().Len() > strictMessageMaxFields {
 		return false
 	}
 	var fields, oneofs uint64
+	var repeated int
+	maxRepeated := maxRepeatedFields(descriptor)
 	for len(raw) != 0 {
 		number, wireType, tagBytes := protowire.ConsumeTag(raw)
-		if tagBytes < 0 {
+		if tagBytes < 0 || payload != 0 && number != 6 && number != payload {
 			return false
 		}
 		valueBytes := protowire.ConsumeFieldValue(number, wireType, raw[tagBytes:])
@@ -561,18 +676,41 @@ func strictManagementWire(raw []byte, descriptor protoreflect.MessageDescriptor)
 		if valueBytes < 0 || field == nil || !strictManagementField(field, &fields, &oneofs) {
 			return false
 		}
-		if field.Message() != nil {
-			if wireType != protowire.BytesType {
+		if maxRepeated != 0 && field.IsList() {
+			repeated++
+			if repeated > maxRepeated {
 				return false
 			}
-			nested, consumed := protowire.ConsumeBytes(raw[tagBytes:])
-			if consumed < 0 || !strictManagementWire(nested, field.Message()) {
-				return false
-			}
+		}
+		if field.Message() != nil && !strictNestedWire(raw[tagBytes:], wireType, field.Message()) {
+			return false
 		}
 		raw = raw[tagBytes+valueBytes:]
 	}
 	return true
+}
+
+// maxRepeatedFields bounds list entries in the log messages that carry many; zero means unbounded.
+func maxRepeatedFields(descriptor protoreflect.MessageDescriptor) int {
+	switch descriptor.FullName() {
+	case "broker.v1.LogSourcesResult":
+		return nativelog.MaxSources
+	case "broker.v1.LogBatch":
+		return nativelog.MaxBatchEntries
+	case "broker.v1.LogHistoryResult":
+		return nativelog.MaxHistoryEntries
+	default:
+		return 0
+	}
+}
+
+// strictNestedWire checks a message field whose value starts at raw.
+func strictNestedWire(raw []byte, wireType protowire.Type, message protoreflect.MessageDescriptor) bool {
+	if wireType != protowire.BytesType {
+		return false
+	}
+	nested, consumed := protowire.ConsumeBytes(raw)
+	return consumed >= 0 && strictDomainWire(nested, message)
 }
 
 func strictManagementField(field protoreflect.FieldDescriptor, fields, oneofs *uint64) bool {
@@ -595,7 +733,7 @@ func strictManagementField(field protoreflect.FieldDescriptor, fields, oneofs *u
 
 // Call executes one unary operation and waits for its terminal status.
 func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	if request == nil || streamingOperation(request.GetOperation()) {
+	if request == nil || streamingRequest(request) {
 		return nil, status(v1.Code_INVALID_ARGUMENT, "Call requires a unary request")
 	}
 	s, err := c.session.open(ctx, request)
@@ -619,10 +757,10 @@ func (c *Client) Call(ctx context.Context, request *v1.Request) (*v1.Batch, erro
 	return batch, nil
 }
 
-// Watch starts WATCH, HISTORY, or FILESYSTEM_OBSERVE. Recv preserves batch order and sequence values.
+// Watch starts a streaming request. Recv preserves batch order and sequence values.
 func (c *Client) Watch(ctx context.Context, request *v1.Request) (*Stream, error) {
-	if request == nil || !streamingOperation(request.GetOperation()) {
-		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires WATCH, HISTORY, or FILESYSTEM_OBSERVE")
+	if request == nil || !streamingRequest(request) {
+		return nil, status(v1.Code_INVALID_ARGUMENT, "Watch requires a streaming request")
 	}
 	return c.session.open(ctx, request)
 }

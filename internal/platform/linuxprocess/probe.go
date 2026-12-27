@@ -23,6 +23,11 @@ func descriptor() *v1.Descriptor {
 		Sensitivity:    "process identities; executable paths and arguments only when explicitly requested; never environment",
 		DefaultEnabled: true,
 		Fallback:       "No PID-only action fallback; unsupported native facilities return explicit failures",
+		OperationCapabilities: []*v1.OperationCapabilityDeclaration{{
+			Id: "process.list", Operation: v1.Operation_WATCH,
+			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
+			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
+		}},
 	}
 }
 

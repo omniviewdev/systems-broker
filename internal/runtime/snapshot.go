@@ -20,15 +20,18 @@ const (
 
 func copyEnvelope(batch *v1.Batch) *v1.Batch {
 	out := &v1.Batch{
-		Metadata:                batch.GetMetadata(),
-		InstanceId:              batch.GetInstanceId(),
-		SourceGeneration:        batch.GetSourceGeneration(),
-		SyncState:               batch.GetSyncState(),
-		Lost:                    batch.GetLost(),
-		CollectionStartUnixNano: batch.GetCollectionStartUnixNano(),
-		CollectionEndUnixNano:   batch.GetCollectionEndUnixNano(),
-		IntervalMs:              batch.GetIntervalMs(),
-		SourceType:              batch.GetSourceType(),
+		Metadata:                   batch.GetMetadata(),
+		InstanceId:                 batch.GetInstanceId(),
+		SourceGeneration:           batch.GetSourceGeneration(),
+		SyncState:                  batch.GetSyncState(),
+		Lost:                       batch.GetLost(),
+		CollectionStartUnixNano:    batch.GetCollectionStartUnixNano(),
+		CollectionEndUnixNano:      batch.GetCollectionEndUnixNano(),
+		CollectionStartMonotonicNs: batch.GetCollectionStartMonotonicNs(),
+		CollectionEndMonotonicNs:   batch.GetCollectionEndMonotonicNs(),
+		IntervalMs:                 batch.GetIntervalMs(),
+		SourceType:                 batch.GetSourceType(),
+		IoPressure:                 batch.GetIoPressure(),
 	}
 	if batch != nil {
 		out.ProtoReflect().SetUnknown(batch.ProtoReflect().GetUnknown())
@@ -150,10 +153,14 @@ func snapshotGap(envelope *v1.Batch) *v1.Batch {
 }
 
 func sendSnapshot(current *snapshot, emit func(*v1.Batch) error) error {
+	return sendSnapshotWithin(current, maxBatchBytes, emit)
+}
+
+func sendSnapshotWithin(current *snapshot, budget int, emit func(*v1.Batch) error) error {
 	end := copyEnvelope(current.batch)
 	end.Kind = v1.EventKind_SNAPSHOT_END
 	end.Sequence = current.sequence
-	if proto.Size(end) > maxBatchBytes {
+	if proto.Size(end) > budget {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "snapshot metadata exceeds frame budget")
 	}
 	start := copyEnvelope(current.batch)
@@ -162,20 +169,20 @@ func sendSnapshot(current *snapshot, emit func(*v1.Batch) error) error {
 	if err := emit(start); err != nil {
 		return err
 	}
-	if err := sendSnapshotRecords(current, emit); err != nil {
+	if err := sendSnapshotRecords(current, budget, emit); err != nil {
 		return err
 	}
 
 	return emit(end)
 }
 
-func sendSnapshotRecords(current *snapshot, emit func(*v1.Batch) error) error {
+func sendSnapshotRecords(current *snapshot, budget int, emit func(*v1.Batch) error) error {
 	records := current.batch.GetRecords()
 	for len(records) > 0 {
 		batch := copyEnvelope(current.batch)
 		batch.Kind = v1.EventKind_SNAPSHOT
 		batch.Sequence = current.sequence
-		end := recordChunkEnd(records, maxBatchBytes-proto.Size(batch))
+		end := recordChunkEnd(records, budget-proto.Size(batch))
 		if end == 0 {
 			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "single resource exceeds frame budget")
 		}
@@ -190,6 +197,10 @@ func sendSnapshotRecords(current *snapshot, emit func(*v1.Batch) error) error {
 }
 
 func page(batch *v1.Batch, q *v1.Request, key string) (*v1.Batch, error) {
+	return pageWithin(batch, q, key, maxBatchBytes)
+}
+
+func pageWithin(batch *v1.Batch, q *v1.Request, key string, budget int) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_GET {
 		return getRecord(batch, q.GetId())
 	}
@@ -199,7 +210,7 @@ func page(batch *v1.Batch, q *v1.Request, key string) (*v1.Batch, error) {
 	}
 	out := copyEnvelope(batch)
 	size := proto.Size(out)
-	if size > maxBatchBytes {
+	if size > budget {
 		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "snapshot metadata exceeds frame budget")
 	}
 	records := sortedRecords(batch.GetRecords())
@@ -212,7 +223,7 @@ func page(batch *v1.Batch, q *v1.Request, key string) (*v1.Batch, error) {
 		if next+1 < len(records) {
 			cursorBytes = cursorWireSize(key, records[next].GetId())
 		}
-		if size+recordBytes+cursorBytes > maxBatchBytes {
+		if size+recordBytes+cursorBytes > budget {
 			break
 		}
 		size += recordBytes

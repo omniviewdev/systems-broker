@@ -130,10 +130,6 @@ func (status workerStartupStatus) valid() bool {
 		status.cause >= workerStartupValidation && status.cause <= workerStartupClosed
 }
 
-func (status workerStartupStatus) bytes() [workerStartupStatusBytes]byte {
-	return [workerStartupStatusBytes]byte{'W', workerStartupProtocolVersion, byte(status.stage), byte(status.cause)}
-}
-
 func (stage workerStartupStage) description() string {
 	switch stage {
 	case workerStartupReady:

@@ -45,12 +45,11 @@ func fixtureLink(t testing.TB, root, path, target string) {
 	}
 }
 
-func fixtureProcess(t testing.TB, root string, pid, parent uint32, start uint64) {
+func fixtureProcess(t testing.TB, root string, pid uint32, start uint64) {
 	t.Helper()
 	prefix := "proc/" + strconv.FormatUint(uint64(pid), 10) + "/"
-	fixtureWrite(t, root, prefix+"stat", statFixture(pid, parent, "worker (poll))(", start, 151, 29, 5))
+	fixtureWrite(t, root, prefix+"stat", statFixture(pid, 0, "worker (poll))(", start, 151, 29, 5))
 	fixtureWrite(t, root, prefix+"status", "Name:\tworker\nUid:\t1000\t1001\t1002\t1003\nGid:\t20\t21\t22\t23\n")
-	fixtureLink(t, root, prefix+"ns/pid", fixtureNamespace)
 }
 
 func fixtureProbe(t testing.TB, pids ...uint32) (*probe, string) {
@@ -59,11 +58,11 @@ func fixtureProbe(t testing.TB, pids ...uint32) (*probe, string) {
 	fixtureWrite(t, root, "etc/machine-id", fixtureHost+"\n")
 	fixtureWrite(t, root, "proc/sys/kernel/random/boot_id", fixtureBoot+"\n")
 	fixtureWrite(t, root, "proc/stat", "cpu 1 2 3 4\nbtime 1700000000\nprocesses 4\n")
-	fixtureWrite(t, root, "proc/self/stat", statFixture(uint32(os.Getpid()), 0, "broker", 1, 0, 0, 0))
+	fixtureWrite(t, root, "proc/self/status", "NSpid:\t"+strconv.Itoa(os.Getpid())+"\n")
 	fixtureWrite(t, root, "proc/self/mountinfo", "31 22 0:28 / /proc rw,nosuid,nodev,noexec - proc proc rw\n")
 	fixtureLink(t, root, "proc/self/ns/pid", fixtureNamespace)
 	for _, pid := range pids {
-		fixtureProcess(t, root, pid, 0, uint64(pid)*10)
+		fixtureProcess(t, root, pid, uint64(pid)*10)
 	}
 	p := NewAt(root).(*probe)
 	// Fixture units are explicit and independent of the test runner's page size.
@@ -359,7 +358,6 @@ func TestCollectFailuresArePartial(t *testing.T) {
 	}{
 		{name: "missing stat", path: "stat", remove: true, records: 0},
 		{name: "missing status", path: "status", remove: true, records: 1},
-		{name: "missing namespace", path: "ns/pid", remove: true, records: 0},
 		{name: "malformed stat", path: "stat", content: "42 (broken) S", records: 0},
 		{name: "malformed credentials", path: "status", content: "Uid: 0 0 0 0\nGid: nope\n", records: 1},
 		{name: "missing executable", field: "executable", records: 1},
@@ -490,7 +488,7 @@ func TestConfirmAbsentMixedLifetimes(t *testing.T) {
 	p, root := fixtureProbe(t, 10, 42, 43, 44, 45)
 	before := mustCollect(t, p, "cpu_cores")
 	frozen := proto.Clone(before).(*v1.Batch)
-	for _, path := range []string{"proc/42", "proc/43/ns/pid", "proc/44/stat", "proc/45/ns/pid"} {
+	for _, path := range []string{"proc/42", "proc/44/stat"} {
 		if err := os.RemoveAll(filepath.Join(root, path)); err != nil {
 			t.Fatal(err)
 		}
@@ -503,9 +501,13 @@ func TestConfirmAbsentMixedLifetimes(t *testing.T) {
 		return readNative(ctx, dir, name, limit, buffer)
 	}
 	current := mustCollect(t, p)
-	if len(current.GetRecords()) != 0 || !current.GetMetadata().GetPartial() ||
+	if len(current.GetRecords()) != 2 || !current.GetMetadata().GetPartial() ||
 		current.GetMetadata().GetEnumerationComplete() {
 		t.Fatalf("uncertain native identities incorrectly proved membership: %v", current)
+	}
+	if processRecord(t, current, 43).GetId() == processRecord(t, before, 43).GetId() ||
+		processRecord(t, current, 45).GetId() != processRecord(t, before, 45).GetId() {
+		t.Fatal("observed process lifetimes lost their identity")
 	}
 	absent, err := p.ConfirmAbsent(t.Context(), nil, before.GetRecords())
 	if err == nil || len(absent) != 2 || absent[0] != processRecord(t, before, 42).GetId() ||
@@ -538,10 +540,7 @@ func TestConfirmAbsentRequiresKnownVisibilityForMissingPID(t *testing.T) {
 				fixtureWrite(t, root, "proc/self/mountinfo", test.mountinfo)
 			}
 			requireUnknownAbsence(t, p, before.GetRecords())
-			fixtureProcess(t, root, 42, 0, 999)
-			if err := os.Remove(filepath.Join(root, "proc/42/ns/pid")); err != nil {
-				t.Fatal(err)
-			}
+			fixtureProcess(t, root, 42, 999)
 			requireSingleAbsenceProof(t, p, before.GetRecords()[0])
 		})
 	}
@@ -629,33 +628,39 @@ func TestCollectParentReuseRejected(t *testing.T) {
 	}
 }
 
-func TestCollectParentNamespaceChangeRejected(t *testing.T) {
+func TestCollectReparentPreservesLifetime(t *testing.T) {
 	t.Parallel()
-	p, fixtureRoot := fixtureProbe(t, 10, 42)
+	p, fixtureRoot := fixtureProbe(t, 10, 11, 42)
+	fixtureWrite(t, fixtureRoot, "proc/42/stat", statFixture(42, 10, "child", 420, 0, 0, 1))
+	before := processRecord(t, mustCollect(t, p), 42)
 	reads := 0
 	p.readFile = func(ctx context.Context, root *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
-		if strings.HasSuffix(root.Name(), "/10") && name == "stat" {
+		if strings.HasSuffix(root.Name(), "/42") && name == "stat" {
 			reads++
 			if reads == 2 {
-				if err := os.Remove(filepath.Join(fixtureRoot, "proc/10/ns/pid")); err != nil {
-					t.Fatal(err)
-				}
-				fixtureLink(t, fixtureRoot, "proc/10/ns/pid", "pid:[2]")
+				fixtureWrite(t, fixtureRoot, "proc/42/stat", statFixture(42, 11, "child", 420, 0, 0, 1))
 			}
 		}
 		return readNative(ctx, root, name, limit, buffer)
 	}
-	root, proc, err := p.openRoots()
-	if err != nil {
-		t.Fatal(err)
+	batch := mustCollect(t, p)
+	child := processRecord(t, batch, 42)
+	if child.GetId() != before.GetId() || child.GetProcess().GetParentPid() != 11 ||
+		child.GetProcess().GetParent() != nil || !batch.GetMetadata().GetPartial() ||
+		!batch.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("reparented child lost its lifetime or gained a stale parent: %v", batch)
 	}
-	defer root.Close()
-	defer proc.Close()
-	s := newScan(t.Context(), p)
-	child := processStat{pid: 42, parent: 10, start: 420}
-	parent, err := s.parent(proc, facts{host: fixtureHost, boot: fixtureBoot}, &child)
-	if parent != nil || !errors.Is(err, errChanged) || reads != 2 {
-		t.Fatalf("changed parent namespace accepted: parent=%v reads=%d err=%v", parent, reads, err)
+}
+
+func TestCollectRejectsAncestorProcfsPIDView(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 42)
+	pid := strconv.Itoa(os.Getpid())
+	fixtureWrite(t, root, "proc/self/status", "NSpid:\t"+pid+"\t"+pid+"\n")
+	batch, err := p.Collect(t.Context(), nil)
+	requireCode(t, err, v1.Code_UNSUPPORTED)
+	if batch != nil {
+		t.Fatal("mismatched PID namespace emitted process references")
 	}
 }
 
@@ -689,6 +694,19 @@ func TestCollectCPUUsesMonotonicOneCoreDelta(t *testing.T) {
 	reused := mustCollect(t, p, "cpu_cores")
 	if processRecord(t, reused, 42).GetProcess().CpuCores != nil {
 		t.Fatal("CPU delta crossed process lifetimes")
+	}
+	when = when.Add(31 * time.Second)
+	if p := processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess(); p.CpuCores != nil {
+		t.Fatal("CPU delta crossed a stale sampling gap")
+	}
+	when = when.Add(time.Second)
+	if p := processRecord(
+		t,
+		mustCollect(t, p, "cpu_cores"),
+		42,
+	).GetProcess(); p.CpuCores == nil ||
+		p.GetCpuCores() != 0 {
+		t.Fatal("measured idle process CPU not preserved")
 	}
 	if err := os.RemoveAll(filepath.Join(root, "proc/42")); err != nil {
 		t.Fatal(err)

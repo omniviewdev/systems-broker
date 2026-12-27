@@ -3,6 +3,7 @@
 package homebrewexec
 
 import (
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,7 +19,22 @@ import (
 // Identity fixtures are synthetic files that are never executed. They are not native acceptance proof.
 func profileFixtureRoot(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	// The product rejects any group- or world-writable ancestor that root does not own. A hosted
+	// runner's temporary directory (RUNNER_TEMP or $TMPDIR) can be group writable, so build the
+	// fixture below the user's cache directory, whose ancestors macOS keeps private.
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(base, profilePrivateMode); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(base, "systems-broker-homebrew-"+rand.Text())
+	if err = os.Mkdir(directory, profilePrivateMode); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	root, err := filepath.EvalSymlinks(directory)
 	if err != nil {
 		t.Fatal(err)
 	}

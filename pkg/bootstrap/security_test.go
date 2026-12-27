@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +38,10 @@ func TestNormalizeOwnsValidatedSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sshSnapshot, err := normalizeSSH(&SSHOptions{Address: options.Address, SSHConfig: options.SSHConfig})
+	if err != nil {
+		t.Fatal(err)
+	}
 	options.Manifest.Artifacts[0].Version = "changed"
 	options.RemoteDirs[0] = "/changed"
 	options.SSHConfig.User = "changed"
@@ -44,8 +49,8 @@ func TestNormalizeOwnsValidatedSnapshot(t *testing.T) {
 	options.SSHConfig.HostKeyAlgorithms[0] = "changed"
 	options.SSHConfig.Ciphers[0] = "changed"
 	if snapshot.Manifest.Artifacts[0].Version != "1.0.0" || snapshot.RemoteDirs[0] != "/tmp" ||
-		snapshot.SSHConfig.User != "test" || snapshot.SSHConfig.Auth[0] == nil ||
-		snapshot.SSHConfig.HostKeyAlgorithms[0] != ssh.KeyAlgoED25519 || snapshot.SSHConfig.Ciphers[0] != "aes128-ctr" {
+		sshSnapshot.SSHConfig.User != "test" || sshSnapshot.SSHConfig.Auth[0] == nil ||
+		sshSnapshot.SSHConfig.HostKeyAlgorithms[0] != ssh.KeyAlgoED25519 || sshSnapshot.SSHConfig.Ciphers[0] != "aes128-ctr" {
 		t.Fatal("caller mutation changed the validated deployment snapshot")
 	}
 	if options.Protocol != (ProtocolRange{}) || options.BootstrapTimeout != 0 || options.Cache.MaxEntries != 0 {
@@ -142,6 +147,7 @@ func TestPOSIXRejectsMutableCacheChain(t *testing.T) {
 func requireLocalDeploymentFailure(t *testing.T, options *normalizedOptions, diagnostic string) {
 	t.Helper()
 	manifest := testManifest([]byte(echoFixture))
+	manifest.Artifacts[0].Platform = runtime.GOOS
 	script, err := posixLifecycle(options, &manifest.Artifacts[0], strings.Repeat("b", 64))
 	if err != nil {
 		t.Fatal(err)
@@ -176,7 +182,7 @@ func TestPowerShellUnicodePathsRemainData(t *testing.T) {
 		script := "$Value=" + powershellQuote(value) + ";" + windowsDataQuote +
 			";$Code=& $Quote $Value;$Actual=& ([ScriptBlock]::Create($Code));" +
 			"[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Actual)))"
-		arguments := strings.Fields(powershellCommand(script))
+		arguments := powershellCommand(script)
 		// A cold PowerShell runtime can take several seconds to initialize on CI.
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		output, err := exec.CommandContext(ctx, executable, arguments[1:]...).CombinedOutput()
@@ -275,22 +281,16 @@ func stalledSSHSession(t *testing.T) (*Connection, *stalledSSHTransport) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := ssh.NewClient(clientConn, channels, requests)
-	t.Cleanup(func() { _ = client.Close() })
-	session, err := client.NewSession()
+	execLane := &sshTransport{client: ssh.NewClient(clientConn, channels, requests), raw: transport}
+	t.Cleanup(func() { _ = execLane.Close() })
+	stderr := newBoundedBuffer(stderrLimit)
+	session, err := execLane.Start(ctx, posixCommand("exec systems-broker --stdio"), stderr)
 	if err != nil {
-		t.Fatal(err)
-	}
-	stdin, err := session.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = session.Start("systems-broker --stdio"); err != nil {
 		t.Fatal(err)
 	}
 	connection := &Connection{
-		client: client, transport: transport, session: session, stdin: stdin,
-		stderr: newBoundedBuffer(stderrLimit), done: make(chan struct{}), cleanupTimeout: minCleanupTimeout,
+		transport: execLane, session: session, stdin: session.Stdin(),
+		stderr: stderr, done: make(chan struct{}), cleanupTimeout: minCleanupTimeout,
 	}
 	connection.watch(ctx, 0)
 	return connection, transport
@@ -330,7 +330,7 @@ func acceptStalledSession(requests <-chan *ssh.Request) {
 	for request := range requests {
 		var command struct{ Command string }
 		accepted := request.Type == "exec" && ssh.Unmarshal(request.Payload, &command) == nil &&
-			command.Command == "systems-broker --stdio"
+			command.Command == "sh -c 'exec systems-broker --stdio'"
 		if request.WantReply {
 			if err := request.Reply(accepted, nil); err != nil {
 				return

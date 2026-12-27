@@ -1,0 +1,838 @@
+[
+  {
+    "Step": "declared",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 1,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1
+    }
+  },
+  {
+    "Step": "recheck before any sample",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 3
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 1,
+      "network.interfaces": 1
+    }
+  },
+  {
+    "Step": "recheck again",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 2,
+      "network.interfaces": 2
+    }
+  },
+  {
+    "Step": "sample",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "network",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:2:1",
+          "name": "en0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:3:1",
+          "name": "en1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 1,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 3,
+      "network.interfaces": 3
+    }
+  },
+  {
+    "Step": "recheck after sample",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 5,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 5
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 4,
+      "network.interfaces": 4
+    }
+  },
+  {
+    "Step": "recheck partial counters",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 7,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 6
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 7
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 4,
+      "network.interfaces": 5
+    }
+  },
+  {
+    "Step": "recheck details denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 9,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 9
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 5,
+      "network.interfaces": 6
+    }
+  },
+  {
+    "Step": "recheck details partial",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 11,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 11
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 6,
+      "network.interfaces": 7
+    }
+  },
+  {
+    "Step": "recheck details stale",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 13,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 13
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 7,
+      "network.interfaces": 8
+    }
+  },
+  {
+    "Step": "recheck details empty",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 15,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 15
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 8,
+      "network.interfaces": 9
+    }
+  },
+  {
+    "Step": "recheck details recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 17,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 17
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 9,
+      "network.interfaces": 10
+    }
+  },
+  {
+    "Step": "sample again",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 18,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 18
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "network",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:2:2",
+          "name": "en0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:3:2",
+          "name": "en1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 2,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 9,
+      "network.interfaces": 11
+    }
+  },
+  {
+    "Step": "recheck counters empty",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 19,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 19
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 9,
+      "network.interfaces": 12
+    }
+  },
+  {
+    "Step": "recheck counters recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 20,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 8
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 20
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 13
+    }
+  },
+  {
+    "Step": "recheck counters denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 22,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 21
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 22
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 14
+    }
+  },
+  {
+    "Step": "recheck counters internal",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 23,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 23
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 22
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 15
+    }
+  },
+  {
+    "Step": "recheck counters unsupported",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 24,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "unavailable",
+          "reason": "unsupported",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 24
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 22
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 16
+    }
+  },
+  {
+    "Step": "sample while refused",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 25,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 25
+        },
+        {
+          "id": "network.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 22
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "network",
+      "devices": [],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": true,
+      "sequence": 3,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 17
+    }
+  },
+  {
+    "Step": "recheck counters invalid is fatal",
+    "Err": "invalid",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 18
+    }
+  },
+  {
+    "Step": "recheck other generation",
+    "Err": "incomplete or discontinuous observation",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 10,
+      "network.interfaces": 19
+    }
+  },
+  {
+    "Step": "recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 27,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 26
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 27
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 11,
+      "network.interfaces": 20
+    }
+  },
+  {
+    "Step": "sample recovered",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 28,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 26
+        },
+        {
+          "id": "network.metadata",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 28
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "network",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:2:4",
+          "name": "en0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "net:3:4",
+          "name": "en1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 4,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 11,
+      "network.interfaces": 21
+    }
+  },
+  {
+    "Step": "recheck after recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 29,
+      "entries": [
+        {
+          "id": "network.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 26
+        },
+        {
+          "id": "network.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 29
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:network.interface-details": 1,
+      "declare:network.interfaces": 1,
+      "network.interface-details": 12,
+      "network.interfaces": 22
+    }
+  }
+]

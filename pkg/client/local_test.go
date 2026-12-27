@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
@@ -16,6 +19,8 @@ import (
 )
 
 const localPolicyTestPath = "/tmp/fs root '\";$(exit 88);${HOME};\n`exit 89`"
+
+const localLogCleanupFileEnv = "BROKER_TEST_LOCAL_LOG_CLEANUP"
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--stdio" {
@@ -33,10 +38,13 @@ func (localPolicyTestStdio) Close() error {
 }
 
 type localPolicyTestAuthority struct {
-	roots          []filesystem.RootGrant
-	grants         []servicecontrol.Grant
-	packagePolicy  packagecontrol.Policy
-	processControl bool
+	roots            []filesystem.RootGrant
+	grants           []servicecontrol.Grant
+	packagePolicy    packagecontrol.Policy
+	processControl   bool
+	processDetail    bool
+	processInventory bool
+	logs             bool
 }
 
 func serveLocalPolicyTestProcess() int {
@@ -50,43 +58,70 @@ func serveLocalPolicyTestProcess() int {
 		protocol.Options{InstanceID: testInstance},
 		authority.handle,
 	)
+	if path := os.Getenv(localLogCleanupFileEnv); authority.logs && path != "" {
+		// Native readers can still be reaping when the transport finishes.
+		time.Sleep(20 * time.Millisecond)
+		if writeFileErr := os.WriteFile(path, []byte("reaped"), 0o600); writeFileErr != nil {
+			return 1
+		}
+	}
 	return 0
 }
 
 func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, error) {
 	var authority localPolicyTestAuthority
-	var err error
-	if len(args) >= 2 && args[0] == "--filesystem-policy" {
-		authority.roots, err = filesystem.DecodePolicy(args[1])
-		if err != nil || len(authority.roots) != 1 || authority.roots[0] != (filesystem.RootGrant{
-			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
-		}) {
-			return authority, os.ErrInvalid
-		}
-		args = args[2:]
+	args, err := authority.parsePolicies(args)
+	if err != nil {
+		return authority, err
 	}
-	if len(args) >= 2 && args[0] == "--service-control-policy" {
-		authority.grants, err = servicecontrol.DecodePolicy(args[1])
-		if err != nil || len(authority.grants) == 0 {
-			return authority, os.ErrInvalid
+	// The switches follow the policies, each at most once and in this order.
+	for _, option := range []struct {
+		name  string
+		field *bool
+	}{
+		{"--allow-process-control", &authority.processControl},
+		{"--allow-process-detail", &authority.processDetail},
+		{"--allow-process-inventory", &authority.processInventory},
+		{"--allow-logs", &authority.logs},
+	} {
+		if len(args) > 0 && args[0] == option.name {
+			*option.field = true
+			args = args[1:]
 		}
-		args = args[2:]
-	}
-	if len(args) >= 2 && args[0] == "--package-policy" {
-		authority.packagePolicy, err = packagecontrol.DecodePolicy(args[1])
-		if err != nil || authority.packagePolicy == (packagecontrol.Policy{}) {
-			return authority, os.ErrInvalid
-		}
-		args = args[2:]
-	}
-	if len(args) > 0 && args[0] == "--allow-process-control" {
-		authority.processControl = true
-		args = args[1:]
 	}
 	if len(args) != 0 {
 		return authority, os.ErrInvalid
 	}
 	return authority, nil
+}
+
+// parsePolicies consumes the optional encoded policy flags, each at most once and in this order.
+func (a *localPolicyTestAuthority) parsePolicies(args []string) ([]string, error) {
+	var err error
+	if len(args) >= 2 && args[0] == "--filesystem-policy" {
+		a.roots, err = filesystem.DecodePolicy(args[1])
+		if err != nil || len(a.roots) != 1 || a.roots[0] != (filesystem.RootGrant{
+			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
+		}) {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) >= 2 && args[0] == "--service-control-policy" {
+		a.grants, err = servicecontrol.DecodePolicy(args[1])
+		if err != nil || len(a.grants) == 0 {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) >= 2 && args[0] == "--package-policy" {
+		a.packagePolicy, err = packagecontrol.DecodePolicy(args[1])
+		if err != nil || a.packagePolicy == (packagecontrol.Policy{}) {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	return args, nil
 }
 
 func (a *localPolicyTestAuthority) handle(
@@ -120,6 +155,17 @@ func (a *localPolicyTestAuthority) handle(
 			return err
 		}
 		return emit(&v1.Batch{Metadata: &v1.Metadata{Limitations: []string{encoded}}})
+	case request.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL:
+		if !a.processDetail {
+			return &protocol.Error{Code: v1.Code_POLICY_DENIED, Message: "process detail disabled"}
+		}
+		return emit(detailFixtureBatch(request.GetProcessDetail().GetRef()))
+	case request.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY:
+		if !a.processInventory {
+			return &protocol.Error{Code: v1.Code_POLICY_DENIED, Message: "process inventory disabled"}
+		}
+		inventory := request.GetProcessInventory()
+		return emit(inventoryFixtureBatch(inventory.GetRef(), inventory.GetSection()))
 	default:
 		return &protocol.Error{Code: v1.Code_INVALID_ARGUMENT, Message: "unexpected launch fixture request"}
 	}
@@ -174,6 +220,37 @@ func TestLocalFilesystemPolicyEmptyMeansNoRoots(t *testing.T) {
 	roots, err := sdk.FilesystemRoots(t.Context())
 	if err != nil || len(roots.GetRoots()) != 0 {
 		t.Fatalf("empty launch policy granted roots: %v, %v", roots, err)
+	}
+}
+
+func TestNativeLogLocalCloseWaitsForBrokerCleanup(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix native log subprocesses")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"close", "cancel"} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "cleanup")
+			t.Setenv(localLogCleanupFileEnv, path)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			sdk, localErr := client.Local(ctx, executable, &client.LocalOptions{AllowLogs: true})
+			if localErr != nil {
+				t.Fatal(localErr)
+			}
+			if name == "cancel" {
+				cancel()
+			}
+			if closeErr := sdk.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if data, readFileErr := os.ReadFile(path); readFileErr != nil || string(data) != "reaped" {
+				t.Fatalf("client returned before local broker cleanup: %q, %v", data, readFileErr)
+			}
+		})
 	}
 }
 

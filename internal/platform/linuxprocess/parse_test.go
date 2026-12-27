@@ -18,6 +18,7 @@ func statFixture(pid, parent uint32, name string, start, user, system, pages uin
 		fields[i] = "0"
 	}
 	fields[0], fields[1] = "S", strconv.FormatUint(uint64(parent), 10)
+	fields[7], fields[9], fields[15] = "17", "2", "-3"
 	fields[11], fields[12] = strconv.FormatUint(user, 10), strconv.FormatUint(system, 10)
 	fields[17], fields[19] = "3", strconv.FormatUint(start, 10)
 	fields[20], fields[21] = "81920", strconv.FormatUint(pages, 10)
@@ -26,19 +27,23 @@ func statFixture(pid, parent uint32, name string, start, user, system, pages uin
 
 func TestParseStatComm(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"worker", "a b", "worker (queue)", "a) (b))(", ")", "(", "", "a\nb\tc"} {
+	for _, name := range []string{"worker", "a b", "worker (queue)", "a) (b))(", ")", "(", "", "a\nb\tc", "a\xffb"} {
 		t.Run(strconv.Quote(name), func(t *testing.T) {
 			t.Parallel()
 			parsed, err := parseStat([]byte(statFixture(42, 7, name, 333, 151, 29, 5)))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if parsed.pid != 42 || parsed.parent != 7 || parsed.name != name || parsed.start != 333 ||
+			if parsed.pid != 42 || parsed.parent != 7 || parsed.name != strings.ToValidUTF8(name, "\uFFFD") ||
+				parsed.start != 333 ||
 				parsed.user != 151 ||
 				parsed.system != 29 ||
 				parsed.rssPages != 5 ||
 				parsed.virtual != 81920 ||
 				parsed.threads != 3 ||
+				parsed.minorFaults != 17 ||
+				parsed.majorFaults != 2 ||
+				parsed.priority != -3 ||
 				parsed.state != "S" {
 				t.Fatalf("incorrect stat: %#v", parsed)
 			}

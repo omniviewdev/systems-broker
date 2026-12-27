@@ -12,6 +12,8 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -35,7 +37,7 @@ func (r *Runtime) acquire(q *v1.Request, probe extension.Probe) (*group, error) 
 		existing.refs++
 		existing.lastUsed = now
 		if !existing.eventSource && q.GetOperation() != v1.Operation_HISTORY {
-			r.refreshLocked(existing, now)
+			r.refreshLocked(existing, now, q.GetRequireFresh())
 		}
 
 		return existing, nil
@@ -70,13 +72,13 @@ func (r *Runtime) acquire(q *v1.Request, probe extension.Probe) (*group, error) 
 	return g, nil
 }
 
-func (r *Runtime) refreshLocked(g *group, now time.Time) {
+func (r *Runtime) refreshLocked(g *group, now time.Time, force bool) {
 	if g.running && !g.stopping {
 		return
 	}
 	stale := g.latest == nil || g.latest.err != nil ||
 		now.Sub(time.Unix(0, g.latest.batch.GetCollectionEndUnixNano())) > r.opts.MinInterval
-	if !stale && !g.stopping {
+	if !force && !stale && !g.stopping {
 		return
 	}
 	select {
@@ -179,6 +181,9 @@ func (r *Runtime) collect(ctx context.Context, cancel context.CancelFunc, g *gro
 	defer cancel()
 
 	start := time.Now()
+	if r.processIcons != nil && processicon.Requested(g.request) {
+		ctx = processicon.WithScan(ctx, r.processIcons, start)
+	}
 	batch, err := g.probe.Collect(ctx, g.request)
 	r.collections.Add(1)
 	if err == nil {
@@ -214,6 +219,23 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 			err: extension.Status(v1.Code_INTERNAL, "package management cannot enter a telemetry snapshot"),
 		}
 	}
+	if hasProcessDetailBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process detail cannot enter a telemetry snapshot")}
+	}
+	if hasProcessInventoryBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process inventory cannot enter a telemetry snapshot")}
+	}
+	if hasProcessIconsBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry snapshot")}
+	}
+	if hasServiceProcessesBatch(original) {
+		return &snapshot{
+			err: extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry snapshot"),
+		}
+	}
+	if nativelog.HasBatch(original) {
+		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry snapshot")}
+	}
 	if len(original.GetRecords()) > maxSnapshotRecords {
 		return &snapshot{err: extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native snapshot exceeds budget")}
 	}
@@ -225,8 +247,7 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	batch.Records = sortedRecords(original.GetRecords())
 	batch.InstanceId = r.instance
 	batch.SourceGeneration = g.generation
-	batch.CollectionStartUnixNano = start.UnixNano()
-	batch.CollectionEndUnixNano = time.Now().UnixNano()
+	r.stampCapture(batch, start, time.Now())
 	batch.SourceType = pollingSource
 	if batch.GetMetadata().GetObservedUnixNano() == 0 {
 		batch.GetMetadata().ObservedUnixNano = batch.GetCollectionEndUnixNano()
@@ -237,12 +258,24 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 	}
 
 	current := &snapshot{batch: batch, state: make(map[string]*v1.Record, len(batch.GetRecords()))}
-	current.err = indexSnapshot(current)
+	current.err = indexSnapshot(current, r.processIcons != nil && processicon.Requested(g.request))
 
 	return current
 }
 
-func indexSnapshot(current *snapshot) error {
+func (r *Runtime) stampCapture(b *v1.Batch, start, end time.Time) {
+	b.CollectionStartUnixNano, b.CollectionEndUnixNano = start.UnixNano(), end.UnixNano()
+	// Reserve zero for responses without a monotonic capture bound.
+	// A negative offset cannot be represented, so the bound stays absent rather than invented.
+	startOffset, endOffset := start.Sub(r.captureOrigin), end.Sub(r.captureOrigin)
+	if startOffset < 0 || endOffset < 0 {
+		return
+	}
+	b.CollectionStartMonotonicNs = uint64(startOffset) + 1
+	b.CollectionEndMonotonicNs = uint64(endOffset) + 1
+}
+
+func indexSnapshot(current *snapshot, allowIcons bool) error {
 	batch := current.batch
 	envelopeBytes := proto.Size(copyEnvelope(batch))
 	current.bytes = envelopeBytes
@@ -250,6 +283,9 @@ func indexSnapshot(current *snapshot) error {
 		return extension.Status(v1.Code_RESYNC_REQUIRED, "native snapshot reports a coverage gap")
 	}
 	for _, record := range batch.GetRecords() {
+		if key := record.GetProcess().GetIconKey(); key != "" && (!allowIcons || !processicon.ValidKey(key)) {
+			return extension.Status(v1.Code_INTERNAL, "probe returned an ungranted or invalid icon key")
+		}
 		id := record.GetId()
 		if id == "" || !validText(id, maxIdentityBytes) {
 			return extension.Status(v1.Code_INTERNAL, "probe returned invalid identity")

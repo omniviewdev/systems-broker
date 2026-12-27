@@ -121,7 +121,7 @@ func openTransportDirectory(parent int, name string, uid uint32, last, create bo
 }
 
 func validateTransportDirectory(stamp *unix.Stat_t, uid uint32, last bool) error {
-	mode := uint32(stamp.Mode)
+	mode := stamp.Mode
 	if mode&unix.S_IFMT != unix.S_IFDIR || mode&0o6000 != 0 {
 		return extension.Status(v1.Code_POLICY_DENIED, "package owner path is not a plain native directory")
 	}
@@ -194,7 +194,7 @@ func (socket *ownedSocketPath) stat(private bool) (storeObject, error) {
 	if err != nil {
 		return storeObject{}, err
 	}
-	mode := uint32(stamp.Mode)
+	mode := stamp.Mode
 	if stamp.Uid != uid || mode&unix.S_IFMT != unix.S_IFSOCK || mode&0o7000 != 0 ||
 		private && mode&0o7777 != transportPrivateSocketMode {
 		return storeObject{}, extension.Status(

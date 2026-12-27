@@ -54,7 +54,6 @@ func (native *darwinLaunchd) bind() error {
 	sm := native.libraries[launchdServiceManagementLibrary]
 	cf := native.libraries[launchdCoreFoundationLibrary]
 	var arrayType, dictionaryType, stringType, numberType func() uintptr
-	var createString func(uintptr, string, uint32) uintptr
 	var copyPointer func(*uintptr, uintptr, uintptr) uintptr
 	bindings := []struct {
 		handle uintptr
@@ -70,7 +69,7 @@ func (native *darwinLaunchd) bind() error {
 		{cf, "CFArrayGetCount", &api.arrayCount},
 		{cf, "CFArrayGetValueAtIndex", &api.arrayValue},
 		{cf, "CFDictionaryGetValue", &api.dictionaryValue},
-		{cf, "CFStringCreateWithCString", &createString},
+		{cf, "CFStringCreateWithCString", &api.CreateString},
 		{cf, "CFStringGetLength", &api.stringLength},
 		{cf, "CFStringGetCString", &api.stringCopy},
 		{cf, "CFNumberGetValue", &api.numberValue},
@@ -88,6 +87,9 @@ func (native *darwinLaunchd) bind() error {
 		}
 		purego.RegisterFunc(binding.target, address)
 	}
+	if address, err := purego.Dlsym(sm, "SMJobCopyDictionary"); err == nil {
+		purego.RegisterFunc(&api.CopyJob, address)
+	}
 	api.arrayType, api.dictionaryType = arrayType(), dictionaryType()
 	api.stringType, api.numberType = stringType(), numberType()
 	for index, name := range [...]string{"kSMDomainSystemLaunchd", "kSMDomainUserLaunchd"} {
@@ -102,9 +104,9 @@ func (native *darwinLaunchd) bind() error {
 	}
 	api.domains[0].scope = launchdSystemScope
 	api.domains[1].scope = "user/" + strconv.Itoa(os.Getuid())
-	api.labelKey = createString(0, "Label", launchdUTF8Encoding)
-	api.pidKey = createString(0, "PID", launchdUTF8Encoding)
-	api.exitStatusKey = createString(0, "LastExitStatus", launchdUTF8Encoding)
+	api.labelKey = api.CreateString(0, "Label", launchdUTF8Encoding)
+	api.pidKey = api.CreateString(0, "PID", launchdUTF8Encoding)
+	api.exitStatusKey = api.CreateString(0, "LastExitStatus", launchdUTF8Encoding)
 	if api.labelKey == 0 || api.pidKey == 0 || api.exitStatusKey == 0 {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "Cannot allocate launchd observation dictionary keys")
 	}

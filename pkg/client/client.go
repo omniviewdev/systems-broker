@@ -3,6 +3,7 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -12,17 +13,23 @@ import (
 	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf16"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/protocol"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
+
+// ErrCapabilityDeclarationUnsupported reports that the peer cannot declare operation capabilities.
+var ErrCapabilityDeclarationUnsupported = errors.New("peer does not declare operation capabilities")
 
 // Options controls wire resource limits and heartbeat policy.
 type Options = protocol.Options
@@ -47,7 +54,12 @@ func classifyResponseError(err error) error {
 	}, err)
 }
 
-type Client struct{ wire *protocol.Client }
+type Client struct {
+	wire                *protocol.Client
+	localLogProcess     *processStream
+	observationEpoch    string
+	observationRevision atomic.Uint64
+}
 type Subscription struct{ stream *protocol.Stream }
 
 // Dial takes ownership of stream, including on negotiation failure.
@@ -57,7 +69,7 @@ func Dial(ctx context.Context, stream io.ReadWriteCloser, options Options) (*Cli
 		_ = stream.Close()
 		return nil, err
 	}
-	return &Client{wire: wire}, nil
+	return &Client{wire: wire, observationEpoch: rand.Text()}, nil
 }
 func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT || q.GetPackageManagement() != nil {
@@ -65,6 +77,21 @@ func (c *Client) Call(ctx context.Context, q *v1.Request) (*v1.Batch, error) {
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
 		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL || q.GetProcessDetail() != nil {
+		return nil, invalidProcessDetailRequest("process detail requires ProcessDetail")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY || q.GetProcessInventory() != nil {
+		return nil, invalidProcessInventoryRequest("process inventory requires ProcessInventory")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || q.GetProcessIcons() != nil {
+		return nil, invalidProcessIconsRequest("process icons require ProcessIcons")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
+		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
+		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
 	}
 	batch, err := c.wire.Call(ctx, q)
 	if err == nil && batch.GetFilesystemObservation() != nil {
@@ -82,14 +109,64 @@ func (c *Client) Watch(ctx context.Context, q *v1.Request) (*Subscription, error
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE || q.GetFilesystemObserve() != nil {
 		return nil, invalidFilesystemRequest("filesystem observations require FilesystemObserve")
 	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL || q.GetProcessDetail() != nil {
+		return nil, invalidProcessDetailRequest("process detail requires ProcessDetail")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY || q.GetProcessInventory() != nil {
+		return nil, invalidProcessInventoryRequest("process inventory requires ProcessInventory")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || q.GetProcessIcons() != nil {
+		return nil, invalidProcessIconsRequest("process icons require ProcessIcons")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES || q.GetServiceProcesses() != nil {
+		return nil, invalidServiceProcessesRequest("service processes require ServiceProcesses")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS || nativelog.HasRequest(q) {
+		return nil, invalidLogRequest("native logs require LogSources or LogSubscribe")
+	}
 	s, err := c.wire.Watch(ctx, q)
 	if err != nil {
 		return nil, classifyResponseError(err)
 	}
 	return &Subscription{stream: s}, nil
 }
-func (c *Client) Close() error       { return c.wire.Close() }
+func (c *Client) Close() error {
+	err := c.wire.Close()
+	if c.localLogProcess != nil {
+		return errors.Join(err, c.localLogProcess.Close())
+	}
+	return err
+}
+
 func (c *Client) InstanceID() string { return c.wire.InstanceID() }
+
+// ObservationEpoch identifies this negotiated connection, not the broker runtime.
+func (c *Client) ObservationEpoch() string { return c.observationEpoch }
+
+// NextObservationRevision stamps capability evidence changes on this connection.
+func (c *Client) NextObservationRevision() uint64 { return c.observationRevision.Add(1) }
+
+// CapabilityDeclaration reads one operation declaration without collecting native evidence.
+// A peer that predates this query yields ErrCapabilityDeclarationUnsupported.
+func (c *Client) CapabilityDeclaration(ctx context.Context, id string) (*v1.Capability, error) {
+	if c.wire.CapabilityDeclarationVersion() != 1 {
+		return nil, ErrCapabilityDeclarationUnsupported
+	}
+	b, err := c.Call(ctx, &v1.Request{Probe: "capabilities", Operation: v1.Operation_GET,
+		Id: id, CapabilityDeclaration: true})
+	if err != nil {
+		return nil, err
+	}
+	if len(b.GetRecords()) != 1 || b.GetRecords()[0].GetId() != id {
+		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid capability declaration result"}
+	}
+	declaration := b.GetRecords()[0].GetCapability()
+	if declaration.GetDescriptor_().GetId() != id {
+		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "invalid capability declaration descriptor"}
+	}
+	return declaration, nil
+}
+
 func (s *Subscription) Recv(ctx context.Context) (*v1.Batch, error) {
 	batch, err := s.stream.Recv(ctx)
 	if err == nil && batch.GetFilesystemObservation() != nil {
@@ -142,6 +219,16 @@ type LocalOptions struct {
 	// AllowProcessControl enables independent PID-based process actions.
 	// ServiceGrants never imply process-control authority.
 	AllowProcessControl bool
+	// AllowProcessDetail explicitly enables Darwin reads for one verified process lifetime.
+	AllowProcessDetail bool
+	// AllowProcessInventory independently enables files, connections and threads for verified lifetimes.
+	AllowProcessInventory bool
+	// AllowProcessIcons independently enables bounded native application art from Darwin process watches.
+	AllowProcessIcons bool
+	// AllowServiceProcesses independently enables one selected native service membership read.
+	AllowServiceProcesses bool
+	// AllowLogs opts into native log discovery, bounded history, and live messages, which may contain secrets.
+	AllowLogs bool
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
@@ -180,15 +267,37 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if settings.AllowProcessControl {
 		args = append(args, "--allow-process-control")
 	}
-	stream, err := startProcess(ctx, path, args...)
+	if settings.AllowProcessDetail {
+		args = append(args, "--allow-process-detail")
+	}
+	if settings.AllowProcessInventory {
+		args = append(args, "--allow-process-inventory")
+	}
+	if settings.AllowProcessIcons {
+		args = append(args, "--allow-process-icons")
+	}
+	if settings.AllowServiceProcesses {
+		args = append(args, "--allow-service-processes")
+	}
+	if settings.AllowLogs {
+		args = append(args, "--allow-logs")
+	}
+	stream, err := startProcess(ctx, path, settings.AllowLogs, args...)
 	if err != nil {
 		return nil, err
 	}
-	return Dial(ctx, stream, Options{})
+	client, err := Dial(ctx, stream, Options{})
+	if err == nil && stream.killGroup != nil {
+		client.localLogProcess = stream
+	}
+	return client, err
 }
 
-func startProcess(ctx context.Context, path string, args ...string) (*processStream, error) {
-	cmd := exec.CommandContext(ctx, path, args...)
+func startProcess(ctx context.Context, path string, allowLogs bool, args ...string) (*processStream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cmd, killGroup := localBrokerCommand(ctx, path, args, allowLogs)
 	if runtime.GOOS == "windows" {
 		if err := prepareWindowsBrokerCommand(cmd); err != nil {
 			return nil, err
@@ -213,7 +322,7 @@ func startProcess(ctx context.Context, path string, args ...string) (*processStr
 		return nil, err
 	}
 	_ = output.Close()
-	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{})}
+	stream := &processStream{in: in, out: out, cmd: cmd, done: make(chan struct{}), killGroup: killGroup}
 	go func() { _ = cmd.Wait(); close(stream.done) }()
 	return stream, nil
 }
@@ -279,11 +388,13 @@ func windowsArgumentUnits(argument string) int {
 }
 
 type processStream struct {
-	in   io.WriteCloser
-	out  io.ReadCloser
-	cmd  *exec.Cmd
-	once sync.Once
-	done chan struct{}
+	in        io.WriteCloser
+	out       io.ReadCloser
+	cmd       *exec.Cmd
+	once      sync.Once
+	done      chan struct{}
+	killGroup func() error
+	closeErr  error
 }
 
 func (s *processStream) Read(b []byte) (int, error)  { return s.out.Read(b) }
@@ -292,12 +403,46 @@ func (s *processStream) Close() error {
 	s.once.Do(func() {
 		_ = s.in.Close()
 		_ = s.out.Close()
-		if s.cmd.Process != nil {
+		if s.killGroup != nil {
+			s.closeErr = s.closeLogProcess()
+		} else {
 			_ = s.cmd.Process.Kill()
+			<-s.done
 		}
-		<-s.done
 	})
-	return nil
+	return s.closeErr
+}
+
+const (
+	localLogCloseGrace = 750 * time.Millisecond
+	localLogReapGrace  = 500 * time.Millisecond
+)
+
+func (s *processStream) closeLogProcess() error {
+	select {
+	case <-s.done:
+		return nil
+	default:
+	}
+	timer := time.NewTimer(localLogCloseGrace)
+	defer timer.Stop()
+	select {
+	case <-s.done:
+		return nil
+	case <-timer.C:
+	}
+
+	err := s.killGroup()
+	if errors.Is(err, os.ErrProcessDone) {
+		err = nil
+	}
+	timer.Reset(localLogReapGrace)
+	select {
+	case <-s.done:
+		return err
+	case <-timer.C:
+		return errors.Join(err, errors.New("client: local broker did not exit after termination"))
+	}
 }
 
 // View reconstructs one watch's state. A snapshot becomes visible atomically at SNAPSHOT_END.
@@ -368,7 +513,8 @@ func (v *View) applyBatch(batch *v1.Batch) error {
 
 func (v *View) validateBatch(batch *v1.Batch) error {
 	if batch == nil || batch.GetInstanceId() == "" || batch.GetFilesystemObservation() != nil ||
-		batch.GetPackageManagement() != nil {
+		batch.GetPackageManagement() != nil || batch.GetProcessDetail() != nil || batch.GetProcessInventory() != nil ||
+		batch.GetProcessIcons() != nil || batch.GetServiceProcesses() != nil || nativelog.HasBatch(batch) {
 		return ErrResync
 	}
 	if batch.GetSyncState() != v1.SyncState_SYNCHRONIZED && batch.GetSyncState() != v1.SyncState_PARTIAL {

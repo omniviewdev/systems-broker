@@ -34,10 +34,11 @@ Import `github.com/omniviewdev/systems-broker/pkg/servicecontrol`. The public AP
 
 ```go
 type Grant struct {
-    Manager string                    `json:"manager"`
-    Scope   string                    `json:"scope"`
-    Units   []string                  `json:"units"`
-    Actions []v1.ServiceControlAction `json:"actions"`
+    Manager           string                    `json:"manager"`
+    Scope             string                    `json:"scope"`
+    Units             []string                  `json:"units,omitempty"`
+    Actions           []v1.ServiceControlAction `json:"actions"`
+    AllSystemServices bool                      `json:"allSystemServices,omitempty"`
 }
 
 func ValidateGrants(grants []Grant) error
@@ -54,12 +55,14 @@ Limits and rejection rules:
 | Grants | At most 8; only `systemd` / `system` |
 | Units | At most 64 total; each nonempty and at most 255 bytes |
 | Actions | 1–4 distinct known, nonzero actions per nonempty grant |
-| Unit selection | Exact names only; no globs, patterns, or implicit units |
+| Unit selection | Exact names, or one exclusive `allSystemServices` grant with restart only and no unit list |
 | Duplicates | Repeated actions or units are rejected, including units repeated across grants |
 | Policy size | At most 12 KiB decoded JSON and 16 KiB encoded argument |
 | JSON | Exact field names; unknown fields, duplicate fields, and trailing JSON are rejected |
 
 Unit names must pass the codec's native-name validation. Names use ASCII unit-name characters and a recognized systemd suffix; non-ASCII native bytes require systemd escaping. NUL, controls, slashes, wildcards, and empty template instances such as `worker@.service` are rejected. An exact instantiated unit such as `worker@blue.service` is not a pattern. Even a syntactically valid name must match an already-loaded canonical native `Id` at operation time.
+
+`AllSystemServices` explicitly permits restart of any loaded canonical system `.service` without knowing names before launch. It does not cover timers, user units, aliases, or other actions. Each request still selects one exact unit, and the broker rechecks its eligibility before submission.
 
 This decoded JSON example grants **restart only** for one operator-owned demo unit:
 
@@ -156,7 +159,7 @@ The caller owns the client and must close it. For SSH, supply the same `ServiceG
 
 The confirmation callback must show the exact canonical unit, manager, scope, action, observed state, and limitations. It must collect a real operator decision, not return `true` unconditionally. Optional state fields have presence: omitted values are not empty strings or PID zero observations. `MainPid` is an observation, not a process-control target.
 
-The helper makes one execution call. Its returned error is not permission to retry. Display `Submission`, `Outcome`, `Job`, `NativeResult`, optional `After`, and `Limitations` separately. A successful Go call means a typed result arrived; it does not mean the native operation succeeded. Require `SERVICE_CONTROL_OUTCOME_SUCCEEDED` for native completion success.
+The helper makes one execution call. Its returned error is not permission to retry. Display `Submission`, `Outcome`, `Job`, `NativeResult`, `Recovery`, optional `After`, and `Limitations` separately. A successful Go call means a typed result arrived; it does not mean the native operation succeeded. Require `SERVICE_CONTROL_OUTCOME_SUCCEEDED` for native job completion success.
 
 Older peers receive a structured unsupported result rather than a process-action or shell fallback. Typed SDK methods require a dedicated matching unary result and reject malformed or cross-domain responses.
 
@@ -187,6 +190,8 @@ Before submission, the broker subscribes to native job signals and manager-owner
 
 The exact bounded native terminal label is preserved as `NativeResult`. Fresh `After` state, when available, is separate evidence: an active unit does not prove that this job succeeded, and an inactive unit does not prove that no action ran.
 
+For an accepted service restart, `Recovery` reports whether the broker observed a new running activation, another failure, a timeout, or unavailable evidence. This is separate from job completion. A new running sample is not a guarantee of future health. Fresh inspection can include native result, exit status and times, invocation ID, and a verified main process link. A numeric PID alone is not a verified link.
+
 Caller cancellation, broker shutdown, wait expiry, bus disconnect, manager-owner loss, and relevant signal loss can leave completion unknown after possible submission. If terminal evidence already arrived, cancellation does not erase it. Otherwise, the result preserves `UNKNOWN` when delivery remains possible. A lost client connection may instead yield only an SDK transport or context error; that error does not establish that no action occurred.
 
 **Never retry automatically after an unknown outcome, native failure, cancellation, or transport error.** Reinspect and reconcile native state and job evidence before any new, explicitly confirmed action. A second restart can have new side effects even when the first response was lost.
@@ -196,12 +201,12 @@ Canceling the UI request only stops waiting. The broker does not call `CancelJob
 ## Bounds, metadata, and cleanup
 
 - At most **4 operations** are admitted concurrently, including native capability work. Additional admissions fail with `RESOURCE_EXHAUSTED` rather than accumulating an unbounded queue.
-- Without a caller deadline, an operation has a **10-second** budget. A caller deadline can request a longer wait, capped at **30 seconds**, or shorten it. Connection setup, inspection, submission, and completion observation share that budget.
+- Without a caller deadline, an operation has a **10-second** budget. A caller deadline can request a longer wait, capped at **30 seconds**, or shorten it. Connection setup, inspection, submission, job observation, and up to 2 seconds of restart verification share that budget.
 - Each optional native property read is bounded to 300 milliseconds within the operation budget.
 - Each execution signal queue holds at most 64 events. Relevant evidence loss produces uncertainty, not invented success.
 - Native control results are capped at **8 KiB**, also subject to the runtime's effective encoded response budget. Execution requires a **2 KiB evidence allowance before mutation**. Optional `After` state may be omitted to fit, with an explicit limitation. Submission and outcome evidence are not replaced with a misleading empty success.
 
-Metadata is an explicit whitelist: canonical `Id` for identity checks, `LoadState`, `ActiveState`, `SubState`, and `MainPID` for `.service` units. The broker reads individual properties, never `GetAll` on the service interface. It does not collect service environments, command lines, arbitrary properties, or unit-file contents. Unavailable or out-of-bounds optional properties produce limitations instead of fabricated values.
+The broker reads only selected native unit properties, never `GetAll` on the service interface. It does not collect service environments, command lines, arbitrary properties, or unit-file contents. Unavailable or out-of-bounds optional properties produce limitations instead of fabricated values.
 
 Each operation owns its native bus and bounded signal resources. Completion and errors close those resources. Broker shutdown revokes admission, interrupts owned waits, and releases owned connections. Closing the client or broker does not stop independently owned units or cancel submitted jobs.
 

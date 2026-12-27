@@ -11,6 +11,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -19,6 +23,7 @@ const (
 	diagnosticsProbeID  = "diagnostics"
 	processesProbeID    = "processes"
 	processControlID    = "process.control"
+	processDetailID     = "process-detail"
 	filesystemProbeID   = "filesystem"
 	filesystemObserveID = "filesystem.observe"
 	serviceControlID    = "service.control"
@@ -132,14 +137,35 @@ func validateOptions(options *Options) error {
 }
 
 func validate(q *v1.Request) error {
-	if q == nil || q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
+	if q == nil {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "request is required")
+	}
+	if q.GetOperation() == v1.Operation_OPERATION_LOGS {
+		return validateRequestDomain(q)
+	}
+	if q.GetProbe() == "" || !validRequestText(q) || !validRequestLimits(q) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "request exceeds limits")
 	}
-	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+	if q.GetOperation() < v1.Operation_LIST || q.GetOperation() > v1.Operation_OPERATION_LOGS {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "unknown operation")
 	}
 	if err := validateRequestDomain(q); err != nil {
 		return err
+	}
+	return validateRequestSelectors(q)
+}
+
+// validateRequestSelectors checks the selector fields once the domain accepts the request.
+func validateRequestSelectors(q *v1.Request) error {
+	if q.GetCapabilityDeclaration() &&
+		(q.GetProbe() != capabilitiesProbeID || q.GetOperation() != v1.Operation_GET || q.GetId() == "" ||
+			q.GetLimit() != 0 || q.GetCursor() != "" || len(q.GetFields()) != 0 || q.GetFilter() != nil ||
+			q.GetAction() != nil || q.GetIntervalMs() != 0) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "declarations require one unfiltered capability GET")
+	}
+	if q.GetRequireFresh() && (q.GetOperation() != v1.Operation_LIST && q.GetOperation() != v1.Operation_WATCH ||
+		q.GetCursor() != "" || resumeRequest(q)) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "fresh polling requires a new LIST or WATCH")
 	}
 	for _, field := range q.GetFields() {
 		if !validText(field, maxEnrichmentBytes) {
@@ -160,23 +186,143 @@ func validate(q *v1.Request) error {
 	return nil
 }
 
-func validateRequestDomain(q *v1.Request) error {
-	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
-		return validatePackageManagementDomain(q)
-	}
-	if q.GetPackageManagement() != nil || q.GetProbe() == packageManagementID ||
-		opaqueManagementField(q.ProtoReflect().GetUnknown(), packageManagementRequestField) {
-		return extension.Status(v1.Code_INVALID_ARGUMENT, "package management payload requires its dedicated operation")
-	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		return validateFilesystemObservationDomain(q)
-	}
-	if q.GetFilesystemObserve() != nil || q.GetProbe() == filesystemObserveID {
-		return extension.Status(
-			v1.Code_INVALID_ARGUMENT,
+// requestDomain describes a payload that only its dedicated operation may carry.
+type requestDomain struct {
+	operation v1.Operation
+	// validate checks a request that names the operation.
+	validate func(*v1.Request) error
+	// carried reports a payload or probe that belongs to the domain.
+	carried func(*v1.Request) bool
+	// misuse is the rejection for a payload outside the dedicated operation.
+	misuse string
+	// others optionally checks requests that neither name the operation nor carry the payload.
+	others func(*v1.Request) error
+}
+
+// requestDomains are checked in order. A domain that claims the operation or
+// finds its payload ends validation, so earlier domains hide later ones.
+func requestDomains() [7]requestDomain {
+	return [...]requestDomain{
+		{
+			v1.Operation_OPERATION_LOGS,
+			func(q *v1.Request) error {
+				if !nativelog.ValidRequest(q, proto.Size(q)) {
+					return extension.Status(
+						v1.Code_INVALID_ARGUMENT, "native logs require one dedicated bounded operation",
+					)
+				}
+				return nil
+			},
+			nativelog.HasRequest,
+			"native logs require their dedicated operation",
+			nil,
+		},
+		{
+			v1.Operation_OPERATION_SERVICE_PROCESSES,
+			func(q *v1.Request) error {
+				if !serviceprocesses.ValidRequest(q, proto.Size(q)) {
+					return extension.Status(
+						v1.Code_INVALID_ARGUMENT,
+						"service processes require a dedicated request for one exact native service",
+					)
+				}
+				return nil
+			},
+			func(q *v1.Request) bool {
+				return q.GetServiceProcesses() != nil || q.GetProbe() == serviceprocesses.Probe ||
+					opaqueDomainField(q.ProtoReflect().GetUnknown(), serviceprocesses.RequestField)
+			},
+			"service processes require their dedicated operation",
+			nil,
+		},
+		{
+			v1.Operation_OPERATION_PROCESS_ICONS,
+			func(q *v1.Request) error {
+				if !processicon.ValidRequest(q, proto.Size(q)) {
+					return extension.Status(
+						v1.Code_INVALID_ARGUMENT,
+						"process icons require distinct opaque keys in a dedicated unary request",
+					)
+				}
+				return nil
+			},
+			func(q *v1.Request) bool {
+				return q.GetProcessIcons() != nil || q.GetProbe() == processicon.Probe ||
+					opaqueDomainField(q.ProtoReflect().GetUnknown(), processicon.RequestField)
+			},
+			"process icons require their dedicated operation",
+			func(q *v1.Request) error {
+				if processicon.Requested(q) &&
+					(q.GetProbe() != processesProbeID || q.GetOperation() != v1.Operation_WATCH || resumeRequest(q)) {
+					return extension.Status(v1.Code_INVALID_ARGUMENT, "icon keys require a fresh process watch")
+				}
+				return nil
+			},
+		},
+		{
+			v1.Operation_OPERATION_PROCESS_INVENTORY,
+			validateProcessInventoryDomain,
+			func(q *v1.Request) bool {
+				return q.GetProcessInventory() != nil || q.GetProbe() == processinventory.Probe ||
+					opaqueDomainField(q.ProtoReflect().GetUnknown(), processInventoryRequestField)
+			},
+			"process inventory requires its dedicated operation",
+			nil,
+		},
+		{
+			v1.Operation_OPERATION_PROCESS_DETAIL,
+			validateProcessDetailDomain,
+			func(q *v1.Request) bool {
+				return q.GetProcessDetail() != nil || q.GetProbe() == processDetailID ||
+					opaqueDomainField(q.ProtoReflect().GetUnknown(), processDetailRequestField)
+			},
+			"process detail requires its dedicated operation",
+			nil,
+		},
+		{
+			v1.Operation_OPERATION_PACKAGE_MANAGEMENT,
+			validatePackageManagementDomain,
+			func(q *v1.Request) bool {
+				return q.GetPackageManagement() != nil || q.GetProbe() == packageManagementID ||
+					opaqueDomainField(q.ProtoReflect().GetUnknown(), packageManagementRequestField)
+			},
+			"package management payload requires its dedicated operation",
+			nil,
+		},
+		{
+			v1.Operation_OPERATION_FILESYSTEM_OBSERVE,
+			validateFilesystemObservationDomain,
+			func(q *v1.Request) bool {
+				return q.GetFilesystemObserve() != nil || q.GetProbe() == filesystemObserveID
+			},
 			"filesystem observation payload requires observation operation",
-		)
+			nil,
+		},
 	}
+}
+
+func validateRequestDomain(q *v1.Request) error {
+	domains := requestDomains()
+	for i := range domains {
+		domain := &domains[i]
+		if q.GetOperation() == domain.operation {
+			return domain.validate(q)
+		}
+		if domain.carried(q) {
+			return extension.Status(v1.Code_INVALID_ARGUMENT, "%s", domain.misuse)
+		}
+		if domain.others != nil {
+			if err := domain.others(q); err != nil {
+				return err
+			}
+		}
+	}
+	return validateManagementDomain(q)
+}
+
+// validateManagementDomain checks the filesystem and service control operations
+// and rejects their payloads on any other operation.
+func validateManagementDomain(q *v1.Request) error {
 	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
 		if q.GetProbe() != filesystemProbeID || q.GetFilesystem() == nil ||
 			q.GetServiceControl() != nil || hasTelemetrySelectors(q) {
@@ -299,6 +445,7 @@ func canonical(q *v1.Request) (string, *v1.Request) {
 	request.SourceGeneration = ""
 	request.Action = nil
 	request.TimeoutMs = 0
+	request.RequireFresh = false
 	slices.Sort(request.GetFields())
 	request.Fields = slices.Compact(request.GetFields())
 

@@ -1,0 +1,59 @@
+[
+  {
+    "Reason": "permission-denied",
+    "EvidenceState": "denied",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "policy-denied",
+    "EvidenceState": "denied",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "unsupported",
+    "EvidenceState": "unsupported",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "api-missing",
+    "EvidenceState": "unsupported",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "failed",
+    "EvidenceState": "unavailable",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "none",
+    "EvidenceState": "unavailable",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "stale-selection",
+    "EvidenceState": "unavailable",
+    "ErrorCodeStates": null
+  },
+  {
+    "Reason": "codes",
+    "EvidenceState": "",
+    "ErrorCodeStates": [
+      "CANCELLED=unavailable/unavailable",
+      "DATA_GAP=unavailable/unavailable",
+      "DEADLINE_EXCEEDED=unavailable/unavailable",
+      "INCOMPATIBLE_VERSION=unavailable/unavailable",
+      "INTERNAL=unavailable/unavailable",
+      "INVALID_ARGUMENT=unavailable/unavailable",
+      "NOT_FOUND=unavailable/unavailable",
+      "OK=available/unavailable",
+      "PERMISSION_DENIED=denied/denied",
+      "POLICY_DENIED=denied/denied",
+      "RESOURCE_EXHAUSTED=unavailable/unavailable",
+      "RESOURCE_GONE=unavailable/ended",
+      "RESYNC_REQUIRED=unavailable/unavailable",
+      "STALE_IDENTITY=unavailable/ended",
+      "TRANSPORT=unavailable/unavailable",
+      "UNSUPPORTED=unsupported/unsupported"
+    ]
+  }
+]

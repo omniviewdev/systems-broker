@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	goruntime "runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -16,8 +17,12 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/filesystem"
 	"github.com/omniviewdev/systems-broker/internal/history"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/internal/packagecontrol"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/servicecontrol"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	filesystempolicy "github.com/omniviewdev/systems-broker/pkg/filesystem"
 	packagepolicy "github.com/omniviewdev/systems-broker/pkg/packagecontrol"
@@ -27,16 +32,22 @@ import (
 // Options are server policy, never client-granted authority.
 // Zero-valued limits select bounded defaults.
 type Options struct {
-	AllowProcessControl bool
-	FilesystemRoots     []filesystempolicy.RootGrant
-	ServiceGrants       []servicepolicy.Grant
-	PackageManagement   packagepolicy.Policy
-	MaxGroups           int
-	MaxSubscriptions    int
-	MaxSnapshotBytes    int
-	MinInterval         time.Duration
-	CollectionTimeout   time.Duration
-	History             history.Limits
+	AllowProcessControl   bool
+	AllowProcessDetail    bool
+	AllowProcessInventory bool
+	AllowProcessIcons     bool
+	AllowServiceProcesses bool
+	// AllowLogs permits discovery and live message content under existing native permissions.
+	AllowLogs         bool
+	FilesystemRoots   []filesystempolicy.RootGrant
+	ServiceGrants     []servicepolicy.Grant
+	PackageManagement packagepolicy.Policy
+	MaxGroups         int
+	MaxSubscriptions  int
+	MaxSnapshotBytes  int
+	MinInterval       time.Duration
+	CollectionTimeout time.Duration
+	History           history.Limits
 }
 
 // A published snapshot and its records remain immutable until all readers finish.
@@ -88,6 +99,7 @@ type Runtime struct {
 	cancel            context.CancelFunc
 	opts              Options
 	instance          string
+	captureOrigin     time.Time
 	mu                sync.Mutex
 	probes            map[string]extension.Probe
 	health            map[string]*v1.Error
@@ -106,9 +118,17 @@ type Runtime struct {
 	active            atomic.Int64
 	encoded           atomic.Uint64
 	actions           chan struct{}
+	detailWorkers     chan struct{}
+	inventoryWorkers  chan struct{}
+	processIcons      *processicon.Store
 	filesystem        *filesystem.Service
 	serviceControl    *servicecontrol.Service
 	packageManagement *packagecontrol.Service
+
+	serviceProcessesWorkers chan struct{}
+	logDiscoveries          chan struct{}
+	logSubscriptions        chan struct{}
+	logHistoryReaders       chan struct{}
 }
 
 // New registers probes and starts the shared collection scheduler.
@@ -130,6 +150,8 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 
 	ctx, cancel := context.WithCancel(parent)
 	r := &Runtime{
+		captureOrigin: time.Now(),
+
 		ctx:      ctx,
 		cancel:   cancel,
 		opts:     owned,
@@ -139,6 +161,23 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 		groups:   make(map[string]*group),
 		workers:  make(chan struct{}, collectionWorkers),
 		actions:  make(chan struct{}, actionWorkers),
+	}
+	if owned.AllowProcessDetail {
+		r.detailWorkers = make(chan struct{}, processDetailWorkers)
+	}
+	if owned.AllowProcessInventory {
+		r.inventoryWorkers = make(chan struct{}, processInventoryWorkers)
+	}
+	if owned.AllowServiceProcesses {
+		r.serviceProcessesWorkers = make(chan struct{}, serviceProcessesWorkers)
+	}
+	if owned.AllowLogs {
+		r.logDiscoveries = make(chan struct{}, maxLogDiscoveries)
+		r.logSubscriptions = make(chan struct{}, nativelog.MaxSubscriptions)
+		r.logHistoryReaders = make(chan struct{}, maxLogHistoryReaders)
+	}
+	if owned.AllowProcessIcons && goruntime.GOOS == osDarwin {
+		r.processIcons = processicon.NewStore()
 	}
 	if err := r.register(probes); err != nil {
 		cancel()
@@ -186,8 +225,9 @@ func (r *Runtime) register(probes []extension.Probe) error {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid probe registration")
 		}
 		if id == capabilitiesProbeID || id == diagnosticsProbeID || id == processControlID ||
-			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID ||
-			id == packageManagementID {
+			id == processDetailID || id == processinventory.Probe || id == processicon.Probe ||
+			id == serviceprocesses.Probe || id == nativelog.Probe ||
+			id == filesystemProbeID || id == filesystemObserveID || id == serviceControlID || id == packageManagementID {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "reserved probe ID")
 		}
 		if _, exists := r.probes[id]; exists {
@@ -222,6 +262,9 @@ func (r *Runtime) Close() error {
 	packageManagementErr := r.packageManagement.Close()
 
 	r.wg.Wait()
+	if r.processIcons != nil {
+		r.processIcons.Clear()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, g := range r.groups {
@@ -259,33 +302,122 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 	}
 
 	output := r.countOutput(ctx, emit)
-	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
-		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
+	if q.GetCapabilityDeclaration() {
+		return r.capabilityDeclaration(ctx, q.GetId(), output)
 	}
-	domainOutput := output
-	output = func(batch *v1.Batch) error {
+	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || processicon.Requested(q) {
+		if err := r.checkProcessIcons(); err != nil {
+			return err
+		}
+		if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
+			return r.handleProcessIcons(ctx, q.GetProcessIcons(), output)
+		}
+	}
+	if handled, err := r.handleDedicatedDomain(ctx, q, output); handled {
+		return err
+	}
+	output = guardDomainOutput(output)
+	if handled, err := r.handleManagementDomain(ctx, q, output); handled {
+		return err
+	}
+	return r.handleProbe(ctx, q, output)
+}
+
+func (r *Runtime) checkProcessIcons() error {
+	if !r.opts.AllowProcessIcons {
+		return extension.Status(v1.Code_POLICY_DENIED, "process icons disabled by server policy")
+	}
+	if r.processIcons == nil {
+		return extension.Status(v1.Code_UNSUPPORTED, "native process icons require Darwin")
+	}
+	return nil
+}
+
+// handleDedicatedDomain runs the operations whose results carry a typed domain payload.
+func (r *Runtime) handleDedicatedDomain(
+	ctx context.Context, q *v1.Request, output func(*v1.Batch) error,
+) (bool, error) {
+	operation := q.GetOperation()
+	if operation == v1.Operation_OPERATION_PROCESS_DETAIL {
+		return true, r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
+	}
+	if operation == v1.Operation_OPERATION_PROCESS_INVENTORY {
+		return true, r.handleProcessInventory(ctx, q.GetProcessInventory(), output)
+	}
+	if operation == v1.Operation_OPERATION_SERVICE_PROCESSES {
+		return true, r.handleServiceProcesses(ctx, q.GetServiceProcesses(), output)
+	}
+	if operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		return true, r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
+	}
+	if operation == v1.Operation_OPERATION_LOGS {
+		return true, r.handleLogs(ctx, q.GetLogs(), output)
+	}
+	return false, nil
+}
+
+// guardDomainOutput stops a domain result from leaving through another domain's stream.
+func guardDomainOutput(domainOutput func(*v1.Batch) error) func(*v1.Batch) error {
+	return func(batch *v1.Batch) error {
 		if hasPackageManagementBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "package management result cannot enter another runtime domain")
 		}
+		if hasProcessDetailBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process detail cannot enter another runtime domain")
+		}
+		if hasProcessInventoryBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process inventory cannot enter another runtime domain")
+		}
+		if hasProcessIconsBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter another runtime domain")
+		}
+		if hasServiceProcessesBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter another runtime domain")
+		}
+		if nativelog.HasBatch(batch) {
+			return extension.Status(v1.Code_INTERNAL, "native logs cannot enter another runtime domain")
+		}
 		return domainOutput(batch)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		return r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
+}
+
+// handleManagementDomain runs the filesystem observation, filesystem, and service control operations.
+func (r *Runtime) handleManagementDomain(
+	ctx context.Context, q *v1.Request, output func(*v1.Batch) error,
+) (bool, error) {
+	operation := q.GetOperation()
+	if operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+		return true, r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
-		return r.handleFilesystem(ctx, q.GetFilesystem(), output)
+	if operation == v1.Operation_OPERATION_FILESYSTEM {
+		return true, r.handleFilesystem(ctx, q.GetFilesystem(), output)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
-		return r.handleServiceControl(ctx, q.GetServiceControl(), output)
+	if operation == v1.Operation_OPERATION_SERVICE_CONTROL {
+		return true, r.handleServiceControl(ctx, q.GetServiceControl(), output)
 	}
+	return false, nil
+}
+
+// handleProbe dispatches a telemetry request to its registered probe.
+func (r *Runtime) handleProbe(ctx context.Context, q *v1.Request, output func(*v1.Batch) error) error {
 	probe, err := r.lookup(q.GetProbe())
 	if err != nil {
+		_, err = unavailableDeviceDetails(q.GetProbe(), err)
 		return err
+	}
+	if inventory, ok := probe.(extension.NativeInventoryProbe); ok {
+		return r.handleNativeInventory(ctx, q, inventory, output)
+	}
+	if deviceDetailsProbe(q.GetProbe()) {
+		return r.collectDeviceDetails(ctx, q, probe, output)
 	}
 	if q.GetOperation() == v1.Operation_EXECUTE {
 		return r.execute(ctx, q, probe, output)
 	}
 	nativeEvents := isEventSource(probe)
+	if nativeEvents && q.GetRequireFresh() {
+		return extension.Status(v1.Code_UNSUPPORTED, "fresh polling snapshots require a polling provider")
+	}
 	if err = r.validateStream(q, nativeEvents); err != nil {
 		return err
 	}
@@ -307,7 +439,9 @@ func (r *Runtime) lookup(id string) (extension.Probe, error) {
 	}
 	probe := r.probes[id]
 	if probe == nil {
-		return nil, extension.Status(v1.Code_NOT_FOUND, "unknown probe")
+		return nil, &extension.Error{
+			Code: v1.Code_NOT_FOUND, Message: "unknown probe", Reason: extension.ReasonUnknownProbe,
+		}
 	}
 
 	return probe, nil
@@ -416,7 +550,7 @@ func (r *Runtime) execute(
 	if q.GetAction().GetProcess() == nil {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "stable process identity required")
 	}
-	if err := r.acquireAction(); err != nil {
+	if err := r.acquireNativeWork(r.actions, "action concurrency limit"); err != nil {
 		return err
 	}
 	defer func() {
@@ -439,20 +573,20 @@ func (r *Runtime) execute(
 	return emit(batch)
 }
 
-func (r *Runtime) acquireAction() error {
+func (r *Runtime) acquireNativeWork(workers chan struct{}, limitMessage string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return extension.Status(v1.Code_CANCELLED, "runtime closed")
 	}
 	select {
-	case r.actions <- struct{}{}:
+	case workers <- struct{}{}:
 		// Close cannot start waiting until all admitted native work is counted.
 		r.wg.Add(1)
 
 		return nil
 	default:
-		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "action concurrency limit")
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "%s", limitMessage)
 	}
 }
 
@@ -462,7 +596,7 @@ func SafeError(err error) *v1.Error {
 		return nil
 	}
 	if status, ok := errors.AsType[*extension.Error](err); ok {
-		return &v1.Error{Code: status.Code, Message: status.Message}
+		return &v1.Error{Code: status.Code, Message: status.Message, Reason: status.Reason}
 	}
 	if errors.Is(err, context.Canceled) {
 		return &v1.Error{Code: v1.Code_CANCELLED, Message: "operation cancelled"}

@@ -17,6 +17,16 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+// Linux IF_OPER_* operational states from if.h.
+const (
+	ifOperNotPresent     = 1
+	ifOperDown           = 2
+	ifOperLowerLayerDown = 3
+	ifOperTesting        = 4
+	ifOperDormant        = 5
+	ifOperUp             = 6
+)
+
 const (
 	familyIPv4       = 2
 	familyIPv6       = 10
@@ -52,11 +62,12 @@ const (
 	interfaceFlagUp   = 1
 	interfaceNameSize = 16
 
-	iflaAddress = 1
-	iflaIfName  = 3
-	iflaMTU     = 4
-	iflaStats   = 7
-	iflaStats64 = 23
+	iflaAddress   = 1
+	iflaIfName    = 3
+	iflaMTU       = 4
+	iflaStats     = 7
+	iflaOperState = 16
+	iflaStats64   = 23
 
 	ifAddrSize        = 8
 	ifAddrIndexOffset = 4
@@ -106,6 +117,13 @@ const (
 	linkRxErrors
 	linkTxErrors
 	linkCounterCount
+)
+
+// The drop counters follow the required traffic/error counters in
+// rtnl_link_stats and rtnl_link_stats64.
+const (
+	linkRxDrops = linkCounterCount + iota
+	linkTxDrops
 )
 
 var (
@@ -210,7 +228,7 @@ func familyName(family byte) string {
 	return "ipv6"
 }
 
-func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
+func decodeLink(data []byte, namespace string, includeMetadata bool) (*v1.Interface, bool, error) {
 	if len(data) < ifInfoSize {
 		return nil, false, errMalformed
 	}
@@ -220,70 +238,123 @@ func decodeLink(data []byte, namespace string) (*v1.Interface, bool, error) {
 	}
 	out := &v1.Interface{
 		Index:     index,
-		Up:        binary.NativeEndian.Uint32(data[ifInfoFlagsOffset:])&interfaceFlagUp != 0,
+		Up:        includeMetadata && binary.NativeEndian.Uint32(data[ifInfoFlagsOffset:])&interfaceFlagUp != 0,
 		Namespace: namespace,
 	}
-	hasStats, err := decodeLinkAttributes(data[ifInfoSize:], out)
+	hasStats, err := decodeLinkAttributes(data[ifInfoSize:], out, includeMetadata)
 	if err != nil {
 		return nil, false, err
 	}
 	if out.GetName() == "" {
 		return nil, false, errMalformed
 	}
+	out.CountersAvailable = &hasStats
 	return out, hasStats, nil
 }
 
-func decodeLinkAttributes(data []byte, out *v1.Interface) (bool, error) {
-	var stats32, stats64 []byte
-	decodeErr := walkAttributes(data, func(kind uint16, value []byte) error {
-		switch kind {
-		case iflaAddress:
-			if len(value) > maxHardwareAddrSize {
-				return errMalformed
-			}
-			out.HardwareAddress = net.HardwareAddr(value).String()
-		case iflaIfName:
-			name, err := decodeInterfaceName(value)
-			if err != nil {
-				return err
-			}
-			out.Name = name
-		case iflaMTU:
-			var err error
-			out.Mtu, err = nativeU32(value)
+// linkAttributes accumulates the attributes of one RTM_NEWLINK message.
+type linkAttributes struct {
+	out              *v1.Interface
+	includeMetadata  bool
+	stats32, stats64 []byte
+}
+
+// attribute records one link attribute.
+func (l *linkAttributes) attribute(kind uint16, value []byte) error {
+	switch kind {
+	case iflaIfName:
+		name, err := decodeInterfaceName(value)
+		if err != nil {
 			return err
-		case iflaStats:
-			if len(value) < linkCounterCount*nativeU32Size {
-				return errMalformed
-			}
-			stats32 = value
-		case iflaStats64:
-			if len(value) < linkCounterCount*nativeU64Size {
-				return errMalformed
-			}
-			stats64 = value
 		}
-		return nil
-	})
-	if decodeErr != nil {
+		l.out.Name = name
+	case iflaStats:
+		if len(value) >= linkCounterCount*nativeU32Size {
+			l.stats32 = value
+		}
+	case iflaStats64:
+		if len(value) >= linkCounterCount*nativeU64Size {
+			l.stats64 = value
+		}
+	default:
+		if l.includeMetadata {
+			return l.metadataAttribute(kind, value)
+		}
+	}
+	return nil
+}
+
+// metadataAttribute records the attributes that are only decoded when
+// metadata was requested.
+func (l *linkAttributes) metadataAttribute(kind uint16, value []byte) error {
+	switch kind {
+	case iflaAddress:
+		if len(value) > maxHardwareAddrSize {
+			return errMalformed
+		}
+		l.out.HardwareAddress = net.HardwareAddr(value).String()
+	case iflaMTU:
+		var err error
+		l.out.Mtu, err = nativeU32(value)
+		return err
+	case iflaOperState:
+		if len(value) == 1 {
+			l.out.LinkState = decodeLinkState(value[0])
+		}
+	}
+	return nil
+}
+
+func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) (bool, error) {
+	l := linkAttributes{out: out, includeMetadata: includeMetadata}
+	if decodeErr := walkAttributes(data, l.attribute); decodeErr != nil {
 		return false, decodeErr
 	}
-	if stats64 != nil {
-		out.RxPackets = binary.NativeEndian.Uint64(stats64[linkRxPackets*nativeU64Size:])
-		out.TxPackets = binary.NativeEndian.Uint64(stats64[linkTxPackets*nativeU64Size:])
-		out.RxBytes = binary.NativeEndian.Uint64(stats64[linkRxBytes*nativeU64Size:])
-		out.TxBytes = binary.NativeEndian.Uint64(stats64[linkTxBytes*nativeU64Size:])
-		out.RxErrors = binary.NativeEndian.Uint64(stats64[linkRxErrors*nativeU64Size:])
-		out.TxErrors = binary.NativeEndian.Uint64(stats64[linkTxErrors*nativeU64Size:])
-	} else if stats32 != nil {
-		out.RxPackets = uint64(binary.NativeEndian.Uint32(stats32[linkRxPackets*nativeU32Size:]))
-		out.TxPackets = uint64(binary.NativeEndian.Uint32(stats32[linkTxPackets*nativeU32Size:]))
-		out.RxBytes = uint64(binary.NativeEndian.Uint32(stats32[linkRxBytes*nativeU32Size:]))
-		out.TxBytes = uint64(binary.NativeEndian.Uint32(stats32[linkTxBytes*nativeU32Size:]))
-		out.RxErrors = uint64(binary.NativeEndian.Uint32(stats32[linkRxErrors*nativeU32Size:]))
-		out.TxErrors = uint64(binary.NativeEndian.Uint32(stats32[linkTxErrors*nativeU32Size:]))
+	if l.stats64 != nil {
+		decodeLinkStats(out, l.stats64, nativeU64Size)
+	} else if l.stats32 != nil {
+		decodeLinkStats(out, l.stats32, nativeU32Size)
 	}
-	return stats64 != nil || stats32 != nil, nil
+	return l.stats64 != nil || l.stats32 != nil, nil
+}
+
+func decodeLinkStats(out *v1.Interface, stats []byte, width int) {
+	count := func(index int) uint64 {
+		field := stats[index*width:]
+		if width == nativeU64Size {
+			return binary.NativeEndian.Uint64(field)
+		}
+		return uint64(binary.NativeEndian.Uint32(field))
+	}
+	out.RxPackets, out.TxPackets = count(linkRxPackets), count(linkTxPackets)
+	out.RxBytes, out.TxBytes = count(linkRxBytes), count(linkTxBytes)
+	out.RxErrors, out.TxErrors = new(count(linkRxErrors)), new(count(linkTxErrors))
+	if len(stats) >= (linkRxDrops+1)*width {
+		out.RxDrops = new(count(linkRxDrops))
+	}
+	if len(stats) >= (linkTxDrops+1)*width {
+		out.TxDrops = new(count(linkTxDrops))
+	}
+}
+
+func decodeLinkState(state byte) *string {
+	// Values are Linux IF_OPER_* in if.h, not administrative IFF_UP.
+	switch state {
+	case ifOperNotPresent:
+		return new("notPresent")
+	case ifOperDown:
+		return new("down")
+	case ifOperLowerLayerDown:
+		return new("lowerLayerDown")
+	case ifOperTesting:
+		return new("testing")
+	case ifOperDormant:
+		return new("dormant")
+	case ifOperUp:
+		return new("up")
+	default:
+		return nil
+	}
 }
 
 func decodeInterfaceName(value []byte) (string, error) {
@@ -640,7 +711,7 @@ func decodeSocket(data []byte, protocol, namespace string) (*v1.Socket, error) {
 		LocalPort:     uint32(binary.BigEndian.Uint16(data[inetDiagSourcePortOffset:])),
 		RemoteAddress: remote,
 		RemotePort:    uint32(binary.BigEndian.Uint16(data[inetDiagDestPortOffset:])),
-		State:         socketState(protocol, data[1]),
+		State:         SocketState(protocol, data[1]),
 		Inode:         inode,
 		Namespace:     namespace,
 		Cookie:        cookie,
@@ -648,7 +719,8 @@ func decodeSocket(data []byte, protocol, namespace string) (*v1.Socket, error) {
 	return out, nil
 }
 
-func socketState(protocol string, state byte) string {
+// SocketState labels the native Linux TCP or UDP socket state.
+func SocketState(protocol string, state byte) string {
 	if protocol == socketProtocolUDP && state == tcpClosedState {
 		return "UNCONN"
 	}

@@ -190,24 +190,23 @@ func TestRuntimeOwnsManagementPolicySnapshot(t *testing.T) {
 
 func TestServiceControlRejectsLegacySelectors(t *testing.T) {
 	t.Parallel()
-	connection := managementSession(t, nil, protocol.Options{})
-	mutations := map[string]func(*v1.Request){
-		"resource identity":   func(q *v1.Request) { q.Id = "legacy" },
-		"page limit":          func(q *v1.Request) { q.Limit = 1 },
-		"cursor":              func(q *v1.Request) { q.Cursor = "legacy" },
-		"interval":            func(q *v1.Request) { q.IntervalMs = 1 },
-		"replay sequence":     func(q *v1.Request) { q.AfterSequence = 1 },
-		"replay instance":     func(q *v1.Request) { q.InstanceId = connection.InstanceID() },
-		"source generation":   func(q *v1.Request) { q.SourceGeneration = "legacy" },
-		"enrichment":          func(q *v1.Request) { q.Fields = []string{"description"} },
-		"empty filter":        func(q *v1.Request) { q.Filter = &v1.Filter{} },
-		"PID filter":          func(q *v1.Request) { q.Filter = &v1.Filter{Pid: 1} },
-		"legacy action":       func(q *v1.Request) { q.Action = &v1.Action{} },
-		"telemetry probe":     func(q *v1.Request) { q.Probe = "diagnostics" },
-		"filesystem probe":    func(q *v1.Request) { q.Probe = "filesystem" },
-		"missing operation":   func(q *v1.Request) { q.ServiceControl = &v1.ServiceControlRequest{} },
-		"missing typed input": func(q *v1.Request) { q.ServiceControl = nil },
-		"filesystem payload": func(q *v1.Request) {
+	mutations := map[string]func(*v1.Request, string){
+		"resource identity":   func(q *v1.Request, _ string) { q.Id = "legacy" },
+		"page limit":          func(q *v1.Request, _ string) { q.Limit = 1 },
+		"cursor":              func(q *v1.Request, _ string) { q.Cursor = "legacy" },
+		"interval":            func(q *v1.Request, _ string) { q.IntervalMs = 1 },
+		"replay sequence":     func(q *v1.Request, _ string) { q.AfterSequence = 1 },
+		"replay instance":     func(q *v1.Request, instance string) { q.InstanceId = instance },
+		"source generation":   func(q *v1.Request, _ string) { q.SourceGeneration = "legacy" },
+		"enrichment":          func(q *v1.Request, _ string) { q.Fields = []string{"description"} },
+		"empty filter":        func(q *v1.Request, _ string) { q.Filter = &v1.Filter{} },
+		"PID filter":          func(q *v1.Request, _ string) { q.Filter = &v1.Filter{Pid: 1} },
+		"legacy action":       func(q *v1.Request, _ string) { q.Action = &v1.Action{} },
+		"telemetry probe":     func(q *v1.Request, _ string) { q.Probe = "diagnostics" },
+		"filesystem probe":    func(q *v1.Request, _ string) { q.Probe = "filesystem" },
+		"missing operation":   func(q *v1.Request, _ string) { q.ServiceControl = &v1.ServiceControlRequest{} },
+		"missing typed input": func(q *v1.Request, _ string) { q.ServiceControl = nil },
+		"filesystem payload": func(q *v1.Request, _ string) {
 			q.Filesystem = &v1.FilesystemRequest{
 				Operation: &v1.FilesystemRequest_Roots{Roots: &v1.FilesystemRootsRequest{}},
 			}
@@ -216,8 +215,10 @@ func TestServiceControlRejectsLegacySelectors(t *testing.T) {
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// Each subtest owns its connection: a shared one exceeds its stream capacity.
+			connection := managementSession(t, nil, protocol.Options{})
 			request := managementInspect()
-			mutate(request)
+			mutate(request, connection.InstanceID())
 			requireManagementCode(t, managementRequestError(t, connection, request), v1.Code_INVALID_ARGUMENT)
 		})
 	}

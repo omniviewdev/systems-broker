@@ -35,6 +35,7 @@ type cliOptions struct {
 	filesystemRoots           []filesystem.RootGrant
 	filesystemReadContent     []string
 	filesystemObserveMetadata []string
+	allowProcessInventory     bool
 	local                     bool
 	json                      bool
 	duration                  time.Duration
@@ -52,6 +53,7 @@ type command struct {
 	operation        v1.Operation
 	target           string
 	filesystemAction string
+	inventorySection v1.ProcessInventorySection
 }
 
 type requestFlags struct {
@@ -83,10 +85,17 @@ func parseInvocation(args []string) (invocation, error) {
 	flags.SetOutput(io.Discard)
 	connectionFlags(flags, &options, selected.target)
 	var fsCommand filesystemCommand
-	if selected.operation == v1.Operation_OPERATION_FILESYSTEM {
+	var processRef v1.ProcessRef
+	filesystem := selected.operation == v1.Operation_OPERATION_FILESYSTEM
+	inventory := selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY
+	if filesystem {
 		fsCommand.action = selected.filesystemAction
 		filesystemFlags(flags, &options, &fsCommand)
-	} else {
+	}
+	if inventory {
+		processInventoryFlags(flags, &options, &processRef)
+	}
+	if !filesystem && !inventory {
 		outputFlags(flags, &options)
 		queryFlags(flags, &selectors)
 	}
@@ -104,6 +113,13 @@ func parseInvocation(args []string) (invocation, error) {
 			return invocation{}, validationErr
 		}
 		return invocation{options: options, filesystem: &fsCommand}, nil
+	}
+	if selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY {
+		request, makeProcessInventoryRequestErr := makeProcessInventoryRequest(selected, &options, &processRef)
+		if makeProcessInventoryRequestErr != nil {
+			return invocation{}, makeProcessInventoryRequestErr
+		}
+		return invocation{options: options, request: request}, nil
 	}
 	request, err := makeRequest(selected, &options, &selectors)
 	if err != nil {
@@ -152,6 +168,9 @@ func parseSubcommand(group, action string) (command, error) {
 	case "processes watch", "services watch":
 		selected.probe = group
 		selected.operation = v1.Operation_WATCH
+	case "processes files", "processes connections", "processes threads":
+		selected.operation = v1.Operation_OPERATION_PROCESS_INVENTORY
+		selected.inventorySection = inventorySection(action)
 	case "network sockets":
 		selected.probe = socketProbe
 	case "network watch":
@@ -308,6 +327,9 @@ func makeFilter(selectors *requestFlags) *v1.Filter {
 func usage(w io.Writer) error {
 	_, err := fmt.Fprintln(w, `Usage: brokerctl COMMAND [flags]
   processes list|watch
+  processes files|connections|threads --allow-process-inventory
+    --host-id ID --boot-id ID --namespace NAMESPACE --pid PID --start-token TOKEN
+    Reads one verified native process lifetime. Emits one bounded JSON batch.
   network sockets|watch|interfaces|routes|neighbors
   host metrics|filesystems|disks
   filesystem roots|stat|list|read

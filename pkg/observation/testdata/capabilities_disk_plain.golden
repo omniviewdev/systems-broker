@@ -1,0 +1,625 @@
+[
+  {
+    "Step": "declared",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 1,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1
+    }
+  },
+  {
+    "Step": "recheck before any sample",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 1
+    }
+  },
+  {
+    "Step": "recheck again",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 2
+    }
+  },
+  {
+    "Step": "sample",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "disk",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:0:1",
+          "name": "disk0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:1:1",
+          "name": "disk1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 1,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 3
+    }
+  },
+  {
+    "Step": "recheck after sample",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 4
+    }
+  },
+  {
+    "Step": "recheck partial counters",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 3
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 5
+    }
+  },
+  {
+    "Step": "recheck details denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 6
+    }
+  },
+  {
+    "Step": "recheck details partial",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 7
+    }
+  },
+  {
+    "Step": "recheck details stale",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 8
+    }
+  },
+  {
+    "Step": "recheck details empty",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 9
+    }
+  },
+  {
+    "Step": "recheck details recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 10
+    }
+  },
+  {
+    "Step": "sample again",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "disk",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:0:2",
+          "name": "disk0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:1:2",
+          "name": "disk1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 2,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 11
+    }
+  },
+  {
+    "Step": "recheck counters empty",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 12
+    }
+  },
+  {
+    "Step": "recheck counters recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 13
+    }
+  },
+  {
+    "Step": "recheck counters denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 5,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 5
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 14
+    }
+  },
+  {
+    "Step": "recheck counters internal",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 6,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 6
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 15
+    }
+  },
+  {
+    "Step": "recheck counters unsupported",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 7,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unavailable",
+          "reason": "unsupported",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 7
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 16
+    }
+  },
+  {
+    "Step": "sample while refused",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 8,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 8
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "disk",
+      "devices": [],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": true,
+      "sequence": 3,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 17
+    }
+  },
+  {
+    "Step": "recheck counters invalid is fatal",
+    "Err": "invalid",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 18
+    }
+  },
+  {
+    "Step": "recheck other generation",
+    "Err": "incomplete or discontinuous observation",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 19
+    }
+  },
+  {
+    "Step": "recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 9,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 9
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 20
+    }
+  },
+  {
+    "Step": "sample recovered",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 9,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 9
+        }
+      ]
+    },
+    "Sampled": {
+      "demand": "disk",
+      "devices": [
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:0:4",
+          "name": "disk0",
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "firstBytesPerSecond": null,
+          "id": "disk:1:4",
+          "name": "disk1",
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ],
+      "epoch": "fixture-instance",
+      "intervalMs": 1000,
+      "partial": false,
+      "sequence": 4,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 21
+    }
+  },
+  {
+    "Step": "recheck after recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 9,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 9
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disks": 1,
+      "host.disks": 22
+    }
+  }
+]

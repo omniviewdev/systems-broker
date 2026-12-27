@@ -266,7 +266,7 @@ func TestActionValidationAndCancellation(t *testing.T) {
 	if calls.sent != 0 || calls.closed != 1 {
 		t.Fatal("cancellation leaked pidfd or sent signal")
 	}
-	fixtureWrite(t, root, "proc/self/stat", statFixture(uint32(os.Getpid()+1), 0, "different proc view", 1, 0, 0, 0))
+	fixtureWrite(t, root, "proc/self/status", "NSpid:\t"+strconv.Itoa(os.Getpid()+1)+"\n")
 	calls = actionCalls{}
 	_, err = p.execute(t.Context(), actionRequest(reference, 15), testPIDFDOps(t, &calls))
 	requireCode(t, err, v1.Code_UNSUPPORTED)

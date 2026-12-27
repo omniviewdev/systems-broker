@@ -102,3 +102,7 @@ func typedWorkerCommand(executable, stateDir, jobID string, bootstrap, fence, re
 	// native bootstrap secrets, the fence and bounded startup status use only FD3/FD4/FD5.
 	return command
 }
+
+func (status workerStartupStatus) bytes() [workerStartupStatusBytes]byte {
+	return [workerStartupStatusBytes]byte{'W', workerStartupProtocolVersion, byte(status.stage), byte(status.cause)}
+}

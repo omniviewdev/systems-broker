@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 )
 
 func TestWindowsPublicNeighborABILayout(t *testing.T) {
@@ -70,7 +72,7 @@ func TestWindowsProcessMappingPreservesCreationResolution(t *testing.T) {
 	}
 	info.CreateTime++
 	other, err := mapWindowsProcess(identity, &info, "native.exe")
-	if err != nil || processID(other.GetRef()) == processID(entry.GetRef()) {
+	if err != nil || resourceid.Process(other.GetRef()) == resourceid.Process(entry.GetRef()) {
 		t.Fatal("100ns native creation resolution was truncated")
 	}
 	info.CreateTime = 0

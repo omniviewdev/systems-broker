@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -14,6 +15,30 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
+
+func TestInterfaceDetailsVerifyNativeLinkKind(t *testing.T) {
+	t.Parallel()
+	body := testPayload(ifInfoSize, testAttribute(iflaIfName, []byte("adapter\x00")),
+		testAttribute(unix.IFLA_PARENT_DEV_BUS_NAME, []byte("virtio\x00")))
+	binary.NativeEndian.PutUint16(body[2:], unix.ARPHRD_ETHER)
+	binary.NativeEndian.PutUint32(body[ifInfoIndexOffset:], 2)
+	link, err := decodeInterfaceDetails(body)
+	if err != nil || link.GetKind() != v1.InterfaceKind_INTERFACE_KIND_ETHERNET {
+		t.Fatalf("virtio Ethernet not classified from kernel attributes: %v %v", link, err)
+	}
+	unknown := testPayload(ifInfoSize, testAttribute(iflaIfName, []byte("eth0\x00")))
+	copy(unknown[:ifInfoSize], body[:ifInfoSize])
+	link, err = decodeInterfaceDetails(unknown)
+	if err != nil || link.GetKind() != v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED {
+		t.Fatalf("Ethernet inferred from name or shared ARP type: %v %v", link, err)
+	}
+	bridge := slices.Concat(unknown, testAttribute(unix.IFLA_LINKINFO,
+		testAttribute(unix.IFLA_INFO_KIND, []byte("bridge\x00"))))
+	link, err = decodeInterfaceDetails(bridge)
+	if err != nil || link.GetKind() != v1.InterfaceKind_INTERFACE_KIND_BRIDGE {
+		t.Fatalf("nested native bridge kind lost: %v %v", link, err)
+	}
+}
 
 func testNetlinkMessage(kind, flags uint16, sequence uint32, body []byte) []byte {
 	out := make([]byte, align4(16+len(body)))
@@ -35,7 +60,7 @@ func TestNetlinkMultipartAndErrors(t *testing.T) {
 		if kind != rtmNewLink {
 			t.Fatalf("unexpected message kind %d", kind)
 		}
-		_, _, decodeErr := decodeLink(body, "net:[42]")
+		_, _, decodeErr := decodeLink(body, "net:[42]", true)
 		return decodeErr
 	})
 	if multipartErr != nil || !done || !interrupted || visited != 1 {

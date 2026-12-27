@@ -11,6 +11,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/services"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -43,12 +44,16 @@ func (s *Service) nativeHandle(ctx context.Context, operation operation) (*v1.Se
 	if err != nil {
 		return nil, errors.Join(err, bus.Close())
 	}
+	var peer uint32
+	if strings.HasSuffix(operation.unit, ".service") {
+		peer, _ = services.SystemdBusPeerPID(bus.socket)
+	}
 	var result *v1.ServiceControlResult
 	if operation.execute {
-		result, err = s.executeNative(ctx, bus.conn, signals, operation)
+		result, err = s.executeNative(ctx, bus.conn, peer, signals, operation)
 	} else {
 		var inspection *v1.ServiceControlInspectResult
-		inspection, err = s.inspectNative(ctx, bus.conn, operation.unit, "")
+		inspection, err = s.inspectNative(ctx, bus.conn, peer, operation.unit)
 		if err == nil {
 			result = &v1.ServiceControlResult{Result: &v1.ServiceControlResult_Inspect{Inspect: inspection}}
 		}

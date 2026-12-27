@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
@@ -98,6 +100,11 @@ func retainMissingRecords(current, previous *snapshot, absent map[string]struct{
 			// A probe owns its original slice, including unused capacity.
 			current.batch.Records = slices.Clone(current.batch.GetRecords())
 			retained = true
+		}
+		if record.GetProcess().GetIconKey() != "" {
+			// Retained membership does not prove the current executable image.
+			record = proto.CloneOf(record)
+			record.GetProcess().IconKey = ""
 		}
 		wireBytes := recordWireSize(record)
 		current.bytes += wireBytes

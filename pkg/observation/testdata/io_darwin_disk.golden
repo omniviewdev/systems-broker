@@ -1,0 +1,1490 @@
+[
+  {
+    "Step": "first",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 1,
+      "sampledAtMs": 1700000000000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:1",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:2:1",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 1,
+      "Usable": true,
+      "ClockStart": 1,
+      "ClockEnd": 1000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:1",
+          "Known": true,
+          "First": 36028797018963978,
+          "Second": 36028797018963988,
+          "FirstCount": 10,
+          "SecondCnt": 20,
+          "Timing": "2 36028797019963968 36028797021963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "2 36028797019963968 36028797019963968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "normal",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 2,
+      "sampledAtMs": 1700000001000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:1",
+          "name": "disk0",
+          "firstBytesPerSecond": 5,
+          "secondBytesPerSecond": 10,
+          "firstCountPerSecond": 5,
+          "secondCountPerSecond": 10,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.6,
+            "writeMs": 0.9
+          }
+        },
+        {
+          "id": "disk:2:1",
+          "name": "disk1",
+          "firstBytesPerSecond": 10,
+          "secondBytesPerSecond": 10,
+          "firstCountPerSecond": 10,
+          "secondCountPerSecond": 10,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.3,
+            "writeMs": 0.3
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 2,
+      "Usable": true,
+      "ClockStart": 1000000001,
+      "ClockEnd": 1001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:1",
+          "Known": true,
+          "First": 36028797018963983,
+          "Second": 36028797018963998,
+          "FirstCount": 15,
+          "SecondCnt": 30,
+          "Timing": "2 36028797022963968 36028797030963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 36028797018963998,
+          "Second": 36028797018963998,
+          "FirstCount": 30,
+          "SecondCnt": 30,
+          "Timing": "2 36028797022963968 36028797022963968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "count reset disk0",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 3,
+      "sampledAtMs": 1700000002000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:2:1",
+          "name": "disk1",
+          "firstBytesPerSecond": 10,
+          "secondBytesPerSecond": 10,
+          "firstCountPerSecond": 10,
+          "secondCountPerSecond": 10,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.2,
+            "writeMs": 0.2
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 3,
+      "Usable": true,
+      "ClockStart": 2000000001,
+      "ClockEnd": 2001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963968,
+          "Second": 36028797018963968,
+          "FirstCount": 0,
+          "SecondCnt": 0,
+          "Timing": "2 36028797023963968 36028797027963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 36028797018964008,
+          "Second": 36028797018964008,
+          "FirstCount": 40,
+          "SecondCnt": 40,
+          "Timing": "2 36028797024963968 36028797024963968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "time counter reset disk1",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 4,
+      "sampledAtMs": 1700000003000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": 5,
+          "secondBytesPerSecond": 5,
+          "firstCountPerSecond": 5,
+          "secondCountPerSecond": 5,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.2,
+            "writeMs": 0.2
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 4,
+      "Usable": true,
+      "ClockStart": 3000000001,
+      "ClockEnd": 3001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963973,
+          "Second": 36028797018963973,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "2 36028797024963968 36028797028963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964018,
+          "Second": 36028797018964018,
+          "FirstCount": 50,
+          "SecondCnt": 50,
+          "Timing": "2 36028797018963969 36028797024964068",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "long gap",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 5,
+      "sampledAtMs": 1700000011000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 5,
+      "Usable": true,
+      "ClockStart": 11000000001,
+      "ClockEnd": 11001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018964008,
+          "FirstCount": 20,
+          "SecondCnt": 40,
+          "Timing": "2 36028797027963968 36028797045963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964028,
+          "Second": 36028797018964028,
+          "FirstCount": 60,
+          "SecondCnt": 60,
+          "Timing": "2 36028797027963968 36028797027963968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "recovered",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 6,
+      "sampledAtMs": 1700000012000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.5,
+            "writeMs": 0.75
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.5,
+            "writeMs": 0.5
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 6,
+      "Usable": true,
+      "ClockStart": 12000000001,
+      "ClockEnd": 12001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963989,
+          "Second": 36028797018964010,
+          "FirstCount": 21,
+          "SecondCnt": 42,
+          "Timing": "2 36028797028463968 36028797047463968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964029,
+          "Second": 36028797018964029,
+          "FirstCount": 61,
+          "SecondCnt": 61,
+          "Timing": "2 36028797028463968 36028797028463968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "stale clock",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 7,
+      "sampledAtMs": 1700000012000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 7,
+      "Usable": false,
+      "ClockStart": 12000000001,
+      "ClockEnd": 12001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": false,
+          "First": 36028797018963990,
+          "Second": 36028797018964012,
+          "FirstCount": 22,
+          "SecondCnt": 44,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": false,
+          "First": 36028797018964030,
+          "Second": 36028797018964030,
+          "FirstCount": 62,
+          "SecondCnt": 62,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after stale",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 8,
+      "sampledAtMs": 1700000013000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 8,
+      "Usable": true,
+      "ClockStart": 13000000001,
+      "ClockEnd": 13001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963993,
+          "Second": 36028797018964018,
+          "FirstCount": 25,
+          "SecondCnt": 50,
+          "Timing": "2 36028797028663968 36028797048063968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964033,
+          "Second": 36028797018964033,
+          "FirstCount": 65,
+          "SecondCnt": 65,
+          "Timing": "2 36028797028663968 36028797028663968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "incomplete enumeration",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 9,
+      "sampledAtMs": 1700000014000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 9,
+      "Usable": false,
+      "ClockStart": 14000000001,
+      "ClockEnd": 14001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": false,
+          "First": 36028797018963994,
+          "Second": 36028797018964020,
+          "FirstCount": 26,
+          "SecondCnt": 52,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": false,
+          "First": 36028797018964034,
+          "Second": 36028797018964034,
+          "FirstCount": 66,
+          "SecondCnt": 66,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 10,
+      "sampledAtMs": 1700000015000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 15000000001,
+      "ClockEnd": 15001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963995,
+          "Second": 36028797018964022,
+          "FirstCount": 27,
+          "SecondCnt": 54,
+          "Timing": "2 36028797028863968 36028797048663968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964035,
+          "Second": 36028797018964035,
+          "FirstCount": 67,
+          "SecondCnt": 67,
+          "Timing": "2 36028797028863968 36028797028863968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "timing disappears",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 11,
+      "sampledAtMs": 1700000016000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 11,
+      "Usable": true,
+      "ClockStart": 16000000001,
+      "ClockEnd": 16001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963996,
+          "Second": 36028797018964024,
+          "FirstCount": 28,
+          "SecondCnt": 56,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964036,
+          "Second": 36028797018964036,
+          "FirstCount": 68,
+          "SecondCnt": 68,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "timing returns",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 12,
+      "sampledAtMs": 1700000017000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 12,
+      "Usable": true,
+      "ClockStart": 17000000001,
+      "ClockEnd": 17001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963997,
+          "Second": 36028797018964026,
+          "FirstCount": 29,
+          "SecondCnt": 58,
+          "Timing": "2 36028797028963968 36028797048963968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964037,
+          "Second": 36028797018964037,
+          "FirstCount": 69,
+          "SecondCnt": 69,
+          "Timing": "2 36028797028963968 36028797028963968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "truncated by cursor",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 13,
+      "sampledAtMs": 1700000018000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": true,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:3",
+          "name": "disk0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.1,
+            "writeMs": 0.15
+          }
+        },
+        {
+          "id": "disk:1:4",
+          "name": "disk1",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "timing": {
+            "source": "darwinIOKit",
+            "readMs": 0.1,
+            "writeMs": 0.1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 13,
+      "Usable": true,
+      "ClockStart": 18000000001,
+      "ClockEnd": 18001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:3",
+          "Known": true,
+          "First": 36028797018963998,
+          "Second": 36028797018964028,
+          "FirstCount": 30,
+          "SecondCnt": 60,
+          "Timing": "2 36028797029063968 36028797049263968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:4",
+          "Known": true,
+          "First": 36028797018964038,
+          "Second": 36028797018964038,
+          "FirstCount": 70,
+          "SecondCnt": 70,
+          "Timing": "2 36028797029063968 36028797029063968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "empty",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 14,
+      "sampledAtMs": 1700000019000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": []
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 19000000001,
+      "ClockEnd": 19001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": null
+    }
+  },
+  {
+    "Step": "after empty",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 15,
+      "sampledAtMs": 1700000020000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:15",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:15",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 15,
+      "Usable": true,
+      "ClockStart": 20000000001,
+      "ClockEnd": 20001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:15",
+          "Known": true,
+          "First": 36028797018963999,
+          "Second": 36028797018964030,
+          "FirstCount": 31,
+          "SecondCnt": 62,
+          "Timing": "2 36028797029163968 36028797049563968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964039,
+          "Second": 36028797018964039,
+          "FirstCount": 71,
+          "SecondCnt": 71,
+          "Timing": "2 36028797029163968 36028797029163968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "id differs from name",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 16,
+      "sampledAtMs": 1700000021000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:1:15",
+          "name": "disk1",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964040,
+          "Second": 36028797018964040,
+          "FirstCount": 72,
+          "SecondCnt": 72,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "duplicate name",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964040,
+          "Second": 36028797018964040,
+          "FirstCount": 72,
+          "SecondCnt": 72,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other boot",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964040,
+          "Second": 36028797018964040,
+          "FirstCount": 72,
+          "SecondCnt": 72,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "start kind missing",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964040,
+          "Second": 36028797018964040,
+          "FirstCount": 72,
+          "SecondCnt": 72,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other instance",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964040,
+          "Second": 36028797018964040,
+          "FirstCount": 72,
+          "SecondCnt": 72,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "doubled cadence",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 17,
+      "sampledAtMs": 1700000026000,
+      "intervalMs": 4000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:17",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:15",
+          "name": "disk1",
+          "firstBytesPerSecond": 0.6,
+          "secondBytesPerSecond": 0.6,
+          "firstCountPerSecond": 0.6,
+          "secondCountPerSecond": 0.6,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 17,
+      "Usable": true,
+      "ClockStart": 26000000001,
+      "ClockEnd": 26001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:17",
+          "Known": true,
+          "First": 36028797018964003,
+          "Second": 36028797018964038,
+          "FirstCount": 35,
+          "SecondCnt": 70,
+          "Timing": "2 36028797029363968 36028797050163968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964043,
+          "Second": 36028797018964043,
+          "FirstCount": 75,
+          "SecondCnt": 75,
+          "Timing": "2 36028797029363968 36028797029363968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "wide capture uncertainty",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 18,
+      "sampledAtMs": 1700000027000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:17",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:15",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 18,
+      "Usable": true,
+      "ClockStart": 27000000001,
+      "ClockEnd": 27900000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:17",
+          "Known": true,
+          "First": 36028797018964004,
+          "Second": 36028797018964040,
+          "FirstCount": 36,
+          "SecondCnt": 72,
+          "Timing": "2 36028797029463968 36028797050463968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964044,
+          "Second": 36028797018964044,
+          "FirstCount": 76,
+          "SecondCnt": 76,
+          "Timing": "2 36028797029463968 36028797029463968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after uncertainty",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 19,
+      "sampledAtMs": 1700000029000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:17",
+          "name": "disk0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        },
+        {
+          "id": "disk:1:15",
+          "name": "disk1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "darwinIOKit"
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 19,
+      "Usable": true,
+      "ClockStart": 29000000001,
+      "ClockEnd": 29001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:17",
+          "Known": true,
+          "First": 36028797018964005,
+          "Second": 36028797018964042,
+          "FirstCount": 37,
+          "SecondCnt": 74,
+          "Timing": "2 36028797029563968 36028797050763968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964045,
+          "Second": 36028797018964045,
+          "FirstCount": 77,
+          "SecondCnt": 77,
+          "Timing": "2 36028797029563968 36028797029563968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "lost batch",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 19,
+      "Usable": true,
+      "ClockStart": 29000000001,
+      "ClockEnd": 29001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:17",
+          "Known": true,
+          "First": 36028797018964005,
+          "Second": 36028797018964042,
+          "FirstCount": 37,
+          "SecondCnt": 74,
+          "Timing": "2 36028797029563968 36028797050763968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964045,
+          "Second": 36028797018964045,
+          "FirstCount": 77,
+          "SecondCnt": 77,
+          "Timing": "2 36028797029563968 36028797029563968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "no observed time",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 19,
+      "Usable": true,
+      "ClockStart": 29000000001,
+      "ClockEnd": 29001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:darwin:iokit}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "disk0",
+          "ID": "disk:0:17",
+          "Known": true,
+          "First": 36028797018964005,
+          "Second": 36028797018964042,
+          "FirstCount": 37,
+          "SecondCnt": 74,
+          "Timing": "2 36028797029563968 36028797050763968",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "disk1",
+          "ID": "disk:1:15",
+          "Known": true,
+          "First": 36028797018964045,
+          "Second": 36028797018964045,
+          "FirstCount": 77,
+          "SecondCnt": 77,
+          "Timing": "2 36028797029563968 36028797029563968",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  }
+]

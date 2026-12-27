@@ -20,6 +20,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+// errNotUnixSocket reports a system bus dial that did not yield a Unix-domain connection.
+var errNotUnixSocket = errors.New("system bus connection is not a Unix-domain socket")
+
 const (
 	busHeaderBytes = 16
 	busAlignment   = 8
@@ -135,6 +138,7 @@ func (c *busTransport) Write(buffer []byte) (int, error) {
 
 type nativeBus struct {
 	conn       *dbus.Conn
+	socket     *net.UnixConn
 	stopCancel func() bool
 }
 
@@ -172,7 +176,12 @@ func connectSystemBus(ctx context.Context, signals dbus.SignalHandler) (*nativeB
 		stop()
 		return nil, errors.Join(busError(ctx, err, "open system bus"), safeCloseSocket(socket))
 	}
-	bus := &nativeBus{conn: conn, stopCancel: stop}
+	unixSocket, isUnix := raw.(*net.UnixConn)
+	if !isUnix {
+		stop()
+		return nil, errors.Join(busError(ctx, errNotUnixSocket, "open system bus"), conn.Close())
+	}
+	bus := &nativeBus{conn: conn, socket: unixSocket, stopCancel: stop}
 	if err = conn.Auth([]dbus.Auth{dbus.AuthExternal(strconv.Itoa(os.Geteuid()))}); err == nil {
 		err = conn.Hello()
 	}

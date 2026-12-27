@@ -1,5 +1,5 @@
-// Package bootstrap deploys a verified, temporary broker over SSH stdio.
-// The caller owns SSH authentication and host-key trust decisions.
+// Package bootstrap deploys a verified, temporary broker over owner-authorized
+// exec and transports its binary stdio. SSH is one possible exec transport.
 package bootstrap
 
 import (
@@ -49,7 +49,7 @@ type BuildMetadata struct {
 }
 
 // Artifact names exactly one immutable release file.
-// Size and SHA256 are checked locally and again on the SSH server.
+// Size and SHA256 are checked locally and again on the target.
 type Artifact struct {
 	Name     string        `json:"name"`
 	Platform string        `json:"platform"`

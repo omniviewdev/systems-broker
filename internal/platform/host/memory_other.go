@@ -1,4 +1,4 @@
-//go:build !darwin
+//go:build !linux && !darwin
 
 package host
 
@@ -10,7 +10,7 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
-func nativePhysicalMemory(ctx context.Context, _ *v1.Metadata) (uint64, uint64, error) {
+func nativePhysicalMemory(ctx context.Context, _ *v1.Host, _ *v1.Metadata) (uint64, uint64, error) {
 	memory, err := mem.VirtualMemoryWithContext(ctx)
 	if err != nil {
 		return 0, 0, err

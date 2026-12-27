@@ -67,9 +67,10 @@ func remote(ctx context.Context, options *cliOptions) (*client.Client, error) {
 			HostKeyCallback: check,
 			Timeout:         sshConnectTimeout,
 		},
-		ArtifactDir:     options.artifacts,
-		Manifest:        manifest,
-		FilesystemRoots: options.filesystemRoots,
+		ArtifactDir:           options.artifacts,
+		Manifest:              manifest,
+		FilesystemRoots:       options.filesystemRoots,
+		AllowProcessInventory: options.allowProcessInventory,
 	})
 	closeErr := authentication.close()
 	if closeErr != nil {

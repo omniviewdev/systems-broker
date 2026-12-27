@@ -177,6 +177,7 @@ func TestPackageManagementCannotEnterOtherRuntimeDomains(t *testing.T) {
 		v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH, v1.Operation_EXECUTE,
 		v1.Operation_HISTORY, v1.Operation_OPERATION_FILESYSTEM,
 		v1.Operation_OPERATION_SERVICE_CONTROL, v1.Operation_OPERATION_FILESYSTEM_OBSERVE,
+		v1.Operation_OPERATION_PROCESS_DETAIL,
 	} {
 		t.Run(operation.String(), func(t *testing.T) {
 			t.Parallel()

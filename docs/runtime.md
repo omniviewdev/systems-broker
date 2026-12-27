@@ -69,6 +69,16 @@ The last event subscriber cancels the shared source. A new subscriber waits unti
 
 Polling notification overflow or expiration of a bounded active-delivery cursor returns `RESYNC_REQUIRED`; native event queue overflow returns `DATA_GAP`. Journal expiry or eviction still requires resynchronization for an expired resume/HISTORY token, but does not invalidate a live reader whose next frames remain in the shared pending publication. Polling reports only observed differences and cannot capture resources born and removed between scans.
 
+## Native log feeds
+
+Native logs are off by default. Launch with `--allow-logs`, or set `AllowLogs` in SDK launch options. This grant includes message content visible to the broker's OS account. Messages can contain secrets. The broker does not elevate, change logging configuration, or accept a log path or arbitrary predicate.
+
+`LogSources` reports bounded, potentially incomplete discovery. `LogHistory` reads a requested wall-clock window on demand, up to 15 minutes and 200 entries, subject to the response byte limit. Linux can match one exact systemd service; macOS history is target-wide because a launchd label does not identify a unified log subsystem. An empty result does not prove that no events occurred. Retention and permissions can hide events, and a truncated result means a read limit was reached.
+
+`LogSubscribe` follows a discovered or history source, or the platform default when its ID is empty. Use `LIVE` to open a separate reader after history; no cursor connects the two. Default Linux journal subscriptions include a best-effort tail of up to 100 recent entries. Kernel, service-unit, and macOS subscriptions start live. `Started` means the reader launched after preflight, not that the stream crossed a native tail boundary. Replay and resume are unavailable.
+
+A session admits up to four subscriptions. Each has a five-minute default lease and a fifteen-minute maximum. The broker preserves delivery order and applies transport backpressure rather than buffering an unbounded feed. Cancel or close the subscription to release its reader. Lease expiry, native denial, and detected stream interruption have typed status codes. Native log content never enters telemetry snapshots or `HISTORY`.
+
 ## Policy and health
 
 Process actions are denied by default. Only explicit server `AllowProcessControl` policy permits EXECUTE against the `processes` probe, and the request must contain a process reference. Native code must still validate the stable identity and permissions. A client cannot grant itself authority. The action deadline is the earlier of caller/request timeout and server collection timeout; runtime shutdown cancels and waits for admitted actions.

@@ -1,0 +1,1001 @@
+[
+  {
+    "Step": "first",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 1,
+      "sampledAtMs": 1700000000000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        },
+        {
+          "id": "net:4:1",
+          "name": "en0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 1,
+            "txErrors": 2,
+            "rxDrops": 3,
+            "txDrops": 4
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 1,
+      "Usable": true,
+      "ClockStart": 1,
+      "ClockEnd": 1000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963973,
+          "Second": 36028797018963973,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:1",
+          "Known": true,
+          "First": 36028797018963978,
+          "Second": 36028797018963988,
+          "FirstCount": 10,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "1 2 3 4"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "normal",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 2,
+      "sampledAtMs": 1700000001000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 2,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 2,
+          "secondCountPerSecond": 2
+        },
+        {
+          "id": "net:4:1",
+          "name": "en0",
+          "firstBytesPerSecond": 10,
+          "secondBytesPerSecond": 20,
+          "firstCountPerSecond": 10,
+          "secondCountPerSecond": 20,
+          "health": {
+            "rxErrors": 1,
+            "txErrors": 4,
+            "rxDrops": 3,
+            "txDrops": 9,
+            "txErrorsIncrease": 2,
+            "txDropsIncrease": 5
+          }
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 2,
+      "Usable": true,
+      "ClockStart": 1000000001,
+      "ClockEnd": 1001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963975,
+          "Second": 36028797018963975,
+          "FirstCount": 7,
+          "SecondCnt": 7,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018964008,
+          "FirstCount": 20,
+          "SecondCnt": 40,
+          "Timing": "0 nil nil",
+          "Health": "1 4 3 9"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "health counter reset",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 3,
+      "sampledAtMs": 1700000002000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 2,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 2,
+          "secondCountPerSecond": 2
+        },
+        {
+          "id": "net:4:1",
+          "name": "en0",
+          "firstBytesPerSecond": 10,
+          "secondBytesPerSecond": 20,
+          "firstCountPerSecond": 10,
+          "secondCountPerSecond": 20,
+          "health": {
+            "rxErrors": 0,
+            "txErrors": 4,
+            "rxDrops": 3,
+            "txDrops": 9
+          }
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 3,
+      "Usable": true,
+      "ClockStart": 2000000001,
+      "ClockEnd": 2001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963977,
+          "Second": 36028797018963977,
+          "FirstCount": 9,
+          "SecondCnt": 9,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:1",
+          "Known": true,
+          "First": 36028797018963998,
+          "Second": 36028797018964028,
+          "FirstCount": 30,
+          "SecondCnt": 60,
+          "Timing": "0 nil nil",
+          "Health": "0 4 3 9"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "health unsafe",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 4,
+      "sampledAtMs": 1700000003000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        },
+        {
+          "id": "net:4:1",
+          "name": "en0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "health": {
+            "txErrors": 4,
+            "rxDrops": 3,
+            "txDrops": 9
+          }
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 4,
+      "Usable": true,
+      "ClockStart": 3000000001,
+      "ClockEnd": 3001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963978,
+          "Second": 36028797018963978,
+          "FirstCount": 10,
+          "SecondCnt": 10,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:1",
+          "Known": true,
+          "First": 36028797018963999,
+          "Second": 36028797018964030,
+          "FirstCount": 31,
+          "SecondCnt": 62,
+          "Timing": "0 nil nil",
+          "Health": "nil 4 3 9"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "health absent",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 5,
+      "sampledAtMs": 1700000004000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        },
+        {
+          "id": "net:4:1",
+          "name": "en0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 2,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 5,
+      "Usable": true,
+      "ClockStart": 4000000001,
+      "ClockEnd": 4001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963979,
+          "Second": 36028797018963979,
+          "FirstCount": 11,
+          "SecondCnt": 11,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:1",
+          "Known": true,
+          "First": 36028797018964000,
+          "Second": 36028797018964032,
+          "FirstCount": 32,
+          "SecondCnt": 64,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "count reset",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 6,
+      "sampledAtMs": 1700000005000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        },
+        {
+          "id": "net:4:6",
+          "name": "en0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 1,
+            "txErrors": 1,
+            "rxDrops": 1,
+            "txDrops": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 6,
+      "Usable": true,
+      "ClockStart": 5000000001,
+      "ClockEnd": 5001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963980,
+          "Second": 36028797018963980,
+          "FirstCount": 12,
+          "SecondCnt": 12,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 4,
+          "Name": "en0",
+          "ID": "net:4:6",
+          "Known": true,
+          "First": 36028797018963969,
+          "Second": 36028797018963970,
+          "FirstCount": 1,
+          "SecondCnt": 2,
+          "Timing": "0 nil nil",
+          "Health": "1 1 1 1"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "index replaced",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 7,
+      "sampledAtMs": 1700000006000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        },
+        {
+          "id": "net:5:7",
+          "name": "en0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 7,
+      "Usable": true,
+      "ClockStart": 6000000001,
+      "ClockEnd": 6001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963981,
+          "Second": 36028797018963981,
+          "FirstCount": 13,
+          "SecondCnt": 13,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 5,
+          "Name": "en0",
+          "ID": "net:5:7",
+          "Known": true,
+          "First": 36028797018963968,
+          "Second": 36028797018963968,
+          "FirstCount": 0,
+          "SecondCnt": 0,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "partial portable",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 8,
+      "sampledAtMs": 1700000007000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 8,
+      "Usable": false,
+      "ClockStart": 7000000001,
+      "ClockEnd": 7001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": false,
+          "First": 36028797018963982,
+          "Second": 36028797018963982,
+          "FirstCount": 14,
+          "SecondCnt": 14,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after partial",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 9,
+      "sampledAtMs": 1700000008000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 9,
+      "Usable": true,
+      "ClockStart": 8000000001,
+      "ClockEnd": 8001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963983,
+          "Second": 36028797018963983,
+          "FirstCount": 15,
+          "SecondCnt": 15,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "enumeration explicitly incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 10,
+      "sampledAtMs": 1700000009000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 10,
+      "Usable": false,
+      "ClockStart": 9000000001,
+      "ClockEnd": 9001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": false,
+          "First": 36028797018963984,
+          "Second": 36028797018963984,
+          "FirstCount": 16,
+          "SecondCnt": 16,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 11,
+      "sampledAtMs": 1700000010000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 11,
+      "Usable": true,
+      "ClockStart": 10000000001,
+      "ClockEnd": 10001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963985,
+          "Second": 36028797018963985,
+          "FirstCount": 17,
+          "SecondCnt": 17,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "enumeration explicitly complete under partial",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 12,
+      "sampledAtMs": 1700000011000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 12,
+      "Usable": false,
+      "ClockStart": 11000000001,
+      "ClockEnd": 11001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": false,
+          "First": 36028797018963986,
+          "Second": 36028797018963986,
+          "FirstCount": 18,
+          "SecondCnt": 18,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "too long",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 13,
+      "sampledAtMs": 1700000020000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 13,
+      "Usable": true,
+      "ClockStart": 20000000001,
+      "ClockEnd": 20001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963987,
+          "Second": 36028797018963987,
+          "FirstCount": 19,
+          "SecondCnt": 19,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "recover",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 14,
+      "sampledAtMs": 1700000021000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo0",
+          "firstBytesPerSecond": 1,
+          "secondBytesPerSecond": 1,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "duplicate index",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "same index and name twice",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other namespace in batch",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other generation",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 14,
+      "Usable": true,
+      "ClockStart": 21000000001,
+      "ClockEnd": 21001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 36028797018963988,
+          "Second": 36028797018963988,
+          "FirstCount": 20,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "empty",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 15,
+      "sampledAtMs": 1700000026000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": []
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 15,
+      "Usable": true,
+      "ClockStart": 26000000001,
+      "ClockEnd": 26001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": null
+    }
+  },
+  {
+    "Step": "wide index",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 16,
+      "sampledAtMs": 1700000027000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:16",
+          "name": "lo0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 16,
+      "Usable": true,
+      "ClockStart": 27000000001,
+      "ClockEnd": 27001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:host} instance:fixture-instance generation:private-generation collector:}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo0",
+          "ID": "net:1:16",
+          "Known": true,
+          "First": 36028797018963991,
+          "Second": 36028797018963991,
+          "FirstCount": 23,
+          "SecondCnt": 23,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  }
+]

@@ -15,6 +15,8 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+const servicesDomain = "services"
+
 const (
 	maxServices          = 65536
 	maxRelationships     = 4096
@@ -53,10 +55,10 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		cost = "up to two full native array reads, 4096 converted jobs and 4 MiB labels; five-second caller budget, one worker per probe"
 	}
 	return &v1.Descriptor{
-		Id:             "services",
+		Id:             servicesDomain,
 		Version:        "1",
 		Description:    "Native local service-manager state, process IDs and direct dependencies",
-		Domain:         "services",
+		Domain:         servicesDomain,
 		Platforms:      []string{darwinPlatform, "linux", "windows"},
 		Operations:     []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
 		Mode:           "snapshot",

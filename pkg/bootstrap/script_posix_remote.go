@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const posixDiscovery = `set -eu
@@ -22,7 +23,7 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
-func posixCommand(script string) string { return "sh -c " + shellQuote(script) }
+func posixCommand(script string) []string { return []string{"sh", "-c", script} }
 
 func cacheSlot(digest string, count int) (int, error) {
 	const digestWordHexBytes = 8
@@ -51,6 +52,12 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("token", token)
 	assign("digest", artifact.SHA256)
 	assign("size", strconv.FormatInt(artifact.Size, 10))
+	var uploadSeconds int64
+	if artifact.Platform == platformLinux {
+		uploadSeconds = int64((o.BootstrapTimeout + time.Second - 1) / time.Second)
+	}
+	assign("upload_timeout", strconv.FormatInt(uploadSeconds, 10))
+	assign("max_lifetime", o.MaxSessionDuration.String())
 	assign("stale_limit", strconv.Itoa(o.StaleLimit))
 	assign("cache_enabled", strconv.FormatBool(o.Cache.Enabled))
 	assign("cache_requested", o.Cache.Directory)
@@ -60,6 +67,12 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("service_policy", o.ServicePolicy)
 	assign("package_policy", o.PackagePolicy)
 	assign("process_control", strconv.FormatBool(o.ProcessControl))
+	assign("device_details", strconv.FormatBool(o.DeviceDetails))
+	assign("process_detail", strconv.FormatBool(o.ProcessDetail))
+	assign("process_inventory", strconv.FormatBool(o.ProcessInventory))
+	assign("process_icons", strconv.FormatBool(o.ProcessIcons))
+	assign("service_processes", strconv.FormatBool(o.ServiceProcesses))
+	assign("logs", strconv.FormatBool(o.Logs))
 	bases := `/tmp "${HOME:-}"`
 	if len(o.RemoteDirs) != 0 {
 		quoted := make([]string, len(o.RemoteDirs))
@@ -78,6 +91,25 @@ session=''
 child=''
 artifact_path=''
 die() { printf 'systems-broker bootstrap: %s\n' "$1" >&2; exit 1; }
+require() {
+    for utility; do
+        command -v "$utility" >/dev/null 2>&1 || die "$utility is required for remote deployment"
+    done
+}
+require find mkdir chmod mv rm wc head
+head -c 1 </dev/null >/dev/null 2>&1 || die 'head -c is required for binary transfer'
+if [ "$upload_timeout" -gt 0 ]; then require timeout; fi
+if [ "$stale_limit" -gt 0 ]; then
+    ps -p "$$" >/dev/null 2>&1 || die 'ps -p is required for stale reconciliation; configure DisableReconcile'
+fi
+if [ "$cache_enabled" = true ]; then require ln cat sleep; fi
+if command -v sha256sum >/dev/null 2>&1; then
+    hash_tool=sha256sum
+elif command -v shasum >/dev/null 2>&1; then
+    hash_tool=shasum
+else
+    die 'sha256sum or shasum is required for remote integrity verification'
+fi
 private_dir() {
     [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] &&
     [ "$(find "$1" -prune -type d -perm 0700 2>/dev/null)" = "$1" ]
@@ -175,13 +207,6 @@ for base in @BASES@; do
 done
 [ -n "$session" ] || die 'no trusted writable executable deployment directory; configure RemoteDirs for noexec mounts'
 artifact_path="$session/broker"
-if command -v sha256sum >/dev/null 2>&1; then
-    hash_tool=sha256sum
-elif command -v shasum >/dev/null 2>&1; then
-    hash_tool=shasum
-else
-    die 'sha256sum or shasum is required for remote integrity verification'
-fi
 valid_artifact() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
     [ "$(wc -c < "$1")" -eq "$size" ] 2>/dev/null || return 1
@@ -231,7 +256,9 @@ if [ "$cache_hit" = true ]; then
     printf 'SB1 CACHE %s\n' "$token"
 else
     printf 'SB1 UPLOAD %s\n' "$token"
-    head -c "$size" > "$artifact_path" || die 'artifact upload failed'
+    set -- head -c "$size"
+    if [ "$upload_timeout" -gt 0 ]; then set -- timeout "$upload_timeout" "$@"; fi
+    "$@" > "$artifact_path" || die 'artifact upload failed or exceeded target deadline'
 fi
 valid_artifact "$artifact_path" || die 'remote artifact size or SHA256 mismatch'
 chmod 700 "$artifact_path"
@@ -250,6 +277,9 @@ write_marker launching 0
 printf 'SB1 RUN %s\n' "$token"
 exec 3<&0
 set -- --stdio
+if [ "$max_lifetime" != 0s ]; then
+    set -- "$@" --max-lifetime "$max_lifetime"
+fi
 if [ -n "$filesystem_policy" ]; then
     set -- "$@" --filesystem-policy "$filesystem_policy"
 fi
@@ -261,6 +291,24 @@ if [ -n "$package_policy" ]; then
 fi
 if [ "$process_control" = true ]; then
     set -- "$@" --allow-process-control
+fi
+if [ "$process_detail" = true ]; then
+    set -- "$@" --allow-process-detail
+fi
+if [ "$process_icons" = true ]; then
+    set -- "$@" --allow-process-icons
+fi
+if [ "$process_inventory" = true ]; then
+    set -- "$@" --allow-process-inventory
+fi
+if [ "$service_processes" = true ]; then
+    set -- "$@" --allow-service-processes
+fi
+if [ "$logs" = true ]; then
+    set -- "$@" --allow-logs
+fi
+if [ "$device_details" = true ]; then
+    set -- "$@" --allow-device-details
 fi
 "$artifact_path" "$@" <&3 &
 child=$!

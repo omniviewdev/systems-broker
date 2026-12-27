@@ -1,0 +1,3251 @@
+[
+  {
+    "Name": "files complete",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": false,
+      "truncated": true,
+      "skipped": 3,
+      "rows": [
+        {
+          "fd": 0,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 1,
+          "kind": "pipe",
+          "path": null,
+          "flags": null,
+          "offset": null,
+          "accessMode": "write-only"
+        },
+        {
+          "fd": 2,
+          "kind": "socket",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-write"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": false,
+        "truncated": true,
+        "skipped": 3,
+        "rows": [
+          {
+            "fd": 0,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 1,
+            "kind": "pipe",
+            "path": null,
+            "flags": null,
+            "offset": null,
+            "accessMode": "write-only"
+          },
+          {
+            "fd": 2,
+            "kind": "socket",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-write"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files unsafe offsets and bad paths",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 0,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": null,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 1,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": null,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 2,
+          "kind": "regular",
+          "path": null,
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 3,
+          "kind": "regular",
+          "path": null,
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 4,
+          "kind": "regular",
+          "path": null,
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 5,
+          "kind": "regular",
+          "path": null,
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 6,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": -9007199254740991,
+          "accessMode": "read-only"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 0,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": null,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 1,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": null,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 2,
+            "kind": "regular",
+            "path": null,
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 3,
+            "kind": "regular",
+            "path": null,
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 4,
+            "kind": "regular",
+            "path": null,
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 5,
+            "kind": "regular",
+            "path": null,
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 6,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": -9007199254740991,
+            "accessMode": "read-only"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files only unsafe offset",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 0,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": null,
+          "accessMode": "read-only"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 0,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": null,
+            "accessMode": "read-only"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files only bad path",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 0,
+          "kind": "regular",
+          "path": null,
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 0,
+            "kind": "regular",
+            "path": null,
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files fd too large",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files fd at limit",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 2147483647,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": false,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 2147483647,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "available",
+        "reason": "none",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files empty kind",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files long kind",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files nil entry",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files with other rows",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files with connection rows",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files empty partial native",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 0,
+      "rows": []
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 0,
+        "rows": []
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files at row cap",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 0,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 1,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 2,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 3,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 4,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 5,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 6,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 7,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 8,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 9,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 10,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 11,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 12,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 13,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 14,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 15,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 16,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 17,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 18,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 19,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 20,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 21,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 22,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 23,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 24,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 25,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 26,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 27,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 28,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 29,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 30,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 31,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 32,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 33,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 34,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 35,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 36,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 37,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 38,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 39,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 40,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 41,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 42,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 43,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 44,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 45,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 46,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 47,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 48,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 49,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 50,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 51,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 52,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 53,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 54,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 55,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 56,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 57,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 58,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 59,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 60,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 61,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 62,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 63,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 64,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 65,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 66,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 67,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 68,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 69,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 70,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 71,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 72,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 73,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 74,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 75,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 76,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 77,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 78,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 79,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 80,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 81,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 82,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 83,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 84,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 85,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 86,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 87,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 88,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 89,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 90,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 91,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 92,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 93,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 94,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 95,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 96,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 97,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 98,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 99,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 100,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 101,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 102,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 103,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 104,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 105,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 106,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 107,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 108,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 109,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 110,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 111,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 112,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 113,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 114,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 115,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 116,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 117,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 118,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 119,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 120,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 121,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 122,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 123,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 124,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 125,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 126,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        },
+        {
+          "fd": 127,
+          "kind": "regular",
+          "path": "/tmp/x",
+          "flags": 2,
+          "offset": 10,
+          "accessMode": "read-only"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": false,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 0,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 1,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 2,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 3,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 4,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 5,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 6,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 7,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 8,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 9,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 10,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 11,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 12,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 13,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 14,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 15,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 16,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 17,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 18,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 19,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 20,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 21,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 22,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 23,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 24,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 25,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 26,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 27,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 28,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 29,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 30,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 31,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 32,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 33,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 34,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 35,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 36,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 37,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 38,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 39,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 40,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 41,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 42,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 43,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 44,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 45,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 46,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 47,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 48,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 49,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 50,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 51,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 52,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 53,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 54,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 55,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 56,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 57,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 58,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 59,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 60,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 61,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 62,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 63,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 64,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 65,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 66,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 67,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 68,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 69,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 70,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 71,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 72,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 73,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 74,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 75,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 76,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 77,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 78,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 79,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 80,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 81,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 82,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 83,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 84,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 85,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 86,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 87,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 88,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 89,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 90,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 91,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 92,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 93,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 94,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 95,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 96,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 97,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 98,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 99,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 100,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 101,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 102,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 103,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 104,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 105,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 106,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 107,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 108,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 109,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 110,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 111,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 112,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 113,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 114,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 115,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 116,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 117,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 118,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 119,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 120,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 121,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 122,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 123,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 124,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 125,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 126,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          },
+          {
+            "fd": 127,
+            "kind": "regular",
+            "path": "/tmp/x",
+            "flags": 2,
+            "offset": 10,
+            "accessMode": "read-only"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.files",
+        "availability": "available",
+        "reason": "none",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "files over row cap",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "section mismatch",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "unspecified section",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "foreign ref",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "lost batch",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections complete",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 1,
+      "rows": [
+        {
+          "fd": 4,
+          "family": "ipv4",
+          "protocol": "tcp",
+          "localAddress": "127.0.0.1",
+          "localPort": 80,
+          "remoteAddress": "10.0.0.1",
+          "remotePort": 443,
+          "state": "established"
+        },
+        {
+          "fd": 4,
+          "family": "ipv4",
+          "protocol": "tcp",
+          "localAddress": null,
+          "localPort": null,
+          "remoteAddress": null,
+          "remotePort": null,
+          "state": null
+        },
+        {
+          "fd": 4,
+          "family": "ipv4",
+          "protocol": "tcp",
+          "localAddress": null,
+          "localPort": 80,
+          "remoteAddress": null,
+          "remotePort": 443,
+          "state": null
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 1,
+        "rows": [
+          {
+            "fd": 4,
+            "family": "ipv4",
+            "protocol": "tcp",
+            "localAddress": "127.0.0.1",
+            "localPort": 80,
+            "remoteAddress": "10.0.0.1",
+            "remotePort": 443,
+            "state": "established"
+          },
+          {
+            "fd": 4,
+            "family": "ipv4",
+            "protocol": "tcp",
+            "localAddress": null,
+            "localPort": null,
+            "remoteAddress": null,
+            "remotePort": null,
+            "state": null
+          },
+          {
+            "fd": 4,
+            "family": "ipv4",
+            "protocol": "tcp",
+            "localAddress": null,
+            "localPort": 80,
+            "remoteAddress": null,
+            "remotePort": 443,
+            "state": null
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.connections",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections port out of range",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections remote port out of range",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections ports at limit",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "fd": 4,
+          "family": "ipv4",
+          "protocol": "tcp",
+          "localAddress": "127.0.0.1",
+          "localPort": 65535,
+          "remoteAddress": "10.0.0.1",
+          "remotePort": 0,
+          "state": "established"
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": false,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "fd": 4,
+            "family": "ipv4",
+            "protocol": "tcp",
+            "localAddress": "127.0.0.1",
+            "localPort": 65535,
+            "remoteAddress": "10.0.0.1",
+            "remotePort": 0,
+            "state": "established"
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.connections",
+        "availability": "available",
+        "reason": "none",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections bad family",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections bad protocol",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections fd too large",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections nil entry",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "connections with files",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads complete",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "skipped": 0,
+      "rows": [
+        {
+          "threadId": "1",
+          "name": "worker",
+          "state": "running",
+          "cpuUserNs": 5,
+          "cpuSystemNs": 0,
+          "currentPriority": -3,
+          "basePriority": 20
+        },
+        {
+          "threadId": "9007199254740993",
+          "name": null,
+          "state": null,
+          "cpuUserNs": null,
+          "cpuSystemNs": null,
+          "currentPriority": null,
+          "basePriority": null
+        },
+        {
+          "threadId": "3",
+          "name": null,
+          "state": null,
+          "cpuUserNs": null,
+          "cpuSystemNs": 9007199254740991,
+          "currentPriority": -3,
+          "basePriority": 20
+        },
+        {
+          "threadId": "4",
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "state": "running",
+          "cpuUserNs": 5,
+          "cpuSystemNs": 0,
+          "currentPriority": -3,
+          "basePriority": 20
+        },
+        {
+          "threadId": "5",
+          "name": null,
+          "state": "running",
+          "cpuUserNs": 5,
+          "cpuSystemNs": 0,
+          "currentPriority": -3,
+          "basePriority": 20
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": false,
+        "skipped": 0,
+        "rows": [
+          {
+            "threadId": "1",
+            "name": "worker",
+            "state": "running",
+            "cpuUserNs": 5,
+            "cpuSystemNs": 0,
+            "currentPriority": -3,
+            "basePriority": 20
+          },
+          {
+            "threadId": "9007199254740993",
+            "name": null,
+            "state": null,
+            "cpuUserNs": null,
+            "cpuSystemNs": null,
+            "currentPriority": null,
+            "basePriority": null
+          },
+          {
+            "threadId": "3",
+            "name": null,
+            "state": null,
+            "cpuUserNs": null,
+            "cpuSystemNs": 9007199254740991,
+            "currentPriority": -3,
+            "basePriority": 20
+          },
+          {
+            "threadId": "4",
+            "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+            "state": "running",
+            "cpuUserNs": 5,
+            "cpuSystemNs": 0,
+            "currentPriority": -3,
+            "basePriority": 20
+          },
+          {
+            "threadId": "5",
+            "name": null,
+            "state": "running",
+            "cpuUserNs": 5,
+            "cpuSystemNs": 0,
+            "currentPriority": -3,
+            "basePriority": 20
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.threads",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads zero id",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads nil entry",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads with files",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads with connections",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads empty",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "skipped": 0,
+      "rows": []
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": false,
+        "truncated": false,
+        "skipped": 0,
+        "rows": []
+      },
+      "capability": {
+        "id": "process.threads",
+        "availability": "available",
+        "reason": "none",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "threads native partial truncated",
+    "Projection": {
+      "sampledAtMs": 1000,
+      "partial": true,
+      "truncated": true,
+      "skipped": 0,
+      "rows": [
+        {
+          "threadId": "1",
+          "name": "worker",
+          "state": "running",
+          "cpuUserNs": 5,
+          "cpuSystemNs": 0,
+          "currentPriority": -3,
+          "basePriority": 20
+        }
+      ]
+    },
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "available",
+      "sample": {
+        "sampledAtMs": 1000,
+        "partial": true,
+        "truncated": true,
+        "skipped": 0,
+        "rows": [
+          {
+            "threadId": "1",
+            "name": "worker",
+            "state": "running",
+            "cpuUserNs": 5,
+            "cpuSystemNs": 0,
+            "currentPriority": -3,
+            "basePriority": 20
+          }
+        ]
+      },
+      "capability": {
+        "id": "process.threads",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "selected-process",
+        "coverage": "native-visible"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "unknown collector",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "x",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  }
+]

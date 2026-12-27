@@ -8,6 +8,7 @@ import "broker/v1/filesystem_observe.proto";
 import "broker/v1/package_management.proto";
 import "broker/v1/packages.proto";
 import "broker/v1/service_control.proto";
+import "broker/v1/service_units.proto";
 
 option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
 
@@ -71,6 +72,10 @@ message Error {
   Code code = 1;
   // message describes the failure without exposing secrets.
   string message = 2;
+  // reason is an optional stable, machine-readable refinement of code, such as
+  // "unknown_probe". Receivers must treat an absent or unrecognized reason as no
+  // refinement and rely on code alone; it is never human-readable text.
+  string reason = 3;
 }
 
 // Hello advertises the client's supported wire versions and receive limits.
@@ -99,6 +104,8 @@ message Welcome {
   string instance_id = 4;
   // implementation identifies server software.
   string implementation = 5;
+  // capability_declaration_version advertises non-collecting capability GET support.
+  uint32 capability_declaration_version = 6;
 }
 
 // Operation selects a request domain and action; LIST is the intentional proto3 default.
@@ -128,6 +135,16 @@ enum Operation {
   OPERATION_FILESYSTEM_OBSERVE = 7;
   // OPERATION_PACKAGE_MANAGEMENT executes explicitly granted durable package operations outside inventory.
   OPERATION_PACKAGE_MANAGEMENT = 8;
+  // OPERATION_PROCESS_DETAIL reads one verified lifetime outside telemetry and history.
+  OPERATION_PROCESS_DETAIL = 9;
+  // OPERATION_PROCESS_INVENTORY reads one independently granted section for one verified lifetime.
+  OPERATION_PROCESS_INVENTORY = 10;
+  // OPERATION_PROCESS_ICONS reads bounded icon data for keys from a process watch.
+  OPERATION_PROCESS_ICONS = 11;
+  // OPERATION_SERVICE_PROCESSES reads processes for one explicitly selected native service.
+  OPERATION_SERVICE_PROCESSES = 12;
+  // OPERATION_LOGS discovers and follows native logs outside telemetry retention.
+  OPERATION_LOGS = 13;
 }
 
 // Request selects a probe and bounds collection, paging, replay, or execution.
@@ -166,6 +183,20 @@ message Request {
   FilesystemObserveRequest filesystem_observe = 17;
   // package_management selects versioned durable package management outside inventory and history.
   PackageManagementRequest package_management = 18;
+  // process_detail selects an independently opted-in single-process read.
+  ProcessDetailRequest process_detail = 19;
+  // process_inventory selects one independently opted-in process inventory section.
+  ProcessInventoryRequest process_inventory = 20;
+  // process_icons reads only keys that the target minted from native app icons.
+  ProcessIconsRequest process_icons = 21;
+  // capability_declaration reads a single capabilities descriptor without native collection.
+  bool capability_declaration = 22;
+  // require_fresh bypasses a completed cached polling snapshot on a new LIST or WATCH.
+  bool require_fresh = 23;
+  // service_processes selects one service for a read outside telemetry and history.
+  ServiceProcessesRequest service_processes = 24;
+  // logs selects bounded discovery or one live native log subscription.
+  LogRequest logs = 25;
 }
 
 // Filter contains probe-specific selectors, validated before native collection.
@@ -227,13 +258,247 @@ message ProcessRef {
   uint64 start_token = 5;
 }
 
+// ProcessDetailRequest selects one process lifetime, never a PID alone.
+message ProcessDetailRequest {
+  // ref must match the collecting host, boot, namespace and native creation identity.
+  ProcessRef ref = 1;
+}
+
+// ProcessDetail is a native unary observation on Linux and Darwin. Unavailable
+// values are absent, never measured zero. Details never enter telemetry history.
+message ProcessDetail {
+  // ref was verified before and after the reads.
+  ProcessRef ref = 1;
+  // executable is the source host's executable path, not an executable object identity.
+  optional string executable = 2;
+  // cpu_user_ns is cumulative user CPU time in nanoseconds.
+  optional uint64 cpu_user_ns = 3;
+  // cpu_system_ns is cumulative system CPU time in nanoseconds.
+  optional uint64 cpu_system_ns = 4;
+  // virtual_bytes is the native virtual address-space size.
+  optional uint64 virtual_bytes = 5;
+  // rss_bytes is resident memory, not the physical footprint.
+  optional uint64 rss_bytes = 6;
+  // physical_footprint_bytes is Darwin's physical-footprint accounting.
+  optional uint64 physical_footprint_bytes = 7;
+  // disk_read_bytes is cumulative storage I/O, not logical read bytes.
+  optional uint64 disk_read_bytes = 8;
+  // disk_write_bytes is cumulative storage I/O, not logical write bytes.
+  optional uint64 disk_write_bytes = 9;
+  // executable_status reports availability of executable.
+  // Non-OK facility codes are PERMISSION_DENIED, UNSUPPORTED or INTERNAL (unavailable).
+  Code executable_status = 10;
+  // virtual_status reports availability of virtual_bytes. On Linux it also
+  // qualifies rss_bytes and page_faults, which share the same native source.
+  Code virtual_status = 11;
+  // rusage_status reports availability of Darwin rusage or Linux disk I/O.
+  Code rusage_status = 12;
+  // cpu_status reports availability of both cumulative CPU counters, including timebase conversion.
+  Code cpu_status = 13;
+  // page_faults counts native task faults on Darwin or minor plus major faults on Linux.
+  optional uint64 page_faults = 14;
+  // page_ins counts cumulative native Darwin rusage page-ins.
+  optional uint64 page_ins = 15;
+  // idle_wakeups counts cumulative native Darwin package-idle wakeups.
+  optional uint64 idle_wakeups = 16;
+  // interrupt_wakeups counts cumulative native Darwin interrupt wakeups.
+  optional uint64 interrupt_wakeups = 17;
+  // pss_bytes is Linux proportional resident memory from smaps_rollup.
+  optional uint64 pss_bytes = 18;
+  // private_resident_bytes sums the Linux smaps_rollup private clean and dirty resident bytes.
+  optional uint64 private_resident_bytes = 19;
+  // smaps_status reports availability of the Linux selected-process memory breakdown.
+  optional Code smaps_status = 20;
+  // cgroup reports the Linux process's memory and CPU group limits, not process usage.
+  ProcessCgroupDetail cgroup = 21;
+}
+
+// ProcessCgroupDetail describes the Linux process's native controller groups.
+message ProcessCgroupDetail {
+  // memory_current_bytes is current usage of the selected memory controller group.
+  optional uint64 memory_current_bytes = 1;
+  // memory_max_bytes is the group's configured hard memory limit, when finite.
+  optional uint64 memory_max_bytes = 2;
+  // cpu_quota_us is the finite CPU quota of the group in microseconds per period.
+  optional uint64 cpu_quota_us = 3;
+  // cpu_period_us is the group's CPU quota period in microseconds.
+  optional uint64 cpu_period_us = 4;
+  // memory_unlimited reports an explicitly observed unlimited memory limit.
+  bool memory_unlimited = 5;
+  // cpu_unlimited reports an explicitly observed unlimited CPU quota.
+  bool cpu_unlimited = 6;
+  // memory_version is the native memory controller version, "v1" or "v2".
+  string memory_version = 7;
+  // cpu_version is the native CPU controller version, "v1" or "v2".
+  string cpu_version = 8;
+  // memory_current_status reports availability of the current group usage.
+  Code memory_current_status = 9;
+  // memory_max_status reports availability of the group limit.
+  Code memory_max_status = 10;
+  // cpu_status reports availability of the CPU quota and period.
+  Code cpu_status = 11;
+  // CPU bandwidth counters for this group, not CPU time lost.
+  optional uint64 cpu_periods = 12;
+  // Number of bandwidth periods in which the group was throttled.
+  optional uint64 cpu_throttled_periods = 13;
+  // Availability of both bandwidth counters.
+  Code cpu_periods_status = 14;
+  // Opaque identity of the sampled CPU group within this broker instance.
+  string cpu_group_identity = 15;
+  // v2 memory.events.local max or v1 memory.failcnt.
+  optional uint64 memory_limit_events = 16;
+  // Availability of the limit event counter.
+  Code memory_limit_events_status = 17;
+  // Opaque identity of the sampled memory group within this broker instance.
+  string memory_group_identity = 18;
+  // Current task count in the pids group.
+  optional uint64 tasks_current = 19;
+  // Configured local task limit, when finite.
+  optional uint64 tasks_max = 20;
+  // Whether the configured local task limit is unlimited.
+  bool tasks_unlimited = 21;
+  // Availability of the current task count.
+  Code tasks_current_status = 22;
+  // Availability of the local task limit.
+  Code tasks_max_status = 23;
+  // Native pids controller version.
+  string tasks_version = 24;
+}
+
+// ProcessInventorySection selects exactly one native enumeration.
+enum ProcessInventorySection {
+  // PROCESS_INVENTORY_SECTION_UNSPECIFIED is not a valid selector.
+  PROCESS_INVENTORY_SECTION_UNSPECIFIED = 0;
+  // PROCESS_INVENTORY_SECTION_FILES selects open descriptors outside the TCP/UDP
+  // inventory, including Unix sockets. Linux inspects the selected process's leader table.
+  PROCESS_INVENTORY_SECTION_FILES = 1;
+  // PROCESS_INVENTORY_SECTION_CONNECTIONS selects process-owned TCP and UDP sockets.
+  // Linux resolves sockets in the selected process's network namespace.
+  PROCESS_INVENTORY_SECTION_CONNECTIONS = 2;
+  // PROCESS_INVENTORY_SECTION_THREADS selects native threads of this process.
+  PROCESS_INVENTORY_SECTION_THREADS = 3;
+}
+
+// ProcessInventoryRequest selects a section for a full process lifetime.
+message ProcessInventoryRequest {
+  // ref must match the collecting host, boot, namespace and native creation identity.
+  ProcessRef ref = 1;
+  // section is required. The broker reads no other section.
+  ProcessInventorySection section = 2;
+}
+
+// ProcessInventory is a bounded unary read, never retained in telemetry or history.
+// Only the selected list can contain rows. Metadata.partial signals incomplete visibility.
+message ProcessInventory {
+  // ref was verified before and after the native read.
+  ProcessRef ref = 1;
+  // section identifies the requested row list, even when it is empty.
+  ProcessInventorySection section = 2;
+  // files holds the open descriptors observed for a files request.
+  repeated ProcessFile files = 3;
+  // connections holds the TCP and UDP sockets observed for a connections request.
+  repeated ProcessConnection connections = 4;
+  // threads holds the native threads observed for a threads request.
+  repeated ProcessThread threads = 5;
+  // truncated reports that an enumeration or response budget omitted rows.
+  bool truncated = 6;
+  // skipped counts observed rows that vanished or could not be read.
+  uint32 skipped = 7;
+}
+
+// ProcessFileAccessMode describes the process's access to the open descriptor.
+enum ProcessFileAccessMode {
+  // PROCESS_FILE_ACCESS_MODE_UNSPECIFIED means the access mode is not known.
+  PROCESS_FILE_ACCESS_MODE_UNSPECIFIED = 0;
+  // PROCESS_FILE_ACCESS_MODE_READ_ONLY permits reads but not writes.
+  PROCESS_FILE_ACCESS_MODE_READ_ONLY = 1;
+  // PROCESS_FILE_ACCESS_MODE_WRITE_ONLY permits writes but not reads.
+  PROCESS_FILE_ACCESS_MODE_WRITE_ONLY = 2;
+  // PROCESS_FILE_ACCESS_MODE_READ_WRITE permits reads and writes.
+  PROCESS_FILE_ACCESS_MODE_READ_WRITE = 3;
+}
+
+// ProcessFile describes an open descriptor outside the TCP/UDP connection inventory.
+message ProcessFile {
+  // fd is the descriptor number in the selected process, not a stable object identity.
+  uint32 fd = 1;
+  // kind identifies the native descriptor class.
+  string kind = 2;
+  // path is the observed pathname, not evidence that opening it would reach this object.
+  optional string path = 3;
+  // flags are the source platform's descriptor open flags when available.
+  optional uint32 flags = 4;
+  // offset is the native descriptor offset in bytes when available.
+  optional int64 offset = 5;
+  // access_mode describes read and write access when known.
+  ProcessFileAccessMode access_mode = 6;
+}
+
+// ProcessConnection describes a TCP or UDP socket owned by the process, not a host socket join.
+message ProcessConnection {
+  // fd is the socket descriptor number in the selected process.
+  uint32 fd = 1;
+  // family identifies the native IP address family.
+  string family = 2;
+  // protocol identifies the native transport protocol.
+  string protocol = 3;
+  // local_address is the numeric local IP when reported by the native facility.
+  optional string local_address = 4;
+  // local_port is the local transport port when known.
+  optional uint32 local_port = 5;
+  // remote_address is the numeric peer IP when available.
+  optional string remote_address = 6;
+  // remote_port is the peer transport port when available.
+  optional uint32 remote_port = 7;
+  // state is the native socket state when available.
+  optional string state = 8;
+}
+
+// ProcessThread describes one native thread within the verified process.
+message ProcessThread {
+  // thread_id is the native numeric thread identity, not a handle or address.
+  uint64 thread_id = 1;
+  // name is the native thread name when available.
+  optional string name = 2;
+  // state is the native thread scheduling state when available.
+  optional string state = 3;
+  // cpu_user_ns is the thread's cumulative user CPU time in nanoseconds.
+  optional uint64 cpu_user_ns = 4;
+  // cpu_system_ns is the thread's cumulative system CPU time in nanoseconds.
+  optional uint64 cpu_system_ns = 5;
+  // current_priority is the observed native scheduling priority.
+  optional int32 current_priority = 6;
+  // base_priority is the native priority before temporary adjustments.
+  optional int32 base_priority = 7;
+}
+
+// ProcessIconsRequest selects up to eight distinct opaque keys from a fresh watch.
+message ProcessIconsRequest {
+  // keys contains no path, process selector, or URL.
+  repeated string keys = 1;
+}
+
+// ProcessIconsResult preserves request order; expired or unavailable keys are omitted.
+message ProcessIconsResult {
+  // icons contains at most 64 KiB of PNG data.
+  repeated ProcessIcon icons = 1;
+}
+
+// ProcessIcon is bounded static raster art produced on the observed machine.
+message ProcessIcon {
+  // key is an opaque runtime-scoped key (64 lowercase hexadecimal digits).
+  string key = 1;
+  // png is an eight-bit RGB or RGBA PNG, at most 32 pixels per side and 16 KiB.
+  bytes png = 2;
+}
+
 // Process describes one observed process lifetime and cumulative resource counters.
 message Process {
   // ref is the stable lifetime identity.
   ProcessRef ref = 1;
   // parent_pid is the observed parent PID, not proof of a stable parent identity.
   uint32 parent_pid = 2;
-  // name is the native short process name.
+  // name is the native process name or an observed executable basename.
   string name = 3;
   // state is the native process-state label.
   string state = 4;
@@ -268,6 +533,9 @@ message Process {
   int64 start_unix_nano = 18;
   // parent is present only when a stable parent lifetime identity was established.
   ProcessRef parent = 19;
+  // icon_key is present only in a granted watch that requests the icon_key field.
+  // Its image lives outside telemetry and can expire independently of a snapshot.
+  string icon_key = 20;
 }
 
 // CPU holds cumulative per-logical-CPU time counters in nanoseconds.
@@ -290,6 +558,74 @@ message CPU {
   uint64 softirq_ns = 8;
   // steal_ns is cumulative stolen virtual CPU time when available.
   uint64 steal_ns = 9;
+}
+
+// MemoryPressureLevel describes the native macOS pressure state, not capacity or stall time.
+enum MemoryPressureLevel {
+  // MEMORY_PRESSURE_LEVEL_UNSPECIFIED means no pressure state is known.
+  MEMORY_PRESSURE_LEVEL_UNSPECIFIED = 0;
+  // MEMORY_PRESSURE_LEVEL_NORMAL is the native normal state.
+  MEMORY_PRESSURE_LEVEL_NORMAL = 1;
+  // MEMORY_PRESSURE_LEVEL_WARNING is the native warning state.
+  MEMORY_PRESSURE_LEVEL_WARNING = 2;
+  // MEMORY_PRESSURE_LEVEL_CRITICAL is the native critical state.
+  MEMORY_PRESSURE_LEVEL_CRITICAL = 3;
+}
+
+// PressureLine holds native Linux PSI rolling stall percentages and cumulative stall time.
+message PressureLine {
+  // avg10 is the rolling percentage over 10 seconds.
+  double avg10 = 1;
+  // avg60 is the rolling percentage over 60 seconds.
+  double avg60 = 2;
+  // avg300 is the rolling percentage over 300 seconds.
+  double avg300 = 3;
+  // total_us is cumulative stall time in microseconds.
+  uint64 total_us = 4;
+}
+
+// Pressure describes Linux Pressure Stall Information for one host-wide resource.
+message Pressure {
+  // some reports stalls affecting at least one task.
+  PressureLine some = 1;
+  // full reports stalls affecting all non-idle tasks, when meaningful.
+  PressureLine full = 2;
+}
+
+// CPUTopology is independent of paginated CPU usage counters.
+message CPUTopology {
+  // Observed logical CPU count.
+  optional uint32 logical_cpus = 1;
+  // Observed physical core count.
+  optional uint32 physical_cores = 2;
+  // Native CPU lane mapping.
+  repeated CPUTopologyLane lanes = 3;
+  // Aggregate counts by performance level.
+  repeated CPUPerformanceLevel performance_levels = 4;
+}
+
+// CPUTopologyLane describes native IDs for one logical CPU.
+message CPUTopologyLane {
+  // Native logical CPU index.
+  uint32 index = 1;
+  // Native package ID, when available.
+  optional int32 package_id = 2;
+  // Native die ID, when available.
+  optional int32 die_id = 3;
+  // Native cluster ID, when available.
+  optional int32 cluster_id = 4;
+  // Native core ID, when available.
+  optional int32 core_id = 5;
+}
+
+// CPUPerformanceLevel describes aggregate counts, not lane assignments.
+message CPUPerformanceLevel {
+  // Native performance level name.
+  string name = 1;
+  // Observed logical CPU count at this level.
+  optional uint32 logical_cpus = 2;
+  // Observed physical core count at this level.
+  optional uint32 physical_cores = 3;
 }
 
 // Host describes machine capacity and counters visible to the native collector.
@@ -325,6 +661,20 @@ message Host {
   // monotonic_ns is a native monotonic clock in nanoseconds, not a Unix timestamp.
   // Resolution and suspend behavior vary; never compare across hosts or boots.
   uint64 monotonic_ns = 15;
+  // memory_some_stall_us is Linux PSI cumulative time with at least one task stalled on memory.
+  optional uint64 memory_some_stall_us = 16;
+  // memory_full_stall_us is Linux PSI cumulative time with all non-idle tasks stalled on memory.
+  optional uint64 memory_full_stall_us = 17;
+  // memory_pressure_level is the native macOS pressure state when observable.
+  optional MemoryPressureLevel memory_pressure_level = 18;
+  // swap_in_bytes is cumulative bytes brought in from swap, not general page-ins.
+  optional uint64 swap_in_bytes = 19;
+  // swap_out_bytes is cumulative bytes sent to swap, not general page-outs.
+  optional uint64 swap_out_bytes = 20;
+  // cpu_pressure reports host-wide CPU stall information when available.
+  Pressure cpu_pressure = 21;
+  // Native CPU topology.
+  CPUTopology cpu_topology = 22;
 }
 
 // Filesystem describes one visible mounted filesystem and its capacity.
@@ -349,6 +699,92 @@ message Filesystem {
   bool read_only = 9;
 }
 
+// DiskLocation identifies a verified physical device's native attachment.
+enum DiskLocation {
+  // DISK_LOCATION_UNSPECIFIED leaves unavailable or ambiguous attachment unknown.
+  DISK_LOCATION_UNSPECIFIED = 0;
+  // DISK_LOCATION_INTERNAL means the OS identifies an internal attachment.
+  DISK_LOCATION_INTERNAL = 1;
+  // DISK_LOCATION_EXTERNAL means the OS identifies an external attachment.
+  DISK_LOCATION_EXTERNAL = 2;
+}
+
+// DiskMedium describes the medium of a verified physical device.
+enum DiskMedium {
+  // DISK_MEDIUM_UNSPECIFIED leaves unavailable or ambiguous media unknown.
+  DISK_MEDIUM_UNSPECIFIED = 0;
+  // DISK_MEDIUM_SSD means solid state storage.
+  DISK_MEDIUM_SSD = 1;
+  // DISK_MEDIUM_HDD means rotating storage.
+  DISK_MEDIUM_HDD = 2;
+}
+
+// DiskVolume describes one verified local volume mounted on a physical device.
+message DiskVolume {
+  // mount is the bounded absolute mount point. No labels or backing paths are sent.
+  string mount = 1;
+  // available_bytes is filesystem capacity available to unprivileged users.
+  // Absence means unavailable. Zero is a measured value.
+  optional uint64 available_bytes = 2;
+  // total_bytes is capacity reported by the mounted filesystem, not the disk.
+  optional uint64 total_bytes = 3;
+}
+
+// DiskDetails describes a whole disk observed independently of its I/O counters.
+message DiskDetails {
+  // name is the native whole-disk name used to join host.disks.
+  string name = 1;
+  // location is unspecified when the native attachment cannot be determined.
+  DiskLocation location = 2;
+  // medium is unspecified when the native medium cannot be determined.
+  DiskMedium medium = 3;
+  // volumes lists verified local mounts. The capacities must not be summed.
+  repeated DiskVolume volumes = 4;
+  // virtual_device means native evidence identifies a virtual whole disk.
+  // It does not imply a physical medium or attachment location.
+  bool virtual_device = 5;
+}
+
+// InterfaceKind identifies a network interface from native link evidence.
+enum InterfaceKind {
+  // INTERFACE_KIND_UNSPECIFIED leaves unavailable or ambiguous link kinds unknown.
+  INTERFACE_KIND_UNSPECIFIED = 0;
+  // INTERFACE_KIND_WIFI means an IEEE 802.11 link.
+  INTERFACE_KIND_WIFI = 1;
+  // INTERFACE_KIND_ETHERNET means a verified Ethernet link.
+  INTERFACE_KIND_ETHERNET = 2;
+  // INTERFACE_KIND_LOOPBACK means a host loopback link.
+  INTERFACE_KIND_LOOPBACK = 3;
+  // INTERFACE_KIND_BRIDGE means a native bridge link.
+  INTERFACE_KIND_BRIDGE = 4;
+  // INTERFACE_KIND_TUNNEL means a native tunnel link.
+  INTERFACE_KIND_TUNNEL = 5;
+}
+
+// InterfaceDetails describes a link independently of its traffic counters.
+message InterfaceDetails {
+  // index is the native interface index in the batch's namespace.
+  uint32 index = 1;
+  // name and index together identify the corresponding network.interfaces row.
+  string name = 2;
+  // kind is unspecified when no supported native link kind is verified.
+  InterfaceKind kind = 3;
+  // link_state is the reported operational state; omission means not reported.
+  optional string link_state = 4;
+  // link_speed_bits_per_second is reported capacity, not traffic throughput.
+  optional uint64 link_speed_bits_per_second = 5;
+}
+
+// DiskTimingSource identifies the semantics of the per-direction timing counters.
+enum DiskTimingSource {
+  // DISK_TIMING_SOURCE_UNSPECIFIED means no per-direction timing source is known.
+  DISK_TIMING_SOURCE_UNSPECIFIED = 0;
+  // DISK_TIMING_SOURCE_LINUX_DISKSTATS measures cumulative block-request time.
+  DISK_TIMING_SOURCE_LINUX_DISKSTATS = 1;
+  // DISK_TIMING_SOURCE_DARWIN_IOKIT measures cumulative IOBlockStorageDriver request time.
+  DISK_TIMING_SOURCE_DARWIN_IOKIT = 2;
+}
+
 // Disk holds cumulative native block-device I/O counters.
 message Disk {
   // name is the native device name.
@@ -363,6 +799,14 @@ message Disk {
   uint64 writes = 5;
   // io_time_ms is cumulative native I/O time in milliseconds.
   uint64 io_time_ms = 6;
+  // timing_source identifies the native accounting basis, which varies by platform.
+  DiskTimingSource timing_source = 7;
+  // read_time_ns is cumulative native read request time in nanoseconds when available.
+  optional uint64 read_time_ns = 8;
+  // write_time_ns is cumulative native write request time in nanoseconds when available.
+  optional uint64 write_time_ns = 9;
+  // in_flight is the current number of I/Os in progress when reported by the native collector.
+  optional uint64 in_flight = 10;
 }
 
 // Interface describes one visible network interface and cumulative traffic counters.
@@ -388,11 +832,22 @@ message Interface {
   // tx_packets is cumulative transmitted packets.
   uint64 tx_packets = 10;
   // rx_errors is cumulative receive errors.
-  uint64 rx_errors = 11;
+  optional uint64 rx_errors = 11;
   // tx_errors is cumulative transmit errors.
-  uint64 tx_errors = 12;
+  optional uint64 tx_errors = 12;
   // namespace scopes the native interface index.
   string namespace = 13;
+  // counters_available qualifies the traffic counters when the native
+  // collector can report their presence. Absence is legacy/unspecified.
+  optional bool counters_available = 14;
+  // link_state is the observed operational state when the native provider reports it.
+  optional string link_state = 15;
+  // link_speed_bits_per_second is the current native link speed when known.
+  optional uint64 link_speed_bits_per_second = 16;
+  // rx_drops is the cumulative receive drop count when available.
+  optional uint64 rx_drops = 17;
+  // tx_drops is the cumulative transmit drop count when available.
+  optional uint64 tx_drops = 18;
 }
 
 // Route describes one native route in the observed network namespace.
@@ -503,6 +958,85 @@ message Service {
   // scope identifies the native manager domain, such as system, local, or user/501.
   // It qualifies name within manager and does not grant control authority.
   string scope = 10;
+  // last_exit_status is the historical launchd LastExitStatus when available.
+  // It is native wait status, not an ordinary exit code or current state.
+  optional int32 last_exit_status = 11;
+}
+
+// ServiceProcessesRequest selects one canonical service in its native manager scope.
+message ServiceProcessesRequest {
+  // manager identifies the native manager, systemd or launchd.
+  string manager = 1;
+  // scope selects the system manager or caller's launchd user domain.
+  string scope = 2;
+  // name is the exact canonical unit name or launchd label, never a pattern.
+  string name = 3;
+  // manager_generation optionally pins the observed systemd manager lifetime.
+  // It must be empty for launchd.
+  string manager_generation = 4;
+}
+
+// ServiceProcessSource qualifies what membership means on the source host.
+enum ServiceProcessSource {
+  // SERVICE_PROCESS_SOURCE_UNSPECIFIED is not membership evidence.
+  SERVICE_PROCESS_SOURCE_UNSPECIFIED = 0;
+  // SERVICE_PROCESS_SOURCE_SYSTEMD_CGROUP covers the unit's cgroup v2 subtree.
+  SERVICE_PROCESS_SOURCE_SYSTEMD_CGROUP = 1;
+  // SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN covers only the verified main process.
+  SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN = 2;
+}
+
+// ServiceProcessMember describes one verified lifetime, not an observed numeric PID.
+message ServiceProcessMember {
+  // ref is the same native lifetime reference used by process observations.
+  ProcessRef ref = 1;
+  // row_id is the matching process-stream record ID. It does not authorize inspection.
+  string row_id = 2;
+  // name is the observed process name, not command-line arguments.
+  string name = 3;
+  // parent qualifies the parent only if that lifetime is also in this snapshot.
+  ProcessRef parent = 4;
+  // parent_row_id is the matching parent member's process-stream record ID.
+  string parent_row_id = 5;
+  // cpu_time_ns is cumulative own user and system CPU time, excluding children.
+  optional uint64 cpu_time_ns = 6;
+  // resident_bytes is this process's resident memory, not a group charge.
+  optional uint64 resident_bytes = 7;
+}
+
+// ServiceProcessCgroup carries counters for one verified systemd cgroup v2 subtree.
+message ServiceProcessCgroup {
+  // generation identifies the native group and service invocation for rate comparisons.
+  string generation = 1;
+  // cpu_time_ns is cumulative CPU time charged to the cgroup and its descendants.
+  optional uint64 cpu_time_ns = 2;
+  // memory_current_bytes is the memory charge of the cgroup and its descendants,
+  // not the sum of the members' resident memory.
+  optional uint64 memory_current_bytes = 3;
+}
+
+// ServiceProcessesSnapshot is a bounded native observation of one selected service.
+message ServiceProcessesSnapshot {
+  // manager, scope and name identify the exact selected service.
+  string manager = 1;
+  // scope identifies the native manager scope.
+  string scope = 2;
+  // name is the canonical name in that manager scope.
+  string name = 3;
+  // manager_generation is the verified systemd manager lifetime; absent for launchd.
+  string manager_generation = 4;
+  // source qualifies the membership coverage.
+  ServiceProcessSource source = 5;
+  // processes contains only verified member lifetimes; there is no continuation.
+  repeated ServiceProcessMember processes = 6;
+  // cgroup contains separately attributed group counters on Linux, when a group exists.
+  ServiceProcessCgroup cgroup = 7;
+  // partial means some native evidence was unavailable or exceeded bounds.
+  bool partial = 8;
+  // limitations reports bounded reasons for partial visibility.
+  repeated string limitations = 9;
+  // sampled_monotonic_ns is a boot-monotonic sample time for counter rates.
+  uint64 sampled_monotonic_ns = 10;
 }
 
 // CapabilityStatus reports availability without treating zero as unspecified.
@@ -536,6 +1070,12 @@ enum CapabilityStatus {
   // FAILED means the capability's operation failed.
   // buf:lint:ignore ENUM_VALUE_PREFIX
   FAILED = 8;
+  // CAP_NOT_ASSESSED means native availability needs an operation or target.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_NOT_ASSESSED = 9;
+  // CAP_API_MISSING means a required native API or pseudo-file is absent.
+  // buf:lint:ignore ENUM_VALUE_PREFIX
+  CAP_API_MISSING = 10;
 }
 
 // Descriptor describes a probe contract independently of current host availability.
@@ -568,6 +1108,45 @@ message Descriptor {
   repeated string dependencies = 13;
   // fallback describes an alternate native collection strategy, if any.
   string fallback = 14;
+  // operation_capabilities declares distinct assessable operations of this probe.
+  repeated OperationCapabilityDeclaration operation_capabilities = 15;
+}
+
+// CapabilityEvidenceScope indicates which object an assessment describes.
+enum CapabilityEvidenceScope {
+  // CAPABILITY_EVIDENCE_SCOPE_UNSPECIFIED leaves the assessment scope unknown.
+  CAPABILITY_EVIDENCE_SCOPE_UNSPECIFIED = 0;
+  // CAPABILITY_EVIDENCE_SCOPE_STREAM applies to operations on the current source.
+  CAPABILITY_EVIDENCE_SCOPE_STREAM = 1;
+  // CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS applies to one verified process lifetime.
+  CAPABILITY_EVIDENCE_SCOPE_SELECTED_PROCESS = 2;
+}
+
+// CapabilityCoverage describes the boundary of visible data, not authorization.
+enum CapabilityCoverage {
+  // CAPABILITY_COVERAGE_UNSPECIFIED does not assert a visibility boundary.
+  CAPABILITY_COVERAGE_UNSPECIFIED = 0;
+  // CAPABILITY_COVERAGE_NATIVE_VISIBLE is limited to the provider's current native view.
+  CAPABILITY_COVERAGE_NATIVE_VISIBLE = 1;
+  // CAPABILITY_COVERAGE_OWN_ONLY is limited to resources owned by the collecting identity.
+  CAPABILITY_COVERAGE_OWN_ONLY = 2;
+  // CAPABILITY_COVERAGE_HOST is whole-host coverage verified by the provider.
+  CAPABILITY_COVERAGE_HOST = 3;
+}
+
+// OperationCapabilityDeclaration identifies an assessable operation. Coverage
+// describes the provider's scope when a read succeeds; it is not proof of a read.
+message OperationCapabilityDeclaration {
+  // id is a stable capability identifier within the broker API.
+  string id = 1;
+  // operation is the wire operation that can assess this capability.
+  Operation operation = 2;
+  // scope identifies the subject of evidence returned by the operation.
+  CapabilityEvidenceScope scope = 3;
+  // coverage bounds possible data visibility when the operation succeeds.
+  CapabilityCoverage coverage = 4;
+  // process_inventory_section further specifies a process inventory operation.
+  ProcessInventorySection process_inventory_section = 5;
 }
 
 // Capability pairs a probe descriptor with current availability and remediation.
@@ -584,6 +1163,8 @@ message Capability {
   string remediation = 5;
   // source identifies the backend used to determine availability.
   string source = 6;
+  // log_limits is present on the authorized native log capability.
+  LogLimits log_limits = 7;
 }
 
 // Diagnostics reports broker runtime gauges and cumulative counters.
@@ -685,6 +1266,12 @@ message Record {
     InstalledPackage installed_package = 15;
     // package_provider describes one native installed-metadata provider scope and field contract.
     PackageProvider package_provider = 16;
+    // disk_details describes one whole disk without reading I/O counters.
+    DiskDetails disk_details = 17;
+    // interface_details classifies one interface without reading traffic counters.
+    InterfaceDetails interface_details = 18;
+    // service_unit describes one loaded system-manager service or timer.
+    ServiceUnit service_unit = 19;
   }
 }
 
@@ -739,6 +1326,205 @@ enum SyncState {
   SYNC_RESYNC_REQUIRED = 3;
 }
 
+// LogRequest selects exactly one native log operation.
+message LogRequest {
+  // operation selects discovery, a live subscription, or a finite history read.
+  oneof operation {
+    // sources discovers bounded, visible source descriptors.
+    LogSourcesRequest sources = 1;
+    // subscribe follows one native source without exposing arbitrary predicates.
+    LogSubscribeRequest subscribe = 2;
+    // history reads a bounded time window without starting a subscription.
+    LogHistoryRequest history = 3;
+  }
+}
+
+// LogSourcesRequest discovers sources visible to the broker's current principal.
+message LogSourcesRequest {}
+
+// LogStartMode selects a native opening boundary. No mode supports replay or resume.
+enum LogStartMode {
+  // LOG_START_MODE_UNSPECIFIED uses the selected source's default.
+  LOG_START_MODE_UNSPECIFIED = 0;
+  // LOG_START_MODE_LIVE requests only live records.
+  LOG_START_MODE_LIVE = 1;
+  // LOG_START_MODE_RECENT_THEN_FOLLOW requests the Linux journal's bounded initial tail.
+  LOG_START_MODE_RECENT_THEN_FOLLOW = 2;
+}
+
+// LogSubscribeRequest follows one exact native source.
+message LogSubscribeRequest {
+  // source_id is an ID returned by discovery. Empty selects the platform default.
+  string source_id = 1;
+  // lease_ms bounds subscription lifetime. Zero selects the default lease.
+  uint32 lease_ms = 2;
+  // start_mode controls whether the native source supplies a bounded initial tail.
+  LogStartMode start_mode = 3;
+}
+
+// LogHistoryRequest reads an inclusive wall-clock window from one native scope.
+message LogHistoryRequest {
+  // systemd_unit selects one exact system service on Linux. Empty selects
+  // target-wide logs; a launchd label is not a unified-log selector.
+  string systemd_unit = 1;
+  // start_unix_nano is the inclusive lower native event time bound.
+  int64 start_unix_nano = 2;
+  // end_unix_nano is the inclusive upper native event time bound.
+  int64 end_unix_nano = 3;
+  // max_entries caps returned events. Zero uses the broker's default.
+  uint32 max_entries = 4;
+}
+
+// LogSourceKind identifies the provider and exact stream scope.
+enum LogSourceKind {
+  // LOG_SOURCE_KIND_UNSPECIFIED does not identify a valid source.
+  LOG_SOURCE_KIND_UNSPECIFIED = 0;
+  // LOG_SOURCE_KIND_JOURNAL follows the visible local Linux journal.
+  LOG_SOURCE_KIND_JOURNAL = 1;
+  // LOG_SOURCE_KIND_KERNEL follows visible kernel records from the current Linux boot.
+  LOG_SOURCE_KIND_KERNEL = 2;
+  // LOG_SOURCE_KIND_SYSTEMD_UNIT follows records attributed to one system-manager service unit.
+  LOG_SOURCE_KIND_SYSTEMD_UNIT = 3;
+  // LOG_SOURCE_KIND_UNIFIED follows visible macOS unified log records.
+  LOG_SOURCE_KIND_UNIFIED = 4;
+  // LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM follows records from one discovered macOS subsystem.
+  LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM = 5;
+}
+
+// LogSource describes a native source, not a path, command, or access grant.
+message LogSource {
+  // id is an opaque selector for this target. It does not grant access.
+  string id = 1;
+  // label is untrusted display text.
+  string label = 2;
+  // kind identifies the native provider and scope.
+  LogSourceKind kind = 3;
+  // native_name is the exact systemd unit name or unified log subsystem, when scoped.
+  string native_name = 4;
+  // status reports observed visibility, not guaranteed future access.
+  CapabilityStatus status = 5;
+  // reason explains the status without exposing content or native diagnostics.
+  string reason = 6;
+  // remediation describes an operator action without granting authority.
+  string remediation = 7;
+  // initial_tail_entries is the source's default initial tail limit. Zero means live only.
+  uint32 initial_tail_entries = 8;
+}
+
+// LogLimits reports effective native log admission and delivery bounds.
+message LogLimits {
+  // max_sources caps the number of discovery rows.
+  uint32 max_sources = 1;
+  // max_subscriptions caps concurrent readers in one broker session.
+  uint32 max_subscriptions = 2;
+  // max_batch_bytes caps the encoded live response, including its transport payload envelope.
+  uint32 max_batch_bytes = 3;
+  // max_batch_entries caps entries in one delivery batch.
+  uint32 max_batch_entries = 4;
+  // max_message_bytes caps projected text per entry, before transport encoding.
+  uint32 max_message_bytes = 5;
+  // default_lease_ms is the subscription lifetime used when no lease is requested.
+  uint32 default_lease_ms = 6;
+  // max_lease_ms caps the subscription lifetime.
+  uint32 max_lease_ms = 7;
+  // max_entries_per_second is the per-subscription average entry pacing limit.
+  uint32 max_entries_per_second = 8;
+  // max_bytes_per_second is the per-subscription average encoded-byte pacing limit.
+  uint32 max_bytes_per_second = 9;
+  // max_history_entries caps entries in a finite history response. Zero
+  // means this broker does not advertise the history operation.
+  uint32 max_history_entries = 10;
+  // max_history_window_ms caps the length of a requested history window.
+  uint32 max_history_window_ms = 11;
+}
+
+// LogSourcesResult is a bounded inventory, not proof of exhaustive log visibility.
+message LogSourcesResult {
+  // sources lists distinct native source descriptors in provider order.
+  repeated LogSource sources = 1;
+  // incomplete marks a limited or partially visible discovery scan.
+  bool incomplete = 2;
+  // limits describes this connection's discovery and delivery ceilings.
+  LogLimits limits = 3;
+}
+
+// LogSeverity normalizes level where the native source supplies one.
+enum LogSeverity {
+  // LOG_SEVERITY_UNSPECIFIED means no native level could be mapped.
+  LOG_SEVERITY_UNSPECIFIED = 0;
+  // LOG_SEVERITY_DEBUG describes debugging detail.
+  LOG_SEVERITY_DEBUG = 1;
+  // LOG_SEVERITY_INFO describes ordinary informational events.
+  LOG_SEVERITY_INFO = 2;
+  // LOG_SEVERITY_NOTICE describes significant normal events.
+  LOG_SEVERITY_NOTICE = 3;
+  // LOG_SEVERITY_WARNING describes a warning.
+  LOG_SEVERITY_WARNING = 4;
+  // LOG_SEVERITY_ERROR describes an error.
+  LOG_SEVERITY_ERROR = 5;
+  // LOG_SEVERITY_CRITICAL describes a critical condition.
+  LOG_SEVERITY_CRITICAL = 6;
+  // LOG_SEVERITY_ALERT describes a condition requiring immediate attention.
+  LOG_SEVERITY_ALERT = 7;
+  // LOG_SEVERITY_EMERGENCY describes an emergency.
+  LOG_SEVERITY_EMERGENCY = 8;
+}
+
+// LogEntry carries a limited projection of untrusted native log content.
+message LogEntry {
+  // timestamp_unix_nano is the native event time, or zero when unavailable.
+  int64 timestamp_unix_nano = 1;
+  // ingested_unix_nano is the broker capture time, independent of event time.
+  int64 ingested_unix_nano = 2;
+  // severity is the normalized level, when known.
+  LogSeverity severity = 3;
+  // raw_level is the bounded native label or code.
+  string raw_level = 4;
+  // message may contain secrets. Native privacy redaction is not bypassed.
+  string message = 5;
+  // identifier is untrusted emitter display text, not a verified process identity.
+  string identifier = 6;
+  // unit is the journal-provided systemd unit, if available.
+  string unit = 7;
+  // subsystem is the native unified log subsystem, if available.
+  string subsystem = 8;
+  // truncated means at least one field was shortened to fit a delivery bound.
+  bool truncated = 9;
+  // message_omitted marks native content that could not be represented as text.
+  bool message_omitted = 10;
+}
+
+// LogBatch carries native log entries in delivery order, not event-time order.
+// No transport sequence is a native cursor and continuity is not resumable.
+message LogBatch {
+  // source_id identifies the resolved source throughout this subscription.
+  string source_id = 1;
+  // started marks successful native preflight and launch of the follow reader.
+  // It is not a native tail fence or proof that future reads will succeed.
+  bool started = 2;
+  // entries is nonempty on all batches after start.
+  repeated LogEntry entries = 3;
+  // initial_tail_entries appears only on Started. It is the configured maximum
+  // recent records included at startup, not a count or an exact transition marker.
+  uint32 initial_tail_entries = 4;
+}
+
+// LogHistoryResult carries a finite native sample, not a replay checkpoint.
+// Native retention, permissions, and redaction can hide events.
+message LogHistoryResult {
+  // source identifies the exact scope read. Its ID can open a separate
+  // live subscription, with no claim of continuity from this sample.
+  LogSource source = 1;
+  // start_unix_nano echoes the requested inclusive lower event time bound.
+  int64 start_unix_nano = 2;
+  // end_unix_nano echoes the requested inclusive upper event time bound.
+  int64 end_unix_nano = 3;
+  // entries contains retained sample rows in native delivery order.
+  repeated LogEntry entries = 4;
+  // truncated reports that a broker row, byte, or work limit curtailed the sample.
+  bool truncated = 5;
+}
+
 // Batch carries bounded records and their collection and stream context.
 // Snapshot boundaries and chunks share an instance and sequence; install only at end.
 message Batch {
@@ -778,4 +1564,26 @@ message Batch {
   FilesystemObservation filesystem_observation = 16;
   // package_management carries bounded durable management evidence outside telemetry and history.
   PackageManagementResult package_management = 17;
+  // process_detail carries a single verified process observation outside telemetry and history.
+  ProcessDetail process_detail = 18;
+  // process_inventory carries one verified inventory section outside telemetry and history.
+  ProcessInventory process_inventory = 19;
+  // process_icons carries bounded keyed art outside telemetry and history.
+  ProcessIconsResult process_icons = 20;
+  // collection_start_monotonic_ns is a monotonic capture bound scoped to
+  // instance_id. Zero means unavailable. It is not a Unix timestamp.
+  uint64 collection_start_monotonic_ns = 21;
+  // collection_end_monotonic_ns uses the same clock as the start bound.
+  // Compare only within the same instance and collector lifetime.
+  uint64 collection_end_monotonic_ns = 22;
+  // io_pressure reports host-wide I/O stalls observed during a Linux disk capture, not per-device stalls.
+  Pressure io_pressure = 23;
+  // service_processes carries one selected service membership snapshot outside telemetry and history.
+  ServiceProcessesSnapshot service_processes = 24;
+  // log_sources carries a dedicated native log discovery result.
+  LogSourcesResult log_sources = 25;
+  // logs carries a dedicated live batch. Logs never enter records or history.
+  LogBatch logs = 26;
+  // log_history carries an on-demand native sample outside telemetry history.
+  LogHistoryResult log_history = 27;
 }

@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -82,6 +83,38 @@ func (api *darwinAPI) timeFrequency(ctx context.Context) (uint64, error) {
 	return frequency, nil
 }
 
+// scheduleDarwinIcons schedules icon lookups for the caller's own processes.
+func scheduleDarwinIcons(scan *processicon.Scan, table []unix.KinfoProc, iconUID uint32) {
+	if scan == nil {
+		return
+	}
+	for i := range table {
+		info := &table[i]
+		if info.Proc.P_pid > 0 && darwinIconOwner(info, iconUID) {
+			scan.ScheduleSpare(uint32(info.Proc.P_pid))
+		}
+	}
+}
+
+// darwinProcessToken returns the creation identity of a process table entry.
+// It reports false, after recording why, for entries that have none.
+func darwinProcessToken(info *unix.KinfoProc, notes *limitations, gaps *darwinProcessGaps) (uint64, bool) {
+	if info.Proc.P_pid < 0 {
+		gaps.noIdentity++
+		return 0, false
+	}
+	if info.Proc.P_pid == 0 {
+		notes.add("Darwin kernel PID 0 has no user-process creation identity and is not exposed")
+		return 0, false
+	}
+	token, tokenErr := darwinToken(info)
+	if tokenErr != nil {
+		gaps.noIdentity++
+		return 0, false
+	}
+	return token, true
+}
+
 func (api *darwinAPI) processes(
 	ctx context.Context,
 	identity nativeIdentity,
@@ -93,6 +126,8 @@ func (api *darwinAPI) processes(
 	if err != nil {
 		return nil, err
 	}
+	api.executables.trim(table)
+	wantExecutable, wantArguments := wants(request, "executable"), wants(request, "arguments")
 	// XNU fill_taskprocinfo exports raw Mach timebase counters. The public
 	// 64-bit hw.tbfrequency is the kernel hardware scale, including when this
 	// collector runs translated. Do not truncate a numer/denom ratio first.
@@ -103,32 +138,29 @@ func (api *darwinAPI) processes(
 	records := make([]*v1.Record, 0, len(table))
 	var gaps darwinProcessGaps
 	enrichmentBytes := 0
+	scan, iconUID := darwinIconScope(ctx)
+	scheduleDarwinIcons(scan, table, iconUID)
 	for i := range table {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
 		}
 		info := &table[i]
-		if info.Proc.P_pid < 0 {
-			gaps.noIdentity++
+		token, ok := darwinProcessToken(info, notes, &gaps)
+		if !ok {
 			continue
 		}
-		if info.Proc.P_pid == 0 {
-			notes.add("Darwin kernel PID 0 has no user-process creation identity and is not exposed")
-			continue
-		}
-		token, tokenErr := darwinToken(info)
-		if tokenErr != nil {
-			gaps.noIdentity++
-			continue
-		}
-		entry := mapDarwinProcess(&identity, info, uint32(info.Proc.P_pid), token)
+		entry := mapDarwinProcess(&identity, info, darwinUnsigned(info.Proc.P_pid), token)
 		if !api.processMetrics(info.Proc.P_pid, entry, frequency, notes) {
 			gaps.noMetrics++
 		}
 		sampledAt := sampling.now()
-		api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, request, &gaps)
-		if !api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps) {
+		executable := api.enrichDarwinProcess(ctx, info.Proc.P_pid, entry, wantExecutable, wantArguments, &gaps)
+		current := api.revalidateDarwinProcess(ctx, info.Proc.P_pid, token, &gaps)
+		if current == nil {
 			continue
+		}
+		if scan != nil && darwinIconOwner(info, iconUID) && darwinIconOwner(current, iconUID) {
+			api.observeDarwinAppIcon(ctx, scan, iconUID, entry, executable)
 		}
 		sampling.capture(entry, sampledAt)
 		enrichmentBytes += processEnrichmentBytes(entry)
@@ -140,6 +172,9 @@ func (api *darwinAPI) processes(
 		}
 		records = append(records, processRecord(entry))
 	}
+	if scan != nil {
+		scan.Finish()
+	}
 	gaps.report(notes)
 	complete := len(records) > 0 && gaps.enumerationComplete()
 	notes.enumerationComplete = &complete
@@ -149,7 +184,7 @@ func (api *darwinAPI) processes(
 }
 
 type darwinProcessGaps struct {
-	inaccessible, raced, noIdentity, noMetrics, noExecutable, noArguments int
+	inaccessible, raced, noIdentity, noMetrics, noFullName, noExecutable, noArguments int
 }
 
 func (g *darwinProcessGaps) report(notes *limitations) {
@@ -157,6 +192,7 @@ func (g *darwinProcessGaps) report(notes *limitations) {
 	notes.addCount(g.inaccessible, " native processes omitted because identity could not be revalidated")
 	notes.addCount(g.raced, " native processes exited or reused a PID during collection")
 	notes.addCount(g.noMetrics, " processes have unavailable native task metrics; numeric metric fields are unknown")
+	notes.addCount(g.noFullName, " process names may be truncated because native executable names were unavailable")
 	notes.addCount(g.noExecutable, " processes have unavailable native executable paths")
 	notes.addCount(g.noArguments, " processes have unavailable native arguments")
 }
@@ -218,18 +254,10 @@ func (api *darwinAPI) enrichDarwinProcess(
 	ctx context.Context,
 	pid int32,
 	entry *v1.Process,
-	request *v1.Request,
+	wantExecutable, wantArguments bool,
 	gaps *darwinProcessGaps,
-) {
-	if wants(request, "executable") {
-		path, err := api.processExecutable(pid)
-		if err != nil {
-			gaps.noExecutable++
-		} else {
-			entry.Executable = &path
-		}
-	}
-	if wants(request, "arguments") {
+) darwinExecutable {
+	if wantArguments {
 		args, err := api.processArguments(ctx, pid)
 		if err != nil {
 			gaps.noArguments++
@@ -237,6 +265,44 @@ func (api *darwinAPI) enrichDarwinProcess(
 			entry.Arguments = args
 		}
 	}
+	// Check the raw byte length before repairing a possible split UTF-8 rune.
+	needsName := len(entry.GetName()) >= darwinCommLimit
+	var executable darwinExecutable
+	switch {
+	case wantExecutable:
+		executable = api.enrichDarwinPath(pid, entry, gaps, needsName)
+	case needsName:
+		executable = api.resolveDarwinExecutable(pid, api.darwinProcessImage(pid))
+	}
+	if needsName {
+		if executable.name != "" {
+			entry.Name = executable.name
+		} else {
+			gaps.noFullName++
+		}
+	}
+	entry.Name = strings.ToValidUTF8(entry.GetName(), "\uFFFD")
+	return executable
+}
+
+func (api *darwinAPI) enrichDarwinPath(
+	pid int32, entry *v1.Process, gaps *darwinProcessGaps, needsName bool,
+) darwinExecutable {
+	// Explicit paths remain fresh. Reuse that read for name recovery when needed.
+	var image darwinProcessImage
+	if needsName {
+		image = api.darwinProcessImage(pid)
+	}
+	path, err := api.processExecutable(pid)
+	if err != nil {
+		gaps.noExecutable++
+		return darwinExecutable{}
+	}
+	entry.Executable = &path
+	if image == (darwinProcessImage{}) || api.darwinProcessImage(pid) != image {
+		return darwinExecutable{}
+	}
+	return darwinExecutableFromPath(path, image)
 }
 
 func (api *darwinAPI) processExecutable(pid int32) (string, error) {
@@ -277,15 +343,19 @@ func (api *darwinAPI) revalidateDarwinProcess(
 	pid int32,
 	token uint64,
 	gaps *darwinProcessGaps,
-) bool {
-	currentToken, err := api.processToken(ctx, pid)
+) *unix.KinfoProc {
+	current, err := api.processInfo(ctx, pid)
+	var currentToken uint64
+	if err == nil {
+		currentToken, err = darwinToken(current)
+	}
 	if err != nil && !errors.Is(err, unix.ESRCH) && !errors.Is(err, unix.ENOENT) {
 		gaps.inaccessible++
-		return false
+		return nil
 	}
 	if err != nil || currentToken != token {
 		gaps.raced++
-		return false
+		return nil
 	}
-	return true
+	return current
 }

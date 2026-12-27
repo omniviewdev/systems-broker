@@ -19,23 +19,29 @@ import (
 const (
 	machProcessorCPULoadInfo = 2
 	machHostCPULoadInfo      = 3
-	machHostVMInfo           = 2
-	machHostVMInfoCount      = 15
+	machHostVMInfo64         = 4
 	machCPUStateCount        = 4
 )
 
-// These fields preserve host_cpu_load_info_data_t and vm_statistics_data_t.
-// Mach counts both buffers in natural_t (32-bit) elements, not bytes.
+// Mach counts these buffers in natural_t (32-bit) elements, not bytes.
 type machCPULoad struct {
 	ticks [machCPUStateCount]uint32
 }
 
+// vm_statistics64 up to HOST_VM_INFO64_REV1_COUNT. Only capacity and
+// actual swap counters are used; generic page-ins and page-outs have different slots.
 type machVMStatistics struct {
 	free     uint32
-	_        uint32 // Active pages occupy this native ABI slot but are not part of this metric.
+	_        uint32 // active
 	inactive uint32
-	_        uint32                          // Wired pages occupy this native ABI slot.
-	_        [machHostVMInfoCount - 4]uint32 // Preserve unconsumed native counters.
+	_        uint32 // wired
+	_        [9]uint64
+	_        [2]uint32
+	_        [2]uint64
+	swapIn   uint64
+	swapOut  uint64
+	_        [4]uint32
+	_        uint64
 }
 
 type machAPI struct {
@@ -44,6 +50,7 @@ type machAPI struct {
 	hostSelf       func() uint32
 	taskSelf       func() uint32
 	statistics     func(uint32, int32, *uint32, *uint32) int32
+	statistics64   func(uint32, int32, *uint32, *uint32) int32
 	processors     func(uint32, int32, *uint32, **machCPULoad, *uint32) int32
 	pageSize       func(uint32, *uint64) int32
 	deallocate     func(uint32, unsafe.Pointer, uintptr) int32
@@ -63,6 +70,7 @@ func openMach() (*machAPI, error) {
 		{"mach_host_self", &m.hostSelf},
 		{"mach_task_self", &m.taskSelf},
 		{"host_statistics", &m.statistics},
+		{"host_statistics64", &m.statistics64},
 		{"host_processor_info", &m.processors},
 		{"host_page_size", &m.pageSize},
 		{"vm_deallocate", &m.deallocate},
@@ -167,9 +175,27 @@ func machCPUTimes(name string, load *machCPULoad) cpu.TimesStat {
 	}
 }
 
-func nativePhysicalMemory(ctx context.Context, metadata *v1.Metadata) (uint64, uint64, error) {
+// Values of kern.memorystatus_vm_pressure_level, and the size in bytes of one
+// host_statistics64 counter word.
+const (
+	machPressureWarning  = 2
+	machPressureCritical = 4
+	machCounterBytes     = 4
+)
+
+func nativePhysicalMemory(ctx context.Context, h *v1.Host, metadata *v1.Metadata) (uint64, uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, 0, err
+	}
+	if level, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level"); err == nil {
+		switch level {
+		case 1:
+			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_NORMAL)
+		case machPressureWarning:
+			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_WARNING)
+		case machPressureCritical:
+			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_CRITICAL)
+		}
 	}
 	m, err := openMach()
 	if err != nil {
@@ -177,16 +203,24 @@ func nativePhysicalMemory(ctx context.Context, metadata *v1.Metadata) (uint64, u
 	}
 	defer m.closeInto(metadata)
 	var statistics machVMStatistics
-	count := uint32(machHostVMInfoCount)
-	if status := m.statistics(m.host, machHostVMInfo, &statistics.free, &count); status != 0 {
+	count := uint32(unsafe.Sizeof(statistics) / machCounterBytes)
+	if status := m.statistics64(m.host, machHostVMInfo64, &statistics.free, &count); status != 0 {
 		return 0, 0, fmt.Errorf("mach memory status %d", status)
 	}
-	if count < machHostVMInfoCount {
+	if count < uint32((unsafe.Offsetof(statistics.inactive)+unsafe.Sizeof(statistics.inactive))/machCounterBytes) {
 		return 0, 0, errors.New("truncated Mach memory counters")
 	}
 	var pageSize uint64
 	if status := m.pageSize(m.host, &pageSize); status != 0 || pageSize == 0 {
 		return 0, 0, fmt.Errorf("mach page size status %d", status)
+	}
+	if count >= uint32((unsafe.Offsetof(statistics.swapOut)+unsafe.Sizeof(statistics.swapOut))/machCounterBytes) {
+		if bytes, ok := multiply(statistics.swapIn, pageSize); ok {
+			h.SwapInBytes = &bytes
+		}
+		if bytes, ok := multiply(statistics.swapOut, pageSize); ok {
+			h.SwapOutBytes = &bytes
+		}
 	}
 	total, totalErr := unix.SysctlUint64("hw.memsize")
 	if totalErr != nil {

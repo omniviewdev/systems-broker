@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/netip"
 	"strconv"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -52,7 +54,7 @@ const (
 	darwinHostMaskByte          = 255
 )
 
-func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfaceCounters, error) {
+func (api *darwinAPI) interfaceCounters(ctx context.Context, includeMedia bool) (map[uint32]interfaceCounters, error) {
 	buffer, err := api.readSysctl(
 		ctx,
 		[]int32{unix.CTL_NET, unix.AF_ROUTE, 0, 0, unix.NET_RT_IFLIST2, 0},
@@ -60,6 +62,13 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfa
 	)
 	if err != nil {
 		return nil, err
+	}
+	mediaFD := -1
+	if includeMedia {
+		mediaFD, _ = unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0)
+		if mediaFD >= 0 {
+			defer unix.Close(mediaFD)
+		}
 	}
 	result := make(map[uint32]interfaceCounters)
 	for offset := 0; offset < len(buffer); {
@@ -78,11 +87,21 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context) (map[uint32]interfa
 				return nil, errors.New("short native interface counter record")
 			}
 			header := (*unix.IfMsghdr2)(unsafe.Pointer(&buffer[offset]))
-			result[uint32(header.Index)] = interfaceCounters{
+			counters := interfaceCounters{
 				rxBytes: header.Data.Ibytes, txBytes: header.Data.Obytes,
 				rxPackets: header.Data.Ipackets, txPackets: header.Data.Opackets,
 				rxErrors: header.Data.Ierrors, txErrors: header.Data.Oerrors,
+				rxDrops: header.Data.Iqdrops, hasDrops: true,
+				txDrops: uint64(uint32(int64(header.Snd_drops) & math.MaxUint32)),
 			}
+			if mediaFD >= 0 {
+				addresses, _ := darwinRouteAddresses(
+					buffer[offset+int(unsafe.Sizeof(*header)):offset+size],
+					header.Addrs,
+				)
+				counters.linkState, counters.linkSpeedBits = darwinLinkHealth(mediaFD, header, addresses[unix.RTAX_IFP])
+			}
+			result[uint32(header.Index)] = counters
 		}
 		offset += size
 	}
@@ -106,7 +125,7 @@ type darwinSocketInfo struct {
 }
 
 type darwinSocketFDInfo struct {
-	file   [24]byte
+	file   darwinProcFileInfo
 	socket darwinSocketInfo
 }
 type darwinFDInfo struct {
@@ -118,61 +137,73 @@ func darwinSocket(info *darwinSocketInfo) (*v1.Socket, string, bool) {
 	if info.kind != darwinSockInfoIN && info.kind != darwinSockInfoTCP {
 		return nil, "", false
 	}
-	if info.family != unix.AF_INET && info.family != unix.AF_INET6 {
-		return nil, "", false
-	}
-	if info.protocol != unix.IPPROTO_TCP && info.protocol != unix.IPPROTO_UDP || info.socket == 0 {
+	protocol := darwinIPSocketProtocol(info)
+	if protocol == "" || info.socket == 0 {
 		return nil, "", false
 	}
 	data := info.protocolInfo[:]
+	family, local, remote := darwinSocketAddresses(info)
 	entry := &v1.Socket{
 		OwnershipComplete: false,
+		Family:            family,
+		Protocol:          protocol,
+		LocalAddress:      local.String(),
+		RemoteAddress:     remote.String(),
 		LocalPort:         uint32(binary.BigEndian.Uint16(data[darwinLocalPortOffset:])),
 		RemotePort:        uint32(binary.BigEndian.Uint16(data[darwinRemotePortOffset:])),
 		Cookie:            binary.LittleEndian.Uint64(data[darwinSocketGeneration:]),
 		Inode:             binary.LittleEndian.Uint64(info.stat[darwinSocketInode:]),
 	}
-	darwinSocketAddresses(info, entry)
-	if info.protocol == unix.IPPROTO_TCP {
-		entry.Protocol = tcpProtocol
+	if protocol == tcpProtocol {
 		entry.State = darwinTCPState(binary.LittleEndian.Uint32(data[darwinSocketTCPState:]))
-	} else {
-		entry.Protocol = udpProtocol
 	}
 	key := fmt.Sprintf("%x/%d/%s", info.socket, entry.GetCookie(), endpointKey(entry))
 	return entry, key, true
 }
 
-func darwinSocketAddresses(info *darwinSocketInfo, entry *v1.Socket) {
+func darwinIPSocketProtocol(info *darwinSocketInfo) string {
+	if info.family != unix.AF_INET && info.family != unix.AF_INET6 {
+		return ""
+	}
+	switch info.protocol {
+	case unix.IPPROTO_TCP:
+		return tcpProtocol
+	case unix.IPPROTO_UDP:
+		return udpProtocol
+	default:
+		return ""
+	}
+}
+
+func darwinSocketAddresses(info *darwinSocketInfo) (string, netip.Addr, netip.Addr) {
 	data := info.protocolInfo[:]
 	if info.family == unix.AF_INET ||
 		data[darwinSocketIPVersion]&darwinSocketIPv4Flag != 0 &&
 			data[darwinSocketIPVersion]&darwinSocketIPv6Flag == 0 {
-		entry.Family = ipv4Family
-		entry.RemoteAddress = net.IP(data[darwinSocketRemoteIPv4 : darwinSocketRemoteIPv4+net.IPv4len]).String()
-		entry.LocalAddress = net.IP(data[darwinSocketLocalIPv4 : darwinSocketLocalIPv4+net.IPv4len]).String()
-		return
+		return ipv4Family,
+			netip.AddrFrom4([net.IPv4len]byte(data[darwinSocketLocalIPv4:])),
+			netip.AddrFrom4([net.IPv4len]byte(data[darwinSocketRemoteIPv4:]))
 	}
-	entry.Family = ipv6Family
-	remote := net.IP(data[darwinSocketRemoteIPv6 : darwinSocketRemoteIPv6+net.IPv6len])
-	local := net.IP(data[darwinSocketLocalIPv6 : darwinSocketLocalIPv6+net.IPv6len])
-	entry.RemoteAddress, entry.LocalAddress = remote.String(), local.String()
+	remote := netip.AddrFrom16([net.IPv6len]byte(data[darwinSocketRemoteIPv6:])).Unmap()
+	local := netip.AddrFrom16([net.IPv6len]byte(data[darwinSocketLocalIPv6:])).Unmap()
 	// libproc supplies the IPv6 interface scope in in_sockinfo.
 	scope := binary.LittleEndian.Uint16(data[darwinSocketScope:])
 	if scope == 0 {
-		return
+		return ipv6Family, local, remote
 	}
-	localScoped, remoteScoped := local.IsLinkLocalUnicast(), remote.IsLinkLocalUnicast()
+	localScoped := local.Is6() && local.IsLinkLocalUnicast()
+	remoteScoped := remote.Is6() && remote.IsLinkLocalUnicast()
 	if !localScoped && !remoteScoped {
-		return
+		return ipv6Family, local, remote
 	}
-	suffix := "%" + strconv.FormatUint(uint64(scope), 10)
+	zone := strconv.FormatUint(uint64(scope), 10)
 	if localScoped {
-		entry.LocalAddress = entry.GetLocalAddress() + suffix
+		local = local.WithZone(zone)
 	}
 	if remoteScoped {
-		entry.RemoteAddress = entry.GetRemoteAddress() + suffix
+		remote = remote.WithZone(zone)
 	}
+	return ipv6Family, local, remote
 }
 
 func darwinTCPState(state uint32) string {
@@ -513,7 +544,7 @@ func appendDarwinNeighbor(
 		Namespace:       identity.namespace,
 	}
 	record := &v1.Record{
-		Id: resourceID("neighbor", identity.host, identity.boot, identity.namespace,
+		Id: resourceid.Hash("neighbor", identity.host, identity.boot, identity.namespace,
 			strconv.Itoa(int(header.Index)), entry.GetAddress()),
 		Value: &v1.Record_Neighbor{Neighbor: entry},
 	}
@@ -577,7 +608,7 @@ func appendDarwinRoute(
 		entry.Gateway = gatewayIP.String()
 	}
 	record := &v1.Record{
-		Id: resourceID("route", identity.host, identity.boot, identity.namespace,
+		Id: resourceid.Hash("route", identity.host, identity.boot, identity.namespace,
 			entry.GetDestination(), entry.GetGateway(), strconv.Itoa(int(header.Index)),
 			strconv.FormatInt(int64(header.Flags), 10)),
 		Value: &v1.Record_Route{Route: entry},

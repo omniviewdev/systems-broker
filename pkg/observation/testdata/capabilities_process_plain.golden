@@ -1,0 +1,77 @@
+[
+  {
+    "Step": "recheck first",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:processes": 1,
+      "processes": 1
+    }
+  },
+  {
+    "Step": "recheck denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 3
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:processes": 1,
+      "processes": 2
+    }
+  },
+  {
+    "Step": "snapshot",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 3
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:processes": 1,
+      "processes": 2
+    }
+  }
+]

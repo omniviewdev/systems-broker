@@ -139,35 +139,54 @@ func (s *Service) Handle(
 	go s.run(workCtx, operation, budget, completed, accepted, decided, finished)
 	select {
 	case outcome := <-completed:
-		err = outcome.err
-		if err == nil {
-			err = workCtx.Err()
-		}
-		if err == nil {
-			err = emit(outcome.result)
-		}
-		if err == nil {
-			err = workCtx.Err()
-		}
-		accepted <- err == nil
-		if err != nil {
-			return err
-		}
-		// A committed continuation linearizes before any later cancellation.
-		// Cleanup decisions arrive before native Close, which may still block.
-		if <-decided {
-			<-finished
-			return nil
-		}
-		select {
-		case <-finished:
-		case <-workCtx.Done():
-			return workCtx.Err()
-		}
-		return err
+		return commitOutcome(workCtx, outcome, emit, accepted, decided, finished)
 	case <-workCtx.Done():
 		return workCtx.Err()
 	}
+}
+
+// commitOutcome emits a finished worker result and tells the worker whether the
+// caller accepted it. The caller closes accepted after this returns.
+func commitOutcome(
+	workCtx context.Context,
+	outcome operationResult,
+	emit func(*v1.FilesystemResult) error,
+	accepted chan<- bool,
+	decided <-chan bool,
+	finished <-chan struct{},
+) error {
+	err := outcome.err
+	if err == nil {
+		err = workCtx.Err()
+	}
+	if err == nil {
+		err = emit(outcome.result)
+	}
+	if err == nil {
+		err = workCtx.Err()
+	}
+	accepted <- err == nil
+	if err != nil {
+		if outcome.cursor == nil {
+			// Without a cursor the worker only releases its admission charge,
+			// which never blocks. Wait so that a caller retrying after this
+			// error is not refused by the slot this call still holds.
+			<-finished
+		}
+		return err
+	}
+	// A committed continuation linearizes before any later cancellation.
+	// Cleanup decisions arrive before native Close, which may still block.
+	if <-decided {
+		<-finished
+		return nil
+	}
+	select {
+	case <-finished:
+	case <-workCtx.Done():
+		return workCtx.Err()
+	}
+	return err
 }
 
 // Capability describes explicit authority without exposing configured native paths.

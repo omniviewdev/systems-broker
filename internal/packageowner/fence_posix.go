@@ -271,3 +271,26 @@ func storeDirectoryObject(file *os.File) (storeObject, error) {
 
 	return storeStampObject(&stamp), nil
 }
+
+type prefixBinding struct {
+	Version   uint32                    `json:"version"`
+	OwnerID   string                    `json:"owner_id"`
+	Epoch     string                    `json:"epoch"`
+	StorePath string                    `json:"store_path"`
+	Prefix    string                    `json:"prefix"`
+	Provider  string                    `json:"provider"`
+	Native    homebrewexec.FileIdentity `json:"native"`
+	Fence     storeObject               `json:"fence"`
+	Anchor    storeObject               `json:"anchor"`
+}
+
+func (f *prefixFence) file() *os.File {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.descriptor
+}
+
+func (f *prefixFence) generation() uint64 {
+	return f.value
+}

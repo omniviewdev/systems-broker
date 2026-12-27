@@ -67,7 +67,15 @@ Linux services have one concurrent collection, four property workers, a five-sec
 
 System-bus denial returns PERMISSION_DENIED. An absent or refused system-bus socket, or an unowned systemd bus name, returns UNSUPPORTED with a reason. Vanished units return RESOURCE_GONE internally and preserve the enumerated unit state with partial metadata. Unsupported operating systems return UNSUPPORTED; Darwin has the separate limited launchd observer below, not a systemd substitute.
 
-WATCH uses runtime polling and snapshot diffs. It reports sampled state changes, not every intermediate transition. This backend does not advertise `EventProbe` or keep a native subscription alive. Structured log ingestion is not exposed by these identity and service probes, and service descriptions are not log records.
+The `services` WATCH uses runtime polling and snapshot diffs. It reports sampled state changes, not every intermediate transition. Structured log ingestion is not exposed by these probes, and service descriptions are not log records.
+
+#### Native unit inventory
+
+Use `service-units` for loaded canonical `.service` and `.timer` units in the Linux system manager. `LIST` returns bounded pages of `ServiceUnit` summaries. `GET` reads one exact `Record.id` and adds selected details. Unit names are manager- and scope-qualified; `manager_generation` distinguishes bus and manager ownership. This observation does not grant control. The separate [service-control API](service-control.md) requires fresh inspection and explicit grants.
+
+A service's selected details can identify `oneshot` and report an observed main PID and exit result. Timer details include activation targets and available next and last trigger evidence. A monotonic schedule can include a Unix-time estimate at observation; it is not a native calendar deadline. Missing properties remain unknown. The inventory does not enumerate unloaded unit files, aliases, per-user managers, or other unit kinds.
+
+`WATCH` subscribes before listing. Install the complete cut at `SNAPSHOT_END`, then apply native `CREATE`, `UPDATE`, and `DELETE` batches. Changes can invalidate selected details without changing a row's coarse state. The stream converges on native state; it does not promise every intermediate transition or durable replay. Each attachment gets a new source generation. On `DATA_GAP` or `RESYNC_REQUIRED`, discard continuity and open a fresh watch without a resume token. No polling is used to repair a gap.
 
 ### macOS launchd
 
@@ -75,7 +83,7 @@ Darwin collection calls public `SMCopyAllJobDictionaries` through purego and Cor
 
 This public API has been deprecated since macOS 10.10, and its returned dictionary fields are not stable across macOS releases. Coverage excludes exhaustive inspection of other users, GUI/login contexts, XPC services, and configured but unloaded plist files. Successful collections remain partial with `enumeration_complete=false`; polling reports sampled loaded jobs, not every transition.
 
-Only a valid positive native PID sets `active_state=running` and `main_pid`. Missing or zero PID leaves activity `unknown`, not stopped. A valid last-exit value becomes `sub_state=last-exit-status:<value>`: historical evidence, not current failure. Dependencies are unavailable. A NULL native result does not distinguish denied access from unavailable scope or another error; if no domain yields a usable array, collection returns DATA_GAP.
+Only a valid positive native PID sets `active_state=running` and `main_pid`. Missing or zero PID leaves activity `unknown`, not stopped. A valid native `last_exit_status` is historical wait status, not current failure. Public launchd observations do not identify the exit time or a matching unified-log subsystem. Dependencies are unavailable. A NULL native result does not distinguish denied access from unavailable scope or another error; if no domain yields a usable array, collection returns DATA_GAP.
 
 Conversion accepts at most 4,096 jobs across both contexts, 1,024 UTF-8 bytes per label, and 4 MiB of retained labels. CoreFoundation allocates each full native array before these conversion bounds apply. Owned arrays, created keys, and library handles are released after collection. Neither the five-second caller context nor cancellation can preempt an in-progress native call. One native worker per persistent probe remains admitted until native cleanup finishes, even if the caller has already returned; repeated timeouts cannot admit additional workers on that probe.
 

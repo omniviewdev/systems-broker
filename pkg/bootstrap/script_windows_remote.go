@@ -22,23 +22,37 @@ func powershellQuote(value string) string {
 	return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "')))"
 }
 
-func powershellCommand(script string) string {
+// powershellPrefix returns a fresh copy of the fixed PowerShell options so callers cannot alter them.
+func powershellPrefix() []string {
+	return []string{
+		"powershell.exe",
+		"-NoLogo",
+		"-NoProfile",
+		"-NonInteractive",
+		"-OutputFormat",
+		"Text",
+	}
+}
+
+func powershellArgs(flag, value string) []string {
+	return append(powershellPrefix(), flag, value)
+}
+
+func powershellCommand(script string) []string {
 	const utf16UnitBytes = 2
 	units := utf16.Encode([]rune(script))
 	data := make([]byte, len(units)*utf16UnitBytes)
 	for i, unit := range units {
 		binary.LittleEndian.PutUint16(data[i*utf16UnitBytes:], unit)
 	}
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + base64.StdEncoding.EncodeToString(
-		data,
-	)
+	return powershellArgs("-EncodedCommand", base64.StdEncoding.EncodeToString(data))
 }
 
 // The short loader avoids cmd.exe's 8191-character command-line limit. Its
 // compressed code is generated locally; remote output never becomes executable
 // input. The native stream exists before the first exact script-prefix read and
 // remains the only, unbuffered reader through upload and broker input relay.
-func powershellStreamCommand(script string) (string, []byte) {
+func powershellStreamCommand(script string) ([]string, []byte) {
 	payload := []byte(script)
 	// Windows PowerShell 5.1 exposes CompilerParameters, not PowerShell 7's CompilerOptions switch.
 	// Custom compiler parameters do not inherit Add-Type's default assembly references.
@@ -63,7 +77,7 @@ func powershellStreamCommand(script string) (string, []byte) {
 	launcher := "& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([IO.BinaryReader]::new(" +
 		"[IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('" + encoded + "'))," +
 		"[IO.Compression.CompressionMode]::Decompress)).ReadBytes(" + strconv.Itoa(len(loader)) + "))))"
-	return "powershell.exe -NoLogo -NoProfile -NonInteractive -OutputFormat Text -Command \"" + launcher + "\"", payload
+	return powershellArgs("-Command", launcher), payload
 }
 
 // Framework ConsoleStream waits incorrectly on OpenSSH's overlapped stdin and
@@ -217,10 +231,17 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign := func(key, value string) { b.WriteString("$" + key + "=" + powershellQuote(value) + "\n") }
 	assign("Owner", o.OwnerID)
 	assign("Token", token)
+	assign("MaxLifetime", o.MaxSessionDuration.String())
 	assign("FilesystemPolicy", o.FilesystemPolicy)
 	assign("ServicePolicy", o.ServicePolicy)
 	assign("PackagePolicy", o.PackagePolicy)
 	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
+	b.WriteString("$DeviceDetails=$" + strconv.FormatBool(o.DeviceDetails) + "\n")
+	b.WriteString("$ProcessDetail=$" + strconv.FormatBool(o.ProcessDetail) + "\n")
+	b.WriteString("$ProcessInventory=$" + strconv.FormatBool(o.ProcessInventory) + "\n")
+	b.WriteString("$ProcessIcons=$" + strconv.FormatBool(o.ProcessIcons) + "\n")
+	b.WriteString("$ServiceProcesses=$" + strconv.FormatBool(o.ServiceProcesses) + "\n")
+	b.WriteString("$Logs=$" + strconv.FormatBool(o.Logs) + "\n")
 	assign("CacheRequested", o.Cache.Directory)
 	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	b.WriteString("$StaleLimit=" + strconv.Itoa(o.StaleLimit) + "\n")
@@ -357,10 +378,17 @@ function Valid-Artifact([string]$Path){
 function New-BrokerStartInfo([string]$Path){
     $Info=New-Object Diagnostics.ProcessStartInfo
     $Info.FileName=$Path;$Info.Arguments='--stdio';$Info.WorkingDirectory=$Session
+    if($MaxLifetime -ne '0s'){$Info.Arguments+=' --max-lifetime '+$MaxLifetime}
     if($FilesystemPolicy){$Info.Arguments+=' --filesystem-policy '+$FilesystemPolicy}
     if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}
     if($PackagePolicy){$Info.Arguments+=' --package-policy '+$PackagePolicy}
     if($ProcessControl){$Info.Arguments+=' --allow-process-control'}
+    if($ProcessDetail){$Info.Arguments+=' --allow-process-detail'}
+    if($ProcessIcons){$Info.Arguments+=' --allow-process-icons'}
+    if($ProcessInventory){$Info.Arguments+=' --allow-process-inventory'}
+    if($ServiceProcesses){$Info.Arguments+=' --allow-service-processes'}
+    if($Logs){$Info.Arguments+=' --allow-logs'}
+    if($DeviceDetails){$Info.Arguments+=' --allow-device-details'}
     # ProcessStartInfo quotes FileName; also count the separator and terminating NUL.
     if(($Path.Length+$Info.Arguments.Length+4) -gt 32767){
         Status 'ARGUMENT_LIMIT'

@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -116,13 +117,7 @@ func validateAction(request *v1.Request) (*v1.ProcessRef, error) {
 			"A complete process reference and signal in 1..64 are required",
 		)
 	}
-	id := stableID(
-		reference.GetHostId(),
-		reference.GetBootId(),
-		reference.GetNamespace(),
-		reference.GetPid(),
-		reference.GetStartToken(),
-	)
+	id := resourceid.Process(reference)
 	if request.GetId() != "" && request.GetId() != id {
 		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "Request ID does not match the process reference")
 	}
@@ -134,34 +129,14 @@ func (s *scan) verifyAction(root, proc *os.Root, reference *v1.ProcessRef) (fact
 	if err != nil {
 		return identity, nativeError(s.ctx, err, "verify host, boot and PID namespace identity")
 	}
-	if identity.host != reference.GetHostId() || identity.boot != reference.GetBootId() {
-		return identity, extension.Status(v1.Code_STALE_IDENTITY, "Host or boot identity no longer matches")
-	}
-	if err = s.verifyCallerPID(proc); err != nil {
-		return identity, err
+	if identity.host != reference.GetHostId() || identity.boot != reference.GetBootId() ||
+		identity.namespace != reference.GetNamespace() {
+		return identity, extension.Status(v1.Code_STALE_IDENTITY, "Host, boot or PID namespace no longer matches")
 	}
 	if err = s.verifyTarget(proc, reference); err != nil {
 		return identity, err
 	}
 	return identity, nil
-}
-
-func (s *scan) verifyCallerPID(proc *os.Root) error {
-	// Inherited proc mounts may expose PIDs from an ancestor PID namespace.
-	self, err := proc.OpenRoot("self")
-	if err != nil {
-		return nativeError(s.ctx, err, "verify caller PID namespace")
-	}
-	defer self.Close()
-	stat, err := s.stat(self)
-	if err != nil {
-		return nativeError(s.ctx, err, "verify caller PID namespace")
-	}
-	callerPID := os.Getpid()
-	if callerPID <= 0 || callerPID > math.MaxInt32 || stat.pid != uint32(callerPID) {
-		return extension.Status(v1.Code_UNSUPPORTED, "Procfs PID values do not match the caller PID namespace")
-	}
-	return nil
 }
 
 func (s *scan) verifyTarget(proc *os.Root, reference *v1.ProcessRef) error {
@@ -174,22 +149,13 @@ func (s *scan) verifyTarget(proc *os.Root, reference *v1.ProcessRef) error {
 	if err != nil {
 		return nativeError(s.ctx, err, "verify process lifetime")
 	}
-	namespace, err := s.namespace(target)
-	if err != nil {
-		return nativeError(s.ctx, err, "verify process namespace")
-	}
 	last, err := s.stat(target)
 	if err != nil {
 		return nativeError(s.ctx, err, "reverify process lifetime")
 	}
-	lastNamespace, err := s.namespace(target)
-	if err != nil {
-		return nativeError(s.ctx, err, "reverify process namespace")
-	}
 	if first.pid != reference.GetPid() || last.pid != reference.GetPid() ||
-		first.start != reference.GetStartToken() || last.start != reference.GetStartToken() ||
-		namespace != reference.GetNamespace() || lastNamespace != reference.GetNamespace() {
-		return extension.Status(v1.Code_STALE_IDENTITY, "Process lifetime or PID namespace no longer matches")
+		first.start != reference.GetStartToken() || last.start != reference.GetStartToken() {
+		return extension.Status(v1.Code_STALE_IDENTITY, "Process lifetime no longer matches")
 	}
 	return nil
 }

@@ -98,7 +98,6 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 		h.Load1, h.Load5, h.Load15 = &avg.Load1, &avg.Load5, &avg.Load15
 	}
 	limitation(m, "macOS CPU iowait/irq/softirq/steal fields unavailable; native Mach tick counters may wrap")
-	limitation(m, logicalCPUTopologyLimitation)
 }
 
 func darwinBootUnixNano() (int64, error) {
@@ -300,12 +299,15 @@ func (i *ioKit) readDisk(media uint32) (*v1.Disk, bool, error) {
 		return nil, false, errors.New("IOKit disk time overflow")
 	}
 	return &v1.Disk{
-		Name:       unix.ByteSliceToString(buf[:]),
-		ReadBytes:  counters[0],
-		WriteBytes: counters[1],
-		Reads:      counters[2],
-		Writes:     counters[3],
-		IoTimeMs:   (counters[4] + counters[5]) / uint64(time.Millisecond),
+		Name:         unix.ByteSliceToString(buf[:]),
+		ReadBytes:    counters[0],
+		WriteBytes:   counters[1],
+		Reads:        counters[2],
+		Writes:       counters[3],
+		IoTimeMs:     (counters[4] + counters[5]) / uint64(time.Millisecond),
+		TimingSource: v1.DiskTimingSource_DISK_TIMING_SOURCE_DARWIN_IOKIT,
+		ReadTimeNs:   &counters[4],
+		WriteTimeNs:  &counters[5],
 	}, true, nil
 }
 

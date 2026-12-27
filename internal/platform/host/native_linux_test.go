@@ -4,9 +4,15 @@
 package host
 
 import (
+	"bufio"
 	"math"
+	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
@@ -17,7 +23,8 @@ func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.id != "36" || m.mount != "/mnt space\\name" || m.device != "/dev/disk one" || m.fs != "ext4" || !m.readOnly {
+	if m.id != "36" || m.mountID != 36 || m.deviceID != unix.Mkdev(8, 1) ||
+		m.mount != "/mnt space\\name" || m.device != "/dev/disk one" || m.fs != "ext4" || !m.readOnly {
 		t.Fatalf("wrong mount: %+v", m)
 	}
 	m, err = parseMountInfo(`37 25 8:1 / /bind rw - ext4 /dev/sda1 ro`)
@@ -27,6 +34,10 @@ func TestMountInfoPreservesNativeIdentityAndEscapes(t *testing.T) {
 	m, err = parseMountInfo(`38 25 8:1 / /bind rw - ext4 /dev/sda1 rw,errors=remount-ro`)
 	if err != nil || m.readOnly {
 		t.Fatal("errors=remount-ro is not a read-only mount")
+	}
+	m, err = parseMountInfo("39 25 8:1 / /no\u00a0break rw - ext4 /dev/sda1 rw")
+	if err != nil || m.mount != "/no\u00a0break" {
+		t.Fatalf("kernel pathname with Unicode space split into fields: %q %v", m.mount, err)
 	}
 }
 
@@ -105,6 +116,15 @@ func TestDiskStatsUses512ByteSectors(t *testing.T) {
 			d.GetReadBytes() != 51200 || d.GetWriteBytes() != 102400 || d.GetIoTimeMs() != 55 {
 			t.Fatalf("wrong disk conversion: %v", d)
 		}
+		if d.GetTimingSource() != v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS ||
+			d.GetReadTimeNs() != 3_000_000 || d.GetWriteTimeNs() != 4_000_000 ||
+			d.InFlight == nil || d.GetInFlight() != 0 {
+			t.Fatalf("wrong disk timing conversion: %v", d)
+		}
+	}
+	d, err := parseDiskStats("8 0 sda 10 1 100 0 20 2 200 0 7 55 60")
+	if err != nil || d.GetInFlight() != 7 || d.ReadTimeNs == nil || d.GetReadTimeNs() != 0 {
+		t.Fatalf("lost native in-flight gauge or zero read time: %v, %v", d, err)
 	}
 }
 
@@ -113,6 +133,42 @@ func TestDiskStatsRejectsInvalidCounters(t *testing.T) {
 	for _, line := range []string{"", "8 0 sda 1", "x 0 sda 10 1 100 3 20 2 200 4 0 55 60", "8 0 sda -1 1 100 3 20 2 200 4 0 55 60", "8 0 sda 10 1 18446744073709551615 3 20 2 200 4 0 55 60", "8 0 sda 10 1 100 3 20 2 NaN 4 0 55 60"} {
 		if _, err := parseDiskStats(line); err == nil {
 			t.Fatalf("accepted %q", line)
+		}
+	}
+}
+
+func TestNativeMemoryCountersSeparateStallsAndSwap(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := bufio.NewScanner(
+		strings.NewReader(
+			"some avg10=0.10 avg60=0.04 avg300=0.01 total=1500\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+		),
+	)
+	some, full := scanMemoryPair(ctx, s, "some", "full", psiTotal)
+	if some == nil || *some != 1500 || full == nil || *full != 0 {
+		t.Fatal("PSI must preserve cumulative stall microseconds, including zero")
+	}
+
+	s = bufio.NewScanner(strings.NewReader("pgpgin 999\npgpgout 999\npswpin 3\npswpout 7\n"))
+	in, out := scanMemoryPair(ctx, s, "pswpin", "pswpout", swapPages)
+	pageSize := uint64(os.Getpagesize())
+	if in == nil || *in != 3*pageSize || out == nil || *out != 7*pageSize {
+		t.Fatal("paging must use native swap pages, not generic page activity")
+	}
+}
+
+func TestNativeMemoryCounterUnavailableDoesNotBecomeZero(t *testing.T) {
+	t.Parallel()
+	for _, vmstat := range []string{
+		"pswpout 0\n",
+		"pswpin 18446744073709551615\npswpout 0\n",
+		"pswpin 2\npswpin 3\npswpout 0\n",
+	} {
+		s := bufio.NewScanner(strings.NewReader(vmstat))
+		in, out := scanMemoryPair(t.Context(), s, "pswpin", "pswpout", swapPages)
+		if in != nil || out == nil || *out != 0 {
+			t.Fatalf("missing, overflowing or ambiguous counter changed independent readings: %q", vmstat)
 		}
 	}
 }

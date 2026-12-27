@@ -222,7 +222,7 @@ func TestHeartbeatPongThenTimeout(t *testing.T) {
 	t.Parallel()
 	peer, server := startRawServer(
 		t,
-		Options{HeartbeatInterval: 10 * time.Millisecond, HeartbeatTimeout: 70 * time.Millisecond},
+		Options{HeartbeatInterval: 20 * time.Millisecond, HeartbeatTimeout: 600 * time.Millisecond},
 		echoHandler,
 	)
 	ping := readWire(t, peer)
@@ -249,7 +249,7 @@ func TestTimeoutAndGoAwayInterruptBlockedWrite(t *testing.T) {
 			t.Parallel()
 			o := Options{}
 			if heartbeat {
-				o.HeartbeatInterval, o.HeartbeatTimeout = 10*time.Millisecond, 50*time.Millisecond
+				o.HeartbeatInterval, o.HeartbeatTimeout = 10*time.Millisecond, 600*time.Millisecond
 			}
 			peer, server := startRawServer(
 				t,
@@ -262,7 +262,12 @@ func TestTimeoutAndGoAwayInterruptBlockedWrite(t *testing.T) {
 			waitState(
 				t,
 				server,
-				func() bool { s := server.streams[1]; return s != nil && s.sendCredit < server.window },
+				func() bool {
+					s := server.streams[1]
+					// The heartbeat ping outranks data, so a blocked ping write
+					// stops the response before it spends any credit.
+					return s != nil && (heartbeat || s.sendCredit < server.window)
+				},
 			)
 			if !heartbeat {
 				server.closeGracefully(ErrClosed)

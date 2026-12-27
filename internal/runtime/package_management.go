@@ -70,16 +70,16 @@ func hasPackageManagementBatch(batch *v1.Batch) bool {
 		return false
 	}
 	return batch.GetPackageManagement() != nil ||
-		opaqueManagementField(batch.ProtoReflect().GetUnknown(), packageManagementBatchField)
+		opaqueDomainField(batch.ProtoReflect().GetUnknown(), packageManagementBatchField)
 }
 
-// Known management tags cannot hide in opaque protobuf bytes and then enter
+// Known private tags cannot hide in opaque protobuf bytes and then enter
 // telemetry history when a probe's envelope is copied. Genuine future fields
 // remain compatible; malformed opaque wire data fails closed.
-func opaqueManagementField(raw []byte, management protowire.Number) bool {
+func opaqueDomainField(raw []byte, field protowire.Number) bool {
 	for len(raw) != 0 {
 		number, _, consumed := protowire.ConsumeField(raw)
-		if consumed < 0 || number == management {
+		if consumed < 0 || number == field {
 			return true
 		}
 		raw = raw[consumed:]

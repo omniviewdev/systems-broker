@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/devicedetails"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -45,7 +47,9 @@ type darwinAPI struct {
 	pidinfo      func(int32, int32, uint64, unsafe.Pointer, int32) int32
 	pidfdinfo    func(int32, int32, int32, unsafe.Pointer, int32) int32
 	pidpath      func(int32, unsafe.Pointer, uint32) int32
+	pidRusage    func(int32, int32, unsafe.Pointer) int32
 	errno        func() *int32
+	executables  darwinExecutableCache
 }
 
 // A single cached loader retains native function pointers and their library for
@@ -79,6 +83,10 @@ func newDarwinAPI() (*darwinAPI, error) {
 			return nil, errors.Join(fmt.Errorf("native symbol %s: %w", binding.name, symbolErr), purego.Dlclose(handle))
 		}
 		purego.RegisterFunc(binding.target, address)
+	}
+	// Process detail is optional; a missing symbol must not disable inventory.
+	if address, symbolErr := purego.Dlsym(handle, "proc_pid_rusage"); symbolErr == nil {
+		purego.RegisterFunc(&api.pidRusage, address)
 	}
 	return api, nil
 }
@@ -211,7 +219,7 @@ func nativeFacilities(id string) []string {
 	case processProbe:
 		return []string{"sysctl kern.proc", "libproc proc_pidinfo", "libproc proc_pidpath", "sysctl kern.procargs2"}
 	case interfaceProbe:
-		return []string{"net.Interfaces native getifaddrs", "routing sysctl NET_RT_IFLIST2"}
+		return []string{"net.Interfaces native getifaddrs", "routing sysctl NET_RT_IFLIST2", "SIOCGIFMEDIA"}
 	case socketProbe:
 		return []string{"libproc PROC_PIDLISTFDS", "libproc PROC_PIDFDSOCKETINFO"}
 	case routeProbe, neighborProbe:
@@ -261,14 +269,21 @@ func nativeCollect(
 	case processProbe:
 		records, err = api.processes(ctx, identity, request, &notes, sampling)
 	case interfaceProbe:
+		wide := !slices.Contains(request.GetFields(), devicedetails.NetworkCountersField)
+		if !wide && request.GetFilter().GetAddress() != "" {
+			return identity, nil, notes, extension.Status(
+				v1.Code_INVALID_ARGUMENT,
+				"interface counter-only reads do not support address filters",
+			)
+		}
 		var counters map[uint32]interfaceCounters
-		counters, err = api.interfaceCounters(ctx)
+		counters, err = api.interfaceCounters(ctx, wide)
 		if err != nil && ctx.Err() == nil {
 			notes.add("native interface counters unavailable: " + err.Error())
 			err = nil
 		}
 		if err == nil {
-			records, err = collectInterfaces(ctx, identity, counters, &notes)
+			records, err = collectInterfaces(ctx, identity, counters, &notes, wide)
 		}
 	case socketProbe:
 		records, err = api.sockets(ctx, identity, request, &notes)
@@ -280,6 +295,34 @@ func nativeCollect(
 		err = extension.Status(v1.Code_UNSUPPORTED, "unknown portable probe")
 	}
 	return identity, records, notes, err
+}
+
+// darwinPID converts a process reference PID to the native signed PID. A PID
+// beyond the signed range cannot name a Darwin process and becomes -1, which
+// every native lookup rejects like any other negative PID.
+func darwinPID(pid uint32) int32 {
+	if pid > math.MaxInt32 {
+		return -1
+	}
+	return int32(pid)
+}
+
+// darwinUnsigned converts a native identifier that the kernel reports as
+// non-negative, such as a PID or a descriptor number.
+func darwinUnsigned(id int32) uint32 {
+	if id < 0 {
+		return 0
+	}
+	return uint32(id)
+}
+
+// darwinBufferBytes returns the byte size of a native buffer, never more than
+// the largest size the native calls accept.
+func darwinBufferBytes(n int) int32 {
+	if n > math.MaxInt32 {
+		n = math.MaxInt32
+	}
+	return int32(n)
 }
 
 func darwinFailure(operation string, err error) error {

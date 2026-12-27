@@ -117,6 +117,12 @@ func TestSystemdNativeServices(t *testing.T) {
 
 	assertWatchChanges(t, ctx, bus, broker, units, native)
 	t.Logf("SDK proved List/GET/MainPID/Requires/Wants and watch active -> inactive -> active for %s", name)
+	t.Run("native unit inventory", func(t *testing.T) {
+		assertUnitInventory(t, ctx, bus, broker, units)
+	})
+	t.Run("native failure history and recovery", func(t *testing.T) {
+		assertFailedServiceRecovery(t, ctx, bus, binary, name)
+	})
 }
 
 func createUnits(t *testing.T, ctx context.Context, bus *dbus.Conn) testUnits {
@@ -269,7 +275,8 @@ func waitNative(ctx context.Context, bus *dbus.Conn, name, state string) (native
 	for {
 		last, err = inspectUnit(wait, bus, name)
 		if err == nil && last.ActiveState == state &&
-			((state == "active" && last.MainPID != 0) || (state == "inactive" && last.MainPID == 0)) {
+			((state == "active" && last.MainPID != 0) ||
+				((state == "inactive" || state == "failed") && last.MainPID == 0)) {
 			return last, nil
 		}
 		select {

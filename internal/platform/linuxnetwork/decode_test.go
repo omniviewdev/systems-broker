@@ -36,14 +36,15 @@ func testPayload(headerSize int, attributes ...[]byte) []byte {
 }
 
 func testLinkPayload() []byte {
-	stats := make([]byte, 48)
-	for i := range 6 {
+	stats := make([]byte, 64)
+	for i := range 8 {
 		binary.NativeEndian.PutUint64(stats[i*8:], (1<<40)+uint64(i))
 	}
 	out := testPayload(16,
 		testAttribute(3, []byte("eth0\x00")),
 		testAttribute(1, []byte{0, 1, 2, 3, 4, 5}),
 		testAttribute(4, testU32(1500)),
+		testAttribute(16, []byte{5}),
 		testAttribute(23, stats),
 	)
 	binary.NativeEndian.PutUint32(out[4:], 7)
@@ -94,13 +95,20 @@ func testNeighborPayload() []byte {
 	return out
 }
 
-func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
+func testLinkWithoutStats() []byte {
+	payload := testPayload(16, testAttribute(3, []byte("lo\x00")))
+	binary.NativeEndian.PutUint32(payload[4:], 1)
+	return payload
+}
+
+func TestDecodeLink64BitCounters(t *testing.T) {
 	t.Parallel()
-	link, hasStats, err := decodeLink(testLinkPayload(), "net:[42]")
+	link, hasStats, err := decodeLink(testLinkPayload(), "net:[42]", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasStats || link.GetIndex() != 7 || link.GetName() != "eth0" || link.GetMtu() != 1500 || !link.GetUp() ||
+	if !hasStats || link.CountersAvailable == nil || !link.GetCountersAvailable() ||
+		link.GetIndex() != 7 || link.GetName() != "eth0" || link.GetMtu() != 1500 || !link.GetUp() ||
 		link.GetHardwareAddress() != "00:01:02:03:04:05" ||
 		link.GetNamespace() != "net:[42]" {
 		t.Fatalf("bad link: %v; statistics present: %t", link, hasStats)
@@ -108,21 +116,65 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	if link.GetRxPackets() != 1<<40 || link.GetTxPackets() != (1<<40)+1 || link.GetRxBytes() != (1<<40)+2 ||
 		link.GetTxBytes() != (1<<40)+3 ||
 		link.GetRxErrors() != (1<<40)+4 ||
-		link.GetTxErrors() != (1<<40)+5 {
+		link.GetTxErrors() != (1<<40)+5 || link.GetRxDrops() != (1<<40)+6 || link.GetTxDrops() != (1<<40)+7 {
 		t.Fatalf("64-bit counters lost: %v", link)
 	}
-	withoutStats := testPayload(16, testAttribute(3, []byte("lo\x00")))
-	binary.NativeEndian.PutUint32(withoutStats[4:], 1)
-	missing, present, missingErr := decodeLink(withoutStats, "net:[42]")
-	if missingErr != nil || present || missing.GetName() != "lo" {
+	if link.GetLinkState() != "dormant" || !link.GetUp() {
+		t.Fatalf("operational state was replaced by administrative flags: %v", link)
+	}
+}
+
+func TestDecodeLinkMissingStatisticsStayExplicit(t *testing.T) {
+	t.Parallel()
+	missing, present, missingErr := decodeLink(testLinkWithoutStats(), "net:[42]", true)
+	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() ||
+		missing.GetName() != "lo" || missing.RxErrors != nil || missing.TxErrors != nil ||
+		missing.RxDrops != nil || missing.TxDrops != nil || missing.LinkState != nil {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
 	}
-	stats := make([]byte, 24)
+}
+
+func TestDecodeLinkTruncatedOptionalCounters(t *testing.T) {
+	t.Parallel()
+	truncated := append(testLinkWithoutStats(), testAttribute(23, []byte{1})...)
+	missing, present, missingErr := decodeLink(truncated, "net:[42]", true)
+	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() {
+		t.Fatalf("malformed optional counters removed the interface or looked measured: %v %v", missing, missingErr)
+	}
+}
+
+func TestDecodeLinkIdleCountersAreMeasuredZero(t *testing.T) {
+	t.Parallel()
+	idle := append(testLinkWithoutStats(), testAttribute(23, make([]byte, 48))...)
+	zero, present, idleErr := decodeLink(idle, "net:[42]", true)
+	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 ||
+		zero.RxErrors == nil || zero.TxErrors == nil || zero.RxDrops != nil || zero.TxDrops != nil {
+		t.Fatalf("idle interface counters mistaken for unavailable: %v %v", zero, idleErr)
+	}
+}
+
+func TestDecodeLink32BitStatistics(t *testing.T) {
+	t.Parallel()
+	stats := make([]byte, 32)
 	binary.NativeEndian.PutUint32(stats, 4294967295)
-	withoutStats = append(withoutStats, testAttribute(7, stats)...)
-	legacy, legacyPresent, legacyErr := decodeLink(withoutStats, "net:[42]")
-	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 {
+	binary.NativeEndian.PutUint32(stats[28:], 123)
+	withStats := append(testLinkWithoutStats(), testAttribute(7, stats)...)
+	legacy, legacyPresent, legacyErr := decodeLink(withStats, "net:[42]", true)
+	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 ||
+		legacy.RxDrops == nil || legacy.GetRxDrops() != 0 || legacy.GetTxDrops() != 123 {
 		t.Fatalf("32-bit statistics: %v %t %v", legacy, legacyPresent, legacyErr)
+	}
+}
+
+func TestDecodeCounterOnlyLinkIgnoresOptionalMetadata(t *testing.T) {
+	t.Parallel()
+	payload := append(testLinkPayload(), testAttribute(iflaMTU, []byte{1})...)
+	link, measured, err := decodeLink(payload, "net:[42]", false)
+	if err != nil || !measured || link.GetRxBytes() == 0 || link.GetName() == "" {
+		t.Fatalf("a malformed optional MTU interrupted traffic counters: %v, %v", link, err)
+	}
+	if link.GetMtu() != 0 || link.GetUp() || link.LinkState != nil || link.GetHardwareAddress() != "" {
+		t.Fatal("counter-only link decoded metadata")
 	}
 }
 
@@ -246,7 +298,7 @@ func TestDecodeSocketPortsFamiliesAndCookie(t *testing.T) {
 			t.Fatalf("identity-only decoder diverged: %x %d %v", cookie, inode, err)
 		}
 	}
-	if got := socketState("tcp", 255); got != "STATE_255" {
+	if got := SocketState("tcp", 255); got != "STATE_255" {
 		t.Fatalf("unknown state hidden: %s", got)
 	}
 }
@@ -275,7 +327,7 @@ func TestSocketIdentityUsesLifetimeAndNamespace(t *testing.T) {
 func TestMalformedNativeMessages(t *testing.T) {
 	t.Parallel()
 	for _, data := range [][]byte{nil, {0}, {4, 0, 1}, {3, 0, 1, 0}, {255, 255, 0, 0}} {
-		if _, _, err := decodeLink(data, "net:[42]"); err == nil {
+		if _, _, err := decodeLink(data, "net:[42]", true); err == nil {
 			t.Fatalf("link accepted malformed data: %x", data)
 		}
 		if _, _, err := decodeAddress(data); err == nil {
@@ -309,7 +361,7 @@ func FuzzNativeDecoders(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _, _ = decodeLink(data, "net:[42]")
+		_, _, _ = decodeLink(data, "net:[42]", true)
 		_, _, _ = decodeAddress(data)
 		_, _ = decodeRoute(data, "net:[42]")
 		_, _ = decodeNeighbor(data, "net:[42]")
@@ -343,7 +395,7 @@ func BenchmarkDecodeLink(b *testing.B) {
 	data := testLinkPayload()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := decodeLink(data, "net:[42]"); err != nil {
+		if _, _, err := decodeLink(data, "net:[42]", true); err != nil {
 			b.Fatal(err)
 		}
 	}

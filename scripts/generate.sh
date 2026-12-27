@@ -39,4 +39,4 @@ docker run --rm --network=none --user "$(id -u):$(id -g)" \
   --go_out=. --go_opt=module=github.com/omniviewdev/systems-broker \
   api/proto/broker/v1/broker.proto broker/v1/filesystem.proto \
   broker/v1/filesystem_observe.proto broker/v1/package_management.proto \
-  broker/v1/packages.proto broker/v1/service_control.proto
+  broker/v1/packages.proto broker/v1/service_control.proto broker/v1/service_units.proto

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -18,6 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/procfs"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -31,7 +32,6 @@ const (
 	maxIdentityBytes       = 256
 	maxLinkBytes           = 4096
 	directoryBatchSize     = 128
-	elfATClockTicks        = 17 // AT_CLKTCK from the Linux UAPI linux/auxvec.h.
 	maxProcessArguments    = 4096
 	maxCollectionArguments = 65536
 )
@@ -69,7 +69,7 @@ func New() extension.Probe { return newProbe("/", true) }
 func NewAt(root string) extension.Probe { return newProbe(root, false) }
 
 func newProbe(root string, live bool) *probe {
-	hz, err := clockTicks()
+	hz, err := procfs.ClockTicks()
 	gate := make(chan struct{}, 1)
 	var page uint64
 	if pageSize := os.Getpagesize(); pageSize > 0 {
@@ -90,20 +90,6 @@ func newProbe(root string, live bool) *probe {
 	}
 }
 
-func clockTicks() (uint64, error) {
-	aux, err := unix.Auxv()
-	if err != nil {
-		return 0, err
-	}
-	for _, entry := range aux {
-		if entry[0] == elfATClockTicks && entry[1] != 0 &&
-			uint64(entry[1]) <= math.MaxUint32 { // ELF AT_CLKTCK, not kernel CONFIG_HZ.
-			return uint64(entry[1]), nil
-		}
-	}
-	return 0, errors.New("ELF AT_CLKTCK unavailable")
-}
-
 func contextError(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "process collection deadline exceeded")
@@ -112,6 +98,37 @@ func contextError(ctx context.Context) error {
 }
 
 func (p *probe) Descriptor() *v1.Descriptor { return descriptor() }
+
+// AssessCapability verifies access to the proc directory without enumerating PIDs.
+func (p *probe) AssessCapability(ctx context.Context) (v1.CapabilityStatus, string) {
+	if ctx.Err() != nil {
+		return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+	}
+	if p.clockErr != nil {
+		return v1.CapabilityStatus_UNSUPPORTED_KERNEL, "Native process clock ticks unavailable"
+	}
+	root, proc, err := p.openRoots()
+	if err == nil {
+		defer root.Close()
+		defer proc.Close()
+		var fd *os.File
+		fd, err = proc.Open(".")
+		if err == nil {
+			if fd.Close() == nil {
+				return v1.CapabilityStatus_CAP_NOT_ASSESSED, ""
+			}
+			return v1.CapabilityStatus_FAILED, "Closing native process directory failed"
+		}
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ENODEV):
+		return v1.CapabilityStatus_CAP_API_MISSING, "Native process directory is absent"
+	case errors.Is(err, unix.EMFILE), errors.Is(err, unix.ENFILE), errors.Is(err, unix.ENOMEM):
+		return v1.CapabilityStatus_RESOURCE_LIMIT, "Native process directory could not be opened within resource limits"
+	default:
+		return capabilityFailure(err), "Native process directory is not accessible"
+	}
+}
 
 func (p *probe) Capability(ctx context.Context) *v1.Capability {
 	capability := &v1.Capability{
@@ -154,7 +171,7 @@ func capabilityFailure(err error) v1.CapabilityStatus {
 	if errors.Is(err, fs.ErrPermission) {
 		return v1.CapabilityStatus_CAP_PERMISSION_DENIED
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errProcPIDNamespace) {
 		return v1.CapabilityStatus_UNSUPPORTED_KERNEL
 	}
 	return v1.CapabilityStatus_FAILED
@@ -200,6 +217,10 @@ func readNative(ctx context.Context, root *os.Root, name string, limit int, buff
 		return nil, err
 	}
 	defer file.Close()
+	return readNativeFile(ctx, file, limit, buffer)
+}
+
+func readNativeFile(ctx context.Context, file *os.File, limit int, buffer []byte) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -310,6 +331,9 @@ func (s *scan) facts(root, proc *os.Root) (facts, error) {
 	if !validIdentity(out.boot, true) {
 		return out, errMalformed
 	}
+	if err = s.verifyProcPID(proc); err != nil {
+		return out, err
+	}
 	out.namespace, err = s.link(proc, "self/ns/pid")
 	if err != nil {
 		return out, err
@@ -390,6 +414,9 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	started := p.now()
 	root, proc, err := p.openRoots()
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENODEV) {
+			return nil, extension.Status(v1.Code_NOT_FOUND, "native process directory is absent")
+		}
 		return nil, nativeError(ctx, err, "open procfs")
 	}
 	defer root.Close()
@@ -446,17 +473,6 @@ func (s *scan) stat(root *os.Root) (processStat, error) {
 	return parseStat(data)
 }
 
-func (s *scan) namespace(root *os.Root) (string, error) {
-	namespace, err := s.link(root, "ns/pid")
-	if err != nil {
-		return "", err
-	}
-	if !validNamespace(namespace) {
-		return "", errMalformed
-	}
-	return namespace, nil
-}
-
 func (s *scan) parent(proc *os.Root, identity facts, child *processStat) (*v1.ProcessRef, error) {
 	root, err := proc.OpenRoot(strconv.FormatUint(uint64(child.parent), 10))
 	if err != nil {
@@ -467,26 +483,18 @@ func (s *scan) parent(proc *os.Root, identity facts, child *processStat) (*v1.Pr
 	if err != nil {
 		return nil, err
 	}
-	namespace, err := s.namespace(root)
-	if err != nil {
-		return nil, err
-	}
 	last, err := s.stat(root)
 	if err != nil {
 		return nil, err
 	}
-	lastNamespace, err := s.namespace(root)
-	if err != nil {
-		return nil, err
-	}
 	if first.pid != child.parent || last.pid != first.pid || first.start != last.start ||
-		last.start > child.start || namespace != lastNamespace {
+		last.start > child.start {
 		return nil, errChanged
 	}
 	return &v1.ProcessRef{
 		HostId:     identity.host,
 		BootId:     identity.boot,
-		Namespace:  namespace,
+		Namespace:  identity.namespace,
 		Pid:        last.pid,
 		StartToken: last.start,
 	}, nil
@@ -516,34 +524,31 @@ func (s *scan) processAt(
 	if first.pid != pid {
 		return nil, sample, errChanged
 	}
-	namespace, err := s.namespace(root)
-	if err != nil {
-		return nil, sample, err
-	}
 	value := &v1.Process{}
 	s.enrich(root, value, fields)
+	var parentErr error
 	if first.parent != 0 {
-		value.Parent, err = s.parent(proc, identity, &first)
-		if err != nil {
-			s.parentMissing++
-			s.issue(err)
-		}
+		value.Parent, parentErr = s.parent(proc, identity, &first)
 	}
 	last, err := s.stat(root)
 	if err != nil {
 		return nil, sample, err
 	}
-	lastNamespace, err := s.namespace(root)
-	if err != nil {
-		return nil, sample, err
-	}
-	if last.pid != pid || last.start != first.start || last.parent != first.parent || namespace != lastNamespace {
+	if last.pid != pid || last.start != first.start {
 		return nil, sample, errChanged
+	}
+	if last.parent != first.parent {
+		value.Parent = nil
+		parentErr = errChanged
+	}
+	if parentErr != nil {
+		s.parentMissing++
+		s.issue(parentErr)
 	}
 	value.Ref = &v1.ProcessRef{
 		HostId:     identity.host,
 		BootId:     identity.boot,
-		Namespace:  namespace,
+		Namespace:  identity.namespace,
 		Pid:        pid,
 		StartToken: last.start,
 	}
@@ -551,7 +556,7 @@ func (s *scan) processAt(
 		return nil, sample, err
 	}
 	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
-	id := stableID(identity.host, identity.boot, namespace, pid, last.start)
+	id := resourceid.Process(value.GetRef())
 	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
 }
 
@@ -565,7 +570,7 @@ func nativeError(ctx context.Context, err error, operation string) error {
 		code = v1.Code_PERMISSION_DENIED
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, unix.ESRCH):
 		code = v1.Code_RESOURCE_GONE
-	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EOPNOTSUPP):
+	case errors.Is(err, unix.ENOSYS), errors.Is(err, unix.EOPNOTSUPP), errors.Is(err, errProcPIDNamespace):
 		code = v1.Code_UNSUPPORTED
 	case errors.Is(err, unix.EMFILE),
 		errors.Is(err, unix.ENFILE),
@@ -576,14 +581,4 @@ func nativeError(ctx context.Context, err error, operation string) error {
 		code = v1.Code_STALE_IDENTITY
 	}
 	return extension.Status(code, "Cannot %s: %s", operation, code.String())
-}
-
-func stableID(host, boot, namespace string, pid uint32, start uint64) string {
-	return host + "/" + boot + "/" + namespace + "/" + strconv.FormatUint(
-		uint64(pid),
-		10,
-	) + "/" + strconv.FormatUint(
-		start,
-		10,
-	)
 }

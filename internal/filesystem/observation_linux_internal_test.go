@@ -170,40 +170,44 @@ func TestLinuxObservationAllowsHeldRootRename(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-
-			base := t.TempDir()
-			rootPath := filepath.Join(base, "root")
-			relative := ""
-			var components [][]byte
-			if nested {
-				relative = filepath.Join("ancestor", "leaf")
-				components = [][]byte{[]byte("ancestor"), []byte("leaf")}
-			}
-			if err := os.MkdirAll(filepath.Join(rootPath, relative), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			_, observation := openLinuxObservationFixture(t, rootPath, components)
-			pump := startLinuxObservationFixture(t, observation)
-			renamed := filepath.Join(base, "renamed-root")
-			if err := os.Rename(rootPath, renamed); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(rootPath, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := observation.Revalidate(); err != nil {
-				t.Fatalf("held configured root rename lost the selection: %v", err)
-			}
-			writePOSIXFixture(t, filepath.Join(renamed, relative, "new-entry"), nil)
-			pump.waitDirty(t)
-			if err := observation.Revalidate(); err != nil {
-				t.Fatalf("renamed root did not retain its original selected directory: %v", err)
-			}
-			pump.cancel()
-			if err := pump.wait(t); !errors.Is(err, context.Canceled) {
-				t.Fatalf("renamed root observation ended unexpectedly: %v", err)
-			}
+			requireHeldRootRenameKeepsSelection(t, nested)
 		})
+	}
+}
+
+func requireHeldRootRenameKeepsSelection(t *testing.T, nested bool) {
+	t.Helper()
+	base := t.TempDir()
+	rootPath := filepath.Join(base, "root")
+	relative := ""
+	var components [][]byte
+	if nested {
+		relative = filepath.Join("ancestor", "leaf")
+		components = [][]byte{[]byte("ancestor"), []byte("leaf")}
+	}
+	if err := os.MkdirAll(filepath.Join(rootPath, relative), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, observation := openLinuxObservationFixture(t, rootPath, components)
+	pump := startLinuxObservationFixture(t, observation)
+	renamed := filepath.Join(base, "renamed-root")
+	if err := os.Rename(rootPath, renamed); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := observation.Revalidate(); err != nil {
+		t.Fatalf("held configured root rename lost the selection: %v", err)
+	}
+	writePOSIXFixture(t, filepath.Join(renamed, relative, "new-entry"), nil)
+	pump.waitDirty(t)
+	if err := observation.Revalidate(); err != nil {
+		t.Fatalf("renamed root did not retain its original selected directory: %v", err)
+	}
+	pump.cancel()
+	if err := pump.wait(t); !errors.Is(err, context.Canceled) {
+		t.Fatalf("renamed root observation ended unexpectedly: %v", err)
 	}
 }
 

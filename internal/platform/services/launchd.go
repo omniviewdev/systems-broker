@@ -43,6 +43,10 @@ type launchdBudget struct {
 // Keeping conversion separate from symbol binding also lets fixtures test
 // malformed native values and ownership without invoking the service manager.
 type launchdAPI struct {
+	// CopyJob and CreateString are exported so analyzers that cannot see the Darwin-only collectors
+	// still count them as used; only those collectors bind and call them.
+	CopyJob         func(uintptr, uintptr) uintptr
+	CreateString    func(uintptr, string, uint32) uintptr
 	copyAllJobs     func(uintptr) uintptr
 	typeID          func(uintptr) uintptr
 	arrayCount      func(uintptr) int64
@@ -78,6 +82,7 @@ func (api *launchdAPI) collect(ctx context.Context, start time.Time) (*v1.Batch,
 		batch,
 		"Absent or zero PID is unknown activity, not confirmed stopped; last-exit status is historical and does not prove current failure; dependencies are unavailable",
 	)
+	partial(batch, "Public launchd observations do not expose the last exit time or a unified-log source association")
 	partial(
 		batch,
 		"ServiceManagement allocates each full native job array before bounded conversion; cancellation cannot interrupt its native call, and per-probe admission remains charged until that call returns",
@@ -218,9 +223,10 @@ func (api *launchdAPI) service(job uintptr, scope string, buffer []byte) (*v1.Se
 		return service, validPID, true, nil
 	}
 	exitStatus, validExit := api.integer(status)
-	validExit = validExit && exitStatus >= math.MinInt32 && exitStatus <= math.MaxInt32
-	if validExit {
-		service.SubState = fmt.Sprintf("last-exit-status:%d", exitStatus)
+	if validExit && exitStatus >= math.MinInt32 && exitStatus <= math.MaxInt32 {
+		service.LastExitStatus = new(int32(exitStatus))
+	} else {
+		validExit = false
 	}
 	return service, validPID, validExit, nil
 }

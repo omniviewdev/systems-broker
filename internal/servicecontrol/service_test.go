@@ -117,6 +117,34 @@ func TestPolicySnapshotDoesNotBroadenWhenCallerMutatesSlices(t *testing.T) {
 	}
 }
 
+func TestWideGrantAllowsExactServiceRestartButNotOtherActionsOrKinds(t *testing.T) {
+	t.Parallel()
+	restart := v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART
+	grants := []publicservicecontrol.Grant{{
+		Manager: "systemd", Scope: "system", AllSystemServices: true, Actions: []v1.ServiceControlAction{restart},
+	}}
+	broker := newService(t, grants)
+	grants[0].AllSystemServices = false
+	// Exercise admission without reaching any native manager.
+	assertNoResult(
+		t.Context(),
+		t,
+		broker,
+		executeRequest("new@blue.service", restart),
+		2047,
+		v1.Code_RESOURCE_EXHAUSTED,
+	)
+	assertNoResult(t.Context(), t, broker, executeRequest("worker.timer", restart), 2047, v1.Code_POLICY_DENIED)
+	assertNoResult(t.Context(), t, broker, executeRequest("new@.service", restart), 2047, v1.Code_INVALID_ARGUMENT)
+	for _, action := range []v1.ServiceControlAction{
+		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START,
+		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_STOP,
+		v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RELOAD,
+	} {
+		assertNoResult(t.Context(), t, broker, executeRequest("new@blue.service", action), 2047, v1.Code_POLICY_DENIED)
+	}
+}
+
 func TestExecuteReservesEvidenceBudgetBeforeNativeWork(t *testing.T) {
 	t.Parallel()
 	start := v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START

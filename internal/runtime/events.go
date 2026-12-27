@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -112,6 +113,26 @@ func (r *Runtime) publishEvent(ctx context.Context, g *group, original *v1.Batch
 	}
 	if hasPackageManagementBatch(original) {
 		return extension.Status(v1.Code_INTERNAL, "package management cannot enter a telemetry journal")
+	}
+	if hasProcessDetailBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "process detail cannot enter a telemetry journal")
+	}
+	if hasProcessInventoryBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "process inventory cannot enter a telemetry journal")
+	}
+	if hasProcessIconsBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry journal")
+	}
+	if hasServiceProcessesBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry journal")
+	}
+	if nativelog.HasBatch(original) {
+		return extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry journal")
+	}
+	for _, record := range original.GetRecords() {
+		if record.GetProcess().GetIconKey() != "" {
+			return extension.Status(v1.Code_INTERNAL, "process icon keys require a fresh process snapshot")
+		}
 	}
 	batch := copyEnvelope(original)
 	batch.Records = original.GetRecords()

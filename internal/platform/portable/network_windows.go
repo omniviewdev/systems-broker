@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -452,7 +453,7 @@ func mapWindowsRoute(identity *nativeIdentity, row *windows.MibIpForwardRow2) (*
 		Priority: row.Metric, Family: family, Namespace: identity.namespace,
 	}
 	return &v1.Record{
-		Id: resourceID("route", identity.host, identity.boot, identity.namespace,
+		Id: resourceid.Hash("route", identity.host, identity.boot, identity.namespace,
 			entry.GetDestination(), gateway, strconv.FormatUint(uint64(row.InterfaceIndex), 10),
 			strconv.FormatUint(uint64(row.Metric), 10)),
 		Value: &v1.Record_Route{Route: entry},
@@ -525,7 +526,7 @@ func windowsNeighbors(ctx context.Context, identity nativeIdentity) ([]*v1.Recor
 		records = append(
 			records,
 			&v1.Record{
-				Id: resourceID(
+				Id: resourceid.Hash(
 					"neighbor",
 					identity.host,
 					identity.boot,

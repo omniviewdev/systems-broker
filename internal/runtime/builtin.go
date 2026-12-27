@@ -6,12 +6,25 @@ import (
 	"math"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/nativelog"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
+	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+// Descriptor vocabulary shared by the built-in probes.
+const (
+	domainProcess = "process"
+	modeUnary     = "unary"
+	osDarwin      = "darwin"
+	osLinux       = "linux"
 )
 
 const builtinProbeVersion = "1"
@@ -64,6 +77,26 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 		Value: &v1.Record_Capability{Capability: processControlCapability(p.runtime.opts.AllowProcessControl)},
 	})
 	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    processDetailID,
+		Value: &v1.Record_Capability{Capability: processDetailCapability(p.runtime.opts.AllowProcessDetail)},
+	})
+	out.Records = append(out.Records, &v1.Record{
+		Id:    processinventory.Probe,
+		Value: &v1.Record_Capability{Capability: processInventoryCapability(p.runtime.opts.AllowProcessInventory)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    processicon.Probe,
+		Value: &v1.Record_Capability{Capability: processIconsCapability(p.runtime.opts.AllowProcessIcons)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    serviceprocesses.Probe,
+		Value: &v1.Record_Capability{Capability: serviceProcessesCapability(p.runtime.opts.AllowServiceProcesses)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
+		Id:    nativelog.Probe,
+		Value: &v1.Record_Capability{Capability: logCapability(p.runtime.opts.AllowLogs, nativelog.MaxBatchBytes)},
+	})
+	out.Records = append(out.GetRecords(), &v1.Record{
 		Id:    filesystemProbeID,
 		Value: &v1.Record_Capability{Capability: p.runtime.filesystem.Capability()},
 	})
@@ -83,6 +116,42 @@ func (p *capabilityProbe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch
 	return out, nil
 }
 
+// capabilityDeclaration describes one operation without enumerating native data.
+// Legacy capability inventory retains dynamic evaluation.
+func (r *Runtime) capabilityDeclaration(ctx context.Context, id string, emit func(*v1.Batch) error) error {
+	var c *v1.Capability
+	switch id {
+	case processDetailID:
+		c = processDetailCapability(r.opts.AllowProcessDetail)
+	case processinventory.Probe:
+		c = processInventoryCapability(r.opts.AllowProcessInventory)
+	case serviceprocesses.Probe:
+		c = serviceProcessesCapability(r.opts.AllowServiceProcesses)
+	case nativelog.Probe:
+		c = logCapability(r.opts.AllowLogs, logResponseBudget(ctx, nativelog.MaxBatchBytes))
+	default:
+		probe, err := r.lookup(id)
+		if err != nil {
+			if c, err = unavailableDeviceDetails(id, err); c == nil {
+				return err
+			}
+		} else {
+			d := probe.Descriptor()
+			c = &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_NOT_ASSESSED}
+			if len(d.GetPlatforms()) != 0 && !slices.Contains(d.GetPlatforms(), goruntime.GOOS) {
+				c.Status = v1.CapabilityStatus_UNSUPPORTED_OS
+			} else if provider, ok := probe.(extension.CapabilityAssessor); ok {
+				c.Status, c.Reason = provider.AssessCapability(ctx)
+			}
+		}
+	}
+	if (id == processDetailID || id == processinventory.Probe) && c.GetStatus() == v1.CapabilityStatus_AVAILABLE {
+		c.Status = v1.CapabilityStatus_CAP_NOT_ASSESSED
+	}
+	return emit(&v1.Batch{InstanceId: r.instance, Kind: v1.EventKind_SNAPSHOT_START,
+		Records: []*v1.Record{{Id: id, Value: &v1.Record_Capability{Capability: c}}}})
+}
+
 func (r *Runtime) inventory() ([]extension.Probe, map[string]*v1.Error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -100,7 +169,7 @@ func processControlCapability(allowed bool) *v1.Capability {
 		Descriptor_: &v1.Descriptor{
 			Id:          processControlID,
 			Version:     builtinProbeVersion,
-			Domain:      "process",
+			Domain:      domainProcess,
 			Description: "Typed process signals under explicit server policy",
 			Operations:  []v1.Operation{v1.Operation_EXECUTE},
 		},

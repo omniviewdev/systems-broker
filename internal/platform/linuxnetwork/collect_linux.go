@@ -45,11 +45,17 @@ func (s *issueSet) merge(other issueSet) {
 }
 
 func (c *collection) result(label string, err error) error {
+	if err != nil {
+		c.membershipIncomplete = true
+	}
+	return c.fieldResult(label, err)
+}
+
+func (c *collection) fieldResult(label string, err error) error {
 	if err == nil {
 		c.successful++
 		return nil
 	}
-	c.membershipIncomplete = true
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nativeError(err, label)
 	}
@@ -215,9 +221,9 @@ func readIdentityFile(path string) string {
 
 func readHostID() string {
 	if identity := readIdentityFile("/etc/machine-id"); identity != "" {
-		return identity
+		return strings.ToLower(identity)
 	}
-	return readIdentityFile("/var/lib/dbus/machine-id")
+	return strings.ToLower(readIdentityFile("/var/lib/dbus/machine-id"))
 }
 
 func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter) ([]*v1.Record, error) {
@@ -229,12 +235,17 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 		if kind != rtmNewLink {
 			return errMalformed
 		}
-		item, hasStats, decodeErr := decodeLink(body, c.metadata.GetNamespace())
+		item, hasStats, decodeErr := decodeLink(body, c.metadata.GetNamespace(), !filter.countersOnly)
 		if decodeErr != nil {
 			return decodeErr
 		}
 		if !hasStats {
 			c.issues.add("some interface counters were unavailable in netlink statistics attributes")
+		}
+		if interfaces[item.GetIndex()] != nil {
+			c.membershipIncomplete = true
+			c.issues.add("interface indices changed during the native link dump")
+			return nil
 		}
 		interfaces[item.GetIndex()] = item
 		return nil
@@ -242,8 +253,10 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 	if resultErr := c.result("interface dump", dumpErr); resultErr != nil {
 		return nil, resultErr
 	}
-	if addressErr := dumpInterfaceAddresses(s, c, interfaces, filter); addressErr != nil {
-		return nil, addressErr
+	if !filter.countersOnly {
+		if err := dumpInterfaceAddresses(s, c, interfaces, filter); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]*v1.Record, 0, len(interfaces))
 	for _, item := range interfaces {
@@ -251,6 +264,9 @@ func collectInterfaces(ctx context.Context, c *collection, filter *networkFilter
 		matches := !filter.address.IsValid() && !filter.prefix.IsValid() ||
 			slices.ContainsFunc(item.GetAddresses(), filter.matchesAddress)
 		if matches {
+			if !filter.countersOnly {
+				item.LinkSpeedBitsPerSecond = linuxLinkSpeed("/sys/class/net", item)
+			}
 			out = append(out, &v1.Record{
 				Id:    c.metadata.GetNamespace() + "/interface/" + strconv.FormatUint(uint64(item.GetIndex()), 10),
 				Value: &v1.Record_Interface{Interface: item},
@@ -290,7 +306,11 @@ func dumpInterfaceAddresses(
 			item.Addresses = append(item.GetAddresses(), address)
 			return nil
 		})
-		if resultErr := c.result(familyName(family)+" interface address dump", dumpErr); resultErr != nil {
+		result := c.fieldResult
+		if filter.address.IsValid() || filter.prefix.IsValid() {
+			result = c.result
+		}
+		if resultErr := result(familyName(family)+" interface address dump", dumpErr); resultErr != nil {
 			return resultErr
 		}
 	}

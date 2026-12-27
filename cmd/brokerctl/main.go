@@ -54,6 +54,17 @@ func execute(ctx context.Context, invocation *invocation, out io.Writer) error {
 	switch {
 	case invocation.filesystem != nil:
 		operationErr = consumeFilesystem(ctx, connection, invocation, out)
+	case operation == v1.Operation_OPERATION_PROCESS_INVENTORY:
+		batch, processInventoryErr := connection.ProcessInventory(
+			ctx,
+			invocation.request.GetProcessInventory().GetRef(),
+			invocation.request.GetProcessInventory().GetSection(),
+		)
+		if processInventoryErr != nil {
+			operationErr = fmt.Errorf("read process inventory: %w", processInventoryErr)
+		} else {
+			operationErr = printBatch(out, batch, true)
+		}
 	case operation == v1.Operation_WATCH || operation == v1.Operation_HISTORY:
 		operationErr = consumeSubscription(ctx, connection, invocation, out)
 	default:
@@ -71,7 +82,8 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 		return remote(ctx, options)
 	}
 	connection, err := client.Local(ctx, options.broker, &client.LocalOptions{
-		FilesystemRoots: options.filesystemRoots,
+		FilesystemRoots:       options.filesystemRoots,
+		AllowProcessInventory: options.allowProcessInventory,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start local broker: %w", err)
