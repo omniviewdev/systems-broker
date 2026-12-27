@@ -323,8 +323,12 @@ func TestReceivedDataCountsAsLife(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := conn.Received()
 	if err = session.Run("stream"); err != nil {
 		t.Fatalf("a connection with arriving data was closed: %v", err)
+	}
+	if conn.Received() <= before {
+		t.Fatalf("Received stayed at %d while data arrived", before)
 	}
 	// Idle and silent, a server that ignores keepalives is treated as dead.
 	waited := make(chan error, 1)

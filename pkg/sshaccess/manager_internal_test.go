@@ -67,9 +67,20 @@ func newEnv(t *testing.T, trusted bool) *env {
 		Nodes: map[string]sshsection.Node{"pve1": {Address: "127.0.0.1", Port: srv.Port}},
 	}
 	e := &env{srv: srv, knownHosts: knownHosts, ssh: cfg}
-	e.m = NewManager(&Config{Texts: testTexts(), Section: cfg, Resolver: &fakeAPI{}})
+	e.m = newManager(t, &Config{Texts: testTexts(), Section: cfg, Resolver: &fakeAPI{}})
 	t.Cleanup(e.m.Close)
 	return e
+}
+
+// newManager builds a manager that closes with the test.
+func newManager(t *testing.T, cfg *Config) *Manager {
+	t.Helper()
+	m, err := NewManager(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	return m
 }
 
 func acquire(t *testing.T, m *Manager, node string) *Lease {
@@ -514,7 +525,7 @@ func TestUnreachableNodeNamesTheAddressSource(t *testing.T) {
 
 func TestNotConfiguredAndInvalidNodes(t *testing.T) {
 	t.Parallel()
-	m := NewManager(&Config{Texts: testTexts(), Resolver: &fakeAPI{}})
+	m := newManager(t, &Config{Texts: testTexts(), Resolver: &fakeAPI{}})
 	defer m.Close()
 	if _, err := m.Acquire(context.Background(), "pve1"); class(err) != ClassNotConfigured {
 		t.Fatalf("Acquire without ssh = %v", err)
@@ -572,7 +583,7 @@ func TestAddressOrder(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		m := NewManager(&Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: c.api})
+		m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: c.api})
 		source, _, note, host, err := m.address(context.Background(), "pve1", c.configured)
 		m.Close()
 		if err != nil || host != c.host || source != c.source || !strings.Contains(note, c.note) {
@@ -588,7 +599,7 @@ func TestAddressOrder(t *testing.T) {
 // up by its name: a hostile reference cannot make the plugin dial a name.
 func TestUnlistedNodeIsRefused(t *testing.T) {
 	t.Parallel()
-	m := NewManager(&Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"},
+	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"},
 		Resolver: &fakeAPI{dir: Directory{Complete: true, Nodes: map[string]Address{"pve2": {Host: "10.0.0.2"}}}}})
 	defer m.Close()
 	if _, err := m.Acquire(context.Background(), "pve1"); class(err) != ClassUnknownNode {
@@ -675,7 +686,7 @@ func TestSectionSettingsApplyToJumpHosts(t *testing.T) {
 			"pve1": {Address: "192.0.2.11", Jump: []string{"admin@bastion:2222"}},
 		},
 	}
-	m := NewManager(&Config{Texts: testTexts(), Section: section, Resolver: &fakeAPI{}})
+	m := newManager(t, &Config{Texts: testTexts(), Section: section, Resolver: &fakeAPI{}})
 	defer m.Close()
 	p, err := m.plan(context.Background(), "pve1")
 	if err != nil {
@@ -729,7 +740,7 @@ func TestCancelDuringTheAddressLookupIsNotAConfigurationFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	section := &sshsection.Section{User: "root", Agent: new(false), SSHConfig: config,
 		Nodes: map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
-	m := NewManager(
+	m := newManager(t,
 		&Config{
 			Texts:   testTexts(),
 			Section: section,

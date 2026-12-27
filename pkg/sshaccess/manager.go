@@ -47,6 +47,9 @@ const (
 	ProbeAfter = 5 * time.Second
 	// ProbeTimeout is how long that check waits for the answer.
 	ProbeTimeout = 10 * time.Second
+	// CloseWait bounds how long Close waits for dials and connections to
+	// end.
+	CloseWait = 5 * time.Second
 )
 
 // State is the state of a node's SSH connection.
@@ -103,7 +106,9 @@ type Manager struct {
 	// asks it for one keepalive answer; probeTimeout bounds that answer.
 	probeAfter   time.Duration
 	probeTimeout time.Duration
-	now          func() time.Time
+	// closeWait bounds how long Close waits for dials and closes.
+	closeWait time.Duration
+	now       func() time.Time
 
 	mu     sync.Mutex
 	nodes  map[string]*node
@@ -129,8 +134,10 @@ type connection struct {
 	leases   int
 	idle     *time.Timer
 	lastUsed time.Time
-	// alive is when the connection last showed that it answers.
-	alive time.Time
+	// alive is when the connection last showed that it answers, and
+	// received what sshroute had counted then.
+	alive    time.Time
+	received uint64
 	// ended is closed, and err set, when the connection is over.
 	ended chan struct{}
 	err   error
@@ -167,9 +174,16 @@ type pendingKey struct {
 // ErrClosed is the cause of a lease's end when its manager closed.
 var ErrClosed = errors.New("sshaccess: the connection was stopped")
 
+// errNoResolver refuses a Config without a Resolver.
+var errNoResolver = errors.New("sshaccess: Config.Resolver is required")
+
 // NewManager builds the manager of a started connection. It connects to
-// nothing until a lease is acquired.
-func NewManager(cfg *Config) *Manager {
+// nothing until a lease is acquired. A Config without a Resolver is an
+// error.
+func NewManager(cfg *Config) (*Manager, error) {
+	if cfg.Resolver == nil {
+		return nil, errNoResolver
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	logger := cfg.Log
 	if logger == nil {
@@ -179,10 +193,10 @@ func NewManager(cfg *Config) *Manager {
 		ctx: ctx, cancel: cancel, ssh: cfg.Section, api: cfg.Resolver, texts: cfg.Texts, log: logger,
 		dials:       make(chan struct{}, MaxConcurrentDials),
 		idleTimeout: IdleTimeout, maxSessions: MaxSessionsPerNode, maxOpen: MaxOpenNodes, pendingTTL: PendingKeyTTL,
-		probeAfter: ProbeAfter, probeTimeout: ProbeTimeout,
+		probeAfter: ProbeAfter, probeTimeout: ProbeTimeout, closeWait: CloseWait,
 		now:   time.Now,
 		nodes: map[string]*node{},
-	}
+	}, nil
 }
 
 // Lease is a share of a node's SSH connection. A shell opens its session
@@ -253,7 +267,7 @@ func (m *Manager) Acquire(ctx context.Context, name string) (*Lease, error) {
 			}
 			continue
 		}
-		if c != probed && m.now().Sub(c.alive) >= m.probeAfter {
+		if c != probed && m.quiet(c) {
 			if err := m.probe(ctx, n, c); err != nil {
 				return nil, err
 			}
@@ -345,53 +359,83 @@ func (m *Manager) makeRoom(dialing *node) error {
 	return nil
 }
 
-// probe asks c for one keepalive answer before a new lease trusts a
-// connection that has been quiet: a connection that stopped answering is
-// ended as lost at once, and the caller dials a new one, instead of a shell
-// waiting on it until the keepalives give up. The caller holds m.mu; probe
-// releases it while it waits. It returns only ctx's error.
+// quiet reports whether c has shown no life for probeAfter: no data and no
+// answer received since it last did. Bytes received since the last look
+// are life, so a busy connection is never probed. The caller holds m.mu.
+func (m *Manager) quiet(c *connection) bool {
+	if received := c.conn.Received(); received != c.received {
+		c.received, c.alive = received, m.now()
+		return false
+	}
+	return m.now().Sub(c.alive) >= m.probeAfter
+}
+
+// probe asks a quiet connection for one keepalive answer before a new lease
+// trusts it. An answer, or any bytes that arrive meanwhile, is life. No
+// life within probeTimeout is this caller's failure alone: the connection
+// and its leases stay until sshroute's keepalive rule ends it, so a slow
+// link never loses its shells to a probe. The caller holds m.mu; probe
+// releases it while it waits.
 func (m *Manager) probe(ctx context.Context, n *node, c *connection) error {
-	client := c.conn.Client()
+	client, before := c.conn.Client(), c.conn.Received()
 	answered := make(chan error, 1)
 	m.mu.Unlock()
 	go func() {
 		_, _, err := client.SendRequest(keepaliveRequest, true, nil)
 		answered <- err
 	}()
-	timer := time.NewTimer(m.probeTimeout)
-	var err error
-	select {
-	case err = <-answered:
-	case <-timer.C:
-		err = errNoAnswer
-	case <-c.ended:
-	case <-ctx.Done():
-	}
-	timer.Stop()
+	alive := m.waitForLife(ctx, c, before, answered)
 	m.mu.Lock()
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case err == nil:
-		c.alive = m.now()
+	case alive:
+		c.alive, c.received = m.now(), c.conn.Received()
 		return nil
 	case n.current != c:
+		// The connection ended meanwhile; the caller looks again.
 		return nil
 	}
-	lost := newError(ClassConnectionLost, n.name, "Connection lost",
-		"The SSH connection to "+n.name+" was lost: it stopped answering.", "Open the shell again.", true, err)
-	c.end(lost)
-	m.drop(n, StateLost)
-	n.failure = lost
-	m.log.WarnContext(ctx, "ssh connection lost", "node", n.name, "probe", true)
-	return nil
+	m.log.WarnContext(ctx, "ssh connection not answering", "node", n.name)
+	return newError(ClassNotAnswering, n.name, "Node not answering",
+		"The SSH connection to "+n.name+" has not answered for "+m.probeTimeout.String()+
+			". It may be lost; its shells stay open until keepalives decide, within about a minute.",
+		"Try again in a minute.", true, errNoAnswer)
 }
+
+// waitForLife waits up to probeTimeout for an answer or for received bytes,
+// and reports whether either came. It returns false when ctx or c ends.
+func (m *Manager) waitForLife(ctx context.Context, c *connection, before uint64, answered <-chan error) bool {
+	timer := time.NewTimer(m.probeTimeout)
+	defer timer.Stop()
+	tick := time.NewTicker(probeTick)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-answered:
+			return err == nil
+		case <-tick.C:
+			if c.conn.Received() != before {
+				return true
+			}
+		case <-timer.C:
+			return false
+		case <-c.ended:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// probeTick is how often a probe looks for received bytes.
+const probeTick = 50 * time.Millisecond
 
 // keepaliveRequest is OpenSSH's keepalive. Any answer, even a refusal,
 // shows the connection is alive.
 const keepaliveRequest = "keepalive@openssh.com"
 
-// errNoAnswer is the cause of a probe that got no answer in time.
+// errNoAnswer is the cause of a probe that got no life in time.
 var errNoAnswer = errors.New("sshaccess: no answer to a keepalive")
 
 // drop detaches n's connection and closes it in the background. The caller
@@ -450,7 +494,13 @@ func (m *Manager) start(n *node) *flight {
 		var failure *Error
 		switch {
 		case err == nil:
-			c := &connection{conn: conn, lastUsed: m.now(), alive: m.now(), ended: make(chan struct{})}
+			c := &connection{
+				conn:     conn,
+				lastUsed: m.now(),
+				alive:    m.now(),
+				received: conn.Received(),
+				ended:    make(chan struct{}),
+			}
 			n.current, n.state, n.failure, n.pending = c, StateConnected, nil, nil
 			m.idleLater(n, c)
 			m.wg.Go(func() { m.watch(n, c) })
@@ -548,12 +598,14 @@ func (m *Manager) idleLater(n *node, c *connection) {
 }
 
 // Close ends every dial and connection, and with them every shell on them,
-// and waits until they are gone. Later calls do nothing.
+// and waits until they are gone, at most CloseWait: a Resolver that ignores
+// its context can keep its dial past that, and the dial then closes what it
+// opened. Later calls do the same wait.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		m.wg.Wait()
+		m.waitClosed()
 		return
 	}
 	m.closed = true
@@ -566,5 +618,17 @@ func (m *Manager) Close() {
 		n.pending = nil
 	}
 	m.mu.Unlock()
-	m.wg.Wait()
+	m.waitClosed()
+}
+
+func (m *Manager) waitClosed() {
+	done := make(chan struct{})
+	go func() { m.wg.Wait(); close(done) }()
+	timer := time.NewTimer(m.closeWait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		m.log.WarnContext(m.ctx, "ssh close did not finish in time")
+	}
 }

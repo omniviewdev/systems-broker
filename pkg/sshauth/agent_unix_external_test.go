@@ -540,3 +540,19 @@ func assertSSHAuthentication(t *testing.T, address string, client *ssh.ClientCon
 		t.Fatal(serverErr)
 	}
 }
+
+// An agent socket that does not exist is reported as ErrAgentUnavailable,
+// which a caller can tell from what a server says.
+func TestMissingAgentSocketIsErrAgentUnavailable(t *testing.T) {
+	t.Parallel()
+
+	profile := hostProfile(filepath.Join(privateTestDirectory(t), "known_hosts"))
+	profile.AgentSocket = filepath.Join(privateTestDirectory(t), "missing.sock")
+	_, closer, err := sshauth.Build(t.Context(), &profile, nil)
+	if closer != nil {
+		closer.Close()
+	}
+	if !errors.Is(err, sshauth.ErrAgentUnavailable) {
+		t.Fatalf("Build = %v, want ErrAgentUnavailable", err)
+	}
+}

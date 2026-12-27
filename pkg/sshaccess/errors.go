@@ -46,6 +46,7 @@ const (
 	ClassSessionLimit   Class = "session_limit"
 	ClassTooManyNodes   Class = "too_many_nodes"
 	ClassConnectionLost Class = "connection_lost"
+	ClassNotAnswering   Class = "not_answering"
 	ClassNoApproval     Class = "no_pending_key"
 	ClassApprovalFailed Class = "approval_failed"
 	ClassUnknownFailure Class = "ssh_failed"
@@ -149,7 +150,7 @@ func localFileError(node string, permission *sshauth.PermissionError) *Error {
 		"Fix it with: "+permission.Fix, false, permission)
 }
 
-// classify words a failed dial. reached is the furthest hop whose host key
+// classify words a failed dial. state.reached is the furthest hop whose host key
 // was checked. A host-key failure names the hop and the key of the one
 // callback that refused, which travel in the error together: the key shown
 // for approval is always the key the stored offer will write.
@@ -157,8 +158,7 @@ func (m *Manager) classify(
 	ctx context.Context,
 	node string,
 	p *plan,
-	reached int,
-	prompt *sshauth.Prompt,
+	state dialState,
 	err error,
 ) error {
 	if m.ctx.Err() != nil {
@@ -167,7 +167,7 @@ func (m *Manager) classify(
 	if ctx.Err() != nil && !errors.Is(err, sshroute.ErrDialTimeout) {
 		return ctx.Err()
 	}
-	hop := reached
+	hop := state.reached
 	var refusal *hostKeyRefusalError
 	if errors.As(err, &refusal) {
 		hop = refusal.hop
@@ -181,8 +181,12 @@ func (m *Manager) classify(
 		jump:    jump,
 		t:       p.hop(hop),
 		refusal: refusal,
-		prompt:  prompt,
-		err:     err,
+		prompt:  state.prompt,
+		// A login failure is worded from the server's text only for a hop
+		// whose host key was accepted: a peer that showed no trusted key
+		// cannot choose it.
+		verified: state.verified[hop],
+		err:      err,
 	}
 	f.where = m.texts.Compare
 	if jump {
@@ -207,6 +211,7 @@ type failure struct {
 	refusal            *hostKeyRefusalError
 	prompt             *sshauth.Prompt
 	err                error
+	verified           bool
 }
 
 // refused is the key of the hop that refused it, or nil.
@@ -358,7 +363,7 @@ func (m *Manager) loginFailure(f *failure) error {
 			false,
 			err,
 		)
-	case strings.Contains(err.Error(), agentUnreachableText):
+	case errors.Is(err, sshauth.ErrAgentUnavailable):
 		return newError(
 			ClassAgent,
 			node,
@@ -368,7 +373,7 @@ func (m *Manager) loginFailure(f *failure) error {
 			false,
 			err,
 		)
-	case strings.Contains(strings.ToLower(err.Error()), tooManyAuthText):
+	case f.verified && strings.Contains(strings.ToLower(err.Error()), tooManyAuthText):
 		offered := "more keys"
 		if n, ok := agentKeyCount(m.ctx, t); ok {
 			offered = strconv.Itoa(n) + " keys"
@@ -383,7 +388,7 @@ func (m *Manager) loginFailure(f *failure) error {
 			false,
 			err,
 		)
-	case strings.Contains(err.Error(), "unable to authenticate"):
+	case f.verified && strings.Contains(err.Error(), "unable to authenticate"):
 		return newError(
 			ClassAuth,
 			node,
@@ -429,8 +434,7 @@ func (m *Manager) routeFailure(f *failure) error {
 // Texts of failures that the shared packages and x/crypto report only as
 // text. They are matched here and never shown.
 const (
-	agentUnreachableText = "cannot connect to the configured native SSH agent"
-	tooManyAuthText      = "too many authentication failures"
+	tooManyAuthText = "too many authentication failures"
 	// agentListTimeout bounds the count of agent keys for a message.
 	agentListTimeout = 2 * time.Second
 )

@@ -86,46 +86,6 @@ func TestMissingConfiguredFilesAreErrors(t *testing.T) {
 	}
 }
 
-// A connection that stopped answering is found by one quick probe when a
-// new lease would take it, instead of a shell waiting for the keepalives.
-func TestAProbeReplacesAStalledConnection(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, true)
-	e.m.probeAfter, e.m.probeTimeout = 0, 300*time.Millisecond
-	old := acquire(t, e.m, "pve1")
-	e.srv.Freeze()
-	started := time.Now()
-	fresh := acquire(t, e.m, "pve1")
-	defer fresh.Release()
-	if took := time.Since(started); took > 5*time.Second {
-		t.Fatalf("the new lease took %v", took)
-	}
-	if e.srv.Accepted() != 2 {
-		t.Fatalf("accepted %d connections, want a new one", e.srv.Accepted())
-	}
-	select {
-	case <-old.Ended():
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stalled connection did not end")
-	}
-	if got := errorOf(t, old.Err()); got.Class != ClassConnectionLost || !strings.Contains(got.Message, "was lost") {
-		t.Fatalf("old lease: %s %q", got.Class, got.Message)
-	}
-	old.Release()
-}
-
-// A connection that answers is used without a second dial.
-func TestAProbeKeepsALiveConnection(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, true)
-	e.m.probeAfter = 0
-	acquire(t, e.m, "pve1").Release()
-	acquire(t, e.m, "pve1").Release()
-	if e.srv.Accepted() != 1 {
-		t.Fatalf("accepted %d connections", e.srv.Accepted())
-	}
-}
-
 // blockingAPI answers only when released and ignores the caller's context,
 // as a slow API does.
 type blockingAPI struct {
@@ -148,7 +108,7 @@ func TestARetryAfterACanceledDialIsNotAnotherOpenNode(t *testing.T) {
 	api := &blockingAPI{release: make(chan struct{})}
 	section := *e.ssh
 	section.Nodes = map[string]sshsection.Node{"pve1": {Port: e.srv.Port}}
-	m := NewManager(&Config{Texts: testTexts(), Section: &section, Resolver: api})
+	m := newManager(t, &Config{Texts: testTexts(), Section: &section, Resolver: api})
 	defer m.Close()
 	defer api.open()
 	m.maxOpen = 1

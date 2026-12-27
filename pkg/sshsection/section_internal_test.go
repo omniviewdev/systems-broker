@@ -146,3 +146,38 @@ func TestPinNamesCompareInOneForm(t *testing.T) {
 		}
 	}
 }
+
+// A YAML alias gets the same strict check as the section it names: a key
+// that is not a key of the section fails through the alias too.
+func TestAYAMLAliasIsCheckedStrictly(t *testing.T) {
+	t.Parallel()
+	for _, doc := range []string{
+		"a: &s {user: root, nodes: {pve1: {adress: x}}}\nb: *s\n",
+		"a: &n {adress: x}\nb: {user: root, nodes: {pve1: *n}}\n",
+		"a: &s {user: root, identity_file: x}\nb: *s\n",
+	} {
+		var root yaml.Node
+		if err := yaml.Unmarshal([]byte(doc), &root); err != nil {
+			t.Fatal(err)
+		}
+		b := root.Content[0].Content[3] // the value of b, as the file holds it
+		if _, err := Decode(b); err == nil || !strings.Contains(err.Error(), "is not a key") {
+			t.Errorf("%q: %v", doc, err)
+		}
+	}
+}
+
+func TestUnusedPinsAreTheNodeNamesThatNoNodeHas(t *testing.T) {
+	t.Parallel()
+	s, err := Parse([]byte("user: root\nnodes:\n  pve1: {jump: [bastion]}\n" +
+		"host_keys:\n  pve1: [\"" + pin + "\"]\n  bastion: [\"" + pin + "\"]\n  bastoin: [\"" + pin + "\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := func(name string) bool { return name == "pve1" }
+	if got := s.UnusedPins(known); len(got) != 1 || got[0] != "bastoin" {
+		t.Fatalf("unused pins %v", got)
+	}
+}
+
+const pin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"

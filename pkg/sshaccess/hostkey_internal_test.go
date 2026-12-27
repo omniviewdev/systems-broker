@@ -91,7 +91,7 @@ type route struct {
 // the dial connected.
 func (r *route) approve(t *testing.T, round int) bool {
 	t.Helper()
-	m := NewManager(&Config{Texts: testTexts(), Section: r.section, Resolver: &fakeAPI{}})
+	m := newManager(t, &Config{Texts: testTexts(), Section: r.section, Resolver: &fakeAPI{}})
 	defer m.Close()
 	lease, err := m.Acquire(context.Background(), "pve1")
 	if err == nil {
@@ -180,15 +180,13 @@ func TestShownKeyIgnoresALaterCallbackOfAnotherHop(t *testing.T) {
 	// The jump host rekeys after the node's refusal.
 	_ = jumpCheck("127.0.0.1", remote, jumpServer.Keys[1].PublicKey())
 
-	m := NewManager(&Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
+	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
 	defer m.Close()
-	reached, prompt := progress.state()
 	err := m.classify(
 		context.Background(),
 		"pve1",
 		p,
-		reached,
-		prompt,
+		progress.state(),
 		fmt.Errorf("sshroute: target \"pve1\" authenticating: %w", refusal),
 	)
 	var failure *Error

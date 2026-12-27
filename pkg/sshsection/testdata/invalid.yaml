@@ -102,3 +102,17 @@ nodes:
 host_keys:
   bastion.example.org: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]
   BASTION.example.org.: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]
+---
+# a pin under the ssh_config alias of a node, which is pinned by its node name
+user: root
+nodes:
+  pve2: {alias: pve2-admin}
+host_keys:
+  pve2-admin: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]
+---
+# a pin under an IP address that no jump list names
+user: root
+nodes:
+  pve1: {address: 192.0.2.11}
+host_keys:
+  192.0.2.11: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]

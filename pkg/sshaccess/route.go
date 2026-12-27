@@ -3,6 +3,7 @@ package sshaccess
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -53,13 +54,16 @@ type Directory struct {
 	Complete bool
 	// Note tells why the list is not complete, such as a missing privilege.
 	Note string
-	// Unlisted is the message for a name that a complete list lacks.
+	// Unlisted is the message for a name that a complete list lacks; empty
+	// gives one that names the node.
 	Unlisted string
 }
 
 // Resolver tells where the nodes of the cluster are. A plugin reads them
-// from its API or its cluster's own map. It returns an error only when ctx
-// ends; any other failure is an incomplete Directory with a Note.
+// from its API or its cluster's own map. Directory must return when ctx
+// ends, with ctx's error: Close waits for it at most CloseWait. Any other
+// failure should be an incomplete Directory with a Note; an error that is
+// not ctx's fails that Acquire, State or Check once and is not retried.
 type Resolver interface {
 	Directory(ctx context.Context) (Directory, error)
 }
@@ -73,7 +77,8 @@ type Endpoint struct {
 	Source string
 	// Detail explains Source in words.
 	Detail string
-	// Note tells why an earlier source gave nothing, such as a missing privilege.
+	// Note tells why an earlier source gave nothing, such as a missing
+	// privilege, and names host_keys entries that pin nothing.
 	Note string
 	// Jumps are the jump hosts, in order.
 	Jumps []string
@@ -239,21 +244,54 @@ func (m *Manager) address(ctx context.Context, node, configured string) (string,
 		return "", "", "", "", ctx.Err()
 	}
 	if err != nil {
-		return "", "", "", "", err
+		// The Resolver broke its rule; the caller gets one failure and no
+		// retry, which would ask it again at once.
+		return "", "", "", "", newError(ClassUnknownFailure, node, "Node address unknown",
+			"The list of the cluster's nodes could not be read, so the address of "+node+" is unknown.",
+			"Set ssh.nodes."+node+".address in "+m.texts.ConfigFile+", or try again later.", true, err)
 	}
-	note := dir.Note
+	note := joinNotes(dir.Note, m.unusedPinsNote(dir))
 	address, known := dir.Nodes[node]
 	switch {
 	case !known && dir.Complete:
-		return "", "", "", "", newError(ClassUnknownNode, node, "Node not in the cluster", dir.Unlisted,
+		unlisted := dir.Unlisted
+		if unlisted == "" {
+			unlisted = "The cluster's list of nodes does not include " + node + ", so the plugin does not connect to it."
+		}
+		return "", "", "", "", newError(ClassUnknownNode, node, "Node not in the cluster", unlisted,
 			"Open the shell from a node of this cluster, or set ssh.nodes."+node+".address in "+m.texts.ConfigFile+".",
 			false, nil)
 	case address.Host != "":
-		return address.Source, address.Detail, "", address.Host, nil
+		return address.Source, address.Detail, note, address.Host, nil
 	case known:
-		note = address.Note
+		note = joinNotes(address.Note, note)
 	}
 	return SourceNodeName, "the node name, resolved by this computer; not verified to be " + node, note, node, nil
+}
+
+// unusedPinsNote names the host_keys entries that pin nothing: node names
+// that a complete list of nodes lacks and that no jump list names.
+func (m *Manager) unusedPinsNote(dir Directory) string {
+	if !dir.Complete {
+		return ""
+	}
+	unused := m.ssh.UnusedPins(func(name string) bool {
+		for listed := range dir.Nodes {
+			if sshsection.PinName(listed) == name {
+				return true
+			}
+		}
+		return false
+	})
+	if len(unused) == 0 {
+		return ""
+	}
+	return "ssh.host_keys in " + m.texts.ConfigFile + " names " + strings.Join(unused, ", ") +
+		", which is no node of the cluster and no jump host, so that pin is not used."
+}
+
+func joinNotes(notes ...string) string {
+	return strings.Join(slices.DeleteFunc(notes, func(n string) bool { return n == "" }), " ")
 }
 
 func expand(path string) (string, error) {
@@ -295,6 +333,9 @@ type progress struct {
 	prompt  *sshauth.Prompt
 	mu      sync.Mutex
 	reached int
+	// verified holds the hops whose host key was accepted: only their
+	// words may choose a login failure.
+	verified map[int]bool
 }
 
 // verify wraps hop's host-key check: it records that the dial reached hop,
@@ -307,6 +348,12 @@ func (p *progress) verify(hop int, check ssh.HostKeyCallback) ssh.HostKeyCallbac
 		if err := check(hostname, remote, key); err != nil {
 			return &hostKeyRefusalError{hop: hop, key: key, err: err}
 		}
+		p.mu.Lock()
+		if p.verified == nil {
+			p.verified = map[int]bool{}
+		}
+		p.verified[hop] = true
+		p.mu.Unlock()
 		return nil
 	}
 }
@@ -326,10 +373,17 @@ func (p *progress) Ask(_ context.Context, prompt sshauth.Prompt) (string, error)
 	return "", errNoPrompts
 }
 
-func (p *progress) state() (int, *sshauth.Prompt) {
+// dialState is what progress saw of a failed dial.
+type dialState struct {
+	reached  int
+	verified map[int]bool
+	prompt   *sshauth.Prompt
+}
+
+func (p *progress) state() dialState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.reached, p.prompt
+	return dialState{reached: p.reached, verified: maps.Clone(p.verified), prompt: p.prompt}
 }
 
 // dial connects to node through its jump hosts.
@@ -359,16 +413,16 @@ func (m *Manager) dial(ctx context.Context, node string) (*sshroute.Conn, *Endpo
 		}
 		config, credentials, buildErr := sshauth.Build(ctx, t, progress, options...)
 		if buildErr != nil {
-			_, prompt := progress.state()
-			return nil, &p.endpoint, m.classify(ctx, node, p, i, prompt, buildErr)
+			state := progress.state()
+			state.reached = i
+			return nil, &p.endpoint, m.classify(ctx, node, p, state, buildErr)
 		}
 		config.HostKeyCallback = progress.verify(i, config.HostKeyCallback)
 		hops = append(hops, sshroute.Hop{Target: t, Config: config, Credentials: credentials})
 	}
 	conn, err := sshroute.Dial(ctx, &sshroute.Route{Jumps: hops[:len(hops)-1], Target: hops[len(hops)-1]})
 	if err != nil {
-		reached, prompt := progress.state()
-		return nil, &p.endpoint, m.classify(ctx, node, p, reached, prompt, err)
+		return nil, &p.endpoint, m.classify(ctx, node, p, progress.state(), err)
 	}
 	return conn, &p.endpoint, nil
 }

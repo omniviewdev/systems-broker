@@ -85,10 +85,11 @@ type Section struct {
 	// be in a directory only you can write (mode 0700) and have mode 0600.
 	KnownHostsFiles []string `yaml:"known_hosts_files"`
 	// HostKeys pins host keys: a node name, or a jump host as a `jump` list
-	// names it (the host, without user and port), and its public keys, each
-	// as in /etc/ssh/ssh_host_*_key.pub. Names compare in lower case without
-	// a trailing dot. A pinned host accepts only these keys and is never
-	// asked about.
+	// or ssh_config's ProxyJump names it (the host, without user and port),
+	// and its public keys, each as in /etc/ssh/ssh_host_*_key.pub. An alias
+	// node is pinned by its node name, not by its alias or address. Names
+	// compare in lower case without a trailing dot. A pinned host accepts
+	// only these keys and is never asked about.
 	HostKeys map[string][]string `yaml:"host_keys"`
 	// Shell is the mode a plugin's Shell button opens on nodes: ssh
 	// (default) or termproxy, the plugin's own console.
@@ -170,6 +171,7 @@ func Decode(node *yaml.Node) (*Section, error) {
 // UnmarshalYAML decodes the section strictly, whatever the decoder of the
 // file that holds it allows. Errors name the line in the file.
 func (s *Section) UnmarshalYAML(node *yaml.Node) error {
+	node = resolved(node)
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
 		return fmt.Errorf("line %d: ssh has no value; give it at least user, or remove it", node.Line)
 	}
@@ -179,7 +181,11 @@ func (s *Section) UnmarshalYAML(node *yaml.Node) error {
 	if nodes := mappingValue(node, "nodes"); nodes != nil && nodes.Kind == yaml.MappingNode {
 		nodeKeys := nodeKeys()
 		for i := 0; i+1 < len(nodes.Content); i += 2 {
-			if err := checkKeys(nodes.Content[i+1], "ssh.nodes."+nodes.Content[i].Value, nodeKeys); err != nil {
+			if err := checkKeys(
+				resolved(nodes.Content[i+1]),
+				"ssh.nodes."+nodes.Content[i].Value,
+				nodeKeys,
+			); err != nil {
 				return err
 			}
 		}
@@ -255,16 +261,29 @@ func checkKeys(node *yaml.Node, path string, keys map[string]bool) error {
 	return nil
 }
 
+// mappingValue is the value of key in a mapping node, with YAML aliases
+// resolved, or nil.
 func mappingValue(node *yaml.Node, key string) *yaml.Node {
+	node = resolved(node)
 	if node.Kind != yaml.MappingNode {
 		return nil
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if node.Content[i].Value == key {
-			return node.Content[i+1]
+			return resolved(node.Content[i+1])
 		}
 	}
 	return nil
+}
+
+// resolved is the node a YAML alias names, so that a section or node given
+// as *anchor gets the same strict check as one written out. yaml.v3 has
+// already refused alias cycles and excessive aliasing.
+func resolved(node *yaml.Node) *yaml.Node {
+	for node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node
 }
 
 // AgentEnabled reports whether the SSH agent is used.
@@ -388,16 +407,15 @@ func (s *Section) Validate() error {
 	return s.validatePins()
 }
 
-// validatePins checks host_keys: each name once in PinName form, and one
-// that is not a node name names a jump host of some node, unless an alias
-// node may take its jump hosts from ssh_config.
+// validatePins checks host_keys: each name once in PinName form, never an
+// alias name, and an IP address or a name that is not a node name only when
+// it can name a jump host: one that a `jump` list names, or, when a node
+// takes its jump hosts from ssh_config through an alias, any.
 func (s *Section) validatePins() error {
-	jumps := map[string]bool{}
-	aliases := false
-	for _, n := range s.Nodes {
-		aliases = aliases || n.Alias != ""
-		for _, j := range n.Jump {
-			jumps[JumpHost(j)] = true
+	jumps, aliases := s.jumpHosts(), map[string]string{}
+	for name, n := range s.Nodes {
+		if n.Alias != "" {
+			aliases[PinName(n.Alias)] = name
 		}
 	}
 	seen := map[string]string{}
@@ -410,8 +428,8 @@ func (s *Section) validatePins() error {
 			return fieldError(fmt.Sprintf("names %q and %q are the same host", other, host), "host_keys", host)
 		}
 		seen[name] = host
-		if !nodeName.MatchString(name) && !jumps[name] && !aliases {
-			return fieldError("names no node and no jump host of nodes.*.jump", "host_keys", host)
+		if err := pinTarget(host, jumps, aliases); err != nil {
+			return err
 		}
 		lines := s.HostKeys[host]
 		if len(lines) == 0 || len(lines) > maxHostKeys {
@@ -424,6 +442,60 @@ func (s *Section) validatePins() error {
 		}
 	}
 	return nil
+}
+
+// pinTarget refuses a pin name that cannot name a host the section reaches:
+// an alias name, which pins nothing because an alias node is pinned by its
+// node name, and an IP address or a name that is not a node name that no
+// jump list names, unless an alias node may take such a jump host from
+// ssh_config.
+func pinTarget(host string, jumps map[string]bool, aliases map[string]string) error {
+	name := PinName(host)
+	if node, alias := aliases[name]; alias && !jumps[name] {
+		return fieldError(
+			fmt.Sprintf("is the ssh_config alias of node %s, which is pinned by its node name %s", node, node),
+			"host_keys",
+			host,
+		)
+	}
+	jumpOnly := net.ParseIP(name) != nil || !nodeName.MatchString(name)
+	if jumpOnly && !jumps[name] && len(aliases) == 0 {
+		return fieldError("names no node and no jump host of nodes.*.jump", "host_keys", host)
+	}
+	return nil
+}
+
+// jumpHosts are the hosts that the jump lists name, in PinName form.
+func (s *Section) jumpHosts() map[string]bool {
+	jumps := map[string]bool{}
+	for _, n := range s.Nodes {
+		for _, j := range n.Jump {
+			jumps[JumpHost(j)] = true
+		}
+	}
+	return jumps
+}
+
+// UnusedPins are the host_keys names in node-name form that pin nothing: no
+// node of the cluster, as known says, no node of the section and no jump
+// host of a jump list. Only a caller with the complete list of nodes can
+// ask; Validate cannot tell a typo from a node.
+func (s *Section) UnusedPins(known func(node string) bool) []string {
+	jumps := s.jumpHosts()
+	var unused []string
+	for _, host := range slices.Sorted(maps.Keys(s.HostKeys)) {
+		name := PinName(host)
+		if !nodeName.MatchString(name) || net.ParseIP(name) != nil || jumps[name] || known(name) {
+			continue
+		}
+		if !slices.ContainsFunc(
+			slices.Collect(maps.Keys(s.Nodes)),
+			func(node string) bool { return PinName(node) == name },
+		) {
+			unused = append(unused, host)
+		}
+	}
+	return unused
 }
 
 func (n *Node) validate(name string) error {
