@@ -186,7 +186,7 @@ No path/command/package strings are added to telemetry selectors or process acti
 
 ## Milestone 11 — Read-only filesystem follow-up
 
-**State:** implemented through native backends, typed protocol, immutable local/SSH startup grants, SDK, and actual CLI in final code source `cb55afb01bcce7d175ff25f41be8afc672e046b6`. This includes the independently reviewed Intel Darwin `$INODE64` symbol fix; Intel execution attempts remained unavailable. Workload measurements retain their separate `30ede01` source pin. The unpublished `v0.1.0` draft and its assets remain unchanged.
+**State:** implemented through native backends, typed protocol, immutable local/SSH startup grants, SDK, and actual CLI in final code source `cb55afb01bcce7d175ff25f41be8afc672e046b6`. This includes the independently reviewed Intel Darwin `$INODE64` symbol fix; Intel execution attempts remained unavailable. Workload measurements retain their separate `bd324f4` source pin. The unpublished `v0.1.0` draft and its assets remain unchanged.
 
 **Acceptance:** Linux arm64 and Darwin arm64 native race checks, runtime/SDK/CLI regression checks, authenticated non-root Linux SSH, exact binary CLI output, link/traversal/policy denials, rotating bounded cursors, native metadata-free types, golden lint, and Protobuf generation/format/lint passed. Native 100,002-entry workloads used bounded 128-entry pages; sparse 1 TiB ranges returned only requested bytes. Independent service, native, consumer, and new directory-parser reviews cover the new boundaries. See [filesystem details](filesystem.md) and [retained evidence](evidence/filesystem-readonly-arm64.json).
 

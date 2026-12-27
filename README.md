@@ -44,7 +44,7 @@ It is **not a terminal emulator or an arbitrary command runner**. The broker spe
 
 ## What it reads
 
-Each probe reads a native interface: procfs, sysfs, netlink, D-Bus, libproc, Mach, IOKit, or Windows APIs. No probe parses the output of a command. A probe that cannot read its source reports that in its capability; a missing value stays absent and never becomes zero.
+Each probe reads a native interface: procfs, sysfs, netlink, D-Bus, libproc, Mach, IOKit, or Windows APIs. One probe runs a tool: native logs, which you must grant, run `journalctl` on Linux or `log` on macOS with fixed arguments and read their JSON output. A probe that cannot read its source reports that in its capability, and a missing value is sent as absent, not as zero.
 
 | Area | What you get | Platforms |
 | --- | --- | --- |
@@ -53,10 +53,11 @@ Each probe reads a native interface: procfs, sysfs, netlink, D-Bus, libproc, Mac
 | Memory detail and clock | Page cache, slab, dirty pages, huge pages, commit; OOM kills, faults and reclaim; memory, I/O and IRQ pressure; kernel clock sync state and error | Linux |
 | Control groups | cgroup v2 CPU, memory, swap, PIDs, I/O and pressure for groups below roots you name; the broker never writes a cgroup file | Linux |
 | ZFS | ARC size, hit and miss counters, and the evictable size that `MemAvailable` leaves out; the state of each imported pool; from kstats only, without `zpool` or `zfs` | Linux |
-| Sensors | hwmon temperatures, fans, voltages, power and current, with limits and alarms; each chip has its own worker, and chips other than the CPU are read at most once per 30 s | Linux |
+| Sensors | hwmon temperatures, fans, voltages, power and current, with limits and alarms; each chip has its own worker, and chips other than the CPU are read at most once per 30 s. Reading an NVMe temperature makes the kernel send an admin command to the drive; drivetemp values are never read, so a sleeping disk stays asleep | Linux |
 | Drives and shelves | Block topology, drive identity (WWN, serial), enclosures and slots from sysfs. Passive by default: no command goes to any device. Read-only SES enclosure queries need a second grant | Linux, with `--allow-drive-topology` |
 | Network | Interfaces, addresses, counters and sockets on all three; on Linux also links with carrier, carrier changes, bonds, bridges and VLANs, routes and neighbors | Linux, macOS, Windows |
 | Identity and services | Local users, groups and the broker's credentials; systemd units, launchd jobs and Windows services, read-only unless you grant exact systemd unit actions | Linux, macOS, Windows |
+| Logs | Journal or unified-log sources, bounded history and live messages, as the broker's account may read them. Messages can contain secrets. Off unless you grant `--allow-logs` | Linux, macOS |
 | Packages | Installed dpkg, APK and Homebrew facts, read from their databases without running a package tool | Linux, macOS |
 | Files | Directory pages and byte ranges below roots you grant | Linux, macOS; Windows experimental |
 | Collection policies | Records from local product interfaces, such as a Ceph admin socket or Proxmox status files, described in a YAML rule file instead of Go code. The broker reads only sources its launch grant names | Linux |
@@ -198,7 +199,7 @@ for _, record := range batch.GetRecords() {
 }
 ```
 
-Every grant in `LocalOptions` and `bootstrap.Options` is off by default: filesystem roots, process and service control, device details, drive topology, enclosure queries and collection grants. `Client.Call` and `Client.Watch` take any typed request; the [protocol reference](docs/protocol.md) lists probes and fields. `pkg/observation` derives rates for node health, control groups and ZFS from two samples.
+Every grant in `LocalOptions` and `bootstrap.Options` is off by default: `FilesystemRoots`, `ServiceGrants`, `PackageManagement`, `AllowProcessControl`, `AllowProcessDetail`, `AllowProcessInventory`, `AllowProcessIcons`, `AllowServiceProcesses`, `AllowLogs`, `AllowDeviceDetails`, `AllowDriveTopology`, `AllowEnclosureQueries` and `CollectionGrants`. `Client.Call` and `Client.Watch` take any typed request; the [protocol reference](docs/protocol.md) lists probes and fields. `pkg/observation` derives rates for node health, control groups and ZFS from two samples.
 
 The module also holds SSH client packages that a program can use without the broker: `pkg/sshtarget`, `pkg/sshconfig` (a bounded subset of OpenSSH configuration), `pkg/sshauth` (keys, agent, certificates and strict known-hosts checks), `pkg/sshroute` (jump hosts), `pkg/sshshell` (a terminal on a shared connection), and `pkg/sshsection` with `pkg/sshaccess` (one shared SSH connection per cluster node). `bootstrap.NewSSHTransport` runs the broker on a connection the program already owns. See [SSH client packages](docs/bootstrap.md#ssh-client-packages) and [SSH access to cluster nodes](docs/ssh-access.md).
 
@@ -218,11 +219,11 @@ Approval covers a **native current-policy effect envelope**, not a frozen depend
 
 The defaults keep a useful visit from becoming a permanent foothold. The broker never:
 
-- **opens a network listener, installs a daemon, allocates a PTY, or raises its privileges;**
-- **runs arbitrary commands or parses command output** for its data;
-- **collects environment variables or credentials;**
+- **opens a network listener, installs a daemon, allocates a PTY, or raises its privileges.** A package owner that you start separately listens on a Unix socket that you name;
+- **runs arbitrary commands.** It runs a tool for its data in two granted cases only: native logs (`--allow-logs`) run `journalctl` or `log` and parse their JSON output, and a package owner that you start separately runs Homebrew for update queries and upgrades;
+- **collects environment variables or authentication secrets** such as passwords and private keys. Log messages, which need their own grant, can contain secrets;
 - **writes to the host** unless you grant a typed action: process signals, exact systemd unit actions, and package updates through a separately started owner each need their own grant and native OS permission;
-- **sends a command to a drive or enclosure** unless you grant enclosure queries.
+- **sends a command to a drive or enclosure for drive topology** unless you grant enclosure queries. The sensors probe is the exception: reading an NVMe temperature makes the kernel send an admin command to the drive, at most once per 30 s.
 
 Sensitive process fields, including arguments, are opt-in. Queues, subscriptions, and history have limits; restricted visibility and data loss are explicit.
 
@@ -238,7 +239,7 @@ The separate [Systems Console](https://github.com/omniviewdev/systems-console) i
 
 ## Security
 
-The broker runs as the SSH account that started it; OS permissions stay the upper bound. The SDK refuses unknown or changed host keys, checks every artifact against the manifest before it runs, and passes each grant to the broker at launch, where no request can widen it. These are design boundaries, not an audit: no external security review has taken place. Read the [security model](docs/security.md) before you deploy beyond a trusted environment.
+The broker runs as the SSH account that started it; OS permissions stay the upper bound. `brokerctl` and `pkg/sshauth` refuse unknown or changed host keys. `pkg/bootstrap` requires a host-key callback but accepts whatever that callback accepts, so pass one from `pkg/sshauth` or `knownhosts.New`, never `ssh.InsecureIgnoreHostKey`. Over SSH, the deployment checks the artifact's size and SHA-256 against the manifest on the target before it runs it; local mode runs the executable you name without a check. Each grant goes to the broker at launch, and no request can widen it. These are design boundaries, not an audit: no external security review has taken place. Read the [security model](docs/security.md) before you deploy beyond a trusted environment.
 
 To report a vulnerability, use GitHub's [private vulnerability reporting](https://github.com/omniviewdev/systems-broker/security/advisories/new) for this repository. Do not open a public issue, and do not post secrets or exploit details in public. See the [security policy](SECURITY.md).
 

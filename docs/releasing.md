@@ -82,6 +82,6 @@ Docker and access to the generation image/package repositories are needed by the
 
 ## Draft publication
 
-The release workflow pins Go 1.27.4, builds and verifies both checksum sets, uploads the complete named assets, and creates a draft GitHub release only after packaging succeeds. Before promotion, review native platform acceptance, benchmark evidence, limitations, dependency/license/vulnerability review, authenticity policy, and owner approval. Never publish credentials, host inventories, or private signing material.
+The release workflow fails unless the tag's commit is on `main`. It pins Go 1.27.4, builds and verifies both checksum sets, uploads the complete named assets, and creates a draft GitHub release only after packaging succeeds. Before promotion, review native platform acceptance, benchmark evidence, limitations, dependency/license/vulnerability review, authenticity policy, and owner approval. Never publish credentials, host inventories, or private signing material.
 
 For `v0.1.0`, GitHub rejected the hosted packaging job before any step ran. The six binaries and four metadata/compliance assets from the locally reproduced, accepted source were uploaded to a draft release instead. All ten uploaded byte sizes and GitHub-computed SHA-256 values match the local assets; see [remote verification](evidence/release-d95-published.json). The draft was never published and has no users, and this workaround does not establish successful hosted execution of the packaging workflow. The first public release will be `v0.2.0`.

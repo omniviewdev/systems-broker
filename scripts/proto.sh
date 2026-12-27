@@ -10,7 +10,7 @@ case "$mode" in
   breaking)
     against=${2:-}
     if [[ -z "$against" ]]; then
-      printf 'Usage: bash scripts/proto.sh breaking <buf-input, for example .git#tag=v0.1.0>\n' >&2
+      printf 'Usage: bash scripts/proto.sh breaking <buf-input, for example .git#tag=v0.2.0>\n' >&2
       exit 2
     fi ;;
   *) printf 'Usage: bash scripts/proto.sh {fmt|fmt-check|lint|breaking <buf-input>}\n' >&2; exit 2 ;;

@@ -112,7 +112,7 @@ Checksum verification is relative to a trusted manifest or checksum file:
 
 For optional authenticity, generate a detached Ed25519 signature over the exact `manifest.json` bytes and distribute the trusted public key out of band. The SDK verifier must receive that key and enforce signature verification when configured. Do not add a signature member to the manifest or reformat the signed bytes afterward. Release tooling does not generate or store private signing keys, sign automatically, or claim that unsigned digests authenticate a publisher.
 
-The release workflow builds a pushed version tag or an explicitly selected existing tag and creates a **draft** GitHub release. It does not promote artifacts to supported platforms. Require native CI and platform acceptance evidence, reviewed notes/limitations, dependency/license/vulnerability review, optional signature/trust setup, and owner approval before publication. Never commit generated executables or publish credentials, private keys, test secrets, or host inventories.
+The release workflow builds a pushed version tag or an explicitly selected existing tag and creates a **draft** GitHub release. It fails before building when the tag's commit is not on `main`. It does not promote artifacts to supported platforms. Require native CI and platform acceptance evidence, reviewed notes/limitations, dependency/license/vulnerability review, optional signature/trust setup, and owner approval before publication. Never commit generated executables or publish credentials, private keys, test secrets, or host inventories.
 
 ## Dependency and security maintenance
 

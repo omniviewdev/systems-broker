@@ -22,7 +22,7 @@ The completed inputs are [136 native-package features](../research/native-packag
 
 ## 1. Current source and compatibility baseline
 
-The baseline is source revision `73bb8dc`. Console's pinned Broker dependency is `v0.1.1-0.20261115015627-a3c18a2aef0d`; documentation written afterward does not change that implementation.
+The baseline is source revision `73bb8dc`. Console's pinned Broker dependency was that same commit; documentation written afterward does not change that implementation.
 
 | Actual interface | Current behavior and constraint |
 | --- | --- |
