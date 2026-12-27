@@ -19,6 +19,7 @@ env:
 jobs:
   native:
     name: Native lint (${{ matrix.os }})
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
