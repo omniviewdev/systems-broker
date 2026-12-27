@@ -189,7 +189,7 @@ func parseSubcommand(group, action string) (command, error) {
 		selected.probe = socketProbe
 		selected.operation = v1.Operation_WATCH
 	case "network interfaces", "network routes", "network neighbors",
-		"host metrics", "host filesystems", "host disks",
+		"host metrics", "host filesystems", "host disks", "host sensors", "host zfs",
 		"identity users", "identity groups", "identity current":
 		selected.probe = group + "." + action
 	case "history query":
@@ -345,7 +345,7 @@ func usage(w io.Writer) error {
     --host-id ID --boot-id ID --namespace NAMESPACE --pid PID --start-token TOKEN
     Reads one verified native process lifetime. Emits one bounded JSON batch.
   network sockets|watch|interfaces|routes|neighbors
-  host metrics|filesystems|disks
+  host metrics|filesystems|disks|sensors|zfs
   filesystem roots|stat|list|read
   capabilities | diagnostics
   services list|watch

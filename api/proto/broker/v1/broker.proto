@@ -5,6 +5,7 @@ package broker.v1;
 
 import "broker/v1/filesystem.proto";
 import "broker/v1/filesystem_observe.proto";
+import "broker/v1/node_health.proto";
 import "broker/v1/package_management.proto";
 import "broker/v1/packages.proto";
 import "broker/v1/service_control.proto";
@@ -748,6 +749,18 @@ message Host {
   Pressure cpu_pressure = 21;
   // Native CPU topology.
   CPUTopology cpu_topology = 22;
+  // memory_detail breaks down Linux memory use from /proc/meminfo.
+  HostMemoryDetail memory_detail = 23;
+  // vmstat holds Linux out-of-memory, fault and reclaim counters from /proc/vmstat.
+  HostVmstat vmstat = 24;
+  // memory_pressure is Linux PSI for memory, both lines; absent when PSI is unavailable.
+  Pressure memory_pressure = 25;
+  // io_pressure is host-wide Linux PSI for I/O, both lines.
+  Pressure io_pressure = 26;
+  // irq_pressure is Linux PSI for interrupt handling; the kernel reports only the full line.
+  Pressure irq_pressure = 27;
+  // clock is the kernel clock discipline on Linux; absent when the read failed.
+  HostClock clock = 28;
 }
 
 // Filesystem describes one visible mounted filesystem and its capacity.
@@ -880,6 +893,28 @@ message Disk {
   optional uint64 write_time_ns = 9;
   // in_flight is the current number of I/Os in progress when reported by the native collector.
   optional uint64 in_flight = 10;
+  // major is the native major device number.
+  optional uint32 major = 11;
+  // minor is the native minor device number.
+  optional uint32 minor = 12;
+  // reads_merged is cumulative adjacent reads merged before issue.
+  optional uint64 reads_merged = 13;
+  // writes_merged is cumulative adjacent writes merged before issue.
+  optional uint64 writes_merged = 14;
+  // weighted_io_time_ns is cumulative request time weighted by queue depth, in nanoseconds.
+  optional uint64 weighted_io_time_ns = 15;
+  // discards is cumulative completed discard requests (Linux 4.18 and later).
+  optional uint64 discards = 16;
+  // discards_merged is cumulative adjacent discards merged before issue.
+  optional uint64 discards_merged = 17;
+  // discard_bytes is cumulative discarded bytes in 512-byte accounting sectors.
+  optional uint64 discard_bytes = 18;
+  // discard_time_ns is cumulative discard request time in nanoseconds.
+  optional uint64 discard_time_ns = 19;
+  // flushes is cumulative completed flush requests (Linux 5.5 and later).
+  optional uint64 flushes = 20;
+  // flush_time_ns is cumulative flush request time in nanoseconds.
+  optional uint64 flush_time_ns = 21;
 }
 
 // Interface describes one visible network interface and cumulative traffic counters.
@@ -921,6 +956,40 @@ message Interface {
   optional uint64 rx_drops = 17;
   // tx_drops is the cumulative transmit drop count when available.
   optional uint64 tx_drops = 18;
+  // carrier is the physical link signal (IFLA_CARRIER); absent when not reported.
+  optional bool carrier = 19;
+  // carrier_changes is the cumulative number of carrier changes; a rising value is a
+  // flapping link.
+  optional uint32 carrier_changes = 20;
+  // carrier_up_count is the cumulative number of carrier gains (Linux 4.20 and later).
+  optional uint32 carrier_up_count = 21;
+  // carrier_down_count is the cumulative number of carrier losses (Linux 4.20 and later).
+  optional uint32 carrier_down_count = 22;
+  // link_kind is the rtnetlink link type, such as "bond", "bridge", "vlan", "veth" or
+  // "tun"; absent for physical devices, which have none.
+  optional string link_kind = 23;
+  // member_kind names the kind of master this interface is attached to, such as "bond"
+  // or "bridge".
+  optional string member_kind = 24;
+  // master_index is the bond or bridge this interface belongs to (IFLA_MASTER).
+  optional uint32 master_index = 25;
+  // parent_index is the lower link in this namespace (IFLA_LINK), such as a VLAN's
+  // parent. Absent when the link is in another namespace or equals the interface.
+  optional uint32 parent_index = 26;
+  // duplex is the negotiated duplex of a hardware link that is up.
+  InterfaceDuplex duplex = 27;
+  // errors holds error classes from the link statistics; absent without them.
+  InterfaceErrorCounters errors = 28;
+  // bond is present on a bond master.
+  BondInfo bond = 29;
+  // bond_member is present on a bond member.
+  BondMember bond_member = 30;
+  // bridge is present on a bridge master.
+  BridgeInfo bridge = 31;
+  // bridge_port is present on a bridge port.
+  BridgePort bridge_port = 32;
+  // vlan is present on a VLAN interface.
+  VlanInfo vlan = 33;
 }
 
 // Route describes one native route in the observed network namespace.
@@ -1347,6 +1416,12 @@ message Record {
     ServiceUnit service_unit = 19;
     // resource_group describes one Linux cgroup v2 group lifetime.
     ResourceGroup resource_group = 20;
+    // zfs_pool describes one imported OpenZFS pool.
+    ZfsPool zfs_pool = 25;
+    // zfs_arc describes the OpenZFS adaptive replacement cache of the host.
+    ZfsArc zfs_arc = 26;
+    // sensor describes one Linux hwmon sensor channel.
+    Sensor sensor = 27;
   }
 }
 

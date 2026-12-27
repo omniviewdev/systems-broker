@@ -98,6 +98,7 @@ func collectPlatformMetrics(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 		return
 	}
 	h.CpuPressure = readPressure("/proc/pressure/cpu", false)
+	h.Clock = readClock() // Absent when the call is refused, for example by a seccomp filter.
 	raw, err := readSmall("/proc/loadavg")
 	fields := strings.Fields(raw)
 	if err != nil || len(fields) < 3 {
@@ -398,11 +399,13 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	if !utf8.ValidString(f[2]) || strings.IndexByte(f[2], 0) >= 0 {
 		return nil, errors.New("invalid native block device name")
 	}
-	if _, err := strconv.ParseUint(f[0], 10, 32); err != nil {
-		return nil, err
+	major, majorErr := strconv.ParseUint(f[0], 10, 32)
+	if majorErr != nil {
+		return nil, majorErr
 	}
-	if _, err := strconv.ParseUint(f[1], 10, 32); err != nil {
-		return nil, err
+	minor, minorErr := strconv.ParseUint(f[1], 10, 32)
+	if minorErr != nil {
+		return nil, minorErr
 	}
 	values := [8]uint64{}
 	for i, at := range [...]int{3, 7, 5, 9, 12, 6, 10, 11} {
@@ -422,7 +425,7 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	if !okRead || !okWrite {
 		return nil, errors.New("disk time conversion overflow")
 	}
-	return &v1.Disk{
+	d := &v1.Disk{
 		Name:         f[2],
 		Reads:        values[0],
 		Writes:       values[1],
@@ -433,7 +436,60 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 		ReadTimeNs:   &readNS,
 		WriteTimeNs:  &writeNS,
 		InFlight:     &values[7],
-	}, nil
+		Major:        new(uint32(major)),
+		Minor:        new(uint32(minor)),
+	}
+	if err := parseExtendedDiskStats(f, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// Field positions of /proc/diskstats after major, minor and name. Older
+// kernels print fewer fields; absent fields stay unset, never zero.
+const (
+	diskStatsReadsMerged    = 4
+	diskStatsWritesMerged   = 8
+	diskStatsWeightedTime   = 13
+	diskStatsDiscards       = 14
+	diskStatsDiscardsMerged = 15
+	diskStatsDiscardSectors = 16
+	diskStatsDiscardTime    = 17
+	diskStatsFlushes        = 18
+	diskStatsFlushTime      = 19
+	nanosecondsPerMS        = 1_000_000
+)
+
+func parseExtendedDiskStats(f []string, d *v1.Disk) error {
+	for _, target := range [...]struct {
+		out   **uint64
+		at    int
+		scale uint64
+	}{
+		{&d.ReadsMerged, diskStatsReadsMerged, 1},
+		{&d.WritesMerged, diskStatsWritesMerged, 1},
+		{&d.WeightedIoTimeNs, diskStatsWeightedTime, nanosecondsPerMS},
+		{&d.Discards, diskStatsDiscards, 1},
+		{&d.DiscardsMerged, diskStatsDiscardsMerged, 1},
+		{&d.DiscardBytes, diskStatsDiscardSectors, diskSectorBytes},
+		{&d.DiscardTimeNs, diskStatsDiscardTime, nanosecondsPerMS},
+		{&d.Flushes, diskStatsFlushes, 1},
+		{&d.FlushTimeNs, diskStatsFlushTime, nanosecondsPerMS},
+	} {
+		if target.at >= len(f) {
+			return nil // Later fields are absent on this kernel.
+		}
+		n, err := strconv.ParseUint(f[target.at], 10, 64)
+		if err != nil {
+			return err
+		}
+		scaled, ok := multiply(n, target.scale)
+		if !ok {
+			return errors.New("disk counter conversion overflow")
+		}
+		*target.out = &scaled
+	}
+	return nil
 }
 
 // AssessCapability checks endpoint access without reading counters or mounts.

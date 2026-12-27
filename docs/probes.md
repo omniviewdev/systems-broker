@@ -8,6 +8,8 @@ A compiled-in probe implements `pkg/extension.Probe`: descriptor, capability rep
 | host.metrics | Native CPU, memory, kernel and boot APIs | Shared polling |
 | host.filesystems | Native mount and filesystem statistics | Shared polling |
 | host.disks | Native disk counters | Shared polling |
+| host.zfs | Linux OpenZFS kstats: cache and the state of each imported pool | Shared polling; a pool's record ID changes when it is recreated |
+| host.sensors | Linux hwmon temperature, fan, voltage, power and current channels | Shared polling; one bounded worker per chip, drivetemp values never read |
 | network.interfaces | Native interfaces, addresses and counters | Shared polling |
 | network.routes / network.neighbors | Linux route netlink; explicit unsupported capabilities elsewhere | Shared polling |
 | network.sockets | Linux SOCK_DIAG; native platform socket APIs | Shared polling |

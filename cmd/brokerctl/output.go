@@ -151,10 +151,7 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 	case *v1.Record_Process:
 		err = printProcess(w, record.GetProcess(), processes)
 	case *v1.Record_Host:
-		host := record.GetHost()
-		_, err = fmt.Fprintf(w, "%s\t%s/%s\t%s\t%d CPUs\t%d/%d B available memory\n",
-			host.GetHostname(), host.GetOs(), host.GetArch(), host.GetKernel(), host.GetLogicalCpus(),
-			host.GetMemoryAvailableBytes(), host.GetMemoryTotalBytes())
+		err = printHost(w, record.GetHost())
 	case *v1.Record_Socket:
 		err = printSocket(w, record.GetSocket())
 	case *v1.Record_ResourceGroup:
@@ -171,10 +168,14 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 		_, err = fmt.Fprintf(w, "%s\t%s\tgroup=%s\t%s\n",
 			identity.GetName(), identity.GetUserId(), identity.GetGroupId(), identity.GetSource())
 	case *v1.Record_Interface:
-		networkInterface := record.GetInterface()
-		_, err = fmt.Fprintf(w, "%s\tup=%t\t%s\tRX=%d B\tTX=%d B\n", networkInterface.GetName(),
-			networkInterface.GetUp(), strings.Join(networkInterface.GetAddresses(), ","),
-			networkInterface.GetRxBytes(), networkInterface.GetTxBytes())
+		err = printInterface(w, record.GetInterface())
+	case *v1.Record_ZfsArc:
+		err = printZfsArc(w, record.GetZfsArc())
+	case *v1.Record_ZfsPool:
+		pool := record.GetZfsPool()
+		_, err = fmt.Fprintf(w, "%s\t%s\n", strconv.QuoteToASCII(pool.GetName()), zfsPoolState(pool))
+	case *v1.Record_Sensor:
+		err = printSensor(w, record.GetSensor())
 	case *v1.Record_Route:
 		route := record.GetRoute()
 		_, err = fmt.Fprintf(w, "%s\tvia %s\tif=%d\ttable=%d\n", route.GetDestination(),
@@ -192,14 +193,7 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 		_, err = fmt.Fprintf(w, "%s\t%s\t%s\t%d/%d B available\n", filesystem.GetMount(),
 			filesystem.GetDevice(), filesystem.GetType(), filesystem.GetAvailableBytes(), filesystem.GetTotalBytes())
 	case *v1.Record_Disk:
-		disk := record.GetDisk()
-		_, err = fmt.Fprintf(
-			w,
-			"%s\tread=%d B\twrite=%d B\n",
-			disk.GetName(),
-			disk.GetReadBytes(),
-			disk.GetWriteBytes(),
-		)
+		err = printDisk(w, record.GetDisk())
 	default:
 		err = printJSONRecord(w, record)
 	}

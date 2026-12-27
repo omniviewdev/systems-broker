@@ -631,6 +631,17 @@ func (c *Client) Processes(ctx context.Context) (*v1.Batch, error) {
 func (c *Client) HostMetrics(ctx context.Context) (*v1.Batch, error) {
 	return c.Call(ctx, &v1.Request{Probe: "host.metrics"})
 }
+
+// HostSensors reads the first page of Linux hwmon sensor channels.
+func (c *Client) HostSensors(ctx context.Context) (*v1.Batch, error) {
+	return c.Call(ctx, &v1.Request{Probe: "host.sensors"})
+}
+
+// HostZFS reads the OpenZFS cache and pool state records.
+func (c *Client) HostZFS(ctx context.Context) (*v1.Batch, error) {
+	return c.Call(ctx, &v1.Request{Probe: "host.zfs"})
+}
+
 func (c *Client) Sockets(ctx context.Context) (*v1.Batch, error) {
 	return c.Call(ctx, &v1.Request{Probe: "network.sockets"})
 }

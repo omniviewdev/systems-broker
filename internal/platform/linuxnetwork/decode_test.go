@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -407,6 +408,85 @@ func BenchmarkDecodeRoute(b *testing.B) {
 	for b.Loop() {
 		if _, err := decodeRoute(data, "net:[42]"); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestDecodeLinkErrorClassesAndRelations(t *testing.T) {
+	t.Parallel()
+	stats := make([]byte, 24*8)
+	for i := range 24 {
+		binary.NativeEndian.PutUint64(stats[i*8:], uint64(100+i))
+	}
+	vlanID := make([]byte, 2)
+	binary.NativeEndian.PutUint16(vlanID, 42)
+	payload := testPayload(16,
+		testAttribute(iflaIfName, []byte("vlan42\x00")),
+		testAttribute(iflaStats64, stats),
+		testAttribute(iflaCarrier, []byte{0}),
+		testAttribute(iflaCarrierChanges, testU32(5)),
+		testAttribute(iflaLink, testU32(3)),
+		testAttribute(iflaMaster, testU32(0)),
+		testAttribute(iflaLinkInfo, slices.Concat(
+			testAttribute(iflaInfoKind, []byte("vlan\x00")),
+			testAttribute(iflaInfoData, slices.Concat(
+				testAttribute(iflaVLANID, vlanID), testAttribute(iflaVLANProtocol, []byte{0x88, 0xa8}))))),
+	)
+	binary.NativeEndian.PutUint32(payload[4:], 9)
+	link, _, err := decodeLink(payload, "net:[42]", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errs := link.GetErrors()
+	if errs.GetMulticast() != 108 || errs.GetRxCrcErrors() != 112 || errs.GetTxCarrierErrors() != 117 ||
+		errs.GetTxWindowErrors() != 120 || errs.GetRxNohandler() != 123 {
+		t.Fatalf("stats64 error classes out of order: %v", errs)
+	}
+	if link.Carrier == nil || link.GetCarrier() || link.GetCarrierChanges() != 5 || link.GetParentIndex() != 3 ||
+		link.MasterIndex != nil || link.GetVlan().GetId() != 42 || link.GetVlan().GetProtocol() != "802.1ad" {
+		t.Fatalf("carrier, parent, master or VLAN: %v", link)
+	}
+	counters, _, err := decodeLink(payload, "net:[42]", false)
+	if err != nil || counters.GetErrors() == nil || counters.Carrier != nil || counters.GetVlan() != nil {
+		t.Fatalf("counter-only reads keep error counters and skip relations: %v %v", counters, err)
+	}
+}
+
+func TestDecodeLinkMalformedRelationsStayAbsent(t *testing.T) {
+	t.Parallel()
+	for _, attribute := range [][]byte{
+		testAttribute(iflaCarrier, []byte{1, 1}),
+		testAttribute(iflaCarrierChanges, []byte{1}),
+		testAttribute(iflaLinkInfo, []byte{0xff, 0xff, 1, 0, 9}),
+		testAttribute(iflaLinkInfo, testAttribute(iflaInfoKind, []byte("Bond Mode\x00"))),
+	} {
+		payload := slices.Concat(testLinkPayload(), attribute)
+		link, _, err := decodeLink(payload, "net:[42]", true)
+		if err != nil {
+			t.Fatalf("a malformed optional attribute failed the link: %v", err)
+		}
+		if link.Carrier != nil || link.CarrierChanges != nil || link.LinkKind != nil || link.GetBond() != nil {
+			t.Fatalf("malformed relation produced a value: %v", link)
+		}
+	}
+	bond := slices.Concat(testLinkPayload(), testAttribute(iflaLinkInfo, slices.Concat(
+		testAttribute(iflaInfoKind, []byte("bond\x00")), testAttribute(iflaInfoData, []byte{0xff, 0, 1, 0}))))
+	if link, _, err := decodeLink(
+		bond,
+		"net:[42]",
+		true,
+	); err != nil || link.GetLinkKind() != "bond" ||
+		link.GetBond() != nil {
+		t.Fatalf("malformed bond data must drop only the bond detail: %v %v", link, err)
+	}
+	// IFLA_LINK equal to the own index, or in another namespace, is no parent.
+	for _, attributes := range [][]byte{
+		testAttribute(iflaLink, testU32(7)),
+		slices.Concat(testAttribute(iflaLink, testU32(2)), testAttribute(iflaLinkNetnsID, testU32(0))),
+	} {
+		link, _, err := decodeLink(slices.Concat(testLinkPayload(), attributes), "net:[42]", true)
+		if err != nil || link.ParentIndex != nil {
+			t.Fatalf("parent index: %v %v", link, err)
 		}
 	}
 }

@@ -4396,7 +4396,19 @@ type Host struct {
 	// cpu_pressure reports host-wide CPU stall information when available.
 	CpuPressure *Pressure `protobuf:"bytes,21,opt,name=cpu_pressure,json=cpuPressure,proto3" json:"cpu_pressure,omitempty"`
 	// Native CPU topology.
-	CpuTopology   *CPUTopology `protobuf:"bytes,22,opt,name=cpu_topology,json=cpuTopology,proto3" json:"cpu_topology,omitempty"`
+	CpuTopology *CPUTopology `protobuf:"bytes,22,opt,name=cpu_topology,json=cpuTopology,proto3" json:"cpu_topology,omitempty"`
+	// memory_detail breaks down Linux memory use from /proc/meminfo.
+	MemoryDetail *HostMemoryDetail `protobuf:"bytes,23,opt,name=memory_detail,json=memoryDetail,proto3" json:"memory_detail,omitempty"`
+	// vmstat holds Linux out-of-memory, fault and reclaim counters from /proc/vmstat.
+	Vmstat *HostVmstat `protobuf:"bytes,24,opt,name=vmstat,proto3" json:"vmstat,omitempty"`
+	// memory_pressure is Linux PSI for memory, both lines; absent when PSI is unavailable.
+	MemoryPressure *Pressure `protobuf:"bytes,25,opt,name=memory_pressure,json=memoryPressure,proto3" json:"memory_pressure,omitempty"`
+	// io_pressure is host-wide Linux PSI for I/O, both lines.
+	IoPressure *Pressure `protobuf:"bytes,26,opt,name=io_pressure,json=ioPressure,proto3" json:"io_pressure,omitempty"`
+	// irq_pressure is Linux PSI for interrupt handling; the kernel reports only the full line.
+	IrqPressure *Pressure `protobuf:"bytes,27,opt,name=irq_pressure,json=irqPressure,proto3" json:"irq_pressure,omitempty"`
+	// clock is the kernel clock discipline on Linux; absent when the read failed.
+	Clock         *HostClock `protobuf:"bytes,28,opt,name=clock,proto3" json:"clock,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4581,6 +4593,48 @@ func (x *Host) GetCpuPressure() *Pressure {
 func (x *Host) GetCpuTopology() *CPUTopology {
 	if x != nil {
 		return x.CpuTopology
+	}
+	return nil
+}
+
+func (x *Host) GetMemoryDetail() *HostMemoryDetail {
+	if x != nil {
+		return x.MemoryDetail
+	}
+	return nil
+}
+
+func (x *Host) GetVmstat() *HostVmstat {
+	if x != nil {
+		return x.Vmstat
+	}
+	return nil
+}
+
+func (x *Host) GetMemoryPressure() *Pressure {
+	if x != nil {
+		return x.MemoryPressure
+	}
+	return nil
+}
+
+func (x *Host) GetIoPressure() *Pressure {
+	if x != nil {
+		return x.IoPressure
+	}
+	return nil
+}
+
+func (x *Host) GetIrqPressure() *Pressure {
+	if x != nil {
+		return x.IrqPressure
+	}
+	return nil
+}
+
+func (x *Host) GetClock() *HostClock {
+	if x != nil {
+		return x.Clock
 	}
 	return nil
 }
@@ -4955,7 +5009,29 @@ type Disk struct {
 	// write_time_ns is cumulative native write request time in nanoseconds when available.
 	WriteTimeNs *uint64 `protobuf:"varint,9,opt,name=write_time_ns,json=writeTimeNs,proto3,oneof" json:"write_time_ns,omitempty"`
 	// in_flight is the current number of I/Os in progress when reported by the native collector.
-	InFlight      *uint64 `protobuf:"varint,10,opt,name=in_flight,json=inFlight,proto3,oneof" json:"in_flight,omitempty"`
+	InFlight *uint64 `protobuf:"varint,10,opt,name=in_flight,json=inFlight,proto3,oneof" json:"in_flight,omitempty"`
+	// major is the native major device number.
+	Major *uint32 `protobuf:"varint,11,opt,name=major,proto3,oneof" json:"major,omitempty"`
+	// minor is the native minor device number.
+	Minor *uint32 `protobuf:"varint,12,opt,name=minor,proto3,oneof" json:"minor,omitempty"`
+	// reads_merged is cumulative adjacent reads merged before issue.
+	ReadsMerged *uint64 `protobuf:"varint,13,opt,name=reads_merged,json=readsMerged,proto3,oneof" json:"reads_merged,omitempty"`
+	// writes_merged is cumulative adjacent writes merged before issue.
+	WritesMerged *uint64 `protobuf:"varint,14,opt,name=writes_merged,json=writesMerged,proto3,oneof" json:"writes_merged,omitempty"`
+	// weighted_io_time_ns is cumulative request time weighted by queue depth, in nanoseconds.
+	WeightedIoTimeNs *uint64 `protobuf:"varint,15,opt,name=weighted_io_time_ns,json=weightedIoTimeNs,proto3,oneof" json:"weighted_io_time_ns,omitempty"`
+	// discards is cumulative completed discard requests (Linux 4.18 and later).
+	Discards *uint64 `protobuf:"varint,16,opt,name=discards,proto3,oneof" json:"discards,omitempty"`
+	// discards_merged is cumulative adjacent discards merged before issue.
+	DiscardsMerged *uint64 `protobuf:"varint,17,opt,name=discards_merged,json=discardsMerged,proto3,oneof" json:"discards_merged,omitempty"`
+	// discard_bytes is cumulative discarded bytes in 512-byte accounting sectors.
+	DiscardBytes *uint64 `protobuf:"varint,18,opt,name=discard_bytes,json=discardBytes,proto3,oneof" json:"discard_bytes,omitempty"`
+	// discard_time_ns is cumulative discard request time in nanoseconds.
+	DiscardTimeNs *uint64 `protobuf:"varint,19,opt,name=discard_time_ns,json=discardTimeNs,proto3,oneof" json:"discard_time_ns,omitempty"`
+	// flushes is cumulative completed flush requests (Linux 5.5 and later).
+	Flushes *uint64 `protobuf:"varint,20,opt,name=flushes,proto3,oneof" json:"flushes,omitempty"`
+	// flush_time_ns is cumulative flush request time in nanoseconds.
+	FlushTimeNs   *uint64 `protobuf:"varint,21,opt,name=flush_time_ns,json=flushTimeNs,proto3,oneof" json:"flush_time_ns,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5060,6 +5136,83 @@ func (x *Disk) GetInFlight() uint64 {
 	return 0
 }
 
+func (x *Disk) GetMajor() uint32 {
+	if x != nil && x.Major != nil {
+		return *x.Major
+	}
+	return 0
+}
+
+func (x *Disk) GetMinor() uint32 {
+	if x != nil && x.Minor != nil {
+		return *x.Minor
+	}
+	return 0
+}
+
+func (x *Disk) GetReadsMerged() uint64 {
+	if x != nil && x.ReadsMerged != nil {
+		return *x.ReadsMerged
+	}
+	return 0
+}
+
+func (x *Disk) GetWritesMerged() uint64 {
+	if x != nil && x.WritesMerged != nil {
+		return *x.WritesMerged
+	}
+	return 0
+}
+
+func (x *Disk) GetWeightedIoTimeNs() uint64 {
+	if x != nil && x.WeightedIoTimeNs != nil {
+		return *x.WeightedIoTimeNs
+	}
+	return 0
+}
+
+func (x *Disk) GetDiscards() uint64 {
+	if x != nil && x.Discards != nil {
+		return *x.Discards
+	}
+	return 0
+}
+
+func (x *Disk) GetDiscardsMerged() uint64 {
+	if x != nil && x.DiscardsMerged != nil {
+		return *x.DiscardsMerged
+	}
+	return 0
+}
+
+func (x *Disk) GetDiscardBytes() uint64 {
+	if x != nil && x.DiscardBytes != nil {
+		return *x.DiscardBytes
+	}
+	return 0
+}
+
+func (x *Disk) GetDiscardTimeNs() uint64 {
+	if x != nil && x.DiscardTimeNs != nil {
+		return *x.DiscardTimeNs
+	}
+	return 0
+}
+
+func (x *Disk) GetFlushes() uint64 {
+	if x != nil && x.Flushes != nil {
+		return *x.Flushes
+	}
+	return 0
+}
+
+func (x *Disk) GetFlushTimeNs() uint64 {
+	if x != nil && x.FlushTimeNs != nil {
+		return *x.FlushTimeNs
+	}
+	return 0
+}
+
 // Interface describes one visible network interface and cumulative traffic counters.
 type Interface struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5099,7 +5252,41 @@ type Interface struct {
 	// rx_drops is the cumulative receive drop count when available.
 	RxDrops *uint64 `protobuf:"varint,17,opt,name=rx_drops,json=rxDrops,proto3,oneof" json:"rx_drops,omitempty"`
 	// tx_drops is the cumulative transmit drop count when available.
-	TxDrops       *uint64 `protobuf:"varint,18,opt,name=tx_drops,json=txDrops,proto3,oneof" json:"tx_drops,omitempty"`
+	TxDrops *uint64 `protobuf:"varint,18,opt,name=tx_drops,json=txDrops,proto3,oneof" json:"tx_drops,omitempty"`
+	// carrier is the physical link signal (IFLA_CARRIER); absent when not reported.
+	Carrier *bool `protobuf:"varint,19,opt,name=carrier,proto3,oneof" json:"carrier,omitempty"`
+	// carrier_changes is the cumulative number of carrier changes; a rising value is a
+	// flapping link.
+	CarrierChanges *uint32 `protobuf:"varint,20,opt,name=carrier_changes,json=carrierChanges,proto3,oneof" json:"carrier_changes,omitempty"`
+	// carrier_up_count is the cumulative number of carrier gains (Linux 4.20 and later).
+	CarrierUpCount *uint32 `protobuf:"varint,21,opt,name=carrier_up_count,json=carrierUpCount,proto3,oneof" json:"carrier_up_count,omitempty"`
+	// carrier_down_count is the cumulative number of carrier losses (Linux 4.20 and later).
+	CarrierDownCount *uint32 `protobuf:"varint,22,opt,name=carrier_down_count,json=carrierDownCount,proto3,oneof" json:"carrier_down_count,omitempty"`
+	// link_kind is the rtnetlink link type, such as "bond", "bridge", "vlan", "veth" or
+	// "tun"; absent for physical devices, which have none.
+	LinkKind *string `protobuf:"bytes,23,opt,name=link_kind,json=linkKind,proto3,oneof" json:"link_kind,omitempty"`
+	// member_kind names the kind of master this interface is attached to, such as "bond"
+	// or "bridge".
+	MemberKind *string `protobuf:"bytes,24,opt,name=member_kind,json=memberKind,proto3,oneof" json:"member_kind,omitempty"`
+	// master_index is the bond or bridge this interface belongs to (IFLA_MASTER).
+	MasterIndex *uint32 `protobuf:"varint,25,opt,name=master_index,json=masterIndex,proto3,oneof" json:"master_index,omitempty"`
+	// parent_index is the lower link in this namespace (IFLA_LINK), such as a VLAN's
+	// parent. Absent when the link is in another namespace or equals the interface.
+	ParentIndex *uint32 `protobuf:"varint,26,opt,name=parent_index,json=parentIndex,proto3,oneof" json:"parent_index,omitempty"`
+	// duplex is the negotiated duplex of a hardware link that is up.
+	Duplex InterfaceDuplex `protobuf:"varint,27,opt,name=duplex,proto3,enum=broker.v1.InterfaceDuplex" json:"duplex,omitempty"`
+	// errors holds error classes from the link statistics; absent without them.
+	Errors *InterfaceErrorCounters `protobuf:"bytes,28,opt,name=errors,proto3" json:"errors,omitempty"`
+	// bond is present on a bond master.
+	Bond *BondInfo `protobuf:"bytes,29,opt,name=bond,proto3" json:"bond,omitempty"`
+	// bond_member is present on a bond member.
+	BondMember *BondMember `protobuf:"bytes,30,opt,name=bond_member,json=bondMember,proto3" json:"bond_member,omitempty"`
+	// bridge is present on a bridge master.
+	Bridge *BridgeInfo `protobuf:"bytes,31,opt,name=bridge,proto3" json:"bridge,omitempty"`
+	// bridge_port is present on a bridge port.
+	BridgePort *BridgePort `protobuf:"bytes,32,opt,name=bridge_port,json=bridgePort,proto3" json:"bridge_port,omitempty"`
+	// vlan is present on a VLAN interface.
+	Vlan          *VlanInfo `protobuf:"bytes,33,opt,name=vlan,proto3" json:"vlan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5258,6 +5445,111 @@ func (x *Interface) GetTxDrops() uint64 {
 		return *x.TxDrops
 	}
 	return 0
+}
+
+func (x *Interface) GetCarrier() bool {
+	if x != nil && x.Carrier != nil {
+		return *x.Carrier
+	}
+	return false
+}
+
+func (x *Interface) GetCarrierChanges() uint32 {
+	if x != nil && x.CarrierChanges != nil {
+		return *x.CarrierChanges
+	}
+	return 0
+}
+
+func (x *Interface) GetCarrierUpCount() uint32 {
+	if x != nil && x.CarrierUpCount != nil {
+		return *x.CarrierUpCount
+	}
+	return 0
+}
+
+func (x *Interface) GetCarrierDownCount() uint32 {
+	if x != nil && x.CarrierDownCount != nil {
+		return *x.CarrierDownCount
+	}
+	return 0
+}
+
+func (x *Interface) GetLinkKind() string {
+	if x != nil && x.LinkKind != nil {
+		return *x.LinkKind
+	}
+	return ""
+}
+
+func (x *Interface) GetMemberKind() string {
+	if x != nil && x.MemberKind != nil {
+		return *x.MemberKind
+	}
+	return ""
+}
+
+func (x *Interface) GetMasterIndex() uint32 {
+	if x != nil && x.MasterIndex != nil {
+		return *x.MasterIndex
+	}
+	return 0
+}
+
+func (x *Interface) GetParentIndex() uint32 {
+	if x != nil && x.ParentIndex != nil {
+		return *x.ParentIndex
+	}
+	return 0
+}
+
+func (x *Interface) GetDuplex() InterfaceDuplex {
+	if x != nil {
+		return x.Duplex
+	}
+	return InterfaceDuplex_INTERFACE_DUPLEX_UNSPECIFIED
+}
+
+func (x *Interface) GetErrors() *InterfaceErrorCounters {
+	if x != nil {
+		return x.Errors
+	}
+	return nil
+}
+
+func (x *Interface) GetBond() *BondInfo {
+	if x != nil {
+		return x.Bond
+	}
+	return nil
+}
+
+func (x *Interface) GetBondMember() *BondMember {
+	if x != nil {
+		return x.BondMember
+	}
+	return nil
+}
+
+func (x *Interface) GetBridge() *BridgeInfo {
+	if x != nil {
+		return x.Bridge
+	}
+	return nil
+}
+
+func (x *Interface) GetBridgePort() *BridgePort {
+	if x != nil {
+		return x.BridgePort
+	}
+	return nil
+}
+
+func (x *Interface) GetVlan() *VlanInfo {
+	if x != nil {
+		return x.Vlan
+	}
+	return nil
 }
 
 // Route describes one native route in the observed network namespace.
@@ -6920,6 +7212,9 @@ type Record struct {
 	//	*Record_InterfaceDetails
 	//	*Record_ServiceUnit
 	//	*Record_ResourceGroup
+	//	*Record_ZfsPool
+	//	*Record_ZfsArc
+	//	*Record_Sensor
 	Value         isRecord_Value `protobuf_oneof:"value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7140,6 +7435,33 @@ func (x *Record) GetResourceGroup() *ResourceGroup {
 	return nil
 }
 
+func (x *Record) GetZfsPool() *ZfsPool {
+	if x != nil {
+		if x, ok := x.Value.(*Record_ZfsPool); ok {
+			return x.ZfsPool
+		}
+	}
+	return nil
+}
+
+func (x *Record) GetZfsArc() *ZfsArc {
+	if x != nil {
+		if x, ok := x.Value.(*Record_ZfsArc); ok {
+			return x.ZfsArc
+		}
+	}
+	return nil
+}
+
+func (x *Record) GetSensor() *Sensor {
+	if x != nil {
+		if x, ok := x.Value.(*Record_Sensor); ok {
+			return x.Sensor
+		}
+	}
+	return nil
+}
+
 type isRecord_Value interface {
 	isRecord_Value()
 }
@@ -7239,6 +7561,21 @@ type Record_ResourceGroup struct {
 	ResourceGroup *ResourceGroup `protobuf:"bytes,20,opt,name=resource_group,json=resourceGroup,proto3,oneof"`
 }
 
+type Record_ZfsPool struct {
+	// zfs_pool describes one imported OpenZFS pool.
+	ZfsPool *ZfsPool `protobuf:"bytes,25,opt,name=zfs_pool,json=zfsPool,proto3,oneof"`
+}
+
+type Record_ZfsArc struct {
+	// zfs_arc describes the OpenZFS adaptive replacement cache of the host.
+	ZfsArc *ZfsArc `protobuf:"bytes,26,opt,name=zfs_arc,json=zfsArc,proto3,oneof"`
+}
+
+type Record_Sensor struct {
+	// sensor describes one Linux hwmon sensor channel.
+	Sensor *Sensor `protobuf:"bytes,27,opt,name=sensor,proto3,oneof"`
+}
+
 func (*Record_Process) isRecord_Value() {}
 
 func (*Record_Host) isRecord_Value() {}
@@ -7276,6 +7613,12 @@ func (*Record_InterfaceDetails) isRecord_Value() {}
 func (*Record_ServiceUnit) isRecord_Value() {}
 
 func (*Record_ResourceGroup) isRecord_Value() {}
+
+func (*Record_ZfsPool) isRecord_Value() {}
+
+func (*Record_ZfsArc) isRecord_Value() {}
+
+func (*Record_Sensor) isRecord_Value() {}
 
 // ResourceGroupRef identifies one cgroup v2 directory lifetime.
 type ResourceGroupRef struct {
@@ -9721,7 +10064,7 @@ var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
 
 const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\n" +
-	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"^\n" +
+	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\x1bbroker/v1/node_health.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"^\n" +
 	"\x05Error\x12#\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x0f.broker.v1.CodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x16\n" +
@@ -10074,7 +10417,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\flogical_cpus\x18\x02 \x01(\rH\x00R\vlogicalCpus\x88\x01\x01\x12*\n" +
 	"\x0ephysical_cores\x18\x03 \x01(\rH\x01R\rphysicalCores\x88\x01\x01B\x0f\n" +
 	"\r_logical_cpusB\x11\n" +
-	"\x0f_physical_cores\"\x93\b\n" +
+	"\x0f_physical_cores\"\xdc\n" +
+	"\n" +
 	"\x04Host\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x12\n" +
@@ -10098,7 +10442,14 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\rswap_in_bytes\x18\x13 \x01(\x04H\x06R\vswapInBytes\x88\x01\x01\x12)\n" +
 	"\x0eswap_out_bytes\x18\x14 \x01(\x04H\aR\fswapOutBytes\x88\x01\x01\x126\n" +
 	"\fcpu_pressure\x18\x15 \x01(\v2\x13.broker.v1.PressureR\vcpuPressure\x129\n" +
-	"\fcpu_topology\x18\x16 \x01(\v2\x16.broker.v1.CPUTopologyR\vcpuTopologyB\b\n" +
+	"\fcpu_topology\x18\x16 \x01(\v2\x16.broker.v1.CPUTopologyR\vcpuTopology\x12@\n" +
+	"\rmemory_detail\x18\x17 \x01(\v2\x1b.broker.v1.HostMemoryDetailR\fmemoryDetail\x12-\n" +
+	"\x06vmstat\x18\x18 \x01(\v2\x15.broker.v1.HostVmstatR\x06vmstat\x12<\n" +
+	"\x0fmemory_pressure\x18\x19 \x01(\v2\x13.broker.v1.PressureR\x0ememoryPressure\x124\n" +
+	"\vio_pressure\x18\x1a \x01(\v2\x13.broker.v1.PressureR\n" +
+	"ioPressure\x126\n" +
+	"\firq_pressure\x18\x1b \x01(\v2\x13.broker.v1.PressureR\virqPressure\x12*\n" +
+	"\x05clock\x18\x1c \x01(\v2\x14.broker.v1.HostClockR\x05clockB\b\n" +
 	"\x06_load1B\b\n" +
 	"\x06_load5B\t\n" +
 	"\a_load15B\x17\n" +
@@ -10143,7 +10494,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"link_state\x18\x04 \x01(\tH\x00R\tlinkState\x88\x01\x01\x12?\n" +
 	"\x1alink_speed_bits_per_second\x18\x05 \x01(\x04H\x01R\x16linkSpeedBitsPerSecond\x88\x01\x01B\r\n" +
 	"\v_link_stateB\x1d\n" +
-	"\x1b_link_speed_bits_per_second\"\x8b\x03\n" +
+	"\x1b_link_speed_bits_per_second\"\xe9\a\n" +
 	"\x04Disk\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -10159,11 +10510,35 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"readTimeNs\x88\x01\x01\x12'\n" +
 	"\rwrite_time_ns\x18\t \x01(\x04H\x01R\vwriteTimeNs\x88\x01\x01\x12 \n" +
 	"\tin_flight\x18\n" +
-	" \x01(\x04H\x02R\binFlight\x88\x01\x01B\x0f\n" +
+	" \x01(\x04H\x02R\binFlight\x88\x01\x01\x12\x19\n" +
+	"\x05major\x18\v \x01(\rH\x03R\x05major\x88\x01\x01\x12\x19\n" +
+	"\x05minor\x18\f \x01(\rH\x04R\x05minor\x88\x01\x01\x12&\n" +
+	"\freads_merged\x18\r \x01(\x04H\x05R\vreadsMerged\x88\x01\x01\x12(\n" +
+	"\rwrites_merged\x18\x0e \x01(\x04H\x06R\fwritesMerged\x88\x01\x01\x122\n" +
+	"\x13weighted_io_time_ns\x18\x0f \x01(\x04H\aR\x10weightedIoTimeNs\x88\x01\x01\x12\x1f\n" +
+	"\bdiscards\x18\x10 \x01(\x04H\bR\bdiscards\x88\x01\x01\x12,\n" +
+	"\x0fdiscards_merged\x18\x11 \x01(\x04H\tR\x0ediscardsMerged\x88\x01\x01\x12(\n" +
+	"\rdiscard_bytes\x18\x12 \x01(\x04H\n" +
+	"R\fdiscardBytes\x88\x01\x01\x12+\n" +
+	"\x0fdiscard_time_ns\x18\x13 \x01(\x04H\vR\rdiscardTimeNs\x88\x01\x01\x12\x1d\n" +
+	"\aflushes\x18\x14 \x01(\x04H\fR\aflushes\x88\x01\x01\x12'\n" +
+	"\rflush_time_ns\x18\x15 \x01(\x04H\rR\vflushTimeNs\x88\x01\x01B\x0f\n" +
 	"\r_read_time_nsB\x10\n" +
 	"\x0e_write_time_nsB\f\n" +
 	"\n" +
-	"_in_flight\"\xca\x05\n" +
+	"_in_flightB\b\n" +
+	"\x06_majorB\b\n" +
+	"\x06_minorB\x0f\n" +
+	"\r_reads_mergedB\x10\n" +
+	"\x0e_writes_mergedB\x16\n" +
+	"\x14_weighted_io_time_nsB\v\n" +
+	"\t_discardsB\x12\n" +
+	"\x10_discards_mergedB\x10\n" +
+	"\x0e_discard_bytesB\x12\n" +
+	"\x10_discard_time_nsB\n" +
+	"\n" +
+	"\b_flushesB\x10\n" +
+	"\x0e_flush_time_ns\"\xfd\v\n" +
 	"\tInterface\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12)\n" +
@@ -10186,7 +10561,26 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"link_state\x18\x0f \x01(\tH\x03R\tlinkState\x88\x01\x01\x12?\n" +
 	"\x1alink_speed_bits_per_second\x18\x10 \x01(\x04H\x04R\x16linkSpeedBitsPerSecond\x88\x01\x01\x12\x1e\n" +
 	"\brx_drops\x18\x11 \x01(\x04H\x05R\arxDrops\x88\x01\x01\x12\x1e\n" +
-	"\btx_drops\x18\x12 \x01(\x04H\x06R\atxDrops\x88\x01\x01B\f\n" +
+	"\btx_drops\x18\x12 \x01(\x04H\x06R\atxDrops\x88\x01\x01\x12\x1d\n" +
+	"\acarrier\x18\x13 \x01(\bH\aR\acarrier\x88\x01\x01\x12,\n" +
+	"\x0fcarrier_changes\x18\x14 \x01(\rH\bR\x0ecarrierChanges\x88\x01\x01\x12-\n" +
+	"\x10carrier_up_count\x18\x15 \x01(\rH\tR\x0ecarrierUpCount\x88\x01\x01\x121\n" +
+	"\x12carrier_down_count\x18\x16 \x01(\rH\n" +
+	"R\x10carrierDownCount\x88\x01\x01\x12 \n" +
+	"\tlink_kind\x18\x17 \x01(\tH\vR\blinkKind\x88\x01\x01\x12$\n" +
+	"\vmember_kind\x18\x18 \x01(\tH\fR\n" +
+	"memberKind\x88\x01\x01\x12&\n" +
+	"\fmaster_index\x18\x19 \x01(\rH\rR\vmasterIndex\x88\x01\x01\x12&\n" +
+	"\fparent_index\x18\x1a \x01(\rH\x0eR\vparentIndex\x88\x01\x01\x122\n" +
+	"\x06duplex\x18\x1b \x01(\x0e2\x1a.broker.v1.InterfaceDuplexR\x06duplex\x129\n" +
+	"\x06errors\x18\x1c \x01(\v2!.broker.v1.InterfaceErrorCountersR\x06errors\x12'\n" +
+	"\x04bond\x18\x1d \x01(\v2\x13.broker.v1.BondInfoR\x04bond\x126\n" +
+	"\vbond_member\x18\x1e \x01(\v2\x15.broker.v1.BondMemberR\n" +
+	"bondMember\x12-\n" +
+	"\x06bridge\x18\x1f \x01(\v2\x15.broker.v1.BridgeInfoR\x06bridge\x126\n" +
+	"\vbridge_port\x18  \x01(\v2\x15.broker.v1.BridgePortR\n" +
+	"bridgePort\x12'\n" +
+	"\x04vlan\x18! \x01(\v2\x13.broker.v1.VlanInfoR\x04vlanB\f\n" +
 	"\n" +
 	"_rx_errorsB\f\n" +
 	"\n" +
@@ -10195,7 +10589,17 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\v_link_stateB\x1d\n" +
 	"\x1b_link_speed_bits_per_secondB\v\n" +
 	"\t_rx_dropsB\v\n" +
-	"\t_tx_drops\"\xd4\x01\n" +
+	"\t_tx_dropsB\n" +
+	"\n" +
+	"\b_carrierB\x12\n" +
+	"\x10_carrier_changesB\x13\n" +
+	"\x11_carrier_up_countB\x15\n" +
+	"\x13_carrier_down_countB\f\n" +
+	"\n" +
+	"_link_kindB\x0e\n" +
+	"\f_member_kindB\x0f\n" +
+	"\r_master_indexB\x0f\n" +
+	"\r_parent_index\"\xd4\x01\n" +
 	"\x05Route\x12 \n" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x18\n" +
 	"\agateway\x18\x02 \x01(\tR\agateway\x12'\n" +
@@ -10371,7 +10775,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"remotePort\x12\x16\n" +
 	"\x06result\x18\n" +
 	" \x01(\x05R\x06result\x12\x12\n" +
-	"\x04lost\x18\v \x01(\x04R\x04lost\"\xb8\b\n" +
+	"\x04lost\x18\v \x01(\x04R\x04lost\"\xc4\t\n" +
 	"\x06Record\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\aprocess\x18\x02 \x01(\v2\x12.broker.v1.ProcessH\x00R\aprocess\x12%\n" +
@@ -10397,7 +10801,10 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\fdisk_details\x18\x11 \x01(\v2\x16.broker.v1.DiskDetailsH\x00R\vdiskDetails\x12J\n" +
 	"\x11interface_details\x18\x12 \x01(\v2\x1b.broker.v1.InterfaceDetailsH\x00R\x10interfaceDetails\x12;\n" +
 	"\fservice_unit\x18\x13 \x01(\v2\x16.broker.v1.ServiceUnitH\x00R\vserviceUnit\x12A\n" +
-	"\x0eresource_group\x18\x14 \x01(\v2\x18.broker.v1.ResourceGroupH\x00R\rresourceGroupB\a\n" +
+	"\x0eresource_group\x18\x14 \x01(\v2\x18.broker.v1.ResourceGroupH\x00R\rresourceGroup\x12/\n" +
+	"\bzfs_pool\x18\x19 \x01(\v2\x12.broker.v1.ZfsPoolH\x00R\azfsPool\x12,\n" +
+	"\azfs_arc\x18\x1a \x01(\v2\x11.broker.v1.ZfsArcH\x00R\x06zfsArc\x12+\n" +
+	"\x06sensor\x18\x1b \x01(\v2\x11.broker.v1.SensorH\x00R\x06sensorB\a\n" +
 	"\x05value\"\x93\x01\n" +
 	"\x10ResourceGroupRef\x12\x17\n" +
 	"\ahost_id\x18\x01 \x01(\tR\x06hostId\x12\x17\n" +
@@ -10957,13 +11364,26 @@ var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(*ServiceControlRequest)(nil),          // 94: broker.v1.ServiceControlRequest
 	(*FilesystemObserveRequest)(nil),       // 95: broker.v1.FilesystemObserveRequest
 	(*PackageManagementRequest)(nil),       // 96: broker.v1.PackageManagementRequest
-	(*InstalledPackage)(nil),               // 97: broker.v1.InstalledPackage
-	(*PackageProvider)(nil),                // 98: broker.v1.PackageProvider
-	(*ServiceUnit)(nil),                    // 99: broker.v1.ServiceUnit
-	(*FilesystemResult)(nil),               // 100: broker.v1.FilesystemResult
-	(*ServiceControlResult)(nil),           // 101: broker.v1.ServiceControlResult
-	(*FilesystemObservation)(nil),          // 102: broker.v1.FilesystemObservation
-	(*PackageManagementResult)(nil),        // 103: broker.v1.PackageManagementResult
+	(*HostMemoryDetail)(nil),               // 97: broker.v1.HostMemoryDetail
+	(*HostVmstat)(nil),                     // 98: broker.v1.HostVmstat
+	(*HostClock)(nil),                      // 99: broker.v1.HostClock
+	(InterfaceDuplex)(0),                   // 100: broker.v1.InterfaceDuplex
+	(*InterfaceErrorCounters)(nil),         // 101: broker.v1.InterfaceErrorCounters
+	(*BondInfo)(nil),                       // 102: broker.v1.BondInfo
+	(*BondMember)(nil),                     // 103: broker.v1.BondMember
+	(*BridgeInfo)(nil),                     // 104: broker.v1.BridgeInfo
+	(*BridgePort)(nil),                     // 105: broker.v1.BridgePort
+	(*VlanInfo)(nil),                       // 106: broker.v1.VlanInfo
+	(*InstalledPackage)(nil),               // 107: broker.v1.InstalledPackage
+	(*PackageProvider)(nil),                // 108: broker.v1.PackageProvider
+	(*ServiceUnit)(nil),                    // 109: broker.v1.ServiceUnit
+	(*ZfsPool)(nil),                        // 110: broker.v1.ZfsPool
+	(*ZfsArc)(nil),                         // 111: broker.v1.ZfsArc
+	(*Sensor)(nil),                         // 112: broker.v1.Sensor
+	(*FilesystemResult)(nil),               // 113: broker.v1.FilesystemResult
+	(*ServiceControlResult)(nil),           // 114: broker.v1.ServiceControlResult
+	(*FilesystemObservation)(nil),          // 115: broker.v1.FilesystemObservation
+	(*PackageManagementResult)(nil),        // 116: broker.v1.PackageManagementResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,   // 0: broker.v1.Error.code:type_name -> broker.v1.Code
@@ -11023,115 +11443,131 @@ var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	4,   // 54: broker.v1.Host.memory_pressure_level:type_name -> broker.v1.MemoryPressureLevel
 	45,  // 55: broker.v1.Host.cpu_pressure:type_name -> broker.v1.Pressure
 	46,  // 56: broker.v1.Host.cpu_topology:type_name -> broker.v1.CPUTopology
-	5,   // 57: broker.v1.DiskDetails.location:type_name -> broker.v1.DiskLocation
-	6,   // 58: broker.v1.DiskDetails.medium:type_name -> broker.v1.DiskMedium
-	51,  // 59: broker.v1.DiskDetails.volumes:type_name -> broker.v1.DiskVolume
-	7,   // 60: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
-	8,   // 61: broker.v1.Disk.timing_source:type_name -> broker.v1.DiskTimingSource
-	27,  // 62: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
-	27,  // 63: broker.v1.ServiceProcessMember.ref:type_name -> broker.v1.ProcessRef
-	27,  // 64: broker.v1.ServiceProcessMember.parent:type_name -> broker.v1.ProcessRef
-	9,   // 65: broker.v1.ServiceProcessesSnapshot.source:type_name -> broker.v1.ServiceProcessSource
-	62,  // 66: broker.v1.ServiceProcessesSnapshot.processes:type_name -> broker.v1.ServiceProcessMember
-	63,  // 67: broker.v1.ServiceProcessesSnapshot.cgroup:type_name -> broker.v1.ServiceProcessCgroup
-	1,   // 68: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
-	66,  // 69: broker.v1.Descriptor.operation_capabilities:type_name -> broker.v1.OperationCapabilityDeclaration
-	1,   // 70: broker.v1.OperationCapabilityDeclaration.operation:type_name -> broker.v1.Operation
-	11,  // 71: broker.v1.OperationCapabilityDeclaration.scope:type_name -> broker.v1.CapabilityEvidenceScope
-	12,  // 72: broker.v1.OperationCapabilityDeclaration.coverage:type_name -> broker.v1.CapabilityCoverage
-	2,   // 73: broker.v1.OperationCapabilityDeclaration.process_inventory_section:type_name -> broker.v1.ProcessInventorySection
-	65,  // 74: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
-	10,  // 75: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
-	87,  // 76: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
-	42,  // 77: broker.v1.Record.process:type_name -> broker.v1.Process
-	49,  // 78: broker.v1.Record.host:type_name -> broker.v1.Host
-	50,  // 79: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
-	54,  // 80: broker.v1.Record.disk:type_name -> broker.v1.Disk
-	55,  // 81: broker.v1.Record.interface:type_name -> broker.v1.Interface
-	56,  // 82: broker.v1.Record.route:type_name -> broker.v1.Route
-	57,  // 83: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
-	58,  // 84: broker.v1.Record.socket:type_name -> broker.v1.Socket
-	59,  // 85: broker.v1.Record.identity:type_name -> broker.v1.Identity
-	60,  // 86: broker.v1.Record.service:type_name -> broker.v1.Service
-	67,  // 87: broker.v1.Record.capability:type_name -> broker.v1.Capability
-	68,  // 88: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
-	69,  // 89: broker.v1.Record.trace:type_name -> broker.v1.Trace
-	97,  // 90: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
-	98,  // 91: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
-	52,  // 92: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
-	53,  // 93: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
-	99,  // 94: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
-	72,  // 95: broker.v1.Record.resource_group:type_name -> broker.v1.ResourceGroup
-	71,  // 96: broker.v1.ResourceGroup.ref:type_name -> broker.v1.ResourceGroupRef
-	71,  // 97: broker.v1.ResourceGroup.parent:type_name -> broker.v1.ResourceGroupRef
-	13,  // 98: broker.v1.ResourceGroup.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	74,  // 99: broker.v1.ResourceGroup.cpu:type_name -> broker.v1.ResourceGroupCPU
-	75,  // 100: broker.v1.ResourceGroup.memory:type_name -> broker.v1.ResourceGroupMemory
-	78,  // 101: broker.v1.ResourceGroup.pids:type_name -> broker.v1.ResourceGroupPids
-	79,  // 102: broker.v1.ResourceGroup.io:type_name -> broker.v1.ResourceGroupIO
-	81,  // 103: broker.v1.ResourceGroup.pressure:type_name -> broker.v1.ResourceGroupPressure
-	13,  // 104: broker.v1.ResourceGroupLimit.status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 105: broker.v1.ResourceGroupCPU.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 106: broker.v1.ResourceGroupCPU.throttling_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 107: broker.v1.ResourceGroupCPU.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 108: broker.v1.ResourceGroupMemory.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 109: broker.v1.ResourceGroupMemory.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 110: broker.v1.ResourceGroupMemory.min:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 111: broker.v1.ResourceGroupMemory.low:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 112: broker.v1.ResourceGroupMemory.high:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 113: broker.v1.ResourceGroupMemory.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 114: broker.v1.ResourceGroupMemory.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	76,  // 115: broker.v1.ResourceGroupMemory.stat:type_name -> broker.v1.ResourceGroupMemoryStat
-	13,  // 116: broker.v1.ResourceGroupMemory.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	77,  // 117: broker.v1.ResourceGroupMemory.events:type_name -> broker.v1.ResourceGroupMemoryEvents
-	13,  // 118: broker.v1.ResourceGroupMemory.swap_current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 119: broker.v1.ResourceGroupMemory.swap_peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 120: broker.v1.ResourceGroupMemory.swap_max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 121: broker.v1.ResourceGroupPids.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 122: broker.v1.ResourceGroupPids.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 123: broker.v1.ResourceGroupPids.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 124: broker.v1.ResourceGroupPids.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 125: broker.v1.ResourceGroupIO.status:type_name -> broker.v1.ResourceGroupFieldStatus
-	80,  // 126: broker.v1.ResourceGroupIO.devices:type_name -> broker.v1.ResourceGroupIODevice
-	13,  // 127: broker.v1.ResourceGroupPressure.cpu_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 128: broker.v1.ResourceGroupPressure.cpu:type_name -> broker.v1.Pressure
-	13,  // 129: broker.v1.ResourceGroupPressure.memory_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 130: broker.v1.ResourceGroupPressure.memory:type_name -> broker.v1.Pressure
-	13,  // 131: broker.v1.ResourceGroupPressure.io_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 132: broker.v1.ResourceGroupPressure.io:type_name -> broker.v1.Pressure
-	83,  // 133: broker.v1.LogRequest.sources:type_name -> broker.v1.LogSourcesRequest
-	84,  // 134: broker.v1.LogRequest.subscribe:type_name -> broker.v1.LogSubscribeRequest
-	85,  // 135: broker.v1.LogRequest.history:type_name -> broker.v1.LogHistoryRequest
-	16,  // 136: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
-	17,  // 137: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
-	10,  // 138: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
-	86,  // 139: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
-	87,  // 140: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
-	18,  // 141: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
-	89,  // 142: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
-	86,  // 143: broker.v1.LogHistoryResult.source:type_name -> broker.v1.LogSource
-	89,  // 144: broker.v1.LogHistoryResult.entries:type_name -> broker.v1.LogEntry
-	26,  // 145: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	70,  // 146: broker.v1.Batch.records:type_name -> broker.v1.Record
-	14,  // 147: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	15,  // 148: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	100, // 149: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
-	101, // 150: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
-	102, // 151: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
-	103, // 152: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
-	29,  // 153: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
-	35,  // 154: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
-	40,  // 155: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
-	45,  // 156: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
-	64,  // 157: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
-	88,  // 158: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
-	90,  // 159: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
-	91,  // 160: broker.v1.Batch.log_history:type_name -> broker.v1.LogHistoryResult
-	161, // [161:161] is the sub-list for method output_type
-	161, // [161:161] is the sub-list for method input_type
-	161, // [161:161] is the sub-list for extension type_name
-	161, // [161:161] is the sub-list for extension extendee
-	0,   // [0:161] is the sub-list for field type_name
+	97,  // 57: broker.v1.Host.memory_detail:type_name -> broker.v1.HostMemoryDetail
+	98,  // 58: broker.v1.Host.vmstat:type_name -> broker.v1.HostVmstat
+	45,  // 59: broker.v1.Host.memory_pressure:type_name -> broker.v1.Pressure
+	45,  // 60: broker.v1.Host.io_pressure:type_name -> broker.v1.Pressure
+	45,  // 61: broker.v1.Host.irq_pressure:type_name -> broker.v1.Pressure
+	99,  // 62: broker.v1.Host.clock:type_name -> broker.v1.HostClock
+	5,   // 63: broker.v1.DiskDetails.location:type_name -> broker.v1.DiskLocation
+	6,   // 64: broker.v1.DiskDetails.medium:type_name -> broker.v1.DiskMedium
+	51,  // 65: broker.v1.DiskDetails.volumes:type_name -> broker.v1.DiskVolume
+	7,   // 66: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
+	8,   // 67: broker.v1.Disk.timing_source:type_name -> broker.v1.DiskTimingSource
+	100, // 68: broker.v1.Interface.duplex:type_name -> broker.v1.InterfaceDuplex
+	101, // 69: broker.v1.Interface.errors:type_name -> broker.v1.InterfaceErrorCounters
+	102, // 70: broker.v1.Interface.bond:type_name -> broker.v1.BondInfo
+	103, // 71: broker.v1.Interface.bond_member:type_name -> broker.v1.BondMember
+	104, // 72: broker.v1.Interface.bridge:type_name -> broker.v1.BridgeInfo
+	105, // 73: broker.v1.Interface.bridge_port:type_name -> broker.v1.BridgePort
+	106, // 74: broker.v1.Interface.vlan:type_name -> broker.v1.VlanInfo
+	27,  // 75: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
+	27,  // 76: broker.v1.ServiceProcessMember.ref:type_name -> broker.v1.ProcessRef
+	27,  // 77: broker.v1.ServiceProcessMember.parent:type_name -> broker.v1.ProcessRef
+	9,   // 78: broker.v1.ServiceProcessesSnapshot.source:type_name -> broker.v1.ServiceProcessSource
+	62,  // 79: broker.v1.ServiceProcessesSnapshot.processes:type_name -> broker.v1.ServiceProcessMember
+	63,  // 80: broker.v1.ServiceProcessesSnapshot.cgroup:type_name -> broker.v1.ServiceProcessCgroup
+	1,   // 81: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
+	66,  // 82: broker.v1.Descriptor.operation_capabilities:type_name -> broker.v1.OperationCapabilityDeclaration
+	1,   // 83: broker.v1.OperationCapabilityDeclaration.operation:type_name -> broker.v1.Operation
+	11,  // 84: broker.v1.OperationCapabilityDeclaration.scope:type_name -> broker.v1.CapabilityEvidenceScope
+	12,  // 85: broker.v1.OperationCapabilityDeclaration.coverage:type_name -> broker.v1.CapabilityCoverage
+	2,   // 86: broker.v1.OperationCapabilityDeclaration.process_inventory_section:type_name -> broker.v1.ProcessInventorySection
+	65,  // 87: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
+	10,  // 88: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
+	87,  // 89: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
+	42,  // 90: broker.v1.Record.process:type_name -> broker.v1.Process
+	49,  // 91: broker.v1.Record.host:type_name -> broker.v1.Host
+	50,  // 92: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
+	54,  // 93: broker.v1.Record.disk:type_name -> broker.v1.Disk
+	55,  // 94: broker.v1.Record.interface:type_name -> broker.v1.Interface
+	56,  // 95: broker.v1.Record.route:type_name -> broker.v1.Route
+	57,  // 96: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
+	58,  // 97: broker.v1.Record.socket:type_name -> broker.v1.Socket
+	59,  // 98: broker.v1.Record.identity:type_name -> broker.v1.Identity
+	60,  // 99: broker.v1.Record.service:type_name -> broker.v1.Service
+	67,  // 100: broker.v1.Record.capability:type_name -> broker.v1.Capability
+	68,  // 101: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
+	69,  // 102: broker.v1.Record.trace:type_name -> broker.v1.Trace
+	107, // 103: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
+	108, // 104: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
+	52,  // 105: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
+	53,  // 106: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
+	109, // 107: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
+	72,  // 108: broker.v1.Record.resource_group:type_name -> broker.v1.ResourceGroup
+	110, // 109: broker.v1.Record.zfs_pool:type_name -> broker.v1.ZfsPool
+	111, // 110: broker.v1.Record.zfs_arc:type_name -> broker.v1.ZfsArc
+	112, // 111: broker.v1.Record.sensor:type_name -> broker.v1.Sensor
+	71,  // 112: broker.v1.ResourceGroup.ref:type_name -> broker.v1.ResourceGroupRef
+	71,  // 113: broker.v1.ResourceGroup.parent:type_name -> broker.v1.ResourceGroupRef
+	13,  // 114: broker.v1.ResourceGroup.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	74,  // 115: broker.v1.ResourceGroup.cpu:type_name -> broker.v1.ResourceGroupCPU
+	75,  // 116: broker.v1.ResourceGroup.memory:type_name -> broker.v1.ResourceGroupMemory
+	78,  // 117: broker.v1.ResourceGroup.pids:type_name -> broker.v1.ResourceGroupPids
+	79,  // 118: broker.v1.ResourceGroup.io:type_name -> broker.v1.ResourceGroupIO
+	81,  // 119: broker.v1.ResourceGroup.pressure:type_name -> broker.v1.ResourceGroupPressure
+	13,  // 120: broker.v1.ResourceGroupLimit.status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 121: broker.v1.ResourceGroupCPU.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 122: broker.v1.ResourceGroupCPU.throttling_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 123: broker.v1.ResourceGroupCPU.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 124: broker.v1.ResourceGroupMemory.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 125: broker.v1.ResourceGroupMemory.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 126: broker.v1.ResourceGroupMemory.min:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 127: broker.v1.ResourceGroupMemory.low:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 128: broker.v1.ResourceGroupMemory.high:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 129: broker.v1.ResourceGroupMemory.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 130: broker.v1.ResourceGroupMemory.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	76,  // 131: broker.v1.ResourceGroupMemory.stat:type_name -> broker.v1.ResourceGroupMemoryStat
+	13,  // 132: broker.v1.ResourceGroupMemory.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	77,  // 133: broker.v1.ResourceGroupMemory.events:type_name -> broker.v1.ResourceGroupMemoryEvents
+	13,  // 134: broker.v1.ResourceGroupMemory.swap_current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 135: broker.v1.ResourceGroupMemory.swap_peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 136: broker.v1.ResourceGroupMemory.swap_max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 137: broker.v1.ResourceGroupPids.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 138: broker.v1.ResourceGroupPids.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 139: broker.v1.ResourceGroupPids.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 140: broker.v1.ResourceGroupPids.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 141: broker.v1.ResourceGroupIO.status:type_name -> broker.v1.ResourceGroupFieldStatus
+	80,  // 142: broker.v1.ResourceGroupIO.devices:type_name -> broker.v1.ResourceGroupIODevice
+	13,  // 143: broker.v1.ResourceGroupPressure.cpu_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 144: broker.v1.ResourceGroupPressure.cpu:type_name -> broker.v1.Pressure
+	13,  // 145: broker.v1.ResourceGroupPressure.memory_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 146: broker.v1.ResourceGroupPressure.memory:type_name -> broker.v1.Pressure
+	13,  // 147: broker.v1.ResourceGroupPressure.io_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 148: broker.v1.ResourceGroupPressure.io:type_name -> broker.v1.Pressure
+	83,  // 149: broker.v1.LogRequest.sources:type_name -> broker.v1.LogSourcesRequest
+	84,  // 150: broker.v1.LogRequest.subscribe:type_name -> broker.v1.LogSubscribeRequest
+	85,  // 151: broker.v1.LogRequest.history:type_name -> broker.v1.LogHistoryRequest
+	16,  // 152: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
+	17,  // 153: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
+	10,  // 154: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
+	86,  // 155: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
+	87,  // 156: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
+	18,  // 157: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
+	89,  // 158: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
+	86,  // 159: broker.v1.LogHistoryResult.source:type_name -> broker.v1.LogSource
+	89,  // 160: broker.v1.LogHistoryResult.entries:type_name -> broker.v1.LogEntry
+	26,  // 161: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	70,  // 162: broker.v1.Batch.records:type_name -> broker.v1.Record
+	14,  // 163: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	15,  // 164: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	113, // 165: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	114, // 166: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
+	115, // 167: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
+	116, // 168: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
+	29,  // 169: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
+	35,  // 170: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
+	40,  // 171: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
+	45,  // 172: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
+	64,  // 173: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
+	88,  // 174: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
+	90,  // 175: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
+	91,  // 176: broker.v1.Batch.log_history:type_name -> broker.v1.LogHistoryResult
+	177, // [177:177] is the sub-list for method output_type
+	177, // [177:177] is the sub-list for method input_type
+	177, // [177:177] is the sub-list for extension type_name
+	177, // [177:177] is the sub-list for extension extendee
+	0,   // [0:177] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -11141,6 +11577,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	}
 	file_broker_v1_filesystem_proto_init()
 	file_broker_v1_filesystem_observe_proto_init()
+	file_broker_v1_node_health_proto_init()
 	file_broker_v1_package_management_proto_init()
 	file_broker_v1_packages_proto_init()
 	file_broker_v1_service_control_proto_init()
@@ -11185,6 +11622,9 @@ func file_api_proto_broker_v1_broker_proto_init() {
 		(*Record_InterfaceDetails)(nil),
 		(*Record_ServiceUnit)(nil),
 		(*Record_ResourceGroup)(nil),
+		(*Record_ZfsPool)(nil),
+		(*Record_ZfsArc)(nil),
+		(*Record_Sensor)(nil),
 	}
 	file_api_proto_broker_v1_broker_proto_msgTypes[53].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[54].OneofWrappers = []any{}

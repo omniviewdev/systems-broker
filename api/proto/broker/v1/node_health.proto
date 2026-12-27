@@ -1,0 +1,488 @@
+syntax = "proto3";
+
+// Package broker.v1 defines read-only Linux node health observations: memory detail,
+// reclaim counters, clock discipline, link relations, ZFS cache and pool state, and sensors.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// HostMemoryDetail holds /proc/meminfo gauges in bytes, except page counts where named.
+// Each field is absent when the kernel does not print its line or the line is malformed.
+message HostMemoryDetail {
+  // free_bytes is MemFree: memory not used for anything.
+  optional uint64 free_bytes = 1;
+  // buffers_bytes is Buffers: block-device metadata cache.
+  optional uint64 buffers_bytes = 2;
+  // cached_bytes is Cached: page cache, including shmem and tmpfs, excluding swap cache.
+  optional uint64 cached_bytes = 3;
+  // swap_cached_bytes is SwapCached: swapped-out memory that is also still in memory.
+  optional uint64 swap_cached_bytes = 4;
+  // dirty_bytes is Dirty: modified file pages waiting to be written.
+  optional uint64 dirty_bytes = 5;
+  // writeback_bytes is Writeback: pages being written now.
+  optional uint64 writeback_bytes = 6;
+  // anon_bytes is AnonPages: anonymous memory mapped into user page tables.
+  optional uint64 anon_bytes = 7;
+  // mapped_bytes is Mapped: files mapped into memory.
+  optional uint64 mapped_bytes = 8;
+  // shmem_bytes is Shmem: shared memory and tmpfs, which reclaim can only swap out.
+  optional uint64 shmem_bytes = 9;
+  // slab_reclaimable_bytes is SReclaimable: kernel slab memory that reclaim can free.
+  optional uint64 slab_reclaimable_bytes = 10;
+  // slab_unreclaimable_bytes is SUnreclaim: kernel slab memory that reclaim cannot free.
+  optional uint64 slab_unreclaimable_bytes = 11;
+  // kernel_stack_bytes is KernelStack.
+  optional uint64 kernel_stack_bytes = 12;
+  // page_tables_bytes is PageTables.
+  optional uint64 page_tables_bytes = 13;
+  // unevictable_bytes is Unevictable: memory reclaim cannot evict, such as mlocked pages.
+  optional uint64 unevictable_bytes = 14;
+  // commit_limit_bytes is CommitLimit: the allocation limit under strict overcommit (mode 2).
+  optional uint64 commit_limit_bytes = 15;
+  // committed_as_bytes is Committed_AS: memory promised to all processes.
+  optional uint64 committed_as_bytes = 16;
+  // anon_huge_pages_bytes is AnonHugePages: transparent huge pages in anonymous memory.
+  optional uint64 anon_huge_pages_bytes = 17;
+  // huge_pages_total is HugePages_Total: preallocated huge pages of the default size, a count.
+  optional uint64 huge_pages_total = 18;
+  // huge_pages_free is HugePages_Free: preallocated huge pages not yet used, a count.
+  optional uint64 huge_pages_free = 19;
+  // huge_pages_reserved is HugePages_Rsvd: free huge pages promised to a mapping, a count.
+  optional uint64 huge_pages_reserved = 20;
+  // huge_pages_surplus is HugePages_Surp: huge pages above the preallocated number, a count.
+  optional uint64 huge_pages_surplus = 21;
+  // huge_page_size_bytes is Hugepagesize: the default huge page size.
+  optional uint64 huge_page_size_bytes = 22;
+  // huge_tlb_bytes is Hugetlb: memory held by huge pages of all sizes.
+  optional uint64 huge_tlb_bytes = 23;
+}
+
+// HostVmstat holds cumulative /proc/vmstat event counters since boot.
+// Page counts use page_size_bytes. A counter the kernel does not print stays absent.
+message HostVmstat {
+  // page_size_bytes is the base page size for the page counters.
+  uint64 page_size_bytes = 1;
+  // oom_kills is oom_kill: processes killed by the kernel out-of-memory killer.
+  optional uint64 oom_kills = 2;
+  // major_faults is pgmajfault: page faults that needed a read from disk or swap.
+  optional uint64 major_faults = 3;
+  // scanned_kswapd_pages is pgscan_kswapd: pages scanned by background reclaim.
+  optional uint64 scanned_kswapd_pages = 4;
+  // scanned_direct_pages is pgscan_direct: pages scanned by tasks that had to reclaim
+  // before an allocation could succeed.
+  optional uint64 scanned_direct_pages = 5;
+  // reclaimed_kswapd_pages is pgsteal_kswapd: pages freed by background reclaim.
+  optional uint64 reclaimed_kswapd_pages = 6;
+  // reclaimed_direct_pages is pgsteal_direct: pages freed by direct reclaim.
+  optional uint64 reclaimed_direct_pages = 7;
+  // allocation_stalls is the sum of the allocstall counters of every memory zone:
+  // allocations that entered direct reclaim.
+  optional uint64 allocation_stalls = 8;
+  // refaults_anon is workingset_refault_anon: evicted anonymous pages needed again.
+  optional uint64 refaults_anon = 9;
+  // refaults_file is workingset_refault_file: evicted file pages needed again.
+  optional uint64 refaults_file = 10;
+}
+
+// ClockState is the kernel clock state returned by a read-only adjtimex call.
+enum ClockState {
+  // CLOCK_STATE_UNSPECIFIED means the kernel returned a value this broker does not know.
+  CLOCK_STATE_UNSPECIFIED = 0;
+  // CLOCK_STATE_OK is TIME_OK: no leap second pending.
+  CLOCK_STATE_OK = 1;
+  // CLOCK_STATE_INSERT_LEAP is TIME_INS: a leap second is inserted at the end of the day.
+  CLOCK_STATE_INSERT_LEAP = 2;
+  // CLOCK_STATE_DELETE_LEAP is TIME_DEL: a leap second is deleted at the end of the day.
+  CLOCK_STATE_DELETE_LEAP = 3;
+  // CLOCK_STATE_LEAP_IN_PROGRESS is TIME_OOP: a leap second is being inserted now.
+  CLOCK_STATE_LEAP_IN_PROGRESS = 4;
+  // CLOCK_STATE_LEAP_OCCURRED is TIME_WAIT: a leap second has just occurred.
+  CLOCK_STATE_LEAP_OCCURRED = 5;
+  // CLOCK_STATE_ERROR is TIME_ERROR: the clock is not synchronized.
+  CLOCK_STATE_ERROR = 6;
+}
+
+// HostClock is the kernel's view of system clock discipline, read with clock_adjtime on
+// CLOCK_REALTIME and no mode bits, which changes nothing. The values come from the time
+// daemon (chrony, ntpd or systemd-timesyncd); the kernel only stores and ages them.
+message HostClock {
+  // synchronized is true when the state is not ERROR and STA_UNSYNC is clear.
+  bool synchronized = 1;
+  // state is the kernel clock state.
+  ClockState state = 2;
+  // status_flags is the raw STA_* status word.
+  uint32 status_flags = 3;
+  // offset_ns is the last phase offset the daemon handed to the kernel, in nanoseconds.
+  int64 offset_ns = 4;
+  // maximum_error_ns is the maximum error bound; the kernel grows it by 500 ppm of
+  // elapsed time until the daemon updates it, and marks the clock unsynchronized at 16 s.
+  uint64 maximum_error_ns = 5;
+  // estimated_error_ns is the daemon's estimated error.
+  uint64 estimated_error_ns = 6;
+  // frequency_ppm is the frequency correction in parts per million.
+  double frequency_ppm = 7;
+  // tai_offset_seconds is TAI minus UTC as known to the kernel; zero when never set.
+  int32 tai_offset_seconds = 8;
+}
+
+// InterfaceDuplex is the negotiated duplex of a link.
+enum InterfaceDuplex {
+  // INTERFACE_DUPLEX_UNSPECIFIED means the driver reports no duplex.
+  INTERFACE_DUPLEX_UNSPECIFIED = 0;
+  // INTERFACE_DUPLEX_HALF is half duplex.
+  INTERFACE_DUPLEX_HALF = 1;
+  // INTERFACE_DUPLEX_FULL is full duplex.
+  INTERFACE_DUPLEX_FULL = 2;
+}
+
+// InterfaceErrorCounters holds cumulative rtnl_link_stats64 error classes. Rising
+// CRC, frame, length and carrier errors usually point at a cable, transceiver or port.
+message InterfaceErrorCounters {
+  // multicast is received multicast packets.
+  uint64 multicast = 1;
+  // collisions is transmit collisions, seen only on half-duplex links.
+  uint64 collisions = 2;
+  // rx_length_errors is frames with a bad length.
+  uint64 rx_length_errors = 3;
+  // rx_over_errors is receive ring overruns.
+  uint64 rx_over_errors = 4;
+  // rx_crc_errors is frames with a bad checksum.
+  uint64 rx_crc_errors = 5;
+  // rx_frame_errors is misaligned frames.
+  uint64 rx_frame_errors = 6;
+  // rx_fifo_errors is receive FIFO overruns.
+  uint64 rx_fifo_errors = 7;
+  // rx_missed_errors is frames the hardware missed for lack of buffers.
+  uint64 rx_missed_errors = 8;
+  // tx_aborted_errors is aborted transmissions.
+  uint64 tx_aborted_errors = 9;
+  // tx_carrier_errors is transmissions that lost carrier.
+  uint64 tx_carrier_errors = 10;
+  // tx_fifo_errors is transmit FIFO underruns.
+  uint64 tx_fifo_errors = 11;
+  // tx_heartbeat_errors is transmit heartbeat errors.
+  uint64 tx_heartbeat_errors = 12;
+  // tx_window_errors is late collisions.
+  uint64 tx_window_errors = 13;
+  // rx_nohandler is packets dropped because no protocol handler took them; absent on
+  // kernels or drivers that do not report it.
+  optional uint64 rx_nohandler = 14;
+}
+
+// BondMode is the Linux bonding mode.
+enum BondMode {
+  // BOND_MODE_UNSPECIFIED means the kernel reported no or an unknown mode.
+  BOND_MODE_UNSPECIFIED = 0;
+  // BOND_MODE_BALANCE_RR is balance-rr (mode 0).
+  BOND_MODE_BALANCE_RR = 1;
+  // BOND_MODE_ACTIVE_BACKUP is active-backup (mode 1).
+  BOND_MODE_ACTIVE_BACKUP = 2;
+  // BOND_MODE_BALANCE_XOR is balance-xor (mode 2).
+  BOND_MODE_BALANCE_XOR = 3;
+  // BOND_MODE_BROADCAST is broadcast (mode 3).
+  BOND_MODE_BROADCAST = 4;
+  // BOND_MODE_LACP is 802.3ad (mode 4).
+  BOND_MODE_LACP = 5;
+  // BOND_MODE_BALANCE_TLB is balance-tlb (mode 5).
+  BOND_MODE_BALANCE_TLB = 6;
+  // BOND_MODE_BALANCE_ALB is balance-alb (mode 6).
+  BOND_MODE_BALANCE_ALB = 7;
+}
+
+// BondInfo describes a bond master. Its members carry BondMember and master_index.
+message BondInfo {
+  // mode is the bonding mode.
+  BondMode mode = 1;
+  // active_member_index is the interface index of the active member in modes that
+  // have one (active-backup, balance-tlb, balance-alb); absent when there is none.
+  optional uint32 active_member_index = 2;
+  // mii_monitor_ms is the link monitoring interval; zero means MII monitoring is off.
+  optional uint32 mii_monitor_ms = 3;
+  // min_links is the number of members that must be up for the bond to report carrier.
+  optional uint32 min_links = 4;
+  // lacp_aggregator_id is the active 802.3ad aggregator.
+  optional uint32 lacp_aggregator_id = 5;
+  // lacp_ports is the number of ports in the active 802.3ad aggregator.
+  optional uint32 lacp_ports = 6;
+}
+
+// BondMemberState is the bonding role of a member.
+enum BondMemberState {
+  // BOND_MEMBER_STATE_UNSPECIFIED means the kernel reported no or an unknown state.
+  BOND_MEMBER_STATE_UNSPECIFIED = 0;
+  // BOND_MEMBER_STATE_ACTIVE means the member may carry traffic.
+  BOND_MEMBER_STATE_ACTIVE = 1;
+  // BOND_MEMBER_STATE_BACKUP means the member stands by.
+  BOND_MEMBER_STATE_BACKUP = 2;
+}
+
+// BondMemberLink is the bonding driver's view of a member's link.
+enum BondMemberLink {
+  // BOND_MEMBER_LINK_UNSPECIFIED means the kernel reported no or an unknown link state.
+  BOND_MEMBER_LINK_UNSPECIFIED = 0;
+  // BOND_MEMBER_LINK_UP means the link is up.
+  BOND_MEMBER_LINK_UP = 1;
+  // BOND_MEMBER_LINK_FAIL means the link went down and the down delay is running.
+  BOND_MEMBER_LINK_FAIL = 2;
+  // BOND_MEMBER_LINK_DOWN means the link is down; the member has failed.
+  BOND_MEMBER_LINK_DOWN = 3;
+  // BOND_MEMBER_LINK_BACK means the link came back and the up delay is running.
+  BOND_MEMBER_LINK_BACK = 4;
+}
+
+// BondMember describes an interface enslaved to a bond named by master_index.
+message BondMember {
+  // state is the member's role.
+  BondMemberState state = 1;
+  // link is the bonding driver's link state of the member.
+  BondMemberLink link = 2;
+  // link_failures is the cumulative count of link failures seen by the bond.
+  optional uint32 link_failures = 3;
+  // lacp_aggregator_id is the 802.3ad aggregator this member belongs to.
+  optional uint32 lacp_aggregator_id = 4;
+}
+
+// BridgeInfo describes a Linux bridge master. Ports carry BridgePort and master_index.
+message BridgeInfo {
+  // stp_enabled reports whether spanning tree runs on the bridge.
+  optional bool stp_enabled = 1;
+  // vlan_filtering reports a VLAN-aware bridge.
+  optional bool vlan_filtering = 2;
+  // default_pvid is the VLAN given to untagged traffic on new ports of a VLAN-aware bridge.
+  optional uint32 default_pvid = 3;
+}
+
+// BridgePortState is the spanning-tree state of a bridge port.
+enum BridgePortState {
+  // BRIDGE_PORT_STATE_UNSPECIFIED means the kernel reported no or an unknown state.
+  BRIDGE_PORT_STATE_UNSPECIFIED = 0;
+  // BRIDGE_PORT_STATE_DISABLED means the port is disabled.
+  BRIDGE_PORT_STATE_DISABLED = 1;
+  // BRIDGE_PORT_STATE_LISTENING means spanning tree listens before learning.
+  BRIDGE_PORT_STATE_LISTENING = 2;
+  // BRIDGE_PORT_STATE_LEARNING means the port learns addresses but does not forward.
+  BRIDGE_PORT_STATE_LEARNING = 3;
+  // BRIDGE_PORT_STATE_FORWARDING means the port forwards traffic.
+  BRIDGE_PORT_STATE_FORWARDING = 4;
+  // BRIDGE_PORT_STATE_BLOCKING means spanning tree blocks the port.
+  BRIDGE_PORT_STATE_BLOCKING = 5;
+}
+
+// BridgePort describes an interface attached to a bridge named by master_index.
+message BridgePort {
+  // state is the port's spanning-tree state.
+  BridgePortState state = 1;
+}
+
+// VlanInfo describes an 802.1Q or 802.1ad VLAN interface on the link named by parent_index.
+message VlanInfo {
+  // id is the VLAN ID.
+  uint32 id = 1;
+  // protocol is "802.1Q" or "802.1ad"; absent for an unknown protocol.
+  optional string protocol = 2;
+}
+
+// ZfsArc describes the OpenZFS adaptive replacement cache from
+// /proc/spl/kstat/zfs/arcstats. The cache lives in kernel memory outside the page cache,
+// so MemAvailable does not count it although the kernel can shrink it on demand.
+// Sizes are bytes; counters are cumulative since the zfs module was loaded.
+message ZfsArc {
+  // size_bytes is the current cache size.
+  optional uint64 size_bytes = 1;
+  // target_bytes is the size the cache is adapting toward (c).
+  optional uint64 target_bytes = 2;
+  // min_bytes is the size below which the cache does not shrink (c_min).
+  optional uint64 min_bytes = 3;
+  // max_bytes is the size the cache does not grow beyond (c_max).
+  optional uint64 max_bytes = 4;
+  // data_bytes is cached file and block data.
+  optional uint64 data_bytes = 5;
+  // metadata_bytes is cached metadata.
+  optional uint64 metadata_bytes = 6;
+  // evictable_bytes is the sum of the evictable data and metadata of the MRU and MFU
+  // lists: what the kernel shrinker counts as clean. Absent unless all four are present.
+  optional uint64 evictable_bytes = 7;
+  // hits is cumulative cache hits.
+  optional uint64 hits = 8;
+  // misses is cumulative cache misses.
+  optional uint64 misses = 9;
+  // demand_data_hits is hits by reads that needed the data.
+  optional uint64 demand_data_hits = 10;
+  // demand_data_misses is misses by reads that needed the data.
+  optional uint64 demand_data_misses = 11;
+  // demand_metadata_hits is hits by reads that needed the metadata.
+  optional uint64 demand_metadata_hits = 12;
+  // demand_metadata_misses is misses by reads that needed the metadata.
+  optional uint64 demand_metadata_misses = 13;
+  // prefetch_data_hits is hits by speculative data reads.
+  optional uint64 prefetch_data_hits = 14;
+  // prefetch_data_misses is misses by speculative data reads.
+  optional uint64 prefetch_data_misses = 15;
+  // prefetch_metadata_hits is hits by speculative metadata reads.
+  optional uint64 prefetch_metadata_hits = 16;
+  // prefetch_metadata_misses is misses by speculative metadata reads.
+  optional uint64 prefetch_metadata_misses = 17;
+  // l2_size_bytes is the size of the second-level cache device data.
+  optional uint64 l2_size_bytes = 18;
+  // l2_hits is cumulative second-level cache hits.
+  optional uint64 l2_hits = 19;
+  // l2_misses is cumulative second-level cache misses.
+  optional uint64 l2_misses = 20;
+  // memory_throttle_count is cumulative write throttles caused by low memory.
+  optional uint64 memory_throttle_count = 21;
+  // memory_available_bytes is what OpenZFS believes it may still use; negative when it
+  // wants to shrink.
+  optional int64 memory_available_bytes = 22;
+  // no_grow is true while OpenZFS does not let the cache grow because memory is short.
+  optional bool no_grow = 23;
+  // page_cache_percent is the zfs_arc_pc_percent module parameter. When it is above
+  // zero the shrinker protects a share of the cache in proportion to the page cache.
+  optional uint32 page_cache_percent = 24;
+  // module_version is /sys/module/zfs/version.
+  optional string module_version = 25;
+}
+
+// ZfsPoolState is the pool state from /proc/spl/kstat/zfs/<pool>/state.
+enum ZfsPoolState {
+  // ZFS_POOL_STATE_UNSPECIFIED means the state text is not one this broker knows;
+  // state_text carries it.
+  ZFS_POOL_STATE_UNSPECIFIED = 0;
+  // ZFS_POOL_STATE_ONLINE means every device works.
+  ZFS_POOL_STATE_ONLINE = 1;
+  // ZFS_POOL_STATE_DEGRADED means a device failed but redundancy keeps the pool working.
+  ZFS_POOL_STATE_DEGRADED = 2;
+  // ZFS_POOL_STATE_FAULTED means the pool cannot be used because data or a log is corrupt.
+  ZFS_POOL_STATE_FAULTED = 3;
+  // ZFS_POOL_STATE_OFFLINE means the pool's devices are offline.
+  ZFS_POOL_STATE_OFFLINE = 4;
+  // ZFS_POOL_STATE_REMOVED means a device was removed.
+  ZFS_POOL_STATE_REMOVED = 5;
+  // ZFS_POOL_STATE_UNAVAIL means the pool cannot open enough devices.
+  ZFS_POOL_STATE_UNAVAIL = 6;
+  // ZFS_POOL_STATE_SPLIT means the pool was split off another pool.
+  ZFS_POOL_STATE_SPLIT = 7;
+  // ZFS_POOL_STATE_SUSPENDED means I/O is suspended after device failures.
+  ZFS_POOL_STATE_SUSPENDED = 8;
+  // ZFS_POOL_STATE_TRANSITIONING means the pool is being imported or exported.
+  ZFS_POOL_STATE_TRANSITIONING = 9;
+  // ZFS_POOL_STATE_UNKNOWN means OpenZFS itself reports UNKNOWN.
+  ZFS_POOL_STATE_UNKNOWN = 10;
+}
+
+// ZfsPool is one imported OpenZFS pool. Its record ID changes when a pool of the same
+// name is destroyed and created again and the kernel exposes the pool GUID.
+// The pool configuration and device tree belong to the Proxmox API.
+message ZfsPool {
+  // name is the pool name.
+  string name = 1;
+  // state is the parsed pool state.
+  ZfsPoolState state = 2;
+  // state_text is the native state word: at most 32 bytes of upper-case ASCII letters.
+  // It is empty when the file held anything else.
+  string state_text = 3;
+}
+
+// SensorKind is the physical quantity of a hwmon channel.
+enum SensorKind {
+  // SENSOR_KIND_UNSPECIFIED is not used for emitted sensors.
+  SENSOR_KIND_UNSPECIFIED = 0;
+  // SENSOR_KIND_TEMPERATURE is in degrees Celsius.
+  SENSOR_KIND_TEMPERATURE = 1;
+  // SENSOR_KIND_FAN is in revolutions per minute.
+  SENSOR_KIND_FAN = 2;
+  // SENSOR_KIND_VOLTAGE is in volts.
+  SENSOR_KIND_VOLTAGE = 3;
+  // SENSOR_KIND_POWER is in watts.
+  SENSOR_KIND_POWER = 4;
+  // SENSOR_KIND_CURRENT is in amperes.
+  SENSOR_KIND_CURRENT = 5;
+}
+
+// SensorAccess names what one read of a sensor value costs, so that a consumer knows
+// which sensors can be slow and why.
+enum SensorAccess {
+  // SENSOR_ACCESS_UNSPECIFIED means the driver is not classified; treat it as a bus read.
+  SENSOR_ACCESS_UNSPECIFIED = 0;
+  // SENSOR_ACCESS_CPU means a processor register or on-chip interface (coretemp, k10temp).
+  SENSOR_ACCESS_CPU = 1;
+  // SENSOR_ACCESS_BUS means a transaction on SMBus, I2C or LPC to a monitoring chip.
+  SENSOR_ACCESS_BUS = 2;
+  // SENSOR_ACCESS_FIRMWARE means firmware code runs, such as ACPI methods.
+  SENSOR_ACCESS_FIRMWARE = 3;
+  // SENSOR_ACCESS_DEVICE_COMMAND means a command to a storage or other device (an NVMe
+  // log page read, an ATA SMART command).
+  SENSOR_ACCESS_DEVICE_COMMAND = 4;
+}
+
+// SensorReadStatus explains a present or absent sensor value. Only OK carries a value.
+enum SensorReadStatus {
+  // SENSOR_READ_STATUS_UNSPECIFIED is not used for emitted sensors.
+  SENSOR_READ_STATUS_UNSPECIFIED = 0;
+  // SENSOR_READ_STATUS_OK means value was read in this collection.
+  SENSOR_READ_STATUS_OK = 1;
+  // SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE means the broker does not read the value
+  // because the read sends a command that spins up a sleeping drive (drivetemp).
+  SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE = 2;
+  // SENSOR_READ_STATUS_TIMED_OUT means the chip did not answer within its time bound.
+  SENSOR_READ_STATUS_TIMED_OUT = 3;
+  // SENSOR_READ_STATUS_BUSY means an earlier read of the chip has still not returned.
+  SENSOR_READ_STATUS_BUSY = 4;
+  // SENSOR_READ_STATUS_PERMISSION_DENIED means the value file is not readable.
+  SENSOR_READ_STATUS_PERMISSION_DENIED = 5;
+  // SENSOR_READ_STATUS_UNAVAILABLE means the driver returned an error such as EIO,
+  // ENODATA or EAGAIN, often a disconnected or powered-down sensor.
+  SENSOR_READ_STATUS_UNAVAILABLE = 6;
+  // SENSOR_READ_STATUS_MALFORMED means the value file did not hold a decimal integer.
+  SENSOR_READ_STATUS_MALFORMED = 7;
+  // SENSOR_READ_STATUS_NO_VALUE means the channel has limits or alarms but no value file.
+  SENSOR_READ_STATUS_NO_VALUE = 8;
+}
+
+// Sensor is one Linux hwmon channel. Its record ID is chip, device path, kind and
+// channel number, never the hwmonN number, which depends on driver load order.
+// Values are in the unit of the kind. Limits and alarms are absent when the driver
+// does not provide them or their read failed.
+message Sensor {
+  // chip is the hwmon chip name, such as "coretemp", "nct6798" or "nvme".
+  string chip = 1;
+  // device_path is the sysfs path below /sys/devices of the nearest bus device of the
+  // chip, such as "pci0000:00/0000:00:18.3". Empty when the chip has no device.
+  string device_path = 2;
+  // persistent_identity is true when device_path ends at a bus device, so the ID survives
+  // a reboot with unchanged hardware. False for virtual or class devices.
+  bool persistent_identity = 3;
+  // kind is the quantity.
+  SensorKind kind = 4;
+  // channel is the driver's channel number from the attribute name, such as 1 in temp1.
+  uint32 channel = 5;
+  // label is the driver's channel label, such as "Package id 0" or "Composite".
+  optional string label = 6;
+  // access names the cost of reading the value.
+  SensorAccess access = 7;
+  // status explains whether value is present.
+  SensorReadStatus status = 8;
+  // value is the current reading; present only with status OK.
+  optional double value = 9;
+  // minimum is the low limit.
+  optional double minimum = 10;
+  // maximum is the high limit.
+  optional double maximum = 11;
+  // critical_low is the critical low limit.
+  optional double critical_low = 12;
+  // critical is the critical high limit.
+  optional double critical = 13;
+  // emergency is the emergency high limit of a temperature.
+  optional double emergency = 14;
+  // alarm is the chip's general alarm flag for the channel.
+  optional bool alarm = 15;
+  // minimum_alarm reports the value below the low limit.
+  optional bool minimum_alarm = 16;
+  // maximum_alarm reports the value above the high limit.
+  optional bool maximum_alarm = 17;
+  // critical_low_alarm reports the value below the critical low limit.
+  optional bool critical_low_alarm = 18;
+  // critical_alarm reports the value above the critical limit.
+  optional bool critical_alarm = 19;
+  // fault reports a broken sensor or an unconnected fan or probe.
+  optional bool fault = 20;
+}
