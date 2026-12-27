@@ -50,8 +50,15 @@ func approveAlongTheRoute(t *testing.T, rekey uint64, jumpTrusted bool, run int)
 	if err := os.WriteFile(knownHosts, []byte(trusted), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The jump is resolved in this empty ssh_config, not in the machine's
+	// own ~/.ssh/config and system ssh_config.
+	config := filepath.Join(dir, "ssh_config")
+	if err := os.WriteFile(config, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	section := &sshsection.Section{
 		User:            "root",
+		SSHConfig:       config,
 		Agent:           new(false),
 		IdentityFiles:   []string{keyPath},
 		KnownHostsFiles: []string{knownHosts},

@@ -384,6 +384,9 @@ type sessionState struct {
 	cancel   context.CancelFunc
 	channel  ssh.Channel
 	signals  chan string
+	// start runs the accepted shell or exec once its reply is sent: as sshd
+	// does, the answer reaches the client before any output or exit status.
+	start    func()
 	running  sync.WaitGroup
 	started  bool
 	terminal bool
@@ -405,6 +408,10 @@ func (s *Server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 		ok := s.request(state, request)
 		if request.WantReply {
 			_ = request.Reply(ok, nil)
+		}
+		if state.start != nil {
+			state.running.Go(state.start)
+			state.start = nil
 		}
 	}
 }
@@ -449,7 +456,7 @@ func (s *Server) request(state *sessionState, request *ssh.Request) bool {
 			return false
 		}
 		state.started = true
-		state.running.Go(func() { s.terminal(state.channel) })
+		state.start = func() { s.terminal(state.channel) }
 		return true
 	case "exec":
 		return s.startExec(state, request.Payload)
@@ -470,11 +477,11 @@ func (s *Server) startExec(state *sessionState, payload []byte) bool {
 		return false
 	}
 	state.started = true
-	state.running.Go(func() {
+	state.start = func() {
 		status := s.exec(state.ctx, command.Command, state.channel, state.signals)
 		_, _ = state.channel.SendRequest("exit-status", false, ssh.Marshal(&struct{ Status uint32 }{status}))
 		_ = state.channel.Close()
-	})
+	}
 	return true
 }
 
