@@ -760,7 +760,8 @@ func TestCancelDuringTheAddressLookupIsNotAConfigurationFailure(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	section := &sshsection.Section{User: "root", Agent: new(false), SSHConfig: config,
-		Nodes: map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
+		KnownHostsFiles: []string{filepath.Join(dir, "known_hosts")},
+		Nodes:           map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
 	m := newManager(t,
 		&Config{
 			Texts:   testTexts(),
