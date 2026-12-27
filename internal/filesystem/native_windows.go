@@ -567,12 +567,12 @@ func windowsObjectAttributes(handle windows.Handle) (uint32, uint32, error) {
 	if kind != windows.FILE_TYPE_DISK {
 		return 0, 0, extension.Status(v1.Code_UNSUPPORTED, "native object is not a disk file")
 	}
-	var buffer [windowsAttributeTagBytes]byte
+	buffer := windowsInformationBuffer(windowsAttributeTagBytes)
 	if err = windows.GetFileInformationByHandleEx(handle, windows.FileAttributeTagInfo,
-		&buffer[0], uint32(len(buffer))); err != nil {
+		&buffer[0], windowsAttributeTagBytes); err != nil {
 		return 0, 0, windowsInformationError(err)
 	}
-	attributes := binary.LittleEndian.Uint32(buffer[:])
+	attributes := binary.LittleEndian.Uint32(buffer)
 	if attributes&windows.FILE_ATTRIBUTE_DEVICE != 0 {
 		return 0, 0, extension.Status(v1.Code_UNSUPPORTED, "native device objects are not supported")
 	}
@@ -637,28 +637,28 @@ func windowsRegularMetadata(handle windows.Handle) (*v1.FilesystemMetadata, erro
 	if attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "native object is not a regular file")
 	}
-	var standard [windowsStandardInfoBytes]byte
+	standard := windowsInformationBuffer(windowsStandardInfoBytes)
 	if err = windows.GetFileInformationByHandleEx(handle, windows.FileStandardInfo,
-		&standard[0], uint32(len(standard))); err != nil {
+		&standard[0], windowsStandardInfoBytes); err != nil {
 		return nil, windowsInformationError(err)
 	}
 	if standard[windowsStandardDirectoryOffset] != 0 ||
 		binary.LittleEndian.Uint64(standard[windowsStandardSizeOffset:]) > math.MaxInt64 {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "native object is not an ordinary disk file")
 	}
-	return windowsMetadataWithStandard(handle, attributes, standard[:])
+	return windowsMetadataWithStandard(handle, attributes, standard)
 }
 
 func windowsMetadata(handle windows.Handle, attributes uint32) (*v1.FilesystemMetadata, error) {
-	var standard [windowsStandardInfoBytes]byte
-	available, err := windowsOptionalInformation(handle, windows.FileStandardInfo, standard[:])
+	standard := windowsInformationBuffer(windowsStandardInfoBytes)
+	available, err := windowsOptionalInformation(handle, windows.FileStandardInfo, standard)
 	if err != nil {
 		return nil, err
 	}
 	if !available {
 		return windowsMetadataWithStandard(handle, attributes, nil)
 	}
-	return windowsMetadataWithStandard(handle, attributes, standard[:])
+	return windowsMetadataWithStandard(handle, attributes, standard)
 }
 
 // Byte decoding follows FILE_BASIC_INFO, FILE_STANDARD_INFO and FILE_ID_INFO.
@@ -680,23 +680,23 @@ func windowsMetadataWithStandard(
 			metadata.Size = &size
 		}
 	}
-	var basic [windowsBasicInfoBytes]byte
-	available, err := windowsOptionalInformation(handle, windows.FileBasicInfo, basic[:])
+	basic := windowsInformationBuffer(windowsBasicInfoBytes)
+	available, err := windowsOptionalInformation(handle, windows.FileBasicInfo, basic)
 	if err != nil {
 		return nil, err
 	}
 	if available {
-		metadata.Created = windowsTimestamp(binary.LittleEndian.Uint64(basic[:]))
+		metadata.Created = windowsTimestamp(binary.LittleEndian.Uint64(basic))
 		metadata.Modified = windowsTimestamp(binary.LittleEndian.Uint64(basic[windowsModifiedTimeOffset:]))
 		metadata.Changed = windowsTimestamp(binary.LittleEndian.Uint64(basic[windowsChangedTimeOffset:]))
 	}
-	var identity [windowsIdentityBytes]byte
-	available, err = windowsOptionalInformation(handle, windows.FileIdInfo, identity[:])
+	identity := windowsInformationBuffer(windowsIdentityBytes)
+	available, err = windowsOptionalInformation(handle, windows.FileIdInfo, identity)
 	if err != nil {
 		return nil, err
 	}
 	if available {
-		metadata.Identity = bytes.Clone(identity[:])
+		metadata.Identity = identity
 	}
 	return metadata, nil
 }
@@ -710,6 +710,20 @@ func windowsTimestamp(ticks uint64) *v1.FilesystemTimestamp {
 		Seconds: int64(ticks/windowsTicksPerSecond) - windowsEpochSeconds,
 		Nanos:   uint32(ticks%windowsTicksPerSecond) * windowsNanosecondsPerTick,
 	}
+}
+
+// windowsInformationBuffer returns length zeroed bytes at an 8-byte boundary.
+// The I/O manager probes NtQueryInformationFile and NtSetInformationFile
+// buffers for the alignment of their class (8 bytes for the LARGE_INTEGER
+// fields of FILE_BASIC_INFO, FILE_STANDARD_INFO and FILE_ID_INFO) and fails a
+// misaligned one with STATUS_DATATYPE_MISALIGNMENT, which Win32 reports as
+// ERROR_NOACCESS. A Go byte array has an alignment of one, so these buffers
+// are backed by uint64 words.
+// https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/data-alignment
+func windowsInformationBuffer(length int) []byte {
+	const wordBytes = 8
+	words := make([]uint64, (length+wordBytes-1)/wordBytes)
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(words))), length)
 }
 
 func windowsOptionalInformation(handle windows.Handle, class uint32, buffer []byte) (bool, error) {
