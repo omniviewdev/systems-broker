@@ -264,6 +264,8 @@ func (l *loader) includes(ctx context.Context, node *directive, depth int) ([][]
 		if err != nil {
 			return nil, incompatible(node, err.Error())
 		}
+		// Windows OpenSSH accepts both separators; the glob walk splits on the native one.
+		pattern = filepath.FromSlash(pattern)
 		if !filepath.IsAbs(pattern) {
 			pattern = filepath.Join(l.includeBase, pattern)
 		}

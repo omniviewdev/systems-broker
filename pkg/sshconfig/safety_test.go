@@ -129,7 +129,7 @@ func TestDisabledIdentityAndTrustClasses(t *testing.T) {
 		!slices.Equal(server.CertificateFiles, []string{"none"}) || len(server.ProxyJump) != 0 {
 		t.Fatalf("explicit disables were lost: %+v", server)
 	}
-	if !slices.Equal(server.KnownHostsFiles, []string{"/custom/global-known-hosts"}) {
+	if !slices.Equal(server.KnownHostsFiles, []string{filepath.FromSlash("/custom/global-known-hosts")}) {
 		t.Fatalf("disabled user trust fell back to defaults: %v", server.KnownHostsFiles)
 	}
 }

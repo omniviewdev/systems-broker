@@ -121,12 +121,21 @@ func (c *configuration) resolveAlias(ctx context.Context, local localIdentity, a
 // Explicit users and ports override configuration before Match evaluation and token expansion.
 // Undeclared endpoints still receive all matching wildcard/default settings; no raw transport fallback is needed.
 // SourceLine is zero for an endpoint without an active literal Host declaration.
+// With an empty path and neither ~/.ssh/config nor the system ssh_config, the
+// endpoint gets the defaults, as OpenSSH connects without either file.
 func ResolveJump(ctx context.Context, path, reference string) (sshtarget.Target, error) {
 	target, err := parseJump(reference)
 	if err != nil {
 		return sshtarget.Target{}, fmt.Errorf("invalid SSH jump reference: %w", err)
 	}
 	tree, local, err := load(ctx, path)
+	if path == "" && tree == nil && local.home != "" && errors.Is(err, os.ErrNotExist) {
+		source, sourceErr := configPath("", local)
+		if sourceErr != nil {
+			return sshtarget.Target{}, sourceErr
+		}
+		tree, err = &configuration{source: source}, nil
+	}
 	if err != nil {
 		return sshtarget.Target{}, err
 	}
