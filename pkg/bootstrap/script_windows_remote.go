@@ -237,6 +237,8 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	assign("PackagePolicy", o.PackagePolicy)
 	b.WriteString("$ProcessControl=$" + strconv.FormatBool(o.ProcessControl) + "\n")
 	b.WriteString("$DeviceDetails=$" + strconv.FormatBool(o.DeviceDetails) + "\n")
+	b.WriteString("$DriveTopology=$" + strconv.FormatBool(o.DriveTopology) + "\n")
+	b.WriteString("$EnclosureQueries=$" + strconv.FormatBool(o.EnclosureQueries) + "\n")
 	b.WriteString("$ProcessDetail=$" + strconv.FormatBool(o.ProcessDetail) + "\n")
 	b.WriteString("$ProcessInventory=$" + strconv.FormatBool(o.ProcessInventory) + "\n")
 	b.WriteString("$ProcessIcons=$" + strconv.FormatBool(o.ProcessIcons) + "\n")
@@ -389,6 +391,8 @@ function New-BrokerStartInfo([string]$Path){
     if($ServiceProcesses){$Info.Arguments+=' --allow-service-processes'}
     if($Logs){$Info.Arguments+=' --allow-logs'}
     if($DeviceDetails){$Info.Arguments+=' --allow-device-details'}
+    if($DriveTopology){$Info.Arguments+=' --allow-drive-topology'}
+    if($EnclosureQueries){$Info.Arguments+=' --allow-enclosure-queries'}
     # ProcessStartInfo quotes FileName; also count the separator and terminating NUL.
     if(($Path.Length+$Info.Arguments.Length+4) -gt 32767){
         Status 'ARGUMENT_LIMIT'

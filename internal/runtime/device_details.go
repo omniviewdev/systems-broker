@@ -13,7 +13,7 @@ import (
 )
 
 func deviceDetailsProbe(id string) bool {
-	return id == devicedetails.DiskProbe || id == devicedetails.NetworkProbe
+	return id == devicedetails.DiskProbe || id == devicedetails.NetworkProbe || id == devicedetails.DriveTopologyProbe
 }
 
 // Disabled detail probes are never registered, but their declaration still
@@ -28,9 +28,15 @@ func unavailableDeviceDetails(id string, err error) (*v1.Capability, error) {
 	}
 	d := devicedetails.Descriptor(id)
 	const policyReason = "native device details disabled by server policy"
+	// Device details may be granted; drive topology needs its own grant.
+	const topologyReason = "native drive topology disabled by server policy (--allow-drive-topology)"
 	if slices.Contains(d.GetPlatforms(), goruntime.GOOS) {
-		return &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_POLICY_DENIED, Reason: policyReason},
-			extension.Status(v1.Code_POLICY_DENIED, policyReason)
+		reason := policyReason
+		if id == devicedetails.DriveTopologyProbe {
+			reason = topologyReason
+		}
+		return &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_CAP_POLICY_DENIED, Reason: reason},
+			extension.Status(v1.Code_POLICY_DENIED, "%s", reason)
 	}
 	const osReason = "native device details unavailable on this platform"
 	return &v1.Capability{Descriptor_: d, Status: v1.CapabilityStatus_UNSUPPORTED_OS, Reason: osReason},
@@ -61,6 +67,9 @@ func (r *Runtime) collectDeviceDetails(
 	if err != nil {
 		r.failures.Add(1)
 		if status, ok := errors.AsType[*extension.Error](err); ok {
+			if status.Code == v1.Code_RESOURCE_EXHAUSTED {
+				return status // A concurrent request keeps the "busy" explanation.
+			}
 			return extension.Status(status.Code, "native device details unavailable")
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -68,7 +77,7 @@ func (r *Runtime) collectDeviceDetails(
 		}
 		return extension.Status(v1.Code_INTERNAL, "native device details unavailable")
 	}
-	if b == nil || b.GetMetadata() == nil || len(b.GetRecords()) > devicedetails.MaxDevices {
+	if b == nil || b.GetMetadata() == nil || len(b.GetRecords()) > devicedetails.MaxRecords(q.GetProbe()) {
 		return extension.Status(v1.Code_INTERNAL, "invalid native device details response")
 	}
 	reply := &v1.Batch{

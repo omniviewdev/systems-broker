@@ -411,6 +411,8 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		service          bool
 		process          bool
 		deviceDetails    bool
+		driveTopology    bool
+		enclosureQueries bool
 		processDetail    bool
 		processInventory bool
 		processIcons     bool
@@ -422,6 +424,8 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 		{name: "services-only", service: true},
 		{name: "process-only", process: true},
 		{name: "device-details-only", deviceDetails: true},
+		{name: "drive-topology-only", driveTopology: true},
+		{name: "enclosure-queries", driveTopology: true, enclosureQueries: true},
 		{name: "process-detail-only", processDetail: true},
 		{name: "process-inventory-only", processInventory: true},
 		{name: "process-icons-only", processIcons: true},
@@ -444,6 +448,8 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 			options.RemoteDirs = []string{base}
 			options.AllowProcessControl = test.process
 			options.AllowDeviceDetails = test.deviceDetails
+			options.AllowDriveTopology = test.driveTopology
+			options.AllowEnclosureQueries = test.enclosureQueries
 			options.AllowProcessDetail = test.processDetail
 			options.AllowProcessInventory = test.processInventory
 			options.AllowProcessIcons = test.processIcons
@@ -519,6 +525,14 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 		args = append(args, "--allow-device-details")
 	}
 	options.AllowDeviceDetails = !options.AllowDeviceDetails
+	if options.AllowDriveTopology {
+		args = append(args, "--allow-drive-topology")
+	}
+	options.AllowDriveTopology = !options.AllowDriveTopology
+	if options.AllowEnclosureQueries {
+		args = append(args, "--allow-enclosure-queries")
+	}
+	options.AllowEnclosureQueries = !options.AllowEnclosureQueries
 	var fixture strings.Builder
 	fixture.WriteString("#!/bin/sh\nset -eu\n[ \"$#\" = " + strconv.Itoa(len(args)) + " ] || exit 90\n")
 	for _, arg := range args {

@@ -251,3 +251,20 @@ func TestPackageOwnerDispatchRequiresFirstArgument(t *testing.T) {
 		}
 	}
 }
+
+// TestBrokerEnclosureQueriesAreSeparateAndNeedDriveTopology: SES commands are
+// off by default, never implied by drive topology, and refused without it.
+func TestBrokerEnclosureQueriesAreSeparateAndNeedDriveTopology(t *testing.T) {
+	t.Parallel()
+	options, err := parseOptions([]string{"--allow-drive-topology"}, io.Discard)
+	if err != nil || !options.allowDriveTopology || options.allowEnclosureQuery {
+		t.Fatalf("drive topology alone: %+v, %v", options, err)
+	}
+	options, err = parseOptions([]string{"--allow-drive-topology", "--allow-enclosure-queries"}, io.Discard)
+	if err != nil || !options.allowEnclosureQuery {
+		t.Fatalf("explicit enclosure queries: %+v, %v", options, err)
+	}
+	if _, err = parseOptions([]string{"--allow-enclosure-queries"}, io.Discard); err == nil {
+		t.Fatal("enclosure queries were accepted without drive topology")
+	}
+}

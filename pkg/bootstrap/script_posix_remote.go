@@ -68,6 +68,8 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("package_policy", o.PackagePolicy)
 	assign("process_control", strconv.FormatBool(o.ProcessControl))
 	assign("device_details", strconv.FormatBool(o.DeviceDetails))
+	assign("drive_topology", strconv.FormatBool(o.DriveTopology))
+	assign("enclosure_queries", strconv.FormatBool(o.EnclosureQueries))
 	assign("process_detail", strconv.FormatBool(o.ProcessDetail))
 	assign("process_inventory", strconv.FormatBool(o.ProcessInventory))
 	assign("process_icons", strconv.FormatBool(o.ProcessIcons))
@@ -312,6 +314,12 @@ if [ "$logs" = true ]; then
 fi
 if [ "$device_details" = true ]; then
     set -- "$@" --allow-device-details
+fi
+if [ "$drive_topology" = true ]; then
+    set -- "$@" --allow-drive-topology
+fi
+if [ "$enclosure_queries" = true ]; then
+    set -- "$@" --allow-enclosure-queries
 fi
 # The broker starts with default SIGPIPE handling; the supervisor keeps ignoring it.
 trap - PIPE

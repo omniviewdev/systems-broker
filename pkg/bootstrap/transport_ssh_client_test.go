@@ -647,3 +647,26 @@ func TestSSHTransportReportsLostConnection(t *testing.T) {
 		t.Fatal("broker wait did not end after the connection dropped")
 	}
 }
+
+func TestSSHTransportPassesDriveGrants(t *testing.T) {
+	t.Parallel()
+	shared := newSharedSSH(t, nil)
+	argsFile := filepath.Join(t.TempDir(), "args")
+	release := newSharedRelease(t, []byte("#!/bin/sh\n[ \"$1\" = --stdio ] || exit 99\nprintf '%s\\n' \"$@\" > '"+
+		argsFile+"'\nexec cat\n"))
+	options := release.options(shared.client)
+	options.AllowDriveTopology, options.AllowEnclosureQueries = true, true
+	connection, err := bootstrap.ConnectExec(t.Context(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireEcho(t, connection)
+	if err = connection.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitConnection(t, connection)
+	args, err := os.ReadFile(argsFile)
+	if err != nil || !strings.HasSuffix(string(args), "--allow-drive-topology\n--allow-enclosure-queries\n") {
+		t.Fatalf("broker arguments over a borrowed client: %q %v", args, err)
+	}
+}

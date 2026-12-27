@@ -37,6 +37,6 @@ docker run --rm --network=none --user "$(id -u):$(id -g)" \
   --mount "type=bind,source=$root,target=/src" "$image" \
   --proto_path=. --proto_path=api/proto \
   --go_out=. --go_opt=module=github.com/omniviewdev/systems-broker \
-  api/proto/broker/v1/broker.proto broker/v1/filesystem.proto \
+  api/proto/broker/v1/broker.proto broker/v1/drive_topology.proto broker/v1/filesystem.proto \
   broker/v1/filesystem_observe.proto broker/v1/node_health.proto broker/v1/package_management.proto \
   broker/v1/packages.proto broker/v1/service_control.proto broker/v1/service_units.proto

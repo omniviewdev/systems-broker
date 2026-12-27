@@ -128,6 +128,15 @@ type ExecOptions struct {
 	// AllowDeviceDetails opts into read-only device classification and mounted
 	// volume metadata on the target. It grants no filesystem browsing rights.
 	AllowDeviceDetails bool
+	// AllowDriveTopology opts into block topology, drive serial numbers and
+	// WWNs, enclosures and slots from sysfs; it sends no command to any
+	// device. AllowDeviceDetails does not imply it.
+	AllowDriveTopology bool
+	// AllowEnclosureQueries also sends read-only SES RECEIVE DIAGNOSTIC
+	// commands to enclosure processors. It requires AllowDriveTopology. Some
+	// enclosure modules are reported to stall on these commands and reset,
+	// dropping disks; known ones (NetApp IOM3/IOM6/IOM12) are refused.
+	AllowEnclosureQueries bool
 	// AllowProcessDetail permits read-only inspection of a selected process
 	// lifetime on supported targets. It does not authorize process control.
 	AllowProcessDetail bool
@@ -166,6 +175,8 @@ type normalizedOptions struct {
 	PackagePolicy      string
 	ProcessControl     bool
 	DeviceDetails      bool
+	DriveTopology      bool
+	EnclosureQueries   bool
 	ProcessDetail      bool
 	ProcessInventory   bool
 	ProcessIcons       bool
@@ -548,6 +559,9 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap: invalid package authority: %w", err)
 	}
+	if options.AllowEnclosureQueries && !options.AllowDriveTopology {
+		return nil, errors.New("bootstrap: AllowEnclosureQueries requires AllowDriveTopology")
+	}
 	manifest, err := snapshotManifest(options)
 	if err != nil {
 		return nil, err
@@ -562,6 +576,8 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
+		DriveTopology:    options.AllowDriveTopology,
+		EnclosureQueries: options.AllowEnclosureQueries,
 		ProcessDetail:    options.AllowProcessDetail,
 		ProcessInventory: options.AllowProcessInventory,
 		ProcessIcons:     options.AllowProcessIcons,

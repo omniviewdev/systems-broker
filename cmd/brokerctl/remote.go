@@ -71,6 +71,8 @@ func remote(ctx context.Context, options *cliOptions) (*client.Client, error) {
 		Manifest:              manifest,
 		FilesystemRoots:       options.filesystemRoots,
 		AllowProcessInventory: options.allowProcessInventory,
+		AllowDriveTopology:    options.allowDriveTopology,
+		AllowEnclosureQueries: options.allowEnclosureQueries,
 	})
 	closeErr := authentication.close()
 	if closeErr != nil {

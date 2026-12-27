@@ -229,6 +229,31 @@ type LocalOptions struct {
 	AllowServiceProcesses bool
 	// AllowLogs opts into native log discovery, bounded history, and live messages, which may contain secrets.
 	AllowLogs bool
+	// AllowDeviceDetails opts into read-only device classification and verified local mount points.
+	// It does not imply AllowDriveTopology.
+	AllowDeviceDetails bool
+	// AllowDriveTopology opts into block topology, drive serial numbers and WWNs, enclosures and slots
+	// from sysfs. It sends no command to any device.
+	AllowDriveTopology bool
+	// AllowEnclosureQueries also sends read-only SES RECEIVE DIAGNOSTIC commands to enclosure
+	// processors. It requires AllowDriveTopology. Some enclosure modules are reported to stall on
+	// these commands and reset, dropping disks; known ones (NetApp IOM3/IOM6/IOM12) are refused.
+	AllowEnclosureQueries bool
+}
+
+// driveTopologyArgs returns the drive topology launch flags. Enclosure
+// queries are an addition to drive topology, never a grant on their own.
+func driveTopologyArgs(settings *LocalOptions) ([]string, error) {
+	switch {
+	case settings.AllowEnclosureQueries && !settings.AllowDriveTopology:
+		return nil, fmt.Errorf("client: AllowEnclosureQueries requires AllowDriveTopology: %w", os.ErrInvalid)
+	case settings.AllowEnclosureQueries:
+		return []string{"--allow-drive-topology", "--allow-enclosure-queries"}, nil
+	case settings.AllowDriveTopology:
+		return []string{"--allow-drive-topology"}, nil
+	default:
+		return nil, nil
+	}
 }
 
 // Local starts the same broker executable used by SSH deployment. No listener is opened.
@@ -248,6 +273,10 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 		return nil, err
 	}
 	packagePolicy, err := packagecontrol.EncodePolicy(settings.PackageManagement)
+	if err != nil {
+		return nil, err
+	}
+	topologyArgs, err := driveTopologyArgs(&settings)
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +311,10 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 	if settings.AllowLogs {
 		args = append(args, "--allow-logs")
 	}
+	if settings.AllowDeviceDetails {
+		args = append(args, "--allow-device-details")
+	}
+	args = append(args, topologyArgs...)
 	stream, err := startProcess(ctx, path, settings.AllowLogs, args...)
 	if err != nil {
 		return nil, err

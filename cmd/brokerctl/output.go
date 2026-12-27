@@ -195,12 +195,26 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 	case *v1.Record_Disk:
 		err = printDisk(w, record.GetDisk())
 	default:
-		err = printJSONRecord(w, record)
+		err = printDriveOrJSONRecord(w, record)
 	}
 	if err != nil {
 		return fmt.Errorf("write record %q: %w", record.GetId(), err)
 	}
 	return nil
+}
+
+// printDriveOrJSONRecord prints drive topology records as lines and any other record as JSON.
+func printDriveOrJSONRecord(w io.Writer, record *v1.Record) error {
+	switch record.GetValue().(type) {
+	case *v1.Record_PhysicalDrive:
+		return printPhysicalDrive(w, record.GetPhysicalDrive())
+	case *v1.Record_Enclosure:
+		return printEnclosure(w, record.GetId(), record.GetEnclosure())
+	case *v1.Record_DriveSlot:
+		return printDriveSlot(w, record.GetId(), record.GetDriveSlot())
+	default:
+		return printJSONRecord(w, record)
+	}
 }
 
 func printProcess(w io.Writer, process *v1.Process, processes map[uint32]*v1.Process) error {

@@ -45,6 +45,9 @@ type localPolicyTestAuthority struct {
 	processDetail    bool
 	processInventory bool
 	logs             bool
+	deviceDetails    bool
+	driveTopology    bool
+	enclosureQueries bool
 }
 
 func serveLocalPolicyTestProcess() int {
@@ -83,6 +86,9 @@ func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, err
 		{"--allow-process-detail", &authority.processDetail},
 		{"--allow-process-inventory", &authority.processInventory},
 		{"--allow-logs", &authority.logs},
+		{"--allow-device-details", &authority.deviceDetails},
+		{"--allow-drive-topology", &authority.driveTopology},
+		{"--allow-enclosure-queries", &authority.enclosureQueries},
 	} {
 		if len(args) > 0 && args[0] == option.name {
 			*option.field = true
@@ -147,6 +153,18 @@ func (a *localPolicyTestAuthority) handle(
 		result := &v1.Batch{Metadata: &v1.Metadata{}}
 		if a.processControl {
 			result.Metadata.Limitations = []string{"process-control-enabled"}
+		}
+		return emit(result)
+	case request.GetProbe() == "launch.device-authority":
+		result := &v1.Batch{Metadata: &v1.Metadata{}}
+		if a.deviceDetails {
+			result.Metadata.Limitations = append(result.Metadata.Limitations, "device-details")
+		}
+		if a.driveTopology {
+			result.Metadata.Limitations = append(result.Metadata.Limitations, "drive-topology")
+		}
+		if a.enclosureQueries {
+			result.Metadata.Limitations = append(result.Metadata.Limitations, "enclosure-queries")
 		}
 		return emit(result)
 	case request.GetProbe() == "launch.package-authority":
@@ -330,6 +348,48 @@ func requireLocalManagementAuthority(t *testing.T, sdk *client.Client, granted, 
 	batch, err := sdk.Call(t.Context(), &v1.Request{Probe: "launch.authority"})
 	if err != nil || (len(batch.GetMetadata().GetLimitations()) != 0) != process {
 		t.Fatalf("process authority did not follow explicit launch option: %v, %v", batch, err)
+	}
+}
+
+func TestLocalDeviceAuthorityIsExplicitAndIndependent(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name    string
+		options client.LocalOptions
+		want    []string
+	}{
+		{"default-off", client.LocalOptions{}, nil},
+		{"device-details", client.LocalOptions{AllowDeviceDetails: true}, []string{"device-details"}},
+		{"drive-topology", client.LocalOptions{AllowDriveTopology: true}, []string{"drive-topology"}},
+		{"both", client.LocalOptions{AllowDeviceDetails: true, AllowDriveTopology: true},
+			[]string{"device-details", "drive-topology"}},
+		{"enclosure-queries", client.LocalOptions{AllowDriveTopology: true, AllowEnclosureQueries: true},
+			[]string{"drive-topology", "enclosure-queries"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			executable, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sdk, err := client.Local(t.Context(), executable, &test.options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sdk.Close() })
+			batch, err := sdk.Call(t.Context(), &v1.Request{Probe: "launch.device-authority"})
+			if err != nil || !slices.Equal(batch.GetMetadata().GetLimitations(), test.want) {
+				t.Fatalf("device authority did not follow explicit launch options: %v, %v", batch, err)
+			}
+		})
+	}
+}
+
+func TestLocalEnclosureQueriesRequireDriveTopology(t *testing.T) {
+	t.Parallel()
+	_, err := client.Local(t.Context(), "/nonexistent-broker", &client.LocalOptions{AllowEnclosureQueries: true})
+	if !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("enclosure queries without drive topology reached subprocess launch: %v", err)
 	}
 }
 
