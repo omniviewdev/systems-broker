@@ -43,66 +43,12 @@ func (c *session) handleRequest(f frame) error {
 	if err := validateRequestDomain(&request, len(f.payload)); err != nil {
 		return c.rejectRequestLocked(f.stream, err)
 	}
-	if request.GetPackageManagement() != nil &&
-		!strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(
-			f.stream, status(v1.Code_INVALID_ARGUMENT, "package management contains duplicate or mixed wire fields"),
-		)
+	if err := strictRequestWire(&request, f.payload); err != nil {
+		return c.rejectRequestLocked(f.stream, err)
 	}
-	if request.GetProcessIcons() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(
-			f.stream,
-			status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields"),
-		)
-	}
-	if request.GetServiceProcesses() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(
-			f.stream,
-			status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields"),
-		)
-	}
-	if request.GetLogs() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(
-			f.stream,
-			status(v1.Code_INVALID_ARGUMENT, "native log request contains duplicate or mixed wire fields"),
-		)
-	}
-	budget := c.responseBudget(len(f.payload))
-	if request.GetLogs() != nil && budget < nativelog.MinResponseBytes {
-		return c.rejectRequestLocked(
-			f.stream,
-			status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs"),
-		)
-	}
-	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
-		budget = min(budget, managementMaxResponseBytes)
-	}
-	if request.GetProcessInventory() != nil {
-		budget = min(budget, processinventory.MaxResponseBytes)
-		if budget <= 0 {
-			return c.rejectRequestLocked(
-				f.stream,
-				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response"),
-			)
-		}
-	}
-	if request.GetProcessIcons() != nil {
-		budget = min(budget, processicon.MaxResponseBytes)
-		if budget <= 0 {
-			return c.rejectRequestLocked(
-				f.stream,
-				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response"),
-			)
-		}
-	}
-	if request.GetServiceProcesses() != nil {
-		budget = min(budget, serviceprocesses.MaxResponseBytes)
-		if budget <= 0 {
-			return c.rejectRequestLocked(
-				f.stream,
-				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for service process response"),
-			)
-		}
+	budget, err := c.requestBudget(&request, len(f.payload))
+	if err != nil {
+		return c.rejectRequestLocked(f.stream, err)
 	}
 	reservation := 0
 	if request.GetOperation() == v1.Operation_EXECUTE ||
@@ -124,14 +70,7 @@ func (c *session) handleRequest(f frame) error {
 	}
 	var streamCtx context.Context
 	var cancel context.CancelFunc
-	timeout := time.Duration(request.GetTimeoutMs()) * time.Millisecond
-	if subscribe := request.GetLogs().GetSubscribe(); subscribe != nil {
-		lease := nativelog.Lease(subscribe)
-		if timeout == 0 || lease < timeout {
-			timeout = lease
-		}
-	}
-	if timeout != 0 {
+	if timeout := requestTimeout(&request); timeout != 0 {
 		streamCtx, cancel = context.WithTimeout(c.ctx, timeout)
 	} else {
 		streamCtx, cancel = context.WithCancel(c.ctx)
@@ -154,6 +93,65 @@ func (c *session) handleRequest(f frame) error {
 	s.stopContext = context.AfterFunc(streamCtx, func() { c.abortServerStream(s, streamCtx.Err()) })
 	go c.runHandler(s, &request, budget)
 	return nil
+}
+
+// strictRequestWire rejects duplicate or mixed wire fields in domain requests.
+func strictRequestWire(request *v1.Request, payload []byte) error {
+	if request.GetPackageManagement() != nil &&
+		!strictDomainWire(payload, request.ProtoReflect().Descriptor()) {
+		return status(v1.Code_INVALID_ARGUMENT, "package management contains duplicate or mixed wire fields")
+	}
+	if request.GetProcessIcons() != nil && !strictDomainWire(payload, request.ProtoReflect().Descriptor()) {
+		return status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields")
+	}
+	if request.GetServiceProcesses() != nil && !strictDomainWire(payload, request.ProtoReflect().Descriptor()) {
+		return status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields")
+	}
+	if request.GetLogs() != nil && !strictDomainWire(payload, request.ProtoReflect().Descriptor()) {
+		return status(v1.Code_INVALID_ARGUMENT, "native log request contains duplicate or mixed wire fields")
+	}
+	return nil
+}
+
+// requestBudget returns the response bytes the stream may use, capped per domain.
+func (c *session) requestBudget(request *v1.Request, requestBytes int) (int, error) {
+	budget := c.responseBudget(requestBytes)
+	if request.GetLogs() != nil && budget < nativelog.MinResponseBytes {
+		return 0, status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs")
+	}
+	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		budget = min(budget, managementMaxResponseBytes)
+	}
+	if request.GetProcessInventory() != nil {
+		budget = min(budget, processinventory.MaxResponseBytes)
+		if budget <= 0 {
+			return 0, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response")
+		}
+	}
+	if request.GetProcessIcons() != nil {
+		budget = min(budget, processicon.MaxResponseBytes)
+		if budget <= 0 {
+			return 0, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response")
+		}
+	}
+	if request.GetServiceProcesses() != nil {
+		budget = min(budget, serviceprocesses.MaxResponseBytes)
+		if budget <= 0 {
+			return 0, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for service process response")
+		}
+	}
+	return budget, nil
+}
+
+// requestTimeout is the request deadline, shortened to the log subscription lease.
+func requestTimeout(request *v1.Request) time.Duration {
+	timeout := time.Duration(request.GetTimeoutMs()) * time.Millisecond
+	if subscribe := request.GetLogs().GetSubscribe(); subscribe != nil {
+		if lease := nativelog.Lease(subscribe); timeout == 0 || lease < timeout {
+			timeout = lease
+		}
+	}
+	return timeout
 }
 
 func (c *session) responseBudget(requestBytes int) int {

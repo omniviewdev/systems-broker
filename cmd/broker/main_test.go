@@ -15,6 +15,42 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+// authorityCase expects exactly the authorities that its flags request.
+type authorityCase struct {
+	name          string
+	args          []string
+	wantProcess   bool
+	wantDetail    bool
+	wantInventory bool
+	wantIcons     bool
+	wantGrants    []servicecontrol.Grant
+}
+
+func (test authorityCase) require(t *testing.T, options *brokerOptions) {
+	t.Helper()
+	if options.allowProcessControl != test.wantProcess {
+		t.Fatal("service policy changed independent process authority")
+	}
+	if options.allowProcessDetail != test.wantDetail {
+		t.Fatal("another authority changed the independent process detail grant")
+	}
+	if options.allowProcessInventory != test.wantInventory {
+		t.Fatal("another authority changed the independent process inventory grant")
+	}
+	if options.allowProcessIcons != test.wantIcons {
+		t.Fatal("another authority changed the independent process icons grant")
+	}
+	if len(options.filesystemRoots) != 0 {
+		t.Fatal("management flags created implicit filesystem authority")
+	}
+	if options.packageManagement != (packagecontrol.Policy{}) {
+		t.Fatal("independent management flags created package authority")
+	}
+	if !reflect.DeepEqual(options.serviceGrants, test.wantGrants) {
+		t.Fatal("broker changed exact service units or actions")
+	}
+}
+
 func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 	t.Parallel()
 	grants := []servicecontrol.Grant{{
@@ -25,15 +61,7 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests := []struct {
-		name          string
-		args          []string
-		wantProcess   bool
-		wantDetail    bool
-		wantInventory bool
-		wantIcons     bool
-		wantGrants    []servicecontrol.Grant
-	}{
+	tests := []authorityCase{
 		{name: "default"},
 		{name: "process only", args: []string{"--allow-process-control"}, wantProcess: true},
 		{name: "detail only", args: []string{"--allow-process-detail"}, wantDetail: true},
@@ -60,27 +88,7 @@ func TestBrokerPolicyAuthoritiesRemainExplicit(t *testing.T) {
 			if parseErr != nil {
 				t.Fatal(parseErr)
 			}
-			if options.allowProcessControl != test.wantProcess {
-				t.Fatal("service policy changed independent process authority")
-			}
-			if options.allowProcessDetail != test.wantDetail {
-				t.Fatal("another authority changed the independent process detail grant")
-			}
-			if options.allowProcessInventory != test.wantInventory {
-				t.Fatal("another authority changed the independent process inventory grant")
-			}
-			if options.allowProcessIcons != test.wantIcons {
-				t.Fatal("another authority changed the independent process icons grant")
-			}
-			if len(options.filesystemRoots) != 0 {
-				t.Fatal("management flags created implicit filesystem authority")
-			}
-			if options.packageManagement != (packagecontrol.Policy{}) {
-				t.Fatal("independent management flags created package authority")
-			}
-			if !reflect.DeepEqual(options.serviceGrants, test.wantGrants) {
-				t.Fatal("broker changed exact service units or actions")
-			}
+			test.require(t, &options)
 		})
 	}
 }

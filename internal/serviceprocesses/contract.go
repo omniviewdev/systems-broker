@@ -139,24 +139,30 @@ func ValidSnapshot(req *v1.ServiceProcessesRequest, out *v1.ServiceProcessesSnap
 			return false
 		}
 	}
-	group := out.GetCgroup()
 	if req.GetManager() == "systemd" {
-		if out.GetSource() != SystemdCgroup || !validManagerGeneration(out.GetManagerGeneration()) ||
-			req.GetManagerGeneration() != "" && out.GetManagerGeneration() != req.GetManagerGeneration() ||
-			group == nil && len(out.GetProcesses()) != 0 {
+		if !validSystemdScope(req, out) {
 			return false
 		}
-		if group != nil {
-			id, ok := strings.CutPrefix(group.GetGeneration(), "cgroup:")
-			if !ok || !hexString(id, groupIDHexLength) || len(group.ProtoReflect().GetUnknown()) != 0 ||
-				!out.GetPartial() && (group.CpuTimeNs == nil || group.MemoryCurrentBytes == nil) {
-				return false
-			}
-		}
-	} else if out.GetSource() != LaunchdMain || group != nil || out.GetManagerGeneration() != "" || len(out.GetProcesses()) > 1 {
+	} else if out.GetSource() != LaunchdMain || out.GetCgroup() != nil || out.GetManagerGeneration() != "" ||
+		len(out.GetProcesses()) > 1 {
 		return false
 	}
 	return validMembers(out)
+}
+
+func validSystemdScope(req *v1.ServiceProcessesRequest, out *v1.ServiceProcessesSnapshot) bool {
+	group := out.GetCgroup()
+	if out.GetSource() != SystemdCgroup || !validManagerGeneration(out.GetManagerGeneration()) ||
+		req.GetManagerGeneration() != "" && out.GetManagerGeneration() != req.GetManagerGeneration() ||
+		group == nil && len(out.GetProcesses()) != 0 {
+		return false
+	}
+	if group == nil {
+		return true
+	}
+	id, ok := strings.CutPrefix(group.GetGeneration(), "cgroup:")
+	return ok && hexString(id, groupIDHexLength) && len(group.ProtoReflect().GetUnknown()) == 0 &&
+		(out.GetPartial() || group.CpuTimeNs != nil && group.MemoryCurrentBytes != nil)
 }
 
 func validMembers(out *v1.ServiceProcessesSnapshot) bool {

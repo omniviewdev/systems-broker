@@ -1,0 +1,16 @@
+{
+  "Errs": [
+    "",
+    "",
+    ""
+  ],
+  "Rows": 4096,
+  "Truncated": true,
+  "Partial": false,
+  "EnumComplete": true,
+  "Last": "p99999",
+  "EncodedRows": 4096,
+  "EncodedTruncated": false,
+  "EncodedEnumerated": true,
+  "Indices": 4096
+}

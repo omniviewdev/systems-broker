@@ -122,33 +122,66 @@ func TestIconStoreKeepsBoundedLiveAssets(t *testing.T) {
 	}
 }
 
+// activeIconFixture resolves one native app across cuts and counts proofs and redraws.
+type activeIconFixture struct {
+	store      *Store
+	pid        *v1.ProcessRef
+	png        []byte
+	generation Image
+	registered bool
+	renders    int
+	proofs     int
+}
+
+func (*activeIconFixture) path(Image) string { return "/observed/application" }
+
+func (f *activeIconFixture) lookup(_ string, cached []byte) ([]byte, bool) {
+	f.proofs++
+	if !f.registered {
+		return nil, false
+	}
+	if cached != nil {
+		return nil, true
+	}
+	f.renders++
+	return f.png, true
+}
+
+func (f *activeIconFixture) verify(captured Image) bool { return captured == f.generation }
+
+// resolve resolves the app in a new cut and returns the cut for the caller to finish.
+func (f *activeIconFixture) resolve(t *testing.T, now time.Time, hints func() []int32) (string, *Scan) {
+	t.Helper()
+	scan := FromContext(WithScan(t.Context(), f.store, now))
+	return scan.Resolve(f.pid, 501, hints, func() Image { return f.generation }, f.path, f.lookup, f.verify), scan
+}
+
+// churn fills a cut with cold lookups, which must not displace the active icon.
+func churn(t *testing.T, scan *Scan, cut int, hints func() []int32) {
+	t.Helper()
+	first := uint32(100 + cut*(maxHintedLookups+maxSpareLookups))
+	for i := range maxSpareLookups {
+		scan.ScheduleSpare(first + uint32(maxHintedLookups+i))
+	}
+	for i := range maxHintedLookups + maxSpareLookups {
+		p := first + uint32(i)
+		scan.Resolve(ref(p, uint64(p)), 501, hints, func() Image { return Image{UniqueID: uint64(p)} },
+			func(Image) string { return "/observed/application" },
+			func(string, []byte) ([]byte, bool) { return nil, false }, func(Image) bool { return true })
+	}
+}
+
 func TestActiveIconSurvivesColdChurnAndLeaseRenewal(t *testing.T) {
 	t.Parallel()
 	const finder = 10
-	pid := ref(finder, 91)
-	store := NewStore()
-	png := testPNG(t, 14, MaxDimension)
-	generation := Image{UniqueID: 42, Version: 1}
-	start := time.Unix(1, 0)
-	registered := true
-	var key string
-	var renders, proofs int
-	path := func(Image) string { return "/observed/application" }
-	lookup := func(_ string, cached []byte) ([]byte, bool) {
-		proofs++
-		if !registered {
-			return nil, false
-		}
-		if cached != nil {
-			return nil, true
-		}
-		renders++
-		return png, true
+	f := &activeIconFixture{
+		store: NewStore(), pid: ref(finder, 91), png: testPNG(t, 14, MaxDimension),
+		generation: Image{UniqueID: 42, Version: 1}, registered: true,
 	}
-	verify := func(captured Image) bool { return captured == generation }
+	start := time.Unix(1, 0)
+	var key string
 	for cut := range 150 {
 		now := start.Add(time.Duration(cut) * 2 * time.Second)
-		scan := FromContext(WithScan(t.Context(), store, now))
 		first := uint32(100 + cut*(maxHintedLookups+maxSpareLookups))
 		hints := func() []int32 {
 			if cut == 0 {
@@ -160,78 +193,86 @@ func TestActiveIconSurvivesColdChurnAndLeaseRenewal(t *testing.T) {
 			}
 			return pids
 		}
+		scan := FromContext(WithScan(t.Context(), f.store, now))
 		if cut > 0 {
-			for i := range maxSpareLookups {
-				scan.ScheduleSpare(first + uint32(maxHintedLookups+i))
-			}
-			for i := range maxHintedLookups + maxSpareLookups {
-				p := first + uint32(i)
-				scan.Resolve(ref(p, uint64(p)), 501, hints, func() Image { return Image{UniqueID: uint64(p)} },
-					path, func(string, []byte) ([]byte, bool) { return nil, false }, func(Image) bool { return true })
-			}
+			churn(t, scan, cut, hints)
 		}
-		got := scan.Resolve(pid, 501, hints, func() Image { return generation }, path, lookup, verify)
+		got := scan.Resolve(
+			f.pid, 501, hints, func() Image { return f.generation }, f.path, f.lookup, f.verify,
+		)
 		scan.Finish()
 		if cut == 0 {
 			key = got
 		}
-		if got == "" || got != key || !bytes.Equal(store.Asset(now, got), png) || renders != 1 || proofs != cut+1 {
+		if got == "" || got != key || !bytes.Equal(f.store.Asset(now, got), f.png) || f.renders != 1 ||
+			f.proofs != cut+1 {
 			t.Fatalf("cut %d: verified art disappeared, skipped proof, or needed a redraw", cut)
 		}
 	}
-	registered = false
+	noHints := func() []int32 { return nil }
+	f.registered = false
 	now := start.Add(300 * time.Second)
-	scan := FromContext(WithScan(t.Context(), store, now))
-	if scan.Resolve(
-		pid,
-		501,
-		func() []int32 { return nil },
-		func() Image { return generation },
-		path,
-		lookup,
-		verify,
-	) != "" ||
-		store.Asset(now, key) != nil {
+	got, scan := f.resolve(t, now, noHints)
+	if got != "" || f.store.Asset(now, key) != nil {
 		t.Fatal("an unregistered app retained its artwork without an exec")
 	}
 	scan.Finish()
 
 	// Registration returned without a new hint. Fetch fresh pixels on the
 	// next cut; an app proof that failed last cut cannot satisfy this lookup.
-	registered = true
+	f.registered = true
 	now = now.Add(2 * time.Second)
-	scan = FromContext(WithScan(t.Context(), store, now))
-	if got := scan.Resolve(
-		pid,
-		501,
-		func() []int32 { return nil },
-		func() Image { return generation },
-		path,
-		lookup,
-		verify,
-	); got != key ||
-		renders != 2 ||
-		!bytes.Equal(store.Asset(now, got), png) {
+	got, scan = f.resolve(t, now, noHints)
+	if got != key || f.renders != 2 || !bytes.Equal(f.store.Asset(now, got), f.png) {
 		t.Fatal("an app returning after invalidation did not fetch fresh artwork")
 	}
 	scan.Finish()
-	generation.Version++
-	png = testPNG(t, 77, MaxDimension)
+	f.generation.Version++
+	f.png = testPNG(t, 77, MaxDimension)
 	now = now.Add(2 * time.Second)
-	scan = FromContext(WithScan(t.Context(), store, now))
-	if got := scan.Resolve(
-		pid,
-		501,
-		func() []int32 { return nil },
-		func() Image { return generation },
-		path,
-		lookup,
-		verify,
-	); got == "" ||
-		got == key || renders != 3 || !bytes.Equal(store.Asset(now, got), png) ||
-		store.Asset(now, key) != nil {
+	got, _ = f.resolve(t, now, noHints)
+	if got == "" || got == key || f.renders != 3 || !bytes.Equal(f.store.Asset(now, got), f.png) ||
+		f.store.Asset(now, key) != nil {
 		t.Fatal("same-path exec did not replace the old pixels")
 	}
+}
+
+// coldDiscovery runs cuts over a PID table where only the last PID is a registered app.
+type coldDiscovery struct {
+	pids   []int32
+	target uint32
+	png    []byte
+}
+
+// cut resolves every PID in a reversed and rotated order. It returns the target's key and the lookups used.
+func (c *coldDiscovery) cut(t *testing.T, scan *Scan, cut int, hints func() []int32) (string, int) {
+	t.Helper()
+	count := len(c.pids)
+	var key string
+	var lookups int
+	for offset := range c.pids {
+		// Reverse and rotate the table order every cut.
+		pid := uint32(c.pids[(2*count+cut-offset)%count])
+		got := scan.Resolve(
+			ref(pid, uint64(pid)),
+			501,
+			hints,
+			func() Image { return Image{UniqueID: uint64(pid)} },
+			func(Image) string { return "/observed/application" },
+			func(string, []byte) ([]byte, bool) {
+				lookups++
+				if pid == c.target {
+					return c.png, true
+				}
+				return nil, false
+			},
+			func(Image) bool { return true },
+		)
+		if pid == c.target {
+			key = got
+		}
+	}
+	return key, lookups
 }
 
 func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
@@ -241,63 +282,45 @@ func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
 	for i := range pids {
 		pids[i] = int32(32*i + 1)
 	}
-	target := uint32(pids[count-1])
-	png := testPNG(t, 4, 1)
+	discovery := &coldDiscovery{pids: pids, target: uint32(pids[count-1]), png: testPNG(t, 4, 1)}
 	for _, mode := range []string{"full hints", "stale hints"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			hints := func() []int32 {
-				if mode == "full hints" {
-					return pids
-				}
-				return nil
-			}
-			store := NewStore()
-			for cut := range (count + maxSpareLookups - 1) / maxSpareLookups {
-				now := time.Unix(int64(cut+1)*10, 0)
-				scan := FromContext(WithScan(t.Context(), store, now))
-				for _, pid := range pids {
-					scan.ScheduleSpare(uint32(pid))
-				}
-				var key string
-				var lookups int
-				for offset := range pids {
-					// Reverse and rotate the table order every cut.
-					pid := uint32(pids[(2*count+cut-offset)%count])
-					got := scan.Resolve(
-						ref(pid, uint64(pid)),
-						501,
-						hints,
-						func() Image { return Image{UniqueID: uint64(pid)} },
-						func(Image) string { return "/observed/application" },
-						func(string, []byte) ([]byte, bool) {
-							lookups++
-							if pid == target {
-								return png, true
-							}
-							return nil, false
-						},
-						func(Image) bool { return true },
-					)
-					if pid == target {
-						key = got
-					}
-				}
-				scan.Finish()
-				budget := maxSpareLookups
-				if mode == "full hints" {
-					budget += maxHintedLookups
-				}
-				if lookups > budget {
-					t.Fatalf("cut %d used %d cold lookups, budget %d", cut, lookups, budget)
-				}
-				if bytes.Equal(store.Asset(now, key), png) {
-					return
-				}
-			}
-			t.Fatal("early cold misses starved the registered app")
+			discovery.requireReached(t, mode == "full hints")
 		})
 	}
+}
+
+// requireReached runs cuts until the registered app gets its icon, within the cold lookup budget of each cut.
+func (c *coldDiscovery) requireReached(t *testing.T, fullHints bool) {
+	t.Helper()
+	hints := func() []int32 {
+		if fullHints {
+			return c.pids
+		}
+		return nil
+	}
+	budget := maxSpareLookups
+	if fullHints {
+		budget += maxHintedLookups
+	}
+	store := NewStore()
+	for cut := range (len(c.pids) + maxSpareLookups - 1) / maxSpareLookups {
+		now := time.Unix(int64(cut+1)*10, 0)
+		scan := FromContext(WithScan(t.Context(), store, now))
+		for _, pid := range c.pids {
+			scan.ScheduleSpare(uint32(pid))
+		}
+		key, lookups := c.cut(t, scan, cut, hints)
+		scan.Finish()
+		if lookups > budget {
+			t.Fatalf("cut %d used %d cold lookups, budget %d", cut, lookups, budget)
+		}
+		if bytes.Equal(store.Asset(now, key), c.png) {
+			return
+		}
+	}
+	t.Fatal("early cold misses starved the registered app")
 }
 
 func TestPNGRejectsNonRasterOrOutOfContractArt(t *testing.T) {

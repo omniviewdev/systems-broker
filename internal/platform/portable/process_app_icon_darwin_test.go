@@ -57,13 +57,13 @@ func TestDarwinAppIconInstalledFinder(t *testing.T) {
 		t.Fatal("installed Finder did not provide native application art")
 	}
 	assertFinderRaster(t, pngData)
-	if redrawn, verified := lookupDarwinAppIcon(pid, executable, pngData); !verified || redrawn != nil {
+	if redrawn, stillVerified := lookupDarwinAppIcon(pid, executable, pngData); !stillVerified || redrawn != nil {
 		t.Fatal("verified Finder lookup redrew cached artwork or lost membership")
 	}
 	// No kernel path can mean a permission denial. A populated cache must not
 	// grant app art when verification fails, including for the right basename.
 	for _, path := range []string{"", "/tmp/Finder"} {
-		if art, verified := lookupDarwinAppIcon(pid, path, pngData); verified || art != nil {
+		if art, pathVerified := lookupDarwinAppIcon(pid, path, pngData); pathVerified || art != nil {
 			t.Fatal("cached Finder art bypassed missing or mismatched executable verification")
 		}
 	}
@@ -71,6 +71,7 @@ func TestDarwinAppIconInstalledFinder(t *testing.T) {
 }
 
 func TestDarwinAppIconFinderAcrossCuts(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("BROKER_NATIVE_APP_ICON") != "1" {
 		t.Skip("set BROKER_NATIVE_APP_ICON=1 in a logged-in macOS session with Finder running")
 	}
@@ -87,9 +88,9 @@ func TestDarwinAppIconFinderAcrossCuts(t *testing.T) {
 		// Five-second cadence, without sleeping through the old cache deadlines.
 		now := start.Add(time.Duration(cut) * 5 * time.Second)
 		ctx := processicon.WithScan(t.Context(), store, now)
-		records, err := api.processes(ctx, nativeIdentity{}, nil, new(limitations), nil)
-		if err != nil {
-			t.Fatal(err)
+		records, processesErr := api.processes(ctx, nativeIdentity{}, nil, new(limitations), nil)
+		if processesErr != nil {
+			t.Fatal(processesErr)
 		}
 		i := slices.IndexFunc(records, func(record *v1.Record) bool {
 			return record.GetProcess().GetRef().GetPid() == uint32(pid)
@@ -132,8 +133,8 @@ func installedFinder(t *testing.T) (int32, string) {
 			continue
 		}
 		pid := info.Proc.P_pid
-		executable, err := api.processExecutable(pid)
-		if err == nil && executable == "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder" {
+		executable, exeErr := api.processExecutable(pid)
+		if exeErr == nil && executable == "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder" {
 			return pid, executable
 		}
 	}

@@ -90,46 +90,46 @@ func collectCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata) error {
 	return nil
 }
 
-func scanCPUStats(ctx context.Context, s *bufio.Scanner, h *v1.Host, m *v1.Metadata, hz uint64) error {
-	var aggregate, capped bool
-	for s.Scan() {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		line := s.Text()
-		if raw, ok := strings.CutPrefix(line, "btime "); ok {
-			seconds, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
-			if err == nil && seconds > 0 && seconds <= math.MaxInt64/int64(time.Second) {
-				h.BootUnixNano = seconds * int64(time.Second)
-			}
-			break
-		}
-		if hz == 0 || !strings.HasPrefix(line, "cpu") {
-			continue
-		}
-		if len(h.GetCpus()) == maxRecords {
-			capped = true
-			continue
-		}
-		counter, err := parseCPUTicks(line, hz)
-		if err != nil || (counter.GetIndex() == AggregateCPUIndex && aggregate) {
-			limitation(m, "malformed or duplicate aggregate native CPU tick record omitted")
-			continue
-		}
-		if counter.GetIndex() == AggregateCPUIndex {
-			aggregate = true
-		} else {
-			h.LogicalCpus++
-		}
-		h.Cpus = append(h.GetCpus(), counter)
+// cpuScanState tracks which sections of /proc/stat the scan has seen.
+type cpuScanState struct {
+	aggregate, capped bool
+}
+
+// parseBootTime returns the boot time in Unix nanoseconds, or zero when the
+// btime value is malformed or out of range.
+func parseBootTime(raw string) int64 {
+	seconds, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err == nil && seconds > 0 && seconds <= math.MaxInt64/int64(time.Second) {
+		return seconds * int64(time.Second)
 	}
-	if err := s.Err(); err != nil {
-		limitation(m, "CPU scan incomplete: "+err.Error())
+	return 0
+}
+
+// addCPULine records one "cpu" line from /proc/stat.
+func (st *cpuScanState) addCPULine(h *v1.Host, m *v1.Metadata, line string, hz uint64) {
+	if len(h.GetCpus()) == maxRecords {
+		st.capped = true
+		return
 	}
-	if capped {
+	counter, err := parseCPUTicks(line, hz)
+	if err != nil || (counter.GetIndex() == AggregateCPUIndex && st.aggregate) {
+		limitation(m, "malformed or duplicate aggregate native CPU tick record omitted")
+		return
+	}
+	if counter.GetIndex() == AggregateCPUIndex {
+		st.aggregate = true
+	} else {
+		h.LogicalCpus++
+	}
+	h.Cpus = append(h.GetCpus(), counter)
+}
+
+// report adds the limitations that follow from what the scan found.
+func (st *cpuScanState) report(h *v1.Host, m *v1.Metadata) {
+	if st.capped {
 		limitation(m, "CPU scan reached 65536-entry cap")
 	}
-	if !aggregate {
+	if !st.aggregate {
 		limitation(m, "aggregate CPU counters unavailable")
 	}
 	if h.GetLogicalCpus() == 0 {
@@ -138,5 +138,29 @@ func scanCPUStats(ctx context.Context, s *bufio.Scanner, h *v1.Host, m *v1.Metad
 	if h.GetBootUnixNano() == 0 {
 		limitation(m, "native boot time unavailable")
 	}
+}
+
+func scanCPUStats(ctx context.Context, s *bufio.Scanner, h *v1.Host, m *v1.Metadata, hz uint64) error {
+	var st cpuScanState
+	for s.Scan() {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		line := s.Text()
+		if raw, ok := strings.CutPrefix(line, "btime "); ok {
+			if boot := parseBootTime(raw); boot != 0 {
+				h.BootUnixNano = boot
+			}
+			break
+		}
+		if hz == 0 || !strings.HasPrefix(line, "cpu") {
+			continue
+		}
+		st.addCPULine(h, m, line, hz)
+	}
+	if err := s.Err(); err != nil {
+		limitation(m, "CPU scan incomplete: "+err.Error())
+	}
+	st.report(h, m)
 	return ctx.Err()
 }

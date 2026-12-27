@@ -664,15 +664,8 @@ func strictEnvelopeWire(raw []byte, descriptor protoreflect.MessageDescriptor, p
 		return false
 	}
 	var fields, oneofs uint64
-	var repeated, maxRepeated int
-	switch descriptor.FullName() {
-	case "broker.v1.LogSourcesResult":
-		maxRepeated = nativelog.MaxSources
-	case "broker.v1.LogBatch":
-		maxRepeated = nativelog.MaxBatchEntries
-	case "broker.v1.LogHistoryResult":
-		maxRepeated = nativelog.MaxHistoryEntries
-	}
+	var repeated int
+	maxRepeated := maxRepeatedFields(descriptor)
 	for len(raw) != 0 {
 		number, wireType, tagBytes := protowire.ConsumeTag(raw)
 		if tagBytes < 0 || payload != 0 && number != 6 && number != payload {
@@ -689,18 +682,35 @@ func strictEnvelopeWire(raw []byte, descriptor protoreflect.MessageDescriptor, p
 				return false
 			}
 		}
-		if field.Message() != nil {
-			if wireType != protowire.BytesType {
-				return false
-			}
-			nested, consumed := protowire.ConsumeBytes(raw[tagBytes:])
-			if consumed < 0 || !strictDomainWire(nested, field.Message()) {
-				return false
-			}
+		if field.Message() != nil && !strictNestedWire(raw[tagBytes:], wireType, field.Message()) {
+			return false
 		}
 		raw = raw[tagBytes+valueBytes:]
 	}
 	return true
+}
+
+// maxRepeatedFields bounds list entries in the log messages that carry many; zero means unbounded.
+func maxRepeatedFields(descriptor protoreflect.MessageDescriptor) int {
+	switch descriptor.FullName() {
+	case "broker.v1.LogSourcesResult":
+		return nativelog.MaxSources
+	case "broker.v1.LogBatch":
+		return nativelog.MaxBatchEntries
+	case "broker.v1.LogHistoryResult":
+		return nativelog.MaxHistoryEntries
+	default:
+		return 0
+	}
+}
+
+// strictNestedWire checks a message field whose value starts at raw.
+func strictNestedWire(raw []byte, wireType protowire.Type, message protoreflect.MessageDescriptor) bool {
+	if wireType != protowire.BytesType {
+		return false
+	}
+	nested, consumed := protowire.ConsumeBytes(raw)
+	return consumed >= 0 && strictDomainWire(nested, message)
 }
 
 func strictManagementField(field protoreflect.FieldDescriptor, fields, oneofs *uint64) bool {

@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -82,6 +83,38 @@ func (api *darwinAPI) timeFrequency(ctx context.Context) (uint64, error) {
 	return frequency, nil
 }
 
+// scheduleDarwinIcons schedules icon lookups for the caller's own processes.
+func scheduleDarwinIcons(scan *processicon.Scan, table []unix.KinfoProc, iconUID uint32) {
+	if scan == nil {
+		return
+	}
+	for i := range table {
+		info := &table[i]
+		if info.Proc.P_pid > 0 && darwinIconOwner(info, iconUID) {
+			scan.ScheduleSpare(uint32(info.Proc.P_pid))
+		}
+	}
+}
+
+// darwinProcessToken returns the creation identity of a process table entry.
+// It reports false, after recording why, for entries that have none.
+func darwinProcessToken(info *unix.KinfoProc, notes *limitations, gaps *darwinProcessGaps) (uint64, bool) {
+	if info.Proc.P_pid < 0 {
+		gaps.noIdentity++
+		return 0, false
+	}
+	if info.Proc.P_pid == 0 {
+		notes.add("Darwin kernel PID 0 has no user-process creation identity and is not exposed")
+		return 0, false
+	}
+	token, tokenErr := darwinToken(info)
+	if tokenErr != nil {
+		gaps.noIdentity++
+		return 0, false
+	}
+	return token, true
+}
+
 func (api *darwinAPI) processes(
 	ctx context.Context,
 	identity nativeIdentity,
@@ -106,33 +139,17 @@ func (api *darwinAPI) processes(
 	var gaps darwinProcessGaps
 	enrichmentBytes := 0
 	scan, iconUID := darwinIconScope(ctx)
-	if scan != nil {
-		for i := range table {
-			info := &table[i]
-			if info.Proc.P_pid > 0 && darwinIconOwner(info, iconUID) {
-				scan.ScheduleSpare(uint32(info.Proc.P_pid))
-			}
-		}
-	}
+	scheduleDarwinIcons(scan, table, iconUID)
 	for i := range table {
 		if contextErr := ctx.Err(); contextErr != nil {
 			return nil, contextErr
 		}
 		info := &table[i]
-		if info.Proc.P_pid < 0 {
-			gaps.noIdentity++
+		token, ok := darwinProcessToken(info, notes, &gaps)
+		if !ok {
 			continue
 		}
-		if info.Proc.P_pid == 0 {
-			notes.add("Darwin kernel PID 0 has no user-process creation identity and is not exposed")
-			continue
-		}
-		token, tokenErr := darwinToken(info)
-		if tokenErr != nil {
-			gaps.noIdentity++
-			continue
-		}
-		entry := mapDarwinProcess(&identity, info, uint32(info.Proc.P_pid), token)
+		entry := mapDarwinProcess(&identity, info, darwinUnsigned(info.Proc.P_pid), token)
 		if !api.processMetrics(info.Proc.P_pid, entry, frequency, notes) {
 			gaps.noMetrics++
 		}

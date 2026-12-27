@@ -691,66 +691,24 @@ func (c *session) handleBatch(f frame) error {
 	if s == nil || s.peerEnded || !s.requestSent {
 		return invalid("batch for an inactive stream")
 	}
-	if s.domain.operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
-		len(f.payload) > managementMaxResponseBytes {
-		return invalid("package management response exceeds byte limit")
-	}
-	if s.domain.operation == v1.Operation_OPERATION_PROCESS_ICONS && len(f.payload) > processicon.MaxResponseBytes {
-		return invalid("process icons response exceeds byte limit")
-	}
-	if s.domain.operation == v1.Operation_OPERATION_SERVICE_PROCESSES &&
-		len(f.payload) > serviceprocesses.MaxResponseBytes {
-		return invalid("service process response exceeds byte limit")
+	if err := checkBatchEnvelope(s, f.payload); err != nil {
+		return err
 	}
 	var batch v1.Batch
-	if s.domain.operation == v1.Operation_OPERATION_LOGS {
-		maxBytes, payload := nativelog.MaxDiscoveryBytes, protowire.Number(nativelog.BatchSourcesField)
-		switch {
-		case s.domain.logStream != nil:
-			maxBytes, payload = nativelog.MaxBatchBytes, nativelog.BatchLogField
-		case s.domain.logHistory != nil:
-			maxBytes, payload = nativelog.MaxHistoryBytes, nativelog.BatchHistoryField
-		}
-		if len(f.payload) > maxBytes {
-			return invalid("native log response exceeds byte limit")
-		}
-		if !strictEnvelopeWire(f.payload, batch.ProtoReflect().Descriptor(), payload) {
-			return invalid("native log response contains duplicate, mixed, or excessive wire fields")
-		}
-	}
 	if err := proto.Unmarshal(f.payload, &batch); err != nil {
 		return invalid("malformed batch protobuf")
 	}
-	if f.typ == frameResponse {
-		if s.responseSeen {
-			return invalid("duplicate RESPONSE")
-		}
-		s.responseSeen = true
-	} else if !s.responseSeen || !s.streaming {
-		return invalid("DATA before RESPONSE or on a unary stream")
+	if err := chargeBatchFrame(s, f); err != nil {
+		return err
 	}
-	if uint64(len(f.payload)) > s.recvCredit {
-		return invalid("peer exceeded stream payload credit")
-	}
-	s.recvCredit -= uint64(len(f.payload))
 	if s.cancelled {
 		return nil
 	}
 	if err := validateResponseDomain(s.domain, &batch, len(f.payload)); err != nil {
 		return err
 	}
-	if batch.GetPackageManagement() != nil &&
-		!strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
-		return invalid("package management response contains duplicate or mixed wire fields")
-	}
-	if batch.GetProcessIcons() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
-		return invalid("process icon response contains duplicate wire fields")
-	}
-	if batch.GetServiceProcesses() != nil && !strictDomainWire(f.payload, batch.ProtoReflect().Descriptor()) {
-		return invalid("service process response contains duplicate wire fields")
-	}
-	if s.domain.operation == v1.Operation_OPERATION_LOGS && batch.GetInstanceId() != c.instance {
-		return invalid("native log response came from another broker instance")
+	if err := c.checkBatchDomainWire(s, &batch, f.payload); err != nil {
+		return err
 	}
 	if s.inCount == maxQueuedFrames || len(f.payload) > s.receiveReservation-s.inBytes {
 		c.cancelClientLocked(
@@ -767,6 +725,75 @@ func (c *session) handleBatch(f frame) error {
 	s.inCount++
 	s.inBytes += len(f.payload)
 	c.cond.Broadcast()
+	return nil
+}
+
+// checkBatchEnvelope applies the per-domain byte limits and the log wire rules
+// that must run before the batch is decoded.
+func checkBatchEnvelope(s *streamState, payload []byte) error {
+	if s.domain.operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
+		len(payload) > managementMaxResponseBytes {
+		return invalid("package management response exceeds byte limit")
+	}
+	if s.domain.operation == v1.Operation_OPERATION_PROCESS_ICONS && len(payload) > processicon.MaxResponseBytes {
+		return invalid("process icons response exceeds byte limit")
+	}
+	if s.domain.operation == v1.Operation_OPERATION_SERVICE_PROCESSES &&
+		len(payload) > serviceprocesses.MaxResponseBytes {
+		return invalid("service process response exceeds byte limit")
+	}
+	if s.domain.operation != v1.Operation_OPERATION_LOGS {
+		return nil
+	}
+	maxBytes, field := nativelog.MaxDiscoveryBytes, protowire.Number(nativelog.BatchSourcesField)
+	switch {
+	case s.domain.logStream != nil:
+		maxBytes, field = nativelog.MaxBatchBytes, nativelog.BatchLogField
+	case s.domain.logHistory != nil:
+		maxBytes, field = nativelog.MaxHistoryBytes, nativelog.BatchHistoryField
+	}
+	if len(payload) > maxBytes {
+		return invalid("native log response exceeds byte limit")
+	}
+	if !strictEnvelopeWire(payload, new(v1.Batch).ProtoReflect().Descriptor(), field) {
+		return invalid("native log response contains duplicate, mixed, or excessive wire fields")
+	}
+	return nil
+}
+
+// chargeBatchFrame orders RESPONSE and DATA frames and spends receive credit.
+func chargeBatchFrame(s *streamState, f frame) error {
+	if f.typ == frameResponse {
+		if s.responseSeen {
+			return invalid("duplicate RESPONSE")
+		}
+		s.responseSeen = true
+	} else if !s.responseSeen || !s.streaming {
+		return invalid("DATA before RESPONSE or on a unary stream")
+	}
+	if uint64(len(f.payload)) > s.recvCredit {
+		return invalid("peer exceeded stream payload credit")
+	}
+	s.recvCredit -= uint64(len(f.payload))
+	return nil
+}
+
+// checkBatchDomainWire rejects duplicate wire fields in domain results and
+// native log results from another broker instance.
+func (c *session) checkBatchDomainWire(s *streamState, batch *v1.Batch, payload []byte) error {
+	if batch.GetPackageManagement() != nil &&
+		!strictDomainWire(payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("package management response contains duplicate or mixed wire fields")
+	}
+	if batch.GetProcessIcons() != nil && !strictDomainWire(payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("process icon response contains duplicate wire fields")
+	}
+	if batch.GetServiceProcesses() != nil && !strictDomainWire(payload, batch.ProtoReflect().Descriptor()) {
+		return invalid("service process response contains duplicate wire fields")
+	}
+	if s.domain.operation == v1.Operation_OPERATION_LOGS && batch.GetInstanceId() != c.instance {
+		return invalid("native log response came from another broker instance")
+	}
 	return nil
 }
 

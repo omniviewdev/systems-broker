@@ -374,11 +374,34 @@ func (m *unitManager) refreshChanges(
 			"native systemd invalidations could not be reconciled; request a fresh cut",
 		)
 	}
+	creates, updates, deletes, err := classifyUnitChanges(batch, members, dirty, revision)
+	if err != nil {
+		return err
+	}
+	if len(members)+len(creates)-len(deletes) > maxInventoryUnits {
+		return extension.Status(v1.Code_DATA_GAP, "native systemd inventory exceeded its live record limit")
+	}
+	for _, record := range creates {
+		members[record.GetId()] = struct{}{}
+	}
+	for _, record := range deletes {
+		delete(members, record.GetId())
+	}
+	slices.SortFunc(deletes, func(a, b *v1.Record) int { return strings.Compare(a.GetId(), b.GetId()) })
+	return emitUnitChanges(signals, emit, batch, deletes, creates, updates)
+}
+
+// classifyUnitChanges sorts the refreshed records of the requested units into
+// creations and updates, and the requested units that are gone into deletions.
+// It removes each answered unit from dirty.
+func classifyUnitChanges(
+	batch *v1.Batch, members, dirty map[string]struct{}, revision uint64,
+) ([]*v1.Record, []*v1.Record, []*v1.Record, error) {
 	var creates, updates, deletes []*v1.Record
 	for _, record := range batch.GetRecords() {
 		id := record.GetId()
 		if _, requested := dirty[id]; !requested {
-			return extension.Status(v1.Code_DATA_GAP, "native systemd change did not match its identity")
+			return nil, nil, nil, extension.Status(v1.Code_DATA_GAP, "native systemd change did not match its identity")
 		}
 		delete(dirty, id)
 		record.GetServiceUnit().Revision = revision
@@ -393,16 +416,13 @@ func (m *unitManager) refreshChanges(
 			deletes = append(deletes, &v1.Record{Id: id})
 		}
 	}
-	if len(members)+len(creates)-len(deletes) > maxInventoryUnits {
-		return extension.Status(v1.Code_DATA_GAP, "native systemd inventory exceeded its live record limit")
-	}
-	for _, record := range creates {
-		members[record.GetId()] = struct{}{}
-	}
-	for _, record := range deletes {
-		delete(members, record.GetId())
-	}
-	slices.SortFunc(deletes, func(a, b *v1.Record) int { return strings.Compare(a.GetId(), b.GetId()) })
+	return creates, updates, deletes, nil
+}
+
+// emitUnitChanges emits deletions, then creations, then updates, each as one batch.
+func emitUnitChanges(
+	signals *unitSignals, emit func(*v1.Batch) error, batch *v1.Batch, deletes, creates, updates []*v1.Record,
+) error {
 	for _, changes := range []struct {
 		kind    v1.EventKind
 		records []*v1.Record
@@ -410,10 +430,10 @@ func (m *unitManager) refreshChanges(
 		if len(changes.records) == 0 {
 			continue
 		}
-		if err = signals.err(); err != nil {
+		if err := signals.err(); err != nil {
 			return err
 		}
-		if err = emit(&v1.Batch{
+		if err := emit(&v1.Batch{
 			Kind:                    changes.kind,
 			Records:                 changes.records,
 			Metadata:                batch.GetMetadata(),

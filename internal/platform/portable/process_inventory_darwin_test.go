@@ -1,6 +1,6 @@
 //go:build darwin
 
-//nolint:mnd,testpackage // Pin known native bytes and ABI values independently of the production declarations.
+//nolint:testpackage // Pin known native bytes and ABI values independently of the production declarations.
 package portable
 
 import (
@@ -128,17 +128,17 @@ func TestDarwinProcessInventoryConnections(t *testing.T) {
 	want := &v1.ProcessInventory{
 		Ref: ref, Section: inventoryConnectionSection, Truncated: true, Skipped: 1,
 		Connections: []*v1.ProcessConnection{
-			{Fd: 5, Family: "ipv4", Protocol: "tcp", LocalAddress: proto.String("127.0.0.1"),
-				LocalPort: proto.Uint32(8443), State: proto.String("LISTEN")},
+			{Fd: 5, Family: "ipv4", Protocol: "tcp", LocalAddress: new("127.0.0.1"),
+				LocalPort: proto.Uint32(8443), State: new("LISTEN")},
 			{
 				Fd:           6,
 				Family:       "ipv6",
 				Protocol:     "udp",
-				LocalAddress: proto.String("2001:db8::1"),
+				LocalAddress: new("2001:db8::1"),
 				LocalPort: proto.Uint32(
 					5353,
 				),
-				RemoteAddress: proto.String("2001:db8::2"),
+				RemoteAddress: new("2001:db8::2"),
 				RemotePort:    proto.Uint32(53),
 			},
 			{Fd: 10, Family: "ipv6", Protocol: "tcp"},

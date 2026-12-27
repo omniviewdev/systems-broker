@@ -287,30 +287,7 @@ func (w *cgroupPIDWalk) walk(group *os.File, path string, depth int) error {
 		}
 		entries, err := group.ReadDir(min(cgroupDirectoryBatch, serviceCgroupEntries-w.entries+1))
 		for _, entry := range entries {
-			w.entries++
-			if w.entries > serviceCgroupEntries {
-				w.limited = true
-				break
-			}
-			if !entry.IsDir() {
-				continue
-			}
-			if depth == serviceCgroupDepth || w.directories == serviceCgroupDirectories ||
-				len(path)+1+len(entry.Name()) >= serviceCgroupPathBytes {
-				w.limited = true
-				break
-			}
-			child, openErr := openCgroupAt(group, entry.Name(), unix.O_DIRECTORY)
-			if openErr != nil {
-				w.incomplete = true
-				continue
-			}
-			walkErr := w.walk(child, path+"/"+entry.Name(), depth+1)
-			_ = child.Close()
-			if walkErr != nil {
-				w.incomplete = true
-			}
-			if w.limited || w.ctx.Err() != nil {
+			if w.visitEntry(group, path, depth, entry) {
 				break
 			}
 		}
@@ -322,6 +299,35 @@ func (w *cgroupPIDWalk) walk(group *os.File, path string, depth int) error {
 		}
 	}
 	return nil
+}
+
+// visitEntry accounts for one directory entry and walks it when it is a child
+// cgroup. It reports whether the scan of this directory must stop.
+func (w *cgroupPIDWalk) visitEntry(group *os.File, path string, depth int, entry os.DirEntry) bool {
+	w.entries++
+	if w.entries > serviceCgroupEntries {
+		w.limited = true
+		return true
+	}
+	if !entry.IsDir() {
+		return false
+	}
+	if depth == serviceCgroupDepth || w.directories == serviceCgroupDirectories ||
+		len(path)+1+len(entry.Name()) >= serviceCgroupPathBytes {
+		w.limited = true
+		return true
+	}
+	child, openErr := openCgroupAt(group, entry.Name(), unix.O_DIRECTORY)
+	if openErr != nil {
+		w.incomplete = true
+		return false
+	}
+	walkErr := w.walk(child, path+"/"+entry.Name(), depth+1)
+	_ = child.Close()
+	if walkErr != nil {
+		w.incomplete = true
+	}
+	return w.limited || w.ctx.Err() != nil
 }
 
 func (w *cgroupPIDWalk) readPIDs(group *os.File, location serviceCgroupLocation) error {

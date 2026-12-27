@@ -252,55 +252,70 @@ func decodeLink(data []byte, namespace string, includeMetadata bool) (*v1.Interf
 	return out, hasStats, nil
 }
 
-func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) (bool, error) {
-	var stats32, stats64 []byte
-	decodeErr := walkAttributes(data, func(kind uint16, value []byte) error {
-		switch kind {
-		case iflaAddress:
-			if !includeMetadata {
-				return nil
-			}
-			if len(value) > maxHardwareAddrSize {
-				return errMalformed
-			}
-			out.HardwareAddress = net.HardwareAddr(value).String()
-		case iflaIfName:
-			name, err := decodeInterfaceName(value)
-			if err != nil {
-				return err
-			}
-			out.Name = name
-		case iflaMTU:
-			if !includeMetadata {
-				return nil
-			}
-			var err error
-			out.Mtu, err = nativeU32(value)
+// linkAttributes accumulates the attributes of one RTM_NEWLINK message.
+type linkAttributes struct {
+	out              *v1.Interface
+	includeMetadata  bool
+	stats32, stats64 []byte
+}
+
+// attribute records one link attribute.
+func (l *linkAttributes) attribute(kind uint16, value []byte) error {
+	switch kind {
+	case iflaIfName:
+		name, err := decodeInterfaceName(value)
+		if err != nil {
 			return err
-		case iflaOperState:
-			if includeMetadata && len(value) == 1 {
-				out.LinkState = decodeLinkState(value[0])
-			}
-		case iflaStats:
-			if len(value) >= linkCounterCount*nativeU32Size {
-				stats32 = value
-			}
-		case iflaStats64:
-			if len(value) >= linkCounterCount*nativeU64Size {
-				stats64 = value
-			}
 		}
-		return nil
-	})
-	if decodeErr != nil {
+		l.out.Name = name
+	case iflaStats:
+		if len(value) >= linkCounterCount*nativeU32Size {
+			l.stats32 = value
+		}
+	case iflaStats64:
+		if len(value) >= linkCounterCount*nativeU64Size {
+			l.stats64 = value
+		}
+	default:
+		if l.includeMetadata {
+			return l.metadataAttribute(kind, value)
+		}
+	}
+	return nil
+}
+
+// metadataAttribute records the attributes that are only decoded when
+// metadata was requested.
+func (l *linkAttributes) metadataAttribute(kind uint16, value []byte) error {
+	switch kind {
+	case iflaAddress:
+		if len(value) > maxHardwareAddrSize {
+			return errMalformed
+		}
+		l.out.HardwareAddress = net.HardwareAddr(value).String()
+	case iflaMTU:
+		var err error
+		l.out.Mtu, err = nativeU32(value)
+		return err
+	case iflaOperState:
+		if len(value) == 1 {
+			l.out.LinkState = decodeLinkState(value[0])
+		}
+	}
+	return nil
+}
+
+func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) (bool, error) {
+	l := linkAttributes{out: out, includeMetadata: includeMetadata}
+	if decodeErr := walkAttributes(data, l.attribute); decodeErr != nil {
 		return false, decodeErr
 	}
-	if stats64 != nil {
-		decodeLinkStats(out, stats64, nativeU64Size)
-	} else if stats32 != nil {
-		decodeLinkStats(out, stats32, nativeU32Size)
+	if l.stats64 != nil {
+		decodeLinkStats(out, l.stats64, nativeU64Size)
+	} else if l.stats32 != nil {
+		decodeLinkStats(out, l.stats32, nativeU32Size)
 	}
-	return stats64 != nil || stats32 != nil, nil
+	return l.stats64 != nil || l.stats32 != nil, nil
 }
 
 func decodeLinkStats(out *v1.Interface, stats []byte, width int) {

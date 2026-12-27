@@ -1,0 +1,636 @@
+[
+  {
+    "Step": "declared",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 1,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 1,
+      "declare:process-inventory": 1,
+      "declare:processes": 1
+    }
+  },
+  {
+    "Step": "recheck ok",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 2,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 2,
+      "declare:process-inventory": 2,
+      "declare:processes": 1,
+      "processes": 1
+    }
+  },
+  {
+    "Step": "recheck partial",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "degraded",
+          "reason": "partial",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 3
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 3,
+      "declare:process-inventory": 3,
+      "declare:processes": 1,
+      "processes": 2
+    }
+  },
+  {
+    "Step": "sample",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Sampled": {
+      "enumerationComplete": true,
+      "epoch": "fixture-instance",
+      "host": {
+        "cpuPercent": null,
+        "load1": null,
+        "load15": null,
+        "load5": null,
+        "logicalCPUs": null,
+        "memoryAvailableBytes": null,
+        "memoryTotalBytes": null
+      },
+      "intervalMs": 1000,
+      "partial": false,
+      "rows": [
+        {
+          "cpuPercent": null,
+          "id": "opaque",
+          "name": "process",
+          "parentId": null,
+          "pid": 37,
+          "ppid": 0,
+          "rssBytes": 1,
+          "startedAtMs": null,
+          "state": "running",
+          "threads": 1,
+          "userId": "1000"
+        }
+      ],
+      "sequence": 1,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:process-detail": 3,
+      "declare:process-inventory": 3,
+      "declare:processes": 1,
+      "processes": 3
+    }
+  },
+  {
+    "Step": "recheck denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 5,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 5
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 4,
+      "declare:process-inventory": 4,
+      "declare:processes": 1,
+      "processes": 4
+    }
+  },
+  {
+    "Step": "recheck invalid is fatal",
+    "Err": "invalid",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 5,
+      "declare:process-inventory": 5,
+      "declare:processes": 1,
+      "processes": 5
+    }
+  },
+  {
+    "Step": "sample denied",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 5,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 5
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Sampled": {
+      "epoch": "fixture-instance",
+      "host": {
+        "cpuPercent": null,
+        "load1": null,
+        "load15": null,
+        "load5": null,
+        "logicalCPUs": null,
+        "memoryAvailableBytes": null,
+        "memoryTotalBytes": null
+      },
+      "intervalMs": 1000,
+      "partial": true,
+      "rows": [],
+      "sequence": 2,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:process-detail": 5,
+      "declare:process-inventory": 5,
+      "declare:processes": 1,
+      "processes": 6
+    }
+  },
+  {
+    "Step": "recheck unsupported",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 6,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "unavailable",
+          "reason": "unsupported",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 6
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 6,
+      "declare:process-inventory": 6,
+      "declare:processes": 1,
+      "processes": 7
+    }
+  },
+  {
+    "Step": "recover",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 7,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 7
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 7,
+      "declare:process-inventory": 7,
+      "declare:processes": 1,
+      "processes": 8
+    }
+  },
+  {
+    "Step": "sample recover",
+    "Err": "",
+    "Snapshot": null,
+    "Frame": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 7,
+      "entries": [
+        {
+          "id": "process.list",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 7
+        },
+        {
+          "id": "process.overview",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.files",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.connections",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "process.threads",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "selected-process",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Sampled": {
+      "enumerationComplete": true,
+      "epoch": "fixture-instance",
+      "host": {
+        "cpuPercent": null,
+        "load1": null,
+        "load15": null,
+        "load5": null,
+        "logicalCPUs": null,
+        "memoryAvailableBytes": null,
+        "memoryTotalBytes": null
+      },
+      "intervalMs": 1000,
+      "partial": false,
+      "rows": [
+        {
+          "cpuPercent": null,
+          "id": "opaque",
+          "name": "process",
+          "parentId": null,
+          "pid": 37,
+          "ppid": 0,
+          "rssBytes": 1,
+          "startedAtMs": null,
+          "state": "running",
+          "threads": 1,
+          "userId": "1000"
+        }
+      ],
+      "sequence": 3,
+      "truncated": false
+    },
+    "Calls": {
+      "declare:process-detail": 7,
+      "declare:process-inventory": 7,
+      "declare:processes": 1,
+      "processes": 9
+    }
+  },
+  {
+    "Step": "wrong demand",
+    "Err": "invalid observation request",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:process-detail": 7,
+      "declare:process-inventory": 7,
+      "declare:processes": 1,
+      "processes": 9
+    }
+  }
+]

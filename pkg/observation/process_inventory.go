@@ -108,8 +108,7 @@ func projectProcessInventory(
 	if observed == 0 || inventory.GetSection() != section {
 		return nil
 	}
-	files, connections, threads := inventory.GetFiles(), inventory.GetConnections(), inventory.GetThreads()
-	if len(files)+len(connections)+len(threads) > maxInventoryRows {
+	if len(inventory.GetFiles())+len(inventory.GetConnections())+len(inventory.GetThreads()) > maxInventoryRows {
 		return nil
 	}
 	out := &processInventorySample{
@@ -119,96 +118,136 @@ func projectProcessInventory(
 		Truncated: inventory.GetTruncated(),
 		Skipped:   inventory.GetSkipped(),
 	}
+	var ok bool
 	switch section {
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES:
-		if len(connections) != 0 || len(threads) != 0 {
-			return nil
-		}
-		rows := make([]processFileRow, 0, len(files))
-		for _, f := range files {
-			if f == nil || f.GetFd() > math.MaxInt32 || !validInventoryText(f.GetKind(), maxInventoryLabel) {
-				return nil
-			}
-			path := inventoryText(f.Path, maxInventoryPath)
-			offset := f.Offset
-			if offset != nil && (*offset < -int64(maxSafeInt) || *offset > int64(maxSafeInt)) {
-				offset = nil
-			}
-			out.Partial = out.Partial || f.Path != nil && path == nil || f.Offset != nil && offset == nil
-			rows = append(rows, processFileRow{FD: f.GetFd(), Kind: f.GetKind(), Path: path, Flags: f.Flags,
-				Offset: offset, AccessMode: processFileAccessMode(f.GetAccessMode())})
-		}
-		out.Rows = rows
+		ok = out.projectFiles(inventory)
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS:
-		if len(files) != 0 || len(threads) != 0 {
-			return nil
-		}
-		rows := make([]processConnectionRow, 0, len(connections))
-		for _, c := range connections {
-			if c == nil || c.GetFd() > math.MaxInt32 || !validInventoryText(c.GetFamily(), maxInventoryLabel) ||
-				!validInventoryText(
-					c.GetProtocol(),
-					maxInventoryLabel,
-				) || c.GetLocalPort() > math.MaxUint16 || c.GetRemotePort() > math.MaxUint16 {
-				return nil
-			}
-			local, remote := inventoryText(
-				c.LocalAddress,
-				maxInventoryPath,
-			), inventoryText(
-				c.RemoteAddress,
-				maxInventoryPath,
-			)
-			state := inventoryText(c.State, maxInventoryLabel)
-			out.Partial = out.Partial || c.LocalAddress != nil && local == nil ||
-				c.RemoteAddress != nil && remote == nil ||
-				c.State != nil && state == nil
-			rows = append(rows, processConnectionRow{
-				FD:            c.GetFd(),
-				Family:        c.GetFamily(),
-				Protocol:      c.GetProtocol(),
-				LocalAddress:  local,
-				LocalPort:     c.LocalPort,
-				RemoteAddress: remote,
-				RemotePort:    c.RemotePort,
-				State:         state,
-			})
-		}
-		out.Rows = rows
+		ok = out.projectConnections(inventory)
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
-		if len(files) != 0 || len(connections) != 0 {
-			return nil
-		}
-		rows := make([]processThreadRow, 0, len(threads))
-		for _, t := range threads {
-			if t == nil || t.GetThreadId() == 0 {
-				return nil
-			}
-			name, state := inventoryText(t.Name, maxThreadName), inventoryText(t.State, maxInventoryLabel)
-			user := safeCounter(optional(t.CpuUserNs != nil, t.GetCpuUserNs()))
-			system := safeCounter(optional(t.CpuSystemNs != nil, t.GetCpuSystemNs()))
-			out.Partial = out.Partial || t.Name != nil && name == nil || t.State != nil && state == nil ||
-				t.CpuUserNs != nil && user == nil || t.CpuSystemNs != nil && system == nil
-			rows = append(
-				rows,
-				processThreadRow{
-					ThreadID:        strconv.FormatUint(t.GetThreadId(), 10),
-					Name:            name,
-					State:           state,
-					CPUUserNS:       user,
-					CPUSystemNS:     system,
-					CurrentPriority: t.CurrentPriority,
-					BasePriority:    t.BasePriority,
-				},
-			)
-		}
-		out.Rows = rows
+		ok = out.projectThreads(inventory)
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED:
-		return nil
-	default:
+	}
+	if !ok {
 		return nil
 	}
 	return out
+}
+
+// projectFiles fills out with the file rows of a files-only inventory, or reports a malformed one.
+func (out *processInventorySample) projectFiles(inventory *v1.ProcessInventory) bool {
+	if len(inventory.GetConnections()) != 0 || len(inventory.GetThreads()) != 0 {
+		return false
+	}
+	files := inventory.GetFiles()
+	rows := make([]processFileRow, 0, len(files))
+	for _, f := range files {
+		row, partial, ok := projectFileRow(f)
+		if !ok {
+			return false
+		}
+		out.Partial = out.Partial || partial
+		rows = append(rows, row)
+	}
+	out.Rows = rows
+	return true
+}
+
+// projectFileRow reports whether the file is well formed, and whether a field of it was dropped.
+func projectFileRow(f *v1.ProcessFile) (processFileRow, bool, bool) {
+	if f == nil || f.GetFd() > math.MaxInt32 || !validInventoryText(f.GetKind(), maxInventoryLabel) {
+		return processFileRow{}, false, false
+	}
+	path := inventoryText(f.Path, maxInventoryPath)
+	offset := f.Offset
+	if offset != nil && (*offset < -int64(maxSafeInt) || *offset > int64(maxSafeInt)) {
+		offset = nil
+	}
+	partial := f.Path != nil && path == nil || f.Offset != nil && offset == nil
+	return processFileRow{FD: f.GetFd(), Kind: f.GetKind(), Path: path, Flags: f.Flags,
+		Offset: offset, AccessMode: processFileAccessMode(f.GetAccessMode())}, partial, true
+}
+
+// projectConnections fills out with the rows of a connections-only inventory, or reports a malformed one.
+func (out *processInventorySample) projectConnections(inventory *v1.ProcessInventory) bool {
+	if len(inventory.GetFiles()) != 0 || len(inventory.GetThreads()) != 0 {
+		return false
+	}
+	connections := inventory.GetConnections()
+	rows := make([]processConnectionRow, 0, len(connections))
+	for _, c := range connections {
+		row, partial, ok := projectConnectionRow(c)
+		if !ok {
+			return false
+		}
+		out.Partial = out.Partial || partial
+		rows = append(rows, row)
+	}
+	out.Rows = rows
+	return true
+}
+
+// projectConnectionRow reports whether the connection is well formed, and whether a field of it was dropped.
+func projectConnectionRow(c *v1.ProcessConnection) (processConnectionRow, bool, bool) {
+	if c == nil || c.GetFd() > math.MaxInt32 || !validInventoryText(c.GetFamily(), maxInventoryLabel) ||
+		!validInventoryText(c.GetProtocol(), maxInventoryLabel) ||
+		c.GetLocalPort() > math.MaxUint16 || c.GetRemotePort() > math.MaxUint16 {
+		return processConnectionRow{}, false, false
+	}
+	local, remote := inventoryText(c.LocalAddress, maxInventoryPath), inventoryText(c.RemoteAddress, maxInventoryPath)
+	state := inventoryText(c.State, maxInventoryLabel)
+	partial := c.LocalAddress != nil && local == nil || c.RemoteAddress != nil && remote == nil ||
+		c.State != nil && state == nil
+	return processConnectionRow{
+		FD:            c.GetFd(),
+		Family:        c.GetFamily(),
+		Protocol:      c.GetProtocol(),
+		LocalAddress:  local,
+		LocalPort:     c.LocalPort,
+		RemoteAddress: remote,
+		RemotePort:    c.RemotePort,
+		State:         state,
+	}, partial, true
+}
+
+// projectThreads fills out with the rows of a threads-only inventory, or reports a malformed one.
+func (out *processInventorySample) projectThreads(inventory *v1.ProcessInventory) bool {
+	if len(inventory.GetFiles()) != 0 || len(inventory.GetConnections()) != 0 {
+		return false
+	}
+	threads := inventory.GetThreads()
+	rows := make([]processThreadRow, 0, len(threads))
+	for _, t := range threads {
+		row, partial, ok := projectThreadRow(t)
+		if !ok {
+			return false
+		}
+		out.Partial = out.Partial || partial
+		rows = append(rows, row)
+	}
+	out.Rows = rows
+	return true
+}
+
+// projectThreadRow reports whether the thread is well formed, and whether a field of it was dropped.
+func projectThreadRow(t *v1.ProcessThread) (processThreadRow, bool, bool) {
+	if t == nil || t.GetThreadId() == 0 {
+		return processThreadRow{}, false, false
+	}
+	name, state := inventoryText(t.Name, maxThreadName), inventoryText(t.State, maxInventoryLabel)
+	user := safeCounter(optional(t.CpuUserNs != nil, t.GetCpuUserNs()))
+	system := safeCounter(optional(t.CpuSystemNs != nil, t.GetCpuSystemNs()))
+	partial := t.Name != nil && name == nil || t.State != nil && state == nil ||
+		t.CpuUserNs != nil && user == nil || t.CpuSystemNs != nil && system == nil
+	return processThreadRow{
+		ThreadID:        strconv.FormatUint(t.GetThreadId(), 10),
+		Name:            name,
+		State:           state,
+		CPUUserNS:       user,
+		CPUSystemNS:     system,
+		CurrentPriority: t.CurrentPriority,
+		BasePriority:    t.BasePriority,
+	}, partial, true
 }
 
 func validInventoryText(s string, maxBytes int) bool {

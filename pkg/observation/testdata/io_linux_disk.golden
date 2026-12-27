@@ -1,0 +1,836 @@
+[
+  {
+    "Step": "first",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 1,
+      "sampledAtMs": 1700000000000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:3:1",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats",
+            "inFlight": 3
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 1,
+      "Usable": true,
+      "ClockStart": 1,
+      "ClockEnd": 1000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 2560,
+          "Second": 5120,
+          "FirstCount": 5,
+          "SecondCnt": 10,
+          "Timing": "1 2000000 4000000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:3:1",
+          "Known": true,
+          "First": 5120,
+          "Second": 10240,
+          "FirstCount": 10,
+          "SecondCnt": 20,
+          "Timing": "1 1000000 2000000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "normal",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 2,
+      "sampledAtMs": 1700000001000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": 2048,
+          "secondBytesPerSecond": 4096,
+          "firstCountPerSecond": 4,
+          "secondCountPerSecond": 8,
+          "timing": {
+            "source": "linuxDiskstats",
+            "readMs": 1,
+            "writeMs": 1
+          }
+        },
+        {
+          "id": "disk:3:1",
+          "name": "vda",
+          "firstBytesPerSecond": 2048,
+          "secondBytesPerSecond": 4096,
+          "firstCountPerSecond": 4,
+          "secondCountPerSecond": 8,
+          "timing": {
+            "source": "linuxDiskstats",
+            "readMs": 0.75,
+            "writeMs": 0.75,
+            "inFlight": 0
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 2,
+      "Usable": true,
+      "ClockStart": 1000000001,
+      "ClockEnd": 1001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 4608,
+          "Second": 9216,
+          "FirstCount": 9,
+          "SecondCnt": 18,
+          "Timing": "1 6000000 12000000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:3:1",
+          "Known": true,
+          "First": 7168,
+          "Second": 14336,
+          "FirstCount": 14,
+          "SecondCnt": 28,
+          "Timing": "1 4000000 8000000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "reset",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 3,
+      "sampledAtMs": 1700000002000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": 0,
+          "secondBytesPerSecond": 0,
+          "firstCountPerSecond": 0,
+          "secondCountPerSecond": 0,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats",
+            "inFlight": 1
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 3,
+      "Usable": true,
+      "ClockStart": 2000000001,
+      "ClockEnd": 2001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 4608,
+          "Second": 9216,
+          "FirstCount": 9,
+          "SecondCnt": 18,
+          "Timing": "1 6000000 12000000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 1536,
+          "Second": 3072,
+          "FirstCount": 3,
+          "SecondCnt": 6,
+          "Timing": "1 4000001 8000002",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "idle",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 4,
+      "sampledAtMs": 1700000003000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": 0,
+          "secondBytesPerSecond": 0,
+          "firstCountPerSecond": 0,
+          "secondCountPerSecond": 0,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": 0,
+          "secondBytesPerSecond": 0,
+          "firstCountPerSecond": 0,
+          "secondCountPerSecond": 0,
+          "timing": {
+            "source": "linuxDiskstats",
+            "inFlight": 1
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 4,
+      "Usable": true,
+      "ClockStart": 3000000001,
+      "ClockEnd": 3001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 4608,
+          "Second": 9216,
+          "FirstCount": 9,
+          "SecondCnt": 18,
+          "Timing": "1 6000000 12000000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 1536,
+          "Second": 3072,
+          "FirstCount": 3,
+          "SecondCnt": 6,
+          "Timing": "1 4000001 8000002",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "timing source wrong for os",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 5,
+      "sampledAtMs": 1700000004000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": 0,
+          "secondBytesPerSecond": 0,
+          "firstCountPerSecond": 0,
+          "secondCountPerSecond": 0,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": 0,
+          "secondBytesPerSecond": 0,
+          "firstCountPerSecond": 0,
+          "secondCountPerSecond": 0
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 5,
+      "Usable": true,
+      "ClockStart": 4000000001,
+      "ClockEnd": 4001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 4608,
+          "Second": 9216,
+          "FirstCount": 9,
+          "SecondCnt": 18,
+          "Timing": "1 6000000 12000000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 1536,
+          "Second": 3072,
+          "FirstCount": 3,
+          "SecondCnt": 6,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 6,
+      "sampledAtMs": 1700000005000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 6,
+      "Usable": false,
+      "ClockStart": 5000000001,
+      "ClockEnd": 5001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": false,
+          "First": 5120,
+          "Second": 10240,
+          "FirstCount": 10,
+          "SecondCnt": 20,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": false,
+          "First": 2048,
+          "Second": 4096,
+          "FirstCount": 4,
+          "SecondCnt": 8,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 7,
+      "sampledAtMs": 1700000006000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 7,
+      "Usable": true,
+      "ClockStart": 6000000001,
+      "ClockEnd": 6001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 5632,
+          "Second": 11264,
+          "FirstCount": 11,
+          "SecondCnt": 22,
+          "Timing": "1 6200000 12400000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 2560,
+          "Second": 5120,
+          "FirstCount": 5,
+          "SecondCnt": 10,
+          "Timing": "1 4200000 8400000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "sync state synchronized no pressure",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 8,
+      "sampledAtMs": 1700000007000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:2:1",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": 512,
+          "secondBytesPerSecond": 1024,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "timing": {
+            "source": "linuxDiskstats",
+            "readMs": 0.1,
+            "writeMs": 0.1
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": 512,
+          "secondBytesPerSecond": 1024,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 2,
+          "timing": {
+            "source": "linuxDiskstats",
+            "readMs": 0.1,
+            "writeMs": 0.1
+          }
+        }
+      ]
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 8,
+      "Usable": true,
+      "ClockStart": 7000000001,
+      "ClockEnd": 7001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:2:1",
+          "Known": true,
+          "First": 6144,
+          "Second": 12288,
+          "FirstCount": 12,
+          "SecondCnt": 24,
+          "Timing": "1 6300000 12600000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 3072,
+          "Second": 6144,
+          "FirstCount": 6,
+          "SecondCnt": 12,
+          "Timing": "1 4300000 8600000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "stale clock with pressure",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 9,
+      "sampledAtMs": 1700000007000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 9,
+      "Usable": false,
+      "ClockStart": 7000000001,
+      "ClockEnd": 7001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": false,
+          "First": 3584,
+          "Second": 7168,
+          "FirstCount": 7,
+          "SecondCnt": 14,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "partial state",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 10,
+      "sampledAtMs": 1700000008000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "disk",
+      "devices": [
+        {
+          "id": "disk:0:10",
+          "name": "nvme0n1p1",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        },
+        {
+          "id": "disk:1:3",
+          "name": "vda",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "timing": {
+            "source": "linuxDiskstats"
+          }
+        }
+      ],
+      "ioPressure": {
+        "some": {
+          "avg10": 1.5,
+          "avg60": 2,
+          "avg300": 3,
+          "totalUs": 99
+        }
+      }
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 8000000001,
+      "ClockEnd": 8001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:0:10",
+          "Known": true,
+          "First": 6656,
+          "Second": 13312,
+          "FirstCount": 13,
+          "SecondCnt": 26,
+          "Timing": "1 6400000 12800000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 4096,
+          "Second": 8192,
+          "FirstCount": 8,
+          "SecondCnt": 16,
+          "Timing": "1 4500000 9000000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other namespace",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 8000000001,
+      "ClockEnd": 8001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:0:10",
+          "Known": true,
+          "First": 6656,
+          "Second": 13312,
+          "FirstCount": 13,
+          "SecondCnt": 26,
+          "Timing": "1 6400000 12800000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 4096,
+          "Second": 8192,
+          "FirstCount": 8,
+          "SecondCnt": 16,
+          "Timing": "1 4500000 9000000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "other collector",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 8000000001,
+      "ClockEnd": 8001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:fixture-instance generation:private-generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Devices": [
+        {
+          "Index": 0,
+          "Name": "nvme0n1p1",
+          "ID": "disk:0:10",
+          "Known": true,
+          "First": 6656,
+          "Second": 13312,
+          "FirstCount": 13,
+          "SecondCnt": 26,
+          "Timing": "1 6400000 12800000",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 0,
+          "Name": "vda",
+          "ID": "disk:1:3",
+          "Known": true,
+          "First": 4096,
+          "Second": 8192,
+          "FirstCount": 8,
+          "SecondCnt": 16,
+          "Timing": "1 4500000 9000000",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  }
+]

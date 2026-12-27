@@ -1,0 +1,305 @@
+[
+  {
+    "Step": "recheck first",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 8,
+      "entries": [
+        {
+          "id": "host.cpu",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 2
+        },
+        {
+          "id": "host.cpu.topology",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 3
+        },
+        {
+          "id": "host.cpu.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 4
+        },
+        {
+          "id": "host.memory",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 5
+        },
+        {
+          "id": "host.memory.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 6
+        },
+        {
+          "id": "host.swap.capacity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 7
+        },
+        {
+          "id": "host.swap.activity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 8
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.metrics": 1,
+      "host.metrics": 1
+    }
+  },
+  {
+    "Step": "recheck other generation allowed",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 8,
+      "entries": [
+        {
+          "id": "host.cpu",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 2
+        },
+        {
+          "id": "host.cpu.topology",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 3
+        },
+        {
+          "id": "host.cpu.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 4
+        },
+        {
+          "id": "host.memory",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 5
+        },
+        {
+          "id": "host.memory.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 6
+        },
+        {
+          "id": "host.swap.capacity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 7
+        },
+        {
+          "id": "host.swap.activity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 8
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.metrics": 1,
+      "host.metrics": 2
+    }
+  },
+  {
+    "Step": "recheck denied",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 15,
+      "entries": [
+        {
+          "id": "host.cpu",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 9
+        },
+        {
+          "id": "host.cpu.topology",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 10
+        },
+        {
+          "id": "host.cpu.pressure",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 11
+        },
+        {
+          "id": "host.memory",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 12
+        },
+        {
+          "id": "host.memory.pressure",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 13
+        },
+        {
+          "id": "host.swap.capacity",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 14
+        },
+        {
+          "id": "host.swap.activity",
+          "availability": "unavailable",
+          "reason": "permission-denied",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 15
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.metrics": 1,
+      "host.metrics": 3
+    }
+  },
+  {
+    "Step": "recheck ok again",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 22,
+      "entries": [
+        {
+          "id": "host.cpu",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 16
+        },
+        {
+          "id": "host.cpu.topology",
+          "availability": "unavailable",
+          "reason": "failed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 17
+        },
+        {
+          "id": "host.cpu.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 18
+        },
+        {
+          "id": "host.memory",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 19
+        },
+        {
+          "id": "host.memory.pressure",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 20
+        },
+        {
+          "id": "host.swap.capacity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 21
+        },
+        {
+          "id": "host.swap.activity",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "host",
+          "revision": 22
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.metrics": 1,
+      "host.metrics": 4
+    }
+  },
+  {
+    "Step": "recheck without record",
+    "Err": "incomplete or discontinuous observation",
+    "Snapshot": null,
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.metrics": 1,
+      "host.metrics": 5
+    }
+  }
+]

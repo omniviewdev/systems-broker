@@ -1,8 +1,10 @@
+//nolint:testpackage // Private decoders and history readers need native fixtures.
 package logs
 
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 )
 
 func TestUnifiedScopedStreamRejectsOtherSubsystems(t *testing.T) {
+	t.Parallel()
 	const line = `{
 		"eventType":"logEvent", "eventMessage":"private <private>", "subsystem":"com.omniview.proof",
 		"timestamp":"2025-02-19 16:20:00.000123+0000", "messageType":"Fault", "processImagePath":"/path/to/logger"
@@ -34,9 +37,10 @@ func TestUnifiedScopedStreamRejectsOtherSubsystems(t *testing.T) {
 }
 
 func TestUnifiedControlFramesDoNotBecomeLogRecords(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{`Filtering the log data using "type == 1024"`, `{"count":7,"finished":1}`} {
 		entry, err := decodeUnified([]byte(line), "")
-		if entry != nil || err != nil {
+		if entry != nil || !errors.Is(err, errSkipRecord) {
 			t.Fatalf("framing line treated as event: %v, %v", entry, err)
 		}
 	}
@@ -45,6 +49,7 @@ func TestUnifiedControlFramesDoNotBecomeLogRecords(t *testing.T) {
 }
 
 func TestUnifiedRejectsPredicateText(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{`subsystem:proof" OR TRUEPREDICATE`, `subsystem:foo\bar`, "subsystem:%@", "subsystem:foo\nbar"} {
 		err := Subscribe(t.Context(), &v1.LogSubscribeRequest{SourceId: name}, nil)
 		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
@@ -52,6 +57,7 @@ func TestUnifiedRejectsPredicateText(t *testing.T) {
 }
 
 func TestUnifiedRejectsRecentContextBeforeStarting(t *testing.T) {
+	t.Parallel()
 	err := Subscribe(
 		t.Context(),
 		&v1.LogSubscribeRequest{StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW},
@@ -61,6 +67,7 @@ func TestUnifiedRejectsRecentContextBeforeStarting(t *testing.T) {
 }
 
 func TestUnifiedHistoryRefusesServiceScope(t *testing.T) {
+	t.Parallel()
 	_, err := History(t.Context(), &v1.LogHistoryRequest{
 		SystemdUnit: "unrelated.service", StartUnixNano: 1, EndUnixNano: 2,
 	}, nativelog.MaxHistoryBytes)
@@ -68,6 +75,7 @@ func TestUnifiedHistoryRefusesServiceScope(t *testing.T) {
 }
 
 func TestNativeUnifiedHistoryBeforeReader(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_HISTORY") != "1" {
 		t.Skip("set SYSTEMS_BROKER_LOG_INTEGRATION_HISTORY=1 to record a disposable native marker")
 	}

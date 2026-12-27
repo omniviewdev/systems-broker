@@ -50,32 +50,45 @@ func TestRealExecDeployment(t *testing.T) {
 			if got != want {
 				t.Fatalf("broker memory total %d does not match target sysinfo %d", got, want)
 			}
-			switch mode {
-			case "normal-close":
-				if err = broker.Close(); err != nil {
-					t.Fatal(err)
-				}
-			case "context-cancel":
-				cancel()
-			case "disconnect":
-				transport.lost.Store(true)
-				_ = transport.Close()
-			}
-			waitErr := waitIntegrationBroker(t, connection)
-			if mode == "disconnect" {
-				if !errors.Is(waitErr, errExecDisconnected) {
-					t.Fatalf("owner exec disconnect lost its transport error: %v", waitErr)
-				}
-			} else if mode == "normal-close" && waitErr != nil {
-				t.Fatal(waitErr)
-			}
-			if mode != "disconnect" {
-				if err = connection.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
+			endExecSession(t, mode, cancel, broker, transport)
+			requireExecSessionEnd(t, mode, connection, waitIntegrationBroker(t, connection))
 			assertPrivateStageRemoved(t, options.RemoteDirs[0])
 		})
+	}
+}
+
+// endExecSession ends a live deployment the way that mode names.
+func endExecSession(
+	t *testing.T, mode string, cancel context.CancelFunc, broker *client.Client, transport *processExecTransport,
+) {
+	t.Helper()
+	switch mode {
+	case "normal-close":
+		if err := broker.Close(); err != nil {
+			t.Fatal(err)
+		}
+	case "context-cancel":
+		cancel()
+	case "disconnect":
+		transport.lost.Store(true)
+		_ = transport.Close()
+	}
+}
+
+// requireExecSessionEnd checks how the broker ended and then closes the connection when it is still open.
+func requireExecSessionEnd(t *testing.T, mode string, connection *bootstrap.Connection, waitErr error) {
+	t.Helper()
+	if mode == "disconnect" {
+		if !errors.Is(waitErr, errExecDisconnected) {
+			t.Fatalf("owner exec disconnect lost its transport error: %v", waitErr)
+		}
+		return
+	}
+	if mode == "normal-close" && waitErr != nil {
+		t.Fatal(waitErr)
+	}
+	if err := connection.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

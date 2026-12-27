@@ -4,6 +4,7 @@ package portable
 
 import (
 	"context"
+	"math"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -18,7 +19,7 @@ func darwinIconScope(ctx context.Context) (*processicon.Scan, uint32) {
 		return nil, 0
 	}
 	uid := os.Getuid()
-	if uid == 0 || uid != os.Geteuid() {
+	if uid <= 0 || uid != os.Geteuid() || uid > math.MaxUint32 {
 		return nil, 0
 	}
 	return scan, uint32(uid)
@@ -28,7 +29,7 @@ func (api *darwinAPI) observeDarwinAppIcon(
 	ctx context.Context, scan *processicon.Scan, uid uint32, process *v1.Process, executable darwinExecutable,
 ) {
 	ref := process.GetRef()
-	pid := int32(ref.GetPid())
+	pid := darwinPID(ref.GetPid())
 	readImage := func() processicon.Image {
 		image := api.darwinProcessImage(pid)
 		return processicon.Image{UniqueID: image.uniqueID, Version: image.version}

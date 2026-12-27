@@ -91,7 +91,8 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context, includeMedia bool) 
 				rxBytes: header.Data.Ibytes, txBytes: header.Data.Obytes,
 				rxPackets: header.Data.Ipackets, txPackets: header.Data.Opackets,
 				rxErrors: header.Data.Ierrors, txErrors: header.Data.Oerrors,
-				rxDrops: header.Data.Iqdrops, txDrops: uint64(uint32(header.Snd_drops)), hasDrops: true,
+				rxDrops: header.Data.Iqdrops, hasDrops: true,
+				txDrops: uint64(uint32(int64(header.Snd_drops) & math.MaxUint32)),
 			}
 			if mediaFD >= 0 {
 				addresses, _ := darwinRouteAddresses(

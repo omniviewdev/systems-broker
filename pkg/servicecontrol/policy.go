@@ -62,14 +62,7 @@ func ValidateGrants(grants []Grant) error {
 			return fmt.Errorf("servicecontrol: invalid manager or scope at grant index %d: %w", index, os.ErrInvalid)
 		}
 		if grant.AllSystemServices {
-			if len(grants) != 1 || len(grant.Units) != 0 || len(grant.Actions) != 1 ||
-				grant.Actions[0] != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART {
-				return fmt.Errorf(
-					"servicecontrol: wide restart requires one exclusive service grant: %w",
-					os.ErrInvalid,
-				)
-			}
-			return nil
+			return validateWideRestart(grants, &grant)
 		}
 		if len(grant.Units) == 0 || len(grant.Units) > MaxUnits-totalUnits {
 			return fmt.Errorf("servicecontrol: unit count invalid at grant index %d: %w", index, os.ErrInvalid)
@@ -84,6 +77,17 @@ func ValidateGrants(grants []Grant) error {
 		if err := validateUnits(grant.Units, seenUnits, index); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func validateWideRestart(grants []Grant, grant *Grant) error {
+	if len(grants) != 1 || len(grant.Units) != 0 || len(grant.Actions) != 1 ||
+		grant.Actions[0] != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART {
+		return fmt.Errorf(
+			"servicecontrol: wide restart requires one exclusive service grant: %w",
+			os.ErrInvalid,
+		)
 	}
 	return nil
 }

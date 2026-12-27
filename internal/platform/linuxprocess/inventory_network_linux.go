@@ -78,6 +78,42 @@ func (s *scan) inventoryConnections(
 	}
 	// Procfs exposes socket tables for this task's network namespace. Join
 	// only the selected process's observed descriptor inodes, never all PIDs.
+	tables, err := s.readSelectedSocketTables(target, sockets, result)
+	if err != nil {
+		return err
+	}
+	result.Connections = make([]*v1.ProcessConnection, 0, len(sockets))
+	for _, socket := range sockets {
+		if errErr := s.ctx.Err(); errErr != nil {
+			return errErr
+		}
+		observation := tables[socket.protocol][socket.inode]
+		if !observation.local.IsValid() || !s.sameSocket(dir, socket, check) {
+			// Inherited foreign-namespace sockets, unbound sockets, and
+			// descriptors that closed during sampling may not have a join.
+			result.Skipped++
+			continue
+		}
+		result.Connections = append(result.Connections, connectionRow(socket, observation))
+	}
+	current, err := s.networkNamespace(target)
+	if err != nil || current != namespace {
+		// A namespace change invalidates every join but does not end the
+		// selected process lifetime.
+		// Rows are capped at processinventory.MaxRows, so the count always fits.
+		if skipped := len(result.GetConnections()); skipped <= processinventory.MaxRows {
+			result.Skipped += uint32(skipped)
+		}
+		result.Connections = nil
+	}
+	return nil
+}
+
+// readSelectedSocketTables fills the observation of each selected socket from
+// the socket tables of the selected process's network namespace.
+func (s *scan) readSelectedSocketTables(
+	target *os.Root, sockets []selectedSocket, result *v1.ProcessInventory,
+) ([socketTableCount]map[uint64]socketObservation, error) {
 	var tables [socketTableCount]map[uint64]socketObservation
 	for _, socket := range sockets {
 		if tables[socket.protocol] == nil {
@@ -101,45 +137,25 @@ func (s *scan) inventoryConnections(
 		case errors.Is(readSocketTableErr, fs.ErrNotExist):
 			// A protocol table can be absent when the native facility is disabled.
 		default:
-			return nativeError(s.ctx, readSocketTableErr, "read selected network namespace socket table")
+			return tables, nativeError(s.ctx, readSocketTableErr, "read selected network namespace socket table")
 		}
 	}
 	if !readTable {
-		return extension.Status(v1.Code_UNSUPPORTED, "selected network namespace socket tables unavailable")
+		return tables, extension.Status(v1.Code_UNSUPPORTED, "selected network namespace socket tables unavailable")
 	}
-	result.Connections = make([]*v1.ProcessConnection, 0, len(sockets))
-	for _, socket := range sockets {
-		if errErr := s.ctx.Err(); errErr != nil {
-			return errErr
-		}
-		observation := tables[socket.protocol][socket.inode]
-		if !observation.local.IsValid() || !s.sameSocket(dir, socket, check) {
-			// Inherited foreign-namespace sockets, unbound sockets, and
-			// descriptors that closed during sampling may not have a join.
-			result.Skipped++
-			continue
-		}
-		table := socketTableFor(socket.protocol)
-		row := &v1.ProcessConnection{Fd: socket.number.id, Family: table.family, Protocol: table.transport,
-			LocalAddress: new(observation.local.Addr().String()), LocalPort: new(uint32(observation.local.Port())),
-			State: new(linuxnetwork.SocketState(table.transport, observation.state))}
-		if observation.peer.Port() != 0 {
-			row.RemoteAddress = new(observation.peer.Addr().String())
-			row.RemotePort = new(uint32(observation.peer.Port()))
-		}
-		result.Connections = append(result.Connections, row)
+	return tables, nil
+}
+
+func connectionRow(socket selectedSocket, observation socketObservation) *v1.ProcessConnection {
+	table := socketTableFor(socket.protocol)
+	row := &v1.ProcessConnection{Fd: socket.number.id, Family: table.family, Protocol: table.transport,
+		LocalAddress: new(observation.local.Addr().String()), LocalPort: new(uint32(observation.local.Port())),
+		State: new(linuxnetwork.SocketState(table.transport, observation.state))}
+	if observation.peer.Port() != 0 {
+		row.RemoteAddress = new(observation.peer.Addr().String())
+		row.RemotePort = new(uint32(observation.peer.Port()))
 	}
-	current, err := s.networkNamespace(target)
-	if err != nil || current != namespace {
-		// A namespace change invalidates every join but does not end the
-		// selected process lifetime.
-		// Rows are capped at processinventory.MaxRows, so the count always fits.
-		if skipped := len(result.GetConnections()); skipped <= processinventory.MaxRows {
-			result.Skipped += uint32(skipped)
-		}
-		result.Connections = nil
-	}
-	return nil
+	return row
 }
 
 func (s *scan) networkNamespace(target *os.Root) (string, error) {
@@ -191,31 +207,49 @@ func readSocketTable(
 		}
 		line, readSliceErr := reader.ReadSlice('\n')
 		if readSliceErr != nil {
-			switch {
-			case errors.Is(readSliceErr, bufio.ErrBufferFull), bounded.N == 0:
-				return errLimit
-			case errors.Is(readSliceErr, io.EOF) && len(line) == 0:
-				return nil
-			default:
-				return readSliceErr
-			}
+			return socketTableReadEnd(line, readSliceErr, bounded.N)
 		}
-		inode, fields, readSliceErr := socketTableFields(line)
-		if readSliceErr != nil {
-			return readSliceErr
+		matched, matchErr := matchSocketLine(line, protocol, wanted)
+		if matchErr != nil {
+			return matchErr
 		}
-		previous, ok := wanted[inode]
-		if !ok || previous.local.IsValid() {
-			continue
+		if matched {
+			left--
 		}
-		observation, readSliceErr := decodeSocketObservation(fields, protocol == socketTCP6 || protocol == socketUDP6)
-		if readSliceErr != nil {
-			return readSliceErr
-		}
-		wanted[inode] = observation
-		left--
 	}
 	return nil
+}
+
+// socketTableReadEnd maps a failed table line read to the table result: nil at
+// a clean end of file, errLimit at the byte budget, otherwise the read error.
+func socketTableReadEnd(line []byte, err error, budgetLeft int64) error {
+	switch {
+	case errors.Is(err, bufio.ErrBufferFull), budgetLeft == 0:
+		return errLimit
+	case errors.Is(err, io.EOF) && len(line) == 0:
+		return nil
+	default:
+		return err
+	}
+}
+
+// matchSocketLine decodes a socket table line into wanted when its inode is
+// selected and not yet observed. It reports whether it recorded an observation.
+func matchSocketLine(line []byte, protocol socketProtocol, wanted map[uint64]socketObservation) (bool, error) {
+	inode, fields, err := socketTableFields(line)
+	if err != nil {
+		return false, err
+	}
+	previous, ok := wanted[inode]
+	if !ok || previous.local.IsValid() {
+		return false, nil
+	}
+	observation, err := decodeSocketObservation(fields, protocol == socketTCP6 || protocol == socketUDP6)
+	if err != nil {
+		return false, err
+	}
+	wanted[inode] = observation
+	return true, nil
 }
 
 func socketTableFields(line []byte) (uint64, [3][]byte, error) {

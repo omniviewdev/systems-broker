@@ -284,12 +284,13 @@ func TestRequestAndRecvDeadlines(t *testing.T) {
 	for _, remoteDeadline := range []bool{false, true} {
 		t.Run(strconv.FormatBool(remoteDeadline), func(t *testing.T) {
 			t.Parallel()
-			stopped := make(chan struct{})
+			started, stopped := make(chan struct{}), make(chan struct{})
 			client := testPair(
 				t,
 				Options{},
 				Options{},
 				func(ctx context.Context, _ *v1.Request, _ func(*v1.Batch) error) error {
+					close(started)
 					<-ctx.Done()
 					close(stopped)
 					return ctx.Err()
@@ -306,6 +307,7 @@ func TestRequestAndRecvDeadlines(t *testing.T) {
 			}
 			recvCtx := testContext(t)
 			if !remoteDeadline {
+				await(t, started)
 				var cancel context.CancelFunc
 				recvCtx, cancel = context.WithTimeout(recvCtx, 20*time.Millisecond)
 				defer cancel()
@@ -313,7 +315,17 @@ func TestRequestAndRecvDeadlines(t *testing.T) {
 			if _, err := stream.Recv(recvCtx); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("deadline: %v", err)
 			}
-			await(t, stopped)
+			if !remoteDeadline {
+				await(t, stopped)
+				return
+			}
+			// The server skips a handler whose deadline expired before it started,
+			// so a remote deadline only proves a stop when the handler ran.
+			select {
+			case <-started:
+				await(t, stopped)
+			default:
+			}
 		})
 	}
 }

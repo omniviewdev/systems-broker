@@ -70,50 +70,58 @@ func serveLocalPolicyTestProcess() int {
 
 func parseLocalPolicyTestAuthority(args []string) (localPolicyTestAuthority, error) {
 	var authority localPolicyTestAuthority
-	var err error
-	if len(args) >= 2 && args[0] == "--filesystem-policy" {
-		authority.roots, err = filesystem.DecodePolicy(args[1])
-		if err != nil || len(authority.roots) != 1 || authority.roots[0] != (filesystem.RootGrant{
-			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
-		}) {
-			return authority, os.ErrInvalid
+	args, err := authority.parsePolicies(args)
+	if err != nil {
+		return authority, err
+	}
+	// The switches follow the policies, each at most once and in this order.
+	for _, option := range []struct {
+		name  string
+		field *bool
+	}{
+		{"--allow-process-control", &authority.processControl},
+		{"--allow-process-detail", &authority.processDetail},
+		{"--allow-process-inventory", &authority.processInventory},
+		{"--allow-logs", &authority.logs},
+	} {
+		if len(args) > 0 && args[0] == option.name {
+			*option.field = true
+			args = args[1:]
 		}
-		args = args[2:]
-	}
-	if len(args) >= 2 && args[0] == "--service-control-policy" {
-		authority.grants, err = servicecontrol.DecodePolicy(args[1])
-		if err != nil || len(authority.grants) == 0 {
-			return authority, os.ErrInvalid
-		}
-		args = args[2:]
-	}
-	if len(args) >= 2 && args[0] == "--package-policy" {
-		authority.packagePolicy, err = packagecontrol.DecodePolicy(args[1])
-		if err != nil || authority.packagePolicy == (packagecontrol.Policy{}) {
-			return authority, os.ErrInvalid
-		}
-		args = args[2:]
-	}
-	if len(args) > 0 && args[0] == "--allow-process-control" {
-		authority.processControl = true
-		args = args[1:]
-	}
-	if len(args) > 0 && args[0] == "--allow-process-detail" {
-		authority.processDetail = true
-		args = args[1:]
-	}
-	if len(args) > 0 && args[0] == "--allow-process-inventory" {
-		authority.processInventory = true
-		args = args[1:]
-	}
-	if len(args) > 0 && args[0] == "--allow-logs" {
-		authority.logs = true
-		args = args[1:]
 	}
 	if len(args) != 0 {
 		return authority, os.ErrInvalid
 	}
 	return authority, nil
+}
+
+// parsePolicies consumes the optional encoded policy flags, each at most once and in this order.
+func (a *localPolicyTestAuthority) parsePolicies(args []string) ([]string, error) {
+	var err error
+	if len(args) >= 2 && args[0] == "--filesystem-policy" {
+		a.roots, err = filesystem.DecodePolicy(args[1])
+		if err != nil || len(a.roots) != 1 || a.roots[0] != (filesystem.RootGrant{
+			ID: "selected", Path: localPolicyTestPath, ReadContent: true,
+		}) {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) >= 2 && args[0] == "--service-control-policy" {
+		a.grants, err = servicecontrol.DecodePolicy(args[1])
+		if err != nil || len(a.grants) == 0 {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	if len(args) >= 2 && args[0] == "--package-policy" {
+		a.packagePolicy, err = packagecontrol.DecodePolicy(args[1])
+		if err != nil || a.packagePolicy == (packagecontrol.Policy{}) {
+			return args, os.ErrInvalid
+		}
+		args = args[2:]
+	}
+	return args, nil
 }
 
 func (a *localPolicyTestAuthority) handle(

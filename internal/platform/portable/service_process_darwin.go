@@ -30,7 +30,7 @@ func DarwinServiceMain(
 	if err != nil {
 		return nil, 0, darwinFailure("service process host identity", err)
 	}
-	return api.readServiceMain(ctx, identity, int32(pid), confirm)
+	return api.readServiceMain(ctx, identity, darwinPID(pid), confirm)
 }
 
 func (api *darwinAPI) readServiceMain(
@@ -69,7 +69,7 @@ func (api *darwinAPI) readServiceMain(
 	if err = api.verifyProcessDetailLifetime(ctx, pid, token); err != nil {
 		return nil, 0, err
 	}
-	ref := processRef(identity, uint32(pid), token)
+	ref := processRef(identity, darwinUnsigned(pid), token)
 	member := &v1.ServiceProcessMember{
 		Ref:   ref,
 		RowId: resourceid.Process(ref),

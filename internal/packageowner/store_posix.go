@@ -454,3 +454,7 @@ func storeMoveAt(parent *os.File, source, destination string) error {
 
 	return nil
 }
+
+func (s *store) rootPath() string {
+	return s.directory
+}

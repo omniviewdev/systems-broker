@@ -71,6 +71,50 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 	return nil
 }
 
+// interfaceDetailsAttributes accumulates the attributes of one RTM_NEWLINK message.
+type interfaceDetailsAttributes struct {
+	out             *v1.InterfaceDetails
+	driverKind, bus []byte
+	wireless        bool
+}
+
+// attribute records one link attribute.
+func (d *interfaceDetailsAttributes) attribute(kind uint16, value []byte) error {
+	switch kind {
+	case iflaIfName:
+		var err error
+		d.out.Name, err = decodeInterfaceName(value)
+		return err
+	case iflaOperState:
+		if len(value) == 1 {
+			d.out.LinkState = decodeLinkState(value[0])
+		}
+	case unix.IFLA_LINKINFO:
+		return walkAttributes(value, d.linkInfoAttribute)
+	case unix.IFLA_WIRELESS:
+		d.wireless = len(value) != 0
+	case unix.IFLA_PARENT_DEV_BUS_NAME:
+		var ok bool
+		d.bus, ok = bytes.CutSuffix(value, []byte{0})
+		if !ok {
+			return errMalformed
+		}
+	}
+	return nil
+}
+
+// linkInfoAttribute records the link kind from a nested IFLA_LINKINFO attribute.
+func (d *interfaceDetailsAttributes) linkInfoAttribute(kind uint16, value []byte) error {
+	if kind == unix.IFLA_INFO_KIND {
+		var ok bool
+		d.driverKind, ok = bytes.CutSuffix(value, []byte{0})
+		if !ok {
+			return errMalformed
+		}
+	}
+	return nil
+}
+
 func decodeInterfaceDetails(data []byte) (*v1.InterfaceDetails, error) {
 	if len(data) < ifInfoSize {
 		return nil, errMalformed
@@ -80,47 +124,15 @@ func decodeInterfaceDetails(data []byte) (*v1.InterfaceDetails, error) {
 		return nil, errMalformed
 	}
 	out := &v1.InterfaceDetails{Index: index}
-	var driverKind, bus []byte
-	var wireless bool
-	err := walkAttributes(data[ifInfoSize:], func(kind uint16, value []byte) error {
-		switch kind {
-		case iflaIfName:
-			var err error
-			out.Name, err = decodeInterfaceName(value)
-			return err
-		case iflaOperState:
-			if len(value) == 1 {
-				out.LinkState = decodeLinkState(value[0])
-			}
-		case unix.IFLA_LINKINFO:
-			return walkAttributes(value, func(kind uint16, value []byte) error {
-				if kind == unix.IFLA_INFO_KIND {
-					var ok bool
-					driverKind, ok = bytes.CutSuffix(value, []byte{0})
-					if !ok {
-						return errMalformed
-					}
-				}
-				return nil
-			})
-		case unix.IFLA_WIRELESS:
-			wireless = len(value) != 0
-		case unix.IFLA_PARENT_DEV_BUS_NAME:
-			var ok bool
-			bus, ok = bytes.CutSuffix(value, []byte{0})
-			if !ok {
-				return errMalformed
-			}
-		}
-		return nil
-	})
+	d := interfaceDetailsAttributes{out: out}
+	err := walkAttributes(data[ifInfoSize:], d.attribute)
 	if err != nil || out.GetName() == "" {
 		return nil, errMalformed
 	}
 	const ifInfoTypeOffset = 2
 	hardware := binary.NativeEndian.Uint16(data[ifInfoTypeOffset:])
 	flags := binary.NativeEndian.Uint32(data[ifInfoFlagsOffset:])
-	out.Kind = interfaceKind(hardware, flags, wireless, string(driverKind), string(bus))
+	out.Kind = interfaceKind(hardware, flags, d.wireless, string(d.driverKind), string(d.bus))
 	return out, nil
 }
 

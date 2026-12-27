@@ -74,20 +74,11 @@ func (s *Service) observeRestart(
 	}
 	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	managerLost := func() bool {
-		select {
-		case <-managerChanged:
-			result.After = nil
-			result.Limitations = append(
-				result.Limitations,
-				"Native manager ownership changed during restart observation",
-			)
-			return true
-		default:
-			return false
-		}
+	watch := &restartObservation{
+		service: s, ctx: ctx, bounded: bounded, conn: conn, busPeer: busPeer, owner: owner, path: path,
+		unit: unit, before: before, managerChanged: managerChanged, result: result,
 	}
-	if managerLost() {
+	if watch.managerLost() {
 		return
 	}
 
@@ -95,7 +86,7 @@ func (s *Service) observeRestart(
 	// established. Later iterations read only the state markers before a full
 	// inspection of a potential result.
 	after, state, err := s.inspectResolved(bounded, conn, busPeer, owner, path, unit)
-	if managerLost() {
+	if watch.managerLost() {
 		return
 	}
 	if err != nil {
@@ -114,79 +105,132 @@ func (s *Service) observeRestart(
 		result.Recovery = proof
 		return
 	}
-	var runningSample services.SystemdState
 	if proof == running {
-		runningSample = state
+		watch.runningSample = state
 	}
-	observed := state.Coherent && state.Active != nil
+	watch.observed = state.Coherent && state.Active != nil
 	ticker := time.NewTicker(restartSampleInterval)
 	defer ticker.Stop()
-	for {
-		select {
-		case <-bounded.Done():
-			if managerLost() {
-				return
-			}
-			if observed && conn.Context().Err() == nil && bounded.Err() == context.DeadlineExceeded &&
-				ctx.Err() != context.Canceled {
-				result.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT
-				result.Limitations = append(
-					result.Limitations,
-					"No new running or failed state was verified within the observation bound",
-				)
-			} else {
-				result.Limitations = append(result.Limitations, "Native restart observation was unavailable")
-			}
-			return
-		case <-managerChanged:
-			managerLost()
-			return
-		case <-conn.Context().Done():
-			result.After = nil
-			result.Limitations = append(
-				result.Limitations,
-				"Native manager connection ended during restart observation",
-			)
-			return
-		case <-ticker.C:
-		}
+	for watch.awaitSample(ticker) {
 		state = services.ReadSystemdState(systemdReader(bounded, conn, owner, path))
-		observed = observed || state.Coherent && state.Active != nil
-		switch classifyRecovery(before, state) {
-		case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED:
-			runningSample = services.SystemdState{}
-			continue
-		case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN,
-			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT,
-			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
-		case running:
-			// Type=simple can report running at fork, before a rapid failure.
-			// Require a second sample of the same activation.
-			if !sameRunningActivation(runningSample, state) {
-				runningSample = state
-				continue
-			}
-		}
-		after, state, err = s.inspectResolved(bounded, conn, busPeer, owner, path, unit)
-		if managerLost() {
+		watch.observed = watch.observed || state.Coherent && state.Active != nil
+		if watch.worthInspecting(state) && watch.inspectCandidate() {
 			return
-		}
-		if err != nil {
-			result.After = nil
-			result.Limitations = append(result.Limitations, "Post-restart state could not be revalidated")
-			return
-		}
-		result.After = after
-		proof = classifyRecovery(before, state)
-		if proof == failed || proof == running && sameRunningActivation(runningSample, state) {
-			result.Recovery = proof
-			return
-		}
-		runningSample = services.SystemdState{}
-		if proof == running {
-			runningSample = state
 		}
 	}
+}
+
+// restartObservation holds the evidence gathered while a restarted unit is watched.
+type restartObservation struct {
+	service        *Service
+	ctx, bounded   context.Context
+	conn           *dbus.Conn
+	busPeer        uint32
+	owner          string
+	path           dbus.ObjectPath
+	unit           string
+	before         services.SystemdState
+	managerChanged <-chan struct{}
+	result         *v1.ServiceControlExecuteResult
+	// runningSample is the last running state of one activation, awaiting confirmation.
+	runningSample services.SystemdState
+	// observed reports that a coherent active state was read at least once.
+	observed bool
+}
+
+// managerLost records and reports that the native manager changed ownership.
+func (o *restartObservation) managerLost() bool {
+	select {
+	case <-o.managerChanged:
+		o.result.After = nil
+		o.result.Limitations = append(
+			o.result.Limitations,
+			"Native manager ownership changed during restart observation",
+		)
+		return true
+	default:
+		return false
+	}
+}
+
+// awaitSample blocks until the next sample is due. It records why the
+// observation ended and returns false when no further sample can be taken.
+func (o *restartObservation) awaitSample(ticker *time.Ticker) bool {
+	select {
+	case <-o.bounded.Done():
+		if o.managerLost() {
+			return false
+		}
+		if o.observed && o.conn.Context().Err() == nil && o.bounded.Err() == context.DeadlineExceeded &&
+			o.ctx.Err() != context.Canceled {
+			o.result.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT
+			o.result.Limitations = append(
+				o.result.Limitations,
+				"No new running or failed state was verified within the observation bound",
+			)
+		} else {
+			o.result.Limitations = append(o.result.Limitations, "Native restart observation was unavailable")
+		}
+		return false
+	case <-o.managerChanged:
+		o.managerLost()
+		return false
+	case <-o.conn.Context().Done():
+		o.result.After = nil
+		o.result.Limitations = append(
+			o.result.Limitations,
+			"Native manager connection ended during restart observation",
+		)
+		return false
+	case <-ticker.C:
+		return true
+	}
+}
+
+// worthInspecting reports whether a sampled state justifies a full inspection.
+func (o *restartObservation) worthInspecting(state services.SystemdState) bool {
+	switch classifyRecovery(o.before, state) {
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED:
+		o.runningSample = services.SystemdState{}
+		return false
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING:
+		// Type=simple can report running at fork, before a rapid failure.
+		// Require a second sample of the same activation.
+		if !sameRunningActivation(o.runningSample, state) {
+			o.runningSample = state
+			return false
+		}
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN,
+		v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT,
+		v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
+	}
+	return true
+}
+
+// inspectCandidate fully inspects a candidate result and reports whether the observation is over.
+func (o *restartObservation) inspectCandidate() bool {
+	after, state, err := o.service.inspectResolved(o.bounded, o.conn, o.busPeer, o.owner, o.path, o.unit)
+	if o.managerLost() {
+		return true
+	}
+	if err != nil {
+		o.result.After = nil
+		o.result.Limitations = append(o.result.Limitations, "Post-restart state could not be revalidated")
+		return true
+	}
+	o.result.After = after
+	const running = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING
+	const failed = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN
+	proof := classifyRecovery(o.before, state)
+	if proof == failed || proof == running && sameRunningActivation(o.runningSample, state) {
+		o.result.Recovery = proof
+		return true
+	}
+	o.runningSample = services.SystemdState{}
+	if proof == running {
+		o.runningSample = state
+	}
+	return false
 }
 
 func sameRunningActivation(first, second services.SystemdState) bool {

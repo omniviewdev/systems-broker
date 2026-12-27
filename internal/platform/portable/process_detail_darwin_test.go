@@ -162,7 +162,7 @@ func TestDarwinProcessDetailAvailability(t *testing.T) {
 	identity, ref := detailFixtureRef()
 	good := &v1.ProcessDetail{
 		Ref:                    ref,
-		Executable:             proto.String(detailFixturePath),
+		Executable:             new(detailFixturePath),
 		VirtualBytes:           proto.Uint64(4096),
 		CpuUserNs:              proto.Uint64(1_000_000),
 		CpuSystemNs:            proto.Uint64(0),
@@ -196,7 +196,7 @@ func TestDarwinProcessDetailAvailability(t *testing.T) {
 			name:    "unavailable rusage retains task counters",
 			fixture: darwinDetailFixture{rusageErr: unix.EACCES},
 			want: &v1.ProcessDetail{
-				Ref: ref, Executable: proto.String(detailFixturePath), VirtualBytes: proto.Uint64(4096),
+				Ref: ref, Executable: new(detailFixturePath), VirtualBytes: proto.Uint64(4096),
 				PageFaults: proto.Uint64(71), RusageStatus: v1.Code_PERMISSION_DENIED, CpuStatus: v1.Code_PERMISSION_DENIED,
 			},
 		},
@@ -204,7 +204,7 @@ func TestDarwinProcessDetailAvailability(t *testing.T) {
 			name:    "unavailable clock retains other measurements",
 			fixture: darwinDetailFixture{frequencyErr: unix.EIO},
 			want: &v1.ProcessDetail{
-				Ref: ref, Executable: proto.String(detailFixturePath), VirtualBytes: proto.Uint64(4096),
+				Ref: ref, Executable: new(detailFixturePath), VirtualBytes: proto.Uint64(4096),
 				RssBytes: proto.Uint64(1024), PhysicalFootprintBytes: proto.Uint64(2048),
 				DiskReadBytes: proto.Uint64(0), DiskWriteBytes: proto.Uint64(99), CpuStatus: v1.Code_INTERNAL,
 				PageFaults: proto.Uint64(71), PageIns: proto.Uint64(14), IdleWakeups: proto.Uint64(3), InterruptWakeups: proto.Uint64(0),
@@ -308,8 +308,8 @@ func nativeDetailSample(t *testing.T, ref *v1.ProcessRef) (*v1.ProcessDetail, un
 		t.Fatal("same-user process detail omitted verified identity or native fields")
 	}
 	var usage unix.Rusage
-	if err := unix.Getrusage(unix.RUSAGE_SELF, &usage); err != nil {
-		t.Fatal(err)
+	if rusageErr := unix.Getrusage(unix.RUSAGE_SELF, &usage); rusageErr != nil {
+		t.Fatal(rusageErr)
 	}
 	return detail, usage
 }
@@ -455,7 +455,7 @@ func TestDarwinProcessThreadsBoundedSelection(t *testing.T) {
 			}
 			want := &v1.ProcessInventory{Threads: []*v1.ProcessThread{
 				{
-					ThreadId: id, Name: proto.String("native worker"), State: proto.String("waiting"),
+					ThreadId: id, Name: new("native worker"), State: new("waiting"),
 					CpuUserNs: proto.Uint64(2_750_000), CpuSystemNs: proto.Uint64(0),
 					CurrentPriority: proto.Int32(46), BasePriority: proto.Int32(31),
 				},

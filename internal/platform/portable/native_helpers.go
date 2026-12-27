@@ -67,30 +67,14 @@ func collectInterfaces(
 		}
 		entry := &v1.Interface{Index: uint32(iface.Index), Name: iface.Name, Namespace: identity.namespace}
 		if includeMetadata {
-			mtu := max(iface.MTU, 0)
-			if iface.MTU < 0 {
-				notes.add("MTU unavailable for one or more native interfaces; zero denotes an unreported value")
+			added, metadataErr := fillInterfaceMetadata(entry, iface, maxInterfaceAddresses-addresses, notes)
+			if metadataErr != nil {
+				return nil, metadataErr
 			}
-			if mtu > math.MaxUint32 {
-				return nil, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
-			}
-			entry.Up = iface.Flags&net.FlagUp != 0
-			entry.HardwareAddress, entry.Mtu = iface.HardwareAddr.String(), uint32(mtu)
-			addrs, addressErr := nativeInterfaceAddresses(iface, maxInterfaceAddresses-addresses, notes)
-			if addressErr != nil {
-				return nil, addressErr
-			}
-			entry.Addresses = addrs
-			addresses += len(addrs)
+			addresses += added
 		}
 		if c, ok := counters[entry.GetIndex()]; ok {
-			entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
-			entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets
-			entry.RxErrors, entry.TxErrors = new(c.rxErrors), new(c.txErrors)
-			if c.hasDrops {
-				entry.RxDrops, entry.TxDrops = new(c.rxDrops), new(c.txDrops)
-			}
-			entry.LinkState, entry.LinkSpeedBitsPerSecond = c.linkState, c.linkSpeedBits
+			applyInterfaceCounters(entry, &c)
 		} else {
 			notes.add("counters unavailable for one or more native interfaces")
 		}
@@ -109,6 +93,36 @@ func collectInterfaces(
 		)
 	}
 	return records, nil
+}
+
+// fillInterfaceMetadata sets the flags, MTU, hardware address and addresses of
+// an interface. It returns how many addresses it added.
+func fillInterfaceMetadata(entry *v1.Interface, iface *net.Interface, remaining int, notes *limitations) (int, error) {
+	mtu := max(iface.MTU, 0)
+	if iface.MTU < 0 {
+		notes.add("MTU unavailable for one or more native interfaces; zero denotes an unreported value")
+	}
+	if mtu > math.MaxUint32 {
+		return 0, extension.Status(v1.Code_INTERNAL, "native interface MTU exceeds protocol bound")
+	}
+	entry.Up = iface.Flags&net.FlagUp != 0
+	entry.HardwareAddress, entry.Mtu = iface.HardwareAddr.String(), uint32(mtu)
+	addrs, err := nativeInterfaceAddresses(iface, remaining, notes)
+	if err != nil {
+		return 0, err
+	}
+	entry.Addresses = addrs
+	return len(addrs), nil
+}
+
+func applyInterfaceCounters(entry *v1.Interface, c *interfaceCounters) {
+	entry.RxBytes, entry.TxBytes = c.rxBytes, c.txBytes
+	entry.RxPackets, entry.TxPackets = c.rxPackets, c.txPackets
+	entry.RxErrors, entry.TxErrors = new(c.rxErrors), new(c.txErrors)
+	if c.hasDrops {
+		entry.RxDrops, entry.TxDrops = new(c.rxDrops), new(c.txDrops)
+	}
+	entry.LinkState, entry.LinkSpeedBitsPerSecond = c.linkState, c.linkSpeedBits
 }
 
 func nativeInterfaceAddresses(iface *net.Interface, remaining int, notes *limitations) ([]string, error) {

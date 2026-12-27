@@ -40,6 +40,7 @@ type darwinExecutable struct {
 
 type darwinCachedExecutable struct {
 	darwinExecutable
+
 	live bool
 }
 

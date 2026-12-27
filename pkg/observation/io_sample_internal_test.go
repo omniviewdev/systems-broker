@@ -135,7 +135,23 @@ func (c ioFixtureClient) Call(_ context.Context, q *v1.Request) (*v1.Batch, erro
 	return c(q)
 }
 
+// requireBoundedIOCut checks that one credit delivered exactly one truncated cut, without private broker fields.
+func requireBoundedIOCut(t *testing.T, data []byte, demand Demand, credit, calls int) {
+	t.Helper()
+	f := decodeTestIO(t, data)
+	if f.Sequence != int64(credit+1) || calls != credit+1 || f.Demand != demand || !f.Truncated || !f.Partial ||
+		len(f.Devices) != 1 {
+		t.Fatal("one credit did not deliver one bounded I/O cut")
+	}
+	for _, private := range []string{"private-", "00:11:22:33:44:55", "192.0.2.15", "2001:db8::1"} {
+		if bytes.Contains(data, []byte(private)) {
+			t.Fatal("I/O cut exposed private broker fields")
+		}
+	}
+}
+
 func TestIOCreditCollectsOnlyDemand(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		demand Demand
 		probe  string
@@ -166,16 +182,7 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				f := decodeTestIO(t, data)
-				if f.Sequence != int64(i+1) || calls != i+1 || f.Demand != tc.demand || !f.Truncated || !f.Partial ||
-					len(f.Devices) != 1 {
-					t.Fatal("one credit did not deliver one bounded I/O cut")
-				}
-				for _, private := range []string{"private-", "00:11:22:33:44:55", "192.0.2.15", "2001:db8::1"} {
-					if bytes.Contains(data, []byte(private)) {
-						t.Fatal("I/O cut exposed private broker fields")
-					}
-				}
+				requireBoundedIOCut(t, data, tc.demand, i, calls)
 			}
 		})
 	}
@@ -214,7 +221,22 @@ func TestIOCountRatesUseNativeDeltasAndFenceResets(t *testing.T) {
 	}
 }
 
+// requireDiskInFlightGauge checks the in-flight gauge of an active and an idle cut: Linux only, kept at zero.
+func requireDiskInFlightGauge(t *testing.T, linux bool, active, idle *diskTiming) {
+	t.Helper()
+	if !linux {
+		if active.InFlight != nil || idle.InFlight != nil {
+			t.Fatal("Darwin must not report an in-flight gauge")
+		}
+		return
+	}
+	if active.InFlight == nil || *active.InFlight != 7 || idle.InFlight == nil || *idle.InFlight != 0 {
+		t.Fatal("in-flight gauge became a counter or disappeared at zero")
+	}
+}
+
 func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
+	t.Parallel()
 	const base = uint64(1 << 55)
 	for _, sys := range []struct {
 		name, source, projected string
@@ -251,14 +273,7 @@ func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
 			if idle.Timing.ReadMs != nil || idle.Timing.WriteMs != nil {
 				t.Fatalf("idle cut invented a timing measurement: %+v", idle.Timing)
 			}
-			if sys.projected == "linuxDiskstats" {
-				if timing.InFlight == nil || *timing.InFlight != 7 || idle.Timing.InFlight == nil ||
-					*idle.Timing.InFlight != 0 {
-					t.Fatal("in-flight gauge became a counter or disappeared at zero")
-				}
-			} else if timing.InFlight != nil || idle.Timing.InFlight != nil {
-				t.Fatal("Darwin must not report an in-flight gauge")
-			}
+			requireDiskInFlightGauge(t, sys.projected == "linuxDiskstats", timing, idle.Timing)
 			reset := project(3*time.Second, 0, base+4, base+1, 0)
 			requireIOGap(t, &reset)
 			if reset.ID == idle.ID || reset.Timing.ReadMs != nil || reset.Timing.WriteMs != nil {

@@ -273,11 +273,7 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if empty.ServicePolicy != "" || empty.ProcessControl || empty.DeviceDetails || empty.ProcessDetail ||
-		empty.ProcessInventory || empty.ProcessIcons || empty.ServiceProcesses || empty.Logs ||
-		empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
-		t.Fatal("empty options granted launch authority")
-	}
+	requireNoLaunchAuthority(t, empty)
 	options := testOptions()
 	options.FilesystemRoots = []filesystem.RootGrant{{ID: "selected", Path: "/selected", ReadContent: true}}
 	options.ServiceGrants = []servicecontrol.Grant{{
@@ -325,30 +321,61 @@ func TestManagementAuthoritySnapshotAndDefaults(t *testing.T) {
 	options.AllowServiceProcesses = false
 	options.AllowLogs = false
 	options.PackageManagement = packagecontrol.Policy{OwnerSocket: "/private/changed.sock"}
+	requireSnapshotAuthority(t, normalized, filesystemPolicy, servicePolicy, packagePolicy)
+	const token = "snapshot"
+	requireWindowsConfigSnapshot(t, windowsConfig(normalized, token), filesystemPolicy, servicePolicy, packagePolicy)
+	requireRawURLPolicyArgument(t, filesystemPolicy)
+	requireRawURLPolicyArgument(t, servicePolicy)
+	requireRawURLPolicyArgument(t, packagePolicy)
+	requireWindowsLauncherArguments(t)
+}
+
+func requireNoLaunchAuthority(t *testing.T, empty *normalizedOptions) {
+	t.Helper()
+	if empty.ServicePolicy != "" || empty.ProcessControl || empty.DeviceDetails || empty.ProcessDetail ||
+		empty.ProcessInventory || empty.ProcessIcons || empty.ServiceProcesses || empty.Logs ||
+		empty.FilesystemPolicy != "" || empty.PackagePolicy != "" {
+		t.Fatal("empty options granted launch authority")
+	}
+}
+
+func requireSnapshotAuthority(
+	t *testing.T, normalized *normalizedOptions, filesystemPolicy, servicePolicy, packagePolicy string,
+) {
+	t.Helper()
 	if normalized.FilesystemPolicy != filesystemPolicy || normalized.ServicePolicy != servicePolicy ||
 		normalized.PackagePolicy != packagePolicy || !normalized.ProcessControl || !normalized.DeviceDetails ||
 		!normalized.ProcessDetail || !normalized.ProcessInventory || !normalized.ProcessIcons ||
 		!normalized.ServiceProcesses || !normalized.Logs {
 		t.Fatal("caller mutation changed normalized launch authority")
 	}
-	const token = "snapshot"
-	config := windowsConfig(normalized, token)
-	if !strings.Contains(config, "$ServicePolicy="+powershellQuote(servicePolicy)+"\n") ||
-		!strings.Contains(config, "$FilesystemPolicy="+powershellQuote(filesystemPolicy)+"\n") ||
-		!strings.Contains(config, "$PackagePolicy="+powershellQuote(packagePolicy)+"\n") ||
-		!strings.Contains(config, "$ProcessControl=$true\n") ||
-		!strings.Contains(config, "$DeviceDetails=$true\n") ||
-		!strings.Contains(config, "$ProcessDetail=$true\n") ||
-		!strings.Contains(config, "$ProcessInventory=$true\n") ||
-		!strings.Contains(config, "$ProcessIcons=$true\n") ||
-		!strings.Contains(config, "$ServiceProcesses=$true\n") ||
-		!strings.Contains(config, "$Logs=$true\n") ||
-		strings.Contains(config, "changed.service") {
+}
+
+func requireWindowsConfigSnapshot(t *testing.T, config, filesystemPolicy, servicePolicy, packagePolicy string) {
+	t.Helper()
+	for _, line := range []string{
+		"$ServicePolicy=" + powershellQuote(servicePolicy) + "\n",
+		"$FilesystemPolicy=" + powershellQuote(filesystemPolicy) + "\n",
+		"$PackagePolicy=" + powershellQuote(packagePolicy) + "\n",
+		"$ProcessControl=$true\n",
+		"$DeviceDetails=$true\n",
+		"$ProcessDetail=$true\n",
+		"$ProcessInventory=$true\n",
+		"$ProcessIcons=$true\n",
+		"$ServiceProcesses=$true\n",
+		"$Logs=$true\n",
+	} {
+		if !strings.Contains(config, line) {
+			t.Fatal("Windows configuration did not retain encoded policy snapshot")
+		}
+	}
+	if strings.Contains(config, "changed.service") {
 		t.Fatal("Windows configuration did not retain encoded policy snapshot")
 	}
-	requireRawURLPolicyArgument(t, filesystemPolicy)
-	requireRawURLPolicyArgument(t, servicePolicy)
-	requireRawURLPolicyArgument(t, packagePolicy)
+}
+
+func requireWindowsLauncherArguments(t *testing.T) {
+	t.Helper()
 	for _, fixed := range []string{
 		"$Info.Arguments='--stdio'",
 		"if($ServicePolicy){$Info.Arguments+=' --service-control-policy '+$ServicePolicy}",

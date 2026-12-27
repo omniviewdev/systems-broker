@@ -85,6 +85,7 @@ func testReadSelection(t *testing.T, s *processSelection, in processSelectionReq
 }
 
 func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	batch := testDetailBatch()
 	broker := detailClientFunc(func(_ context.Context, ref *v1.ProcessRef) (*v1.Batch, error) {
@@ -106,8 +107,16 @@ func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
 		t.Fatal("an unadmitted selector reached the broker")
 	}
 	out := testReadSelection(t, s, testSelectionRequest())
-	d := out.Sample
-	if calls != 1 || out.State != "available" || d == nil || d.SampledAtMS != 1000 ||
+	if calls != 1 || out.State != "available" {
+		t.Fatal("projection dropped a measured zero, conflated facility states, or exposed unsafe data")
+	}
+	requireDarwinFixtureProjection(t, out.Sample)
+}
+
+// requireDarwinFixtureProjection checks the Darwin detail fixture: denied, unsupported and unsafe values stay absent, measured zeros stay.
+func requireDarwinFixtureProjection(t *testing.T, d *processSelectionSample) {
+	t.Helper()
+	if d == nil || d.SampledAtMS != 1000 ||
 		d.ExecutableState != "denied" || d.Executable != nil || d.VirtualState != "unsupported" || d.VirtualBytes != nil ||
 		d.CPUState != "unavailable" || d.CPUUserNS != nil || d.CPUSystemNS != nil || d.FootprintBytes != nil ||
 		d.RSSBytes == nil || *d.RSSBytes != 0 || d.ReadBytes == nil || *d.ReadBytes != 0 || d.WriteBytes == nil || *d.WriteBytes != 2048 ||

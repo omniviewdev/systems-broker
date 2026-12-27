@@ -101,8 +101,8 @@ type cgroupMembership struct {
 	path, version string
 }
 
-func cgroupMemberships(data string) (memory, cpu, pids cgroupMembership, err error) {
-	var unified cgroupMembership
+func cgroupMemberships(data string) (cgroupMembership, cgroupMembership, cgroupMembership, error) {
+	var memory, cpu, pids, unified cgroupMembership
 	for line := range strings.SplitSeq(strings.TrimSuffix(data, "\n"), "\n") {
 		id, rest, ok := strings.Cut(line, ":")
 		controllers, name, found := strings.Cut(rest, ":")
@@ -116,22 +116,8 @@ func cgroupMemberships(data string) (memory, cpu, pids cgroupMembership, err err
 			unified = cgroupMembership{name, "v2"}
 			continue
 		}
-		for controller := range strings.SplitSeq(controllers, ",") {
-			var target *cgroupMembership
-			switch controller {
-			case "memory":
-				target = &memory
-			case "cpu":
-				target = &cpu
-			case "pids":
-				target = &pids
-			default:
-				continue
-			}
-			if target.version != "" || !validCgroupPath(name) {
-				return memory, cpu, pids, errMalformed
-			}
-			*target = cgroupMembership{name, "v1"}
+		if setErr := setV1Memberships(controllers, name, &memory, &cpu, &pids); setErr != nil {
+			return memory, cpu, pids, setErr
 		}
 	}
 	if memory.version == "" {
@@ -144,6 +130,29 @@ func cgroupMemberships(data string) (memory, cpu, pids cgroupMembership, err err
 		pids = unified
 	}
 	return memory, cpu, pids, nil
+}
+
+// setV1Memberships records the v1 hierarchy path for each tracked controller
+// named in a comma-separated controller list.
+func setV1Memberships(controllers, name string, memory, cpu, pids *cgroupMembership) error {
+	for controller := range strings.SplitSeq(controllers, ",") {
+		var target *cgroupMembership
+		switch controller {
+		case "memory":
+			target = memory
+		case "cpu":
+			target = cpu
+		case "pids":
+			target = pids
+		default:
+			continue
+		}
+		if target.version != "" || !validCgroupPath(name) {
+			return errMalformed
+		}
+		*target = cgroupMembership{name, "v1"}
+	}
+	return nil
 }
 
 func validCgroupPath(value string) bool {
@@ -165,58 +174,79 @@ func findCgroupMount(mountinfo []byte, member cgroupMembership, controller strin
 	}
 	bestRoot := 0
 	for line := range bytes.SplitSeq(mountinfo, []byte{'\n'}) {
-		pre, post, ok := bytes.Cut(line, []byte(" - "))
-		if !ok {
-			continue
+		mount, rootLen, ok, err := parseCgroupMountLine(line, member, controller, bestRoot)
+		if err != nil {
+			return cgroupMount{}, err
 		}
-		fsType, rest, _ := strings.Cut(string(post), " ")
-		magic := int64(unix.CGROUP2_SUPER_MAGIC)
-		if member.version == "v1" {
-			_, options, found := strings.Cut(rest, " ")
-			if fsType != "cgroup" || !found || !strings.Contains(","+options+",", ","+controller+",") {
-				continue
-			}
-			magic = unix.CGROUP_SUPER_MAGIC
-		} else if fsType != "cgroup2" {
-			continue
-		}
-		fields := bytes.Fields(pre)
-		if len(fields) < mountinfoFixedFields {
-			return cgroupMount{}, errMalformed
-		}
-		root := unescapeMountPath(string(fields[3]))
-		if !validCgroupPath(root) {
-			continue
-		}
-		relative := "."
-		if root != member.path {
-			var found bool
-			relative, found = strings.CutPrefix(member.path, strings.TrimSuffix(root, "/")+"/")
-			if !found {
-				continue
-			}
-		}
-		if len(root) <= bestRoot {
-			continue
-		}
-		point := unescapeMountPath(string(fields[4]))
-		major, minor, _ := strings.Cut(string(fields[2]), ":")
-		a, errA := strconv.ParseUint(major, 10, 32)
-		b, errB := strconv.ParseUint(minor, 10, 32)
-		id, errID := strconv.ParseUint(string(fields[0]), 10, 64)
-		if !validCgroupPath(point) || errA != nil || errB != nil || errID != nil {
-			return cgroupMount{}, errMalformed
-		}
-		bestRoot = len(root)
-		result = cgroupMount{strings.TrimPrefix(point, "/"), relative, unix.Mkdev(uint32(a), uint32(b)), id, magic}
-		if result.point == "" {
-			result.point = "."
+		if ok {
+			bestRoot, result = rootLen, mount
 		}
 	}
 	if bestRoot == 0 {
 		return cgroupMount{}, fs.ErrNotExist
 	}
 	return result, nil
+}
+
+// cgroupMountMagic returns the filesystem magic of a mountinfo filesystem
+// description when it is the hierarchy that member's version and controller name.
+func cgroupMountMagic(post, version, controller string) (int64, bool) {
+	fsType, rest, _ := strings.Cut(post, " ")
+	if version != "v1" {
+		return unix.CGROUP2_SUPER_MAGIC, fsType == "cgroup2"
+	}
+	_, options, found := strings.Cut(rest, " ")
+	if fsType != "cgroup" || !found || !strings.Contains(","+options+",", ","+controller+",") {
+		return 0, false
+	}
+	return unix.CGROUP_SUPER_MAGIC, true
+}
+
+// parseCgroupMountLine returns the cgroup mount that a mountinfo line describes
+// for member, when it matches and its root is longer than bestRoot. The length
+// of its root is returned for the next comparison.
+func parseCgroupMountLine(
+	line []byte, member cgroupMembership, controller string, bestRoot int,
+) (cgroupMount, int, bool, error) {
+	pre, post, found := bytes.Cut(line, []byte(" - "))
+	if !found {
+		return cgroupMount{}, 0, false, nil
+	}
+	magic, matches := cgroupMountMagic(string(post), member.version, controller)
+	if !matches {
+		return cgroupMount{}, 0, false, nil
+	}
+	fields := bytes.Fields(pre)
+	if len(fields) < mountinfoFixedFields {
+		return cgroupMount{}, 0, false, errMalformed
+	}
+	root := unescapeMountPath(string(fields[3]))
+	if !validCgroupPath(root) {
+		return cgroupMount{}, 0, false, nil
+	}
+	relative := "."
+	if root != member.path {
+		relative, found = strings.CutPrefix(member.path, strings.TrimSuffix(root, "/")+"/")
+		if !found {
+			return cgroupMount{}, 0, false, nil
+		}
+	}
+	if len(root) <= bestRoot {
+		return cgroupMount{}, 0, false, nil
+	}
+	point := unescapeMountPath(string(fields[4]))
+	major, minor, _ := strings.Cut(string(fields[2]), ":")
+	a, errA := strconv.ParseUint(major, 10, 32)
+	b, errB := strconv.ParseUint(minor, 10, 32)
+	id, errID := strconv.ParseUint(string(fields[0]), 10, 64)
+	if !validCgroupPath(point) || errA != nil || errB != nil || errID != nil {
+		return cgroupMount{}, 0, false, errMalformed
+	}
+	mount := cgroupMount{strings.TrimPrefix(point, "/"), relative, unix.Mkdev(uint32(a), uint32(b)), id, magic}
+	if mount.point == "" {
+		mount.point = "."
+	}
+	return mount, len(root), true, nil
 }
 
 func unescapeMountPath(value string) string {
@@ -304,6 +334,68 @@ func (s *scan) readCgroup(group *os.Root, mount cgroupMount, name string) (strin
 	return strings.TrimSpace(string(data)), err
 }
 
+// cgroupController is one tracked controller of a process's cgroup detail.
+type cgroupController struct {
+	name    string
+	member  cgroupMembership
+	read    func(*v1.ProcessCgroupDetail, *os.Root, cgroupMount)
+	missing func(v1.Code)
+}
+
+// resolveCgroupMounts finds the mount of each controller's hierarchy. Controllers
+// whose mount is missing get their status set; the others are marked pending.
+// A v2 hierarchy is looked up once and shared by its controllers.
+func resolveCgroupMounts(mountinfo []byte, controllers []cgroupController) ([]cgroupMount, []bool) {
+	mounts := make([]cgroupMount, len(controllers))
+	pending := make([]bool, len(controllers))
+	var unifiedMount cgroupMount
+	var unifiedErr error
+	haveUnified := false
+	for i, ctl := range controllers {
+		var mountErr error
+		if ctl.member.version == "v2" && haveUnified {
+			mounts[i], mountErr = unifiedMount, unifiedErr
+		} else {
+			mounts[i], mountErr = findCgroupMount(mountinfo, ctl.member, ctl.name)
+			if ctl.member.version == "v2" {
+				unifiedMount, unifiedErr, haveUnified = mounts[i], mountErr, true
+			}
+		}
+		if mountErr != nil {
+			ctl.missing(selectedFieldStatus(mountErr))
+		} else {
+			pending[i] = true
+		}
+	}
+	return mounts, pending
+}
+
+// readCgroupControllers reads every pending controller. Controllers on the same
+// mount are read together from one opened group.
+func (s *scan) readCgroupControllers(
+	root *os.Root, out *v1.ProcessCgroupDetail, controllers []cgroupController, mounts []cgroupMount, pending []bool,
+) {
+	sharing := func(i int, mount cgroupMount, apply func(cgroupController)) {
+		for j := i; j < len(controllers); j++ {
+			if pending[j] && mounts[j] == mount {
+				apply(controllers[j])
+				pending[j] = false
+			}
+		}
+	}
+	for i, mount := range mounts {
+		if !pending[i] {
+			continue
+		}
+		withCgroupErr := s.withCgroup(root, mount, func(group *os.Root) {
+			sharing(i, mount, func(c cgroupController) { c.read(out, group, mount) })
+		})
+		if withCgroupErr != nil {
+			sharing(i, mount, func(c cgroupController) { c.missing(selectedFieldStatus(withCgroupErr)) })
+		}
+	}
+}
+
 func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail {
 	const membershipLimit = 64 << 10
 	data, err := s.read(target, "cgroup", membershipLimit)
@@ -320,61 +412,15 @@ func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail
 		return unavailableCgroup(err)
 	}
 	out := &v1.ProcessCgroupDetail{MemoryVersion: memory.version, CpuVersion: cpu.version, TasksVersion: tasks.version}
-	type controller struct {
-		name    string
-		member  cgroupMembership
-		read    func(*v1.ProcessCgroupDetail, *os.Root, cgroupMount)
-		missing func(v1.Code)
-	}
-	controllers := [...]controller{
+	controllers := []cgroupController{
 		{"memory", memory, s.cgroupMemory, func(code v1.Code) {
 			out.MemoryCurrentStatus, out.MemoryMaxStatus, out.MemoryLimitEventsStatus = code, code, code
 		}},
 		{"cpu", cpu, s.cgroupCPU, func(code v1.Code) { out.CpuStatus, out.CpuPeriodsStatus = code, code }},
 		{"pids", tasks, s.cgroupTasks, func(code v1.Code) { out.TasksCurrentStatus, out.TasksMaxStatus = code, code }},
 	}
-	var mounts [len(controllers)]cgroupMount
-	var pending [len(controllers)]bool
-	var mountErrors [len(controllers)]error
-	var unifiedMount cgroupMount
-	var unifiedErr error
-	haveUnified := false
-	for i, ctl := range controllers {
-		if ctl.member.version == "v2" && haveUnified {
-			mounts[i], mountErrors[i] = unifiedMount, unifiedErr
-		} else {
-			mounts[i], mountErrors[i] = findCgroupMount(data, ctl.member, ctl.name)
-			if ctl.member.version == "v2" {
-				unifiedMount, unifiedErr, haveUnified = mounts[i], mountErrors[i], true
-			}
-		}
-		if innerErr := mountErrors[i]; innerErr != nil {
-			ctl.missing(selectedFieldStatus(innerErr))
-		} else {
-			pending[i] = true
-		}
-	}
-	for i, mount := range mounts {
-		if !pending[i] {
-			continue
-		}
-		withCgroupErr := s.withCgroup(root, mount, func(group *os.Root) {
-			for j := i; j < len(controllers); j++ {
-				if pending[j] && mounts[j] == mount {
-					controllers[j].read(out, group, mount)
-					pending[j] = false
-				}
-			}
-		})
-		if withCgroupErr != nil {
-			for j := i; j < len(controllers); j++ {
-				if pending[j] && mounts[j] == mount {
-					controllers[j].missing(selectedFieldStatus(withCgroupErr))
-					pending[j] = false
-				}
-			}
-		}
-	}
+	mounts, pending := resolveCgroupMounts(data, controllers)
+	s.readCgroupControllers(root, out, controllers, mounts, pending)
 	latest, err := s.read(target, "cgroup", membershipLimit)
 	if err != nil {
 		return unavailableCgroup(err)
@@ -412,91 +458,116 @@ func (s *scan) cgroupMemory(out *v1.ProcessCgroupDetail, group *os.Root, mount c
 		err = applyMemoryMax(out, value)
 	}
 	out.MemoryMaxStatus = selectedFieldStatus(err)
+	err = s.memoryLimitEvents(out, group, mount)
+	out.MemoryLimitEventsStatus = selectedFieldStatus(err)
+}
+
+// memoryLimitEvents records how often the memory limit was hit, with the
+// identity of the group it was read from.
+func (s *scan) memoryLimitEvents(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) error {
 	name := "memory.events.local"
 	if out.GetMemoryVersion() == "v1" {
 		name = "memory.failcnt"
 	}
 	raw, err := s.readCgroup(group, mount, name)
-	if err == nil {
-		if out.GetMemoryVersion() == "v2" {
-			raw, err = cgroupStatField(raw, cgroupMaxValue)
-		}
-		if err == nil {
-			var n uint64
-			n, err = parseCgroupCounter(raw)
-			if err == nil {
-				out.MemoryGroupIdentity, err = s.cgroupIdentity(group, mount)
-				if err == nil {
-					out.MemoryLimitEvents = &n
-				}
-			}
+	if err != nil {
+		return err
+	}
+	if out.GetMemoryVersion() == "v2" {
+		if raw, err = cgroupStatField(raw, cgroupMaxValue); err != nil {
+			return err
 		}
 	}
-	out.MemoryLimitEventsStatus = selectedFieldStatus(err)
+	n, err := parseCgroupCounter(raw)
+	if err != nil {
+		return err
+	}
+	out.MemoryGroupIdentity, err = s.cgroupIdentity(group, mount)
+	if err != nil {
+		return err
+	}
+	out.MemoryLimitEvents = &n
+	return nil
+}
+
+// readCPULimit reads a group's CPU quota and period, and the spelling of "no quota".
+func (s *scan) readCPULimit(
+	group *os.Root, mount cgroupMount, version string,
+) (string, string, string, error) {
+	if version == "v1" {
+		quota, err := s.readCgroup(group, mount, "cpu.cfs_quota_us")
+		if err != nil {
+			return quota, "", "-1", err
+		}
+		period, err := s.readCgroup(group, mount, "cpu.cfs_period_us")
+		return quota, period, "-1", err
+	}
+	raw, err := s.readCgroup(group, mount, "cpu.max")
+	if err != nil {
+		return "", "", cgroupMaxValue, err
+	}
+	fields := strings.Fields(raw)
+	if len(fields) != cpuMaxFields {
+		return "", "", cgroupMaxValue, errMalformed
+	}
+	return fields[0], fields[1], cgroupMaxValue, nil
+}
+
+// applyCPULimit records the quota and period only when both are valid.
+func applyCPULimit(out *v1.ProcessCgroupDetail, quota, period, unlimited string) error {
+	p, err := parseCgroupCounter(period)
+	if err == nil && p == 0 {
+		err = errMalformed
+	}
+	if err != nil {
+		return err
+	}
+	if quota == unlimited {
+		out.CpuUnlimited = true
+	} else {
+		q, quotaErr := parseCgroupCounter(quota)
+		if quotaErr == nil && q == 0 {
+			quotaErr = errMalformed
+		}
+		if quotaErr != nil {
+			return quotaErr
+		}
+		out.CpuQuotaUs = &q
+	}
+	out.CpuPeriodUs = &p
+	return nil
+}
+
+// cpuThrottling records the throttling counters, with the identity of the group
+// they were read from.
+func (s *scan) cpuThrottling(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) error {
+	raw, err := s.readCgroup(group, mount, "cpu.stat")
+	if err != nil {
+		return err
+	}
+	periods, err := cgroupStatCounter(raw, "nr_periods")
+	if err != nil {
+		return err
+	}
+	throttled, err := cgroupStatCounter(raw, "nr_throttled")
+	if err != nil {
+		return err
+	}
+	out.CpuGroupIdentity, err = s.cgroupIdentity(group, mount)
+	if err != nil {
+		return err
+	}
+	out.CpuPeriods, out.CpuThrottledPeriods = &periods, &throttled
+	return nil
 }
 
 func (s *scan) cgroupCPU(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) {
-	var quota, period string
-	var err error
-	unlimited := cgroupMaxValue
-	if out.GetCpuVersion() == "v1" {
-		unlimited = "-1"
-		quota, err = s.readCgroup(group, mount, "cpu.cfs_quota_us")
-		if err == nil {
-			period, err = s.readCgroup(group, mount, "cpu.cfs_period_us")
-		}
-	} else {
-		var raw string
-		raw, err = s.readCgroup(group, mount, "cpu.max")
-		if err == nil {
-			fields := strings.Fields(raw)
-			if len(fields) != cpuMaxFields {
-				err = errMalformed
-			} else {
-				quota, period = fields[0], fields[1]
-			}
-		}
-	}
+	quota, period, unlimited, err := s.readCPULimit(group, mount, out.GetCpuVersion())
 	if err == nil {
-		var p uint64
-		p, err = parseCgroupCounter(period)
-		if err == nil && p == 0 {
-			err = errMalformed
-		}
-		if err == nil {
-			if quota == unlimited {
-				out.CpuUnlimited = true
-			} else {
-				var q uint64
-				q, err = parseCgroupCounter(quota)
-				if err == nil && q == 0 {
-					err = errMalformed
-				}
-				if err == nil {
-					out.CpuQuotaUs = &q
-				}
-			}
-			if err == nil {
-				out.CpuPeriodUs = &p
-			}
-		}
+		err = applyCPULimit(out, quota, period, unlimited)
 	}
 	out.CpuStatus = selectedFieldStatus(err)
-	raw, err := s.readCgroup(group, mount, "cpu.stat")
-	if err == nil {
-		var periods, throttled uint64
-		periods, err = cgroupStatCounter(raw, "nr_periods")
-		if err == nil {
-			throttled, err = cgroupStatCounter(raw, "nr_throttled")
-		}
-		if err == nil {
-			out.CpuGroupIdentity, err = s.cgroupIdentity(group, mount)
-			if err == nil {
-				out.CpuPeriods, out.CpuThrottledPeriods = &periods, &throttled
-			}
-		}
-	}
-	out.CpuPeriodsStatus = selectedFieldStatus(err)
+	out.CpuPeriodsStatus = selectedFieldStatus(s.cpuThrottling(out, group, mount))
 }
 
 func (s *scan) cgroupTasks(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) {

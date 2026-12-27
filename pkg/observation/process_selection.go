@@ -236,59 +236,100 @@ func projectProcessSelection(b *v1.Batch, from *hostSource, key lifetime) *proce
 		VirtualState:    selectionFieldState(d.GetVirtualStatus()),
 		RusageState:     selectionFieldState(d.GetRusageStatus()),
 	}
-	if out.ExecutableState == stateAvailable {
-		exe := d.GetExecutable()
-		if len(exe) <= maxExecutableBytes && utf8.ValidString(exe) && path.IsAbs(exe) &&
-			text(exe, maxExecutableBytes) == exe {
-			out.Executable = d.Executable
-		} else {
-			out.ExecutableState = stateUnavailable
-		}
-	}
+	out.admitExecutable(d)
 	linux := from.collector == linuxProcessSource
-	if linux && d.SmapsStatus != nil {
-		out.SmapsState = selectionFieldState(d.GetSmapsStatus())
-		if out.SmapsState == stateAvailable {
-			out.PSSBytes, out.PrivateResidentBytes = safeCounter(d.PssBytes), safeCounter(d.PrivateResidentBytes)
-			if out.PSSBytes == nil || out.PrivateResidentBytes == nil {
-				out.SmapsState = stateUnavailable
-				out.PSSBytes, out.PrivateResidentBytes = nil, nil
-			}
-		}
+	if linux {
+		out.admitSmaps(d)
+		out.admitCgroup(b, d, from)
 	}
-	if linux && d.GetCgroup() != nil {
-		out.Cgroup = projectProcessCgroup(d.GetCgroup())
-		start, end := b.GetCollectionStartMonotonicNs(), b.GetCollectionEndMonotonicNs()
-		if start != 0 && end >= start && validSelectionID(from.instance) {
-			out.Cgroup.SampledMonotonicMS = start/uint64(time.Millisecond) + 1
-			out.Cgroup.ClockInstance = from.instance
-		}
+	out.admitCPU(d)
+	out.admitVirtual(d, linux)
+	out.admitRusage(d, linux)
+	out.retireEmptySections(linux)
+	return out
+}
+
+func (out *processSelectionSample) admitExecutable(d *v1.ProcessDetail) {
+	if out.ExecutableState != stateAvailable {
+		return
 	}
+	exe := d.GetExecutable()
+	if len(exe) <= maxExecutableBytes && utf8.ValidString(exe) && path.IsAbs(exe) &&
+		text(exe, maxExecutableBytes) == exe {
+		out.Executable = d.Executable
+	} else {
+		out.ExecutableState = stateUnavailable
+	}
+}
+
+// admitSmaps takes Linux proportional memory. Both counters or neither.
+func (out *processSelectionSample) admitSmaps(d *v1.ProcessDetail) {
+	if d.SmapsStatus == nil {
+		return
+	}
+	out.SmapsState = selectionFieldState(d.GetSmapsStatus())
+	if out.SmapsState != stateAvailable {
+		return
+	}
+	out.PSSBytes, out.PrivateResidentBytes = safeCounter(d.PssBytes), safeCounter(d.PrivateResidentBytes)
+	if out.PSSBytes == nil || out.PrivateResidentBytes == nil {
+		out.SmapsState = stateUnavailable
+		out.PSSBytes, out.PrivateResidentBytes = nil, nil
+	}
+}
+
+// admitCgroup takes the Linux control-group counters and stamps them with the broker's clock.
+func (out *processSelectionSample) admitCgroup(b *v1.Batch, d *v1.ProcessDetail, from *hostSource) {
+	if d.GetCgroup() == nil {
+		return
+	}
+	out.Cgroup = projectProcessCgroup(d.GetCgroup())
+	start, end := b.GetCollectionStartMonotonicNs(), b.GetCollectionEndMonotonicNs()
+	if start != 0 && end >= start && validSelectionID(from.instance) {
+		out.Cgroup.SampledMonotonicMS = start/uint64(time.Millisecond) + 1
+		out.Cgroup.ClockInstance = from.instance
+	}
+}
+
+func (out *processSelectionSample) admitCPU(d *v1.ProcessDetail) {
 	if out.CPUState == stateAvailable {
 		out.CPUUserNS, out.CPUSystemNS = safeCounter(d.CpuUserNs), safeCounter(d.CpuSystemNs)
 	}
-	if out.VirtualState == stateAvailable {
-		out.VirtualBytes, out.PageFaults = safeCounter(d.VirtualBytes), safeCounter(d.PageFaults)
-		if linux {
-			out.RSSBytes = safeCounter(d.RssBytes)
-		}
+}
+
+func (out *processSelectionSample) admitVirtual(d *v1.ProcessDetail, linux bool) {
+	if out.VirtualState != stateAvailable {
+		return
 	}
-	if out.RusageState == stateAvailable {
-		if !linux {
-			out.RSSBytes, out.FootprintBytes = safeCounter(d.RssBytes), safeCounter(d.PhysicalFootprintBytes)
-			out.PageIns, out.IdleWakeups, out.InterruptWakeups = safeCounter(
-				d.PageIns,
-			), safeCounter(
-				d.IdleWakeups,
-			), safeCounter(
-				d.InterruptWakeups,
-			)
-		}
-		out.ReadBytes, out.WriteBytes = safeCounter(d.DiskReadBytes), safeCounter(d.DiskWriteBytes)
-		if out.ReadBytes != nil || out.WriteBytes != nil {
-			out.IOKind = new("disk")
-		}
+	out.VirtualBytes, out.PageFaults = safeCounter(d.VirtualBytes), safeCounter(d.PageFaults)
+	if linux {
+		out.RSSBytes = safeCounter(d.RssBytes)
 	}
+}
+
+func (out *processSelectionSample) admitRusage(d *v1.ProcessDetail, linux bool) {
+	if out.RusageState != stateAvailable {
+		return
+	}
+	if !linux {
+		out.RSSBytes, out.FootprintBytes = safeCounter(d.RssBytes), safeCounter(d.PhysicalFootprintBytes)
+		out.PageIns, out.IdleWakeups, out.InterruptWakeups = safeCounter(
+			d.PageIns,
+		), safeCounter(
+			d.IdleWakeups,
+		), safeCounter(
+			d.InterruptWakeups,
+		)
+	}
+	out.ReadBytes, out.WriteBytes = safeCounter(d.DiskReadBytes), safeCounter(d.DiskWriteBytes)
+	if out.ReadBytes != nil || out.WriteBytes != nil {
+		out.IOKind = new("disk")
+	}
+}
+
+// retireEmptySections reports a section as unavailable when the call
+// succeeded but no value in it passed the transport bounds.
+func (out *processSelectionSample) retireEmptySections(linux bool) {
 	if out.CPUState == stateAvailable && out.CPUUserNS == nil && out.CPUSystemNS == nil {
 		out.CPUState = stateUnavailable
 	}
@@ -300,7 +341,6 @@ func projectProcessSelection(b *v1.Batch, from *hostSource, key lifetime) *proce
 		out.RSSBytes == nil && out.FootprintBytes == nil && out.PageIns == nil && out.IdleWakeups == nil && out.InterruptWakeups == nil) {
 		out.RusageState = stateUnavailable
 	}
-	return out
 }
 
 func projectProcessCgroup(group *v1.ProcessCgroupDetail) *processSelectionGroup {
@@ -315,55 +355,92 @@ func projectProcessCgroup(group *v1.ProcessCgroupDetail) *processSelectionGroup 
 		TasksCurrentState:      selectionFieldState(group.GetTasksCurrentStatus()),
 		TasksMaxState:          selectionFieldState(group.GetTasksMaxStatus()),
 	}
-	if out.MemoryCurrentState == stateAvailable {
-		out.MemoryCurrentBytes = safeCounter(group.MemoryCurrentBytes)
-		if out.MemoryCurrentBytes == nil {
-			out.MemoryCurrentState = stateUnavailable
-		}
-	}
-	if out.MemoryMaxState == stateAvailable {
-		out.MemoryMaxBytes, out.MemoryUnlimited = safeCounter(group.MemoryMaxBytes), group.GetMemoryUnlimited()
-		if out.MemoryMaxBytes == nil && !out.MemoryUnlimited {
-			out.MemoryMaxState = stateUnavailable
-		}
-	}
-	if out.CPUState == stateAvailable {
-		out.CPUQuotaUS, out.CPUPeriodUS = safeCounter(group.CpuQuotaUs), safeCounter(group.CpuPeriodUs)
-		out.CPUUnlimited = group.GetCpuUnlimited()
-		if out.CPUPeriodUS == nil || (out.CPUQuotaUS == nil && !out.CPUUnlimited) {
-			out.CPUState = stateUnavailable
-			out.CPUQuotaUS, out.CPUPeriodUS, out.CPUUnlimited = nil, nil, false
-		}
-	}
-	if out.CPUPeriodsState == stateAvailable {
-		periods, throttled := safeCounter(group.CpuPeriods), safeCounter(group.CpuThrottledPeriods)
-		if periods == nil || throttled == nil || group.GetCpuGroupIdentity() == "" {
-			out.CPUPeriodsState = stateUnavailable
-		} else {
-			out.CPUPeriods, out.CPUThrottledPeriods, out.CPUIdentity = periods, throttled, group.GetCpuGroupIdentity()
-		}
-	}
-	if out.MemoryLimitEventsState == stateAvailable {
-		events := safeCounter(group.MemoryLimitEvents)
-		if events == nil || group.GetMemoryGroupIdentity() == "" {
-			out.MemoryLimitEventsState = stateUnavailable
-		} else {
-			out.MemoryLimitEvents, out.MemoryIdentity = events, group.GetMemoryGroupIdentity()
-		}
-	}
-	if out.TasksCurrentState == stateAvailable {
-		out.TasksCurrent = safeCounter(group.TasksCurrent)
-		if out.TasksCurrent == nil {
-			out.TasksCurrentState = stateUnavailable
-		}
-	}
-	if out.TasksMaxState == stateAvailable {
-		out.TasksMax, out.TasksUnlimited = safeCounter(group.TasksMax), group.GetTasksUnlimited()
-		if (out.TasksMax != nil) == out.TasksUnlimited {
-			out.TasksMax, out.TasksUnlimited, out.TasksMaxState = nil, false, stateUnavailable
-		}
-	}
+	out.admitMemoryCurrent(group)
+	out.admitMemoryMax(group)
+	out.admitCPULimit(group)
+	out.admitCPUPeriods(group)
+	out.admitMemoryLimitEvents(group)
+	out.admitTasksCurrent(group)
+	out.admitTasksMax(group)
 	return out
+}
+
+func (out *processSelectionGroup) admitMemoryCurrent(group *v1.ProcessCgroupDetail) {
+	if out.MemoryCurrentState != stateAvailable {
+		return
+	}
+	out.MemoryCurrentBytes = safeCounter(group.MemoryCurrentBytes)
+	if out.MemoryCurrentBytes == nil {
+		out.MemoryCurrentState = stateUnavailable
+	}
+}
+
+func (out *processSelectionGroup) admitMemoryMax(group *v1.ProcessCgroupDetail) {
+	if out.MemoryMaxState != stateAvailable {
+		return
+	}
+	out.MemoryMaxBytes, out.MemoryUnlimited = safeCounter(group.MemoryMaxBytes), group.GetMemoryUnlimited()
+	if out.MemoryMaxBytes == nil && !out.MemoryUnlimited {
+		out.MemoryMaxState = stateUnavailable
+	}
+}
+
+// admitCPULimit takes the CPU quota, which needs a period and either a quota or an explicit unlimited mark.
+func (out *processSelectionGroup) admitCPULimit(group *v1.ProcessCgroupDetail) {
+	if out.CPUState != stateAvailable {
+		return
+	}
+	out.CPUQuotaUS, out.CPUPeriodUS = safeCounter(group.CpuQuotaUs), safeCounter(group.CpuPeriodUs)
+	out.CPUUnlimited = group.GetCpuUnlimited()
+	if out.CPUPeriodUS == nil || (out.CPUQuotaUS == nil && !out.CPUUnlimited) {
+		out.CPUState = stateUnavailable
+		out.CPUQuotaUS, out.CPUPeriodUS, out.CPUUnlimited = nil, nil, false
+	}
+}
+
+func (out *processSelectionGroup) admitCPUPeriods(group *v1.ProcessCgroupDetail) {
+	if out.CPUPeriodsState != stateAvailable {
+		return
+	}
+	periods, throttled := safeCounter(group.CpuPeriods), safeCounter(group.CpuThrottledPeriods)
+	if periods == nil || throttled == nil || group.GetCpuGroupIdentity() == "" {
+		out.CPUPeriodsState = stateUnavailable
+		return
+	}
+	out.CPUPeriods, out.CPUThrottledPeriods, out.CPUIdentity = periods, throttled, group.GetCpuGroupIdentity()
+}
+
+func (out *processSelectionGroup) admitMemoryLimitEvents(group *v1.ProcessCgroupDetail) {
+	if out.MemoryLimitEventsState != stateAvailable {
+		return
+	}
+	events := safeCounter(group.MemoryLimitEvents)
+	if events == nil || group.GetMemoryGroupIdentity() == "" {
+		out.MemoryLimitEventsState = stateUnavailable
+		return
+	}
+	out.MemoryLimitEvents, out.MemoryIdentity = events, group.GetMemoryGroupIdentity()
+}
+
+func (out *processSelectionGroup) admitTasksCurrent(group *v1.ProcessCgroupDetail) {
+	if out.TasksCurrentState != stateAvailable {
+		return
+	}
+	out.TasksCurrent = safeCounter(group.TasksCurrent)
+	if out.TasksCurrent == nil {
+		out.TasksCurrentState = stateUnavailable
+	}
+}
+
+// admitTasksMax takes the task limit, which is exactly one of a number or an explicit unlimited mark.
+func (out *processSelectionGroup) admitTasksMax(group *v1.ProcessCgroupDetail) {
+	if out.TasksMaxState != stateAvailable {
+		return
+	}
+	out.TasksMax, out.TasksUnlimited = safeCounter(group.TasksMax), group.GetTasksUnlimited()
+	if (out.TasksMax != nil) == out.TasksUnlimited {
+		out.TasksMax, out.TasksUnlimited, out.TasksMaxState = nil, false, stateUnavailable
+	}
 }
 
 const linuxProcessSource = "linux/procfs"
@@ -421,32 +498,61 @@ func safeCounter(v *uint64) *uint64 {
 	return nil
 }
 
-func (s *processSelection) reply(ctx context.Context, request []byte, inventory bool) ([]byte, error) {
+// conditional reports whether the request pins the capability evidence it was made under.
+func (in *processInventoryRequest) conditional() bool {
+	return in.CapabilityEpoch != "" || in.CapabilityRevision != 0
+}
+
+// parseSelectionRequest decodes and validates a selection or inventory request.
+// It returns the requested inventory section (unspecified for the overview) and the reply size limit.
+func (s *processSelection) parseSelectionRequest(
+	request []byte, inventory bool,
+) (processInventoryRequest, v1.ProcessInventorySection, int, error) {
 	if len(request) == 0 || len(request) > maxSelectionRequest {
-		return nil, ErrInvalidRequest
+		return processInventoryRequest{}, 0, 0, ErrInvalidRequest
 	}
 	var in processInventoryRequest
 	limit := maxSelectionReply
 	var section v1.ProcessInventorySection
 	if inventory {
 		if jsonv2.Unmarshal(request, &in, jsonv2.RejectUnknownMembers(true)) != nil {
-			return nil, ErrInvalidRequest
+			return processInventoryRequest{}, 0, 0, ErrInvalidRequest
 		}
 		section = inventorySection(in.Section)
 		if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
-			return nil, ErrInvalidRequest
+			return processInventoryRequest{}, 0, 0, ErrInvalidRequest
 		}
 		limit = maxInventoryReply
 	} else if jsonv2.Unmarshal(request, &in.processSelectionRequest, jsonv2.RejectUnknownMembers(true)) != nil {
-		return nil, ErrInvalidRequest
+		return processInventoryRequest{}, 0, 0, ErrInvalidRequest
 	}
 	if !validSelectionID(in.Epoch) || !validSelectionID(in.RowID) {
-		return nil, ErrInvalidRequest
+		return processInventoryRequest{}, 0, 0, ErrInvalidRequest
 	}
-	conditional := in.CapabilityEpoch != "" || in.CapabilityRevision != 0
-	if conditional &&
+	if in.conditional() &&
 		(!validSelectionID(in.CapabilityEpoch) || in.CapabilityRevision == 0 || s.owner == nil || s.owner.broker == nil) {
-		return nil, ErrInvalidRequest
+		return processInventoryRequest{}, 0, 0, ErrInvalidRequest
+	}
+	return in, section, limit, nil
+}
+
+// currentCapability reports whether the evidence the request was made under still holds.
+// An unconditional request holds only until a capability change needs a stamp.
+func (s *processSelection) currentCapability(
+	in *processInventoryRequest, id CapabilityID, inventory bool, groupRevision uint64,
+) bool {
+	if !in.conditional() {
+		return !s.needsStamp.Load()
+	}
+	return s.owner.broker.ObservationEpoch() == in.CapabilityEpoch &&
+		s.owner.operationRevision(id) == in.CapabilityRevision &&
+		(inventory || s.owner.operationRevision(CapabilityProcessGroupCounters) == groupRevision)
+}
+
+func (s *processSelection) reply(ctx context.Context, request []byte, inventory bool) ([]byte, error) {
+	in, section, limit, err := s.parseSelectionRequest(request, inventory)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, selectionTimeout)
 	defer cancel()
@@ -459,37 +565,21 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	}
 	id := selectedOperation(section)
 	var groupRevision uint64
-	if conditional && !inventory {
+	if in.conditional() && !inventory {
 		groupRevision = s.owner.operationRevision(CapabilityProcessGroupCounters)
 	}
-	currentCapability := func() bool {
-		if !conditional {
-			return !s.needsStamp.Load()
-		}
-		return s.owner.broker.ObservationEpoch() == in.CapabilityEpoch &&
-			s.owner.operationRevision(id) == in.CapabilityRevision &&
-			(inventory || s.owner.operationRevision(CapabilityProcessGroupCounters) == groupRevision)
-	}
-	if !currentCapability() {
-		return encodeSelection(in, section, nil, &hostSource{}, lifetime{}, stateUnavailable, CapabilityStaleSelection)
+	if !s.currentCapability(&in, id, inventory, groupRevision) {
+		return encodeStaleSelection(in, section)
 	}
 	batch, from, key, state, reason, err := s.observe(ctx, in.processSelectionRequest, section)
 	if err != nil {
 		return nil, err
 	}
 	data, err := encodeSelection(in, section, batch, &from, key, state, reason)
-	if err == nil &&
-		(!currentCapability() || key != (lifetime{}) && !s.current(in.processSelectionRequest, &from, key)) {
+	if err == nil && (!s.currentCapability(&in, id, inventory, groupRevision) ||
+		key != (lifetime{}) && !s.current(in.processSelectionRequest, &from, key)) {
 		// The capability or table can advance during collection or encoding.
-		data, err = encodeSelection(
-			in,
-			section,
-			nil,
-			&hostSource{},
-			lifetime{},
-			stateUnavailable,
-			CapabilityStaleSelection,
-		)
+		data, err = encodeStaleSelection(in, section)
 	}
 	if err != nil {
 		return nil, err
@@ -506,6 +596,10 @@ func (s *processSelection) reply(ctx context.Context, request []byte, inventory 
 	return data, nil
 }
 
+func encodeStaleSelection(in processInventoryRequest, section v1.ProcessInventorySection) ([]byte, error) {
+	return encodeSelection(in, section, nil, &hostSource{}, lifetime{}, stateUnavailable, CapabilityStaleSelection)
+}
+
 func encodeSelection(
 	in processInventoryRequest,
 	section v1.ProcessInventorySection,
@@ -516,47 +610,77 @@ func encodeSelection(
 	reason CapabilityReason,
 ) ([]byte, error) {
 	if section == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED {
-		entry := capability(CapabilityProcessOverview, CapabilityUnavailable, reason)
-		out := processSelectionReply{
-			processSelectionRequest: in.processSelectionRequest,
-			State:                   state,
-			Capability:              &entry,
-		}
-		linux := from.collector == linuxProcessSource
-		if linux {
-			group := capability(CapabilityProcessGroupCounters, CapabilityUnavailable, reason)
-			out.GroupCapability = &group
-		}
-		if sample := projectProcessSelection(batch, from, key); sample != nil {
-			fields := [...]string{
-				sample.ExecutableState,
-				sample.CPUState,
-				sample.VirtualState,
-				sample.RusageState,
-				sample.SmapsState,
-			}
-			entry = selectedFieldEvidence(CapabilityProcessOverview, fields[:])
-			if linux {
-				group := capability(CapabilityProcessGroupCounters, CapabilityUnavailable, CapabilityUnsupported)
-				if c := sample.Cgroup; c != nil {
-					group = selectedFieldEvidence(CapabilityProcessGroupCounters, []string{
-						c.MemoryCurrentState, c.MemoryMaxState, c.CPUState, c.CPUPeriodsState,
-						c.MemoryLimitEventsState, c.TasksCurrentState, c.TasksMaxState,
-					})
-				}
-				*out.GroupCapability = group
-				if group.Availability == CapabilityUnavailable {
-					sample.Cgroup = nil
-				}
-			}
-			if entry.Availability != CapabilityUnavailable || sample.Cgroup != nil {
-				out.State, out.Sample = stateAvailable, sample
-			} else {
-				out.State = selectionEvidenceState(entry.Reason)
-			}
-		}
-		return json.Marshal(out)
+		return encodeOverview(in.processSelectionRequest, batch, from, key, state, reason)
 	}
+	return encodeInventory(in, section, batch, from, key, state, reason)
+}
+
+func encodeOverview(
+	in processSelectionRequest, batch *v1.Batch, from *hostSource, key lifetime, state string, reason CapabilityReason,
+) ([]byte, error) {
+	entry := capability(CapabilityProcessOverview, CapabilityUnavailable, reason)
+	out := processSelectionReply{
+		processSelectionRequest: in,
+		State:                   state,
+		Capability:              &entry,
+	}
+	linux := from.collector == linuxProcessSource
+	if linux {
+		group := capability(CapabilityProcessGroupCounters, CapabilityUnavailable, reason)
+		out.GroupCapability = &group
+	}
+	if sample := projectProcessSelection(batch, from, key); sample != nil {
+		out.admitSample(sample, linux)
+	}
+	return json.Marshal(out)
+}
+
+// admitSample takes the projected sample into the reply, together with the
+// evidence its fields give. A sample without any usable section is not published.
+func (out *processSelectionReply) admitSample(sample *processSelectionSample, linux bool) {
+	fields := [...]string{
+		sample.ExecutableState,
+		sample.CPUState,
+		sample.VirtualState,
+		sample.RusageState,
+		sample.SmapsState,
+	}
+	entry := out.Capability
+	*entry = selectedFieldEvidence(CapabilityProcessOverview, fields[:])
+	if linux {
+		group := cgroupEvidence(sample.Cgroup)
+		*out.GroupCapability = group
+		if group.Availability == CapabilityUnavailable {
+			sample.Cgroup = nil
+		}
+	}
+	if entry.Availability != CapabilityUnavailable || sample.Cgroup != nil {
+		out.State, out.Sample = stateAvailable, sample
+	} else {
+		out.State = selectionEvidenceState(entry.Reason)
+	}
+}
+
+// cgroupEvidence is the Linux group-counter evidence for a sample's control group, if it has one.
+func cgroupEvidence(c *processSelectionGroup) OperationCapability {
+	if c == nil {
+		return capability(CapabilityProcessGroupCounters, CapabilityUnavailable, CapabilityUnsupported)
+	}
+	return selectedFieldEvidence(CapabilityProcessGroupCounters, []string{
+		c.MemoryCurrentState, c.MemoryMaxState, c.CPUState, c.CPUPeriodsState,
+		c.MemoryLimitEventsState, c.TasksCurrentState, c.TasksMaxState,
+	})
+}
+
+func encodeInventory(
+	in processInventoryRequest,
+	section v1.ProcessInventorySection,
+	batch *v1.Batch,
+	from *hostSource,
+	key lifetime,
+	state string,
+	reason CapabilityReason,
+) ([]byte, error) {
 	out := processInventoryReply{processInventoryRequest: in, State: state}
 	if sample := projectProcessInventory(batch, from, key, section); sample != nil {
 		out.State, out.Sample = stateAvailable, sample

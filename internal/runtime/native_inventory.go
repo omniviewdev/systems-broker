@@ -103,20 +103,10 @@ func (r *Runtime) collectNativeInventory(
 func (r *Runtime) watchNativeInventory(
 	ctx context.Context, source extension.NativeInventoryProbe, budget int, emit func(*v1.Batch) error,
 ) error {
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return extension.Status(v1.Code_CANCELLED, "runtime closed")
+	generation, err := r.admitNativeWatch()
+	if err != nil {
+		return err
 	}
-	if r.subscriptions >= r.opts.MaxSubscriptions || r.nextGeneration == ^uint64(0) {
-		r.mu.Unlock()
-		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory subscription limit")
-	}
-	r.subscriptions++
-	r.nextGeneration++
-	generation := strconv.FormatUint(r.nextGeneration, decimalBase)
-	r.wg.Add(1)
-	r.mu.Unlock()
 	defer func() {
 		r.mu.Lock()
 		r.subscriptions--
@@ -124,58 +114,96 @@ func (r *Runtime) watchNativeInventory(
 		r.wg.Done()
 	}()
 
-	var sequence uint64
-	err := source.WatchInventory(ctx, func(batch *v1.Batch) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if batch == nil || batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || batch.GetMetadata().GetPartial() {
-			return extension.Status(v1.Code_RESYNC_REQUIRED, "native inventory did not establish a complete cut")
-		}
-		out := copyEnvelope(batch)
-		out.InstanceId = r.instance
-		out.SourceGeneration = generation
-		out.SourceType = eventSourceMode
-		out.Kind = batch.GetKind()
-		records := batch.GetRecords()
-		if sequence == 0 {
-			if out.GetKind() != v1.EventKind_SNAPSHOT {
-				return extension.Status(v1.Code_INTERNAL, "native inventory omitted its initial snapshot")
-			}
-			if len(records) > maxSnapshotRecords ||
-				proto.Size(batch) > min(maxNativeSnapshotBytes, r.opts.MaxSnapshotBytes) {
-				return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory cut exceeds snapshot budget")
-			}
-			sequence++
-			out.Records = records
-			return sendSnapshotWithin(&snapshot{batch: out, sequence: sequence}, budget, emit)
-		}
-		if kind := out.GetKind(); kind != v1.EventKind_CREATE && kind != v1.EventKind_UPDATE &&
-			kind != v1.EventKind_DELETE {
-			return extension.Status(v1.Code_DATA_GAP, "native inventory stream lost continuity")
-		}
-		for len(records) != 0 {
-			if sequence == ^uint64(0) {
-				return extension.Status(v1.Code_DATA_GAP, "native inventory sequence exhausted")
-			}
-			sequence++
-			chunk := copyEnvelope(out)
-			chunk.Kind, chunk.Sequence = out.GetKind(), sequence
-			end := recordChunkEnd(records, budget-proto.Size(chunk))
-			if end == 0 {
-				return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory record exceeds frame budget")
-			}
-			chunk.Records, records = records[:end], records[end:]
-			if err := emit(chunk); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	watch := &nativeWatch{runtime: r, ctx: ctx, generation: generation, budget: budget, emit: emit}
+	if err = source.WatchInventory(ctx, watch.deliver); err != nil {
 		return err
 	}
 	return extension.Status(v1.Code_DATA_GAP, "native inventory source ended; request a fresh cut")
+}
+
+// admitNativeWatch reserves one subscription and a source generation. The
+// caller releases the subscription and the wait group when the watch ends.
+func (r *Runtime) admitNativeWatch() (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return "", extension.Status(v1.Code_CANCELLED, "runtime closed")
+	}
+	if r.subscriptions >= r.opts.MaxSubscriptions || r.nextGeneration == ^uint64(0) {
+		return "", extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory subscription limit")
+	}
+	r.subscriptions++
+	r.nextGeneration++
+	generation := strconv.FormatUint(r.nextGeneration, decimalBase)
+	r.wg.Add(1)
+	return generation, nil
+}
+
+// nativeWatch carries the state of one native inventory subscription.
+type nativeWatch struct {
+	runtime    *Runtime
+	ctx        context.Context
+	generation string
+	budget     int
+	emit       func(*v1.Batch) error
+	sequence   uint64
+}
+
+// deliver forwards one native cut or delta, in sequence, within the frame budget.
+func (w *nativeWatch) deliver(batch *v1.Batch) error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	if batch == nil || batch.GetSyncState() != v1.SyncState_SYNCHRONIZED || batch.GetMetadata().GetPartial() {
+		return extension.Status(v1.Code_RESYNC_REQUIRED, "native inventory did not establish a complete cut")
+	}
+	out := copyEnvelope(batch)
+	out.InstanceId = w.runtime.instance
+	out.SourceGeneration = w.generation
+	out.SourceType = eventSourceMode
+	out.Kind = batch.GetKind()
+	if w.sequence == 0 {
+		return w.deliverSnapshot(batch, out)
+	}
+	if kind := out.GetKind(); kind != v1.EventKind_CREATE && kind != v1.EventKind_UPDATE &&
+		kind != v1.EventKind_DELETE {
+		return extension.Status(v1.Code_DATA_GAP, "native inventory stream lost continuity")
+	}
+	return w.deliverChunks(out, batch.GetRecords())
+}
+
+func (w *nativeWatch) deliverSnapshot(batch, out *v1.Batch) error {
+	records := batch.GetRecords()
+	if out.GetKind() != v1.EventKind_SNAPSHOT {
+		return extension.Status(v1.Code_INTERNAL, "native inventory omitted its initial snapshot")
+	}
+	if len(records) > maxSnapshotRecords ||
+		proto.Size(batch) > min(maxNativeSnapshotBytes, w.runtime.opts.MaxSnapshotBytes) {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory cut exceeds snapshot budget")
+	}
+	w.sequence++
+	out.Records = records
+	return sendSnapshotWithin(&snapshot{batch: out, sequence: w.sequence}, w.budget, w.emit)
+}
+
+func (w *nativeWatch) deliverChunks(out *v1.Batch, records []*v1.Record) error {
+	for len(records) != 0 {
+		if w.sequence == ^uint64(0) {
+			return extension.Status(v1.Code_DATA_GAP, "native inventory sequence exhausted")
+		}
+		w.sequence++
+		chunk := copyEnvelope(out)
+		chunk.Kind, chunk.Sequence = out.GetKind(), w.sequence
+		end := recordChunkEnd(records, w.budget-proto.Size(chunk))
+		if end == 0 {
+			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory record exceeds frame budget")
+		}
+		chunk.Records, records = records[:end], records[end:]
+		if err := w.emit(chunk); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // checkNativeInventoryRequest validates the operation shape before any native work starts.

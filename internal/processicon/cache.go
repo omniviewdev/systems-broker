@@ -186,34 +186,13 @@ func (s *Scan) Resolve(
 	life := lifetime{ref.GetHostId(), ref.GetBootId(), ref.GetNamespace(), ref.GetStartToken(), uid}
 	prior, cached := s.observed(pid)
 	wasObserved := prior.key != "" || (prior.cut != 0 && prior.lifetime == life)
-	var generation Image
-	if prior.key != "" && prior.lifetime == life {
-		generation = image()
-		if generation == prior.image {
-			_, isApp := lookup(prior.path, cached)
-			if isApp && verify(generation) && s.keep(pid, &prior) {
-				return prior.key
-			}
-			s.invalidate(pid, life)
-			return ""
-		}
-		s.invalidate(pid, life)
-		if generation.UniqueID == 0 {
-			return ""
-		}
-	} else if prior.key != "" {
-		s.invalidate(pid, life)
+	key, generation, done := s.revalidate(pid, life, &prior, cached, image, lookup, verify)
+	if done {
+		return key
 	}
 	hinted, scheduled := s.hint(pid, hints)
-	var budget *int
-	switch {
-	case wasObserved && s.changed < maxChangeLookups:
-		budget = &s.changed
-	case scheduled && s.hinted < maxHintedLookups:
-		budget = &s.hinted
-	case s.spare < maxSpareLookups && slices.Contains(s.sparePIDs[:s.spareCount], pid):
-		budget = &s.spare
-	default:
+	budget := s.lookupBudget(pid, wasObserved, scheduled)
+	if budget == nil {
 		return ""
 	}
 	if generation.UniqueID == 0 {
@@ -243,6 +222,47 @@ func (s *Scan) Resolve(
 	}
 	s.store.mu.Unlock()
 	return ""
+}
+
+// revalidate rechecks a cached icon for the same lifetime. It reports done with
+// the final result when the cache answers, and otherwise returns the freshly read
+// image generation, which is zero when the image was not read.
+func (s *Scan) revalidate(
+	pid uint32, life lifetime, prior *observedApp, cached []byte,
+	image func() Image, lookup func(string, []byte) ([]byte, bool), verify func(Image) bool,
+) (string, Image, bool) {
+	if prior.key == "" {
+		return "", Image{}, false
+	}
+	if prior.lifetime != life {
+		s.invalidate(pid, life)
+		return "", Image{}, false
+	}
+	generation := image()
+	if generation == prior.image {
+		_, isApp := lookup(prior.path, cached)
+		if isApp && verify(generation) && s.keep(pid, prior) {
+			return prior.key, generation, true
+		}
+		s.invalidate(pid, life)
+		return "", generation, true
+	}
+	s.invalidate(pid, life)
+	return "", generation, generation.UniqueID == 0
+}
+
+// lookupBudget selects the per-cut allowance that pays for a new lookup of pid.
+func (s *Scan) lookupBudget(pid uint32, wasObserved, scheduled bool) *int {
+	switch {
+	case wasObserved && s.changed < maxChangeLookups:
+		return &s.changed
+	case scheduled && s.hinted < maxHintedLookups:
+		return &s.hinted
+	case s.spare < maxSpareLookups && slices.Contains(s.sparePIDs[:s.spareCount], pid):
+		return &s.spare
+	default:
+		return nil
+	}
 }
 
 func (s *Scan) observed(pid uint32) (observedApp, []byte) {

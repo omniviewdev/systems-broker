@@ -175,6 +175,14 @@ func machCPUTimes(name string, load *machCPULoad) cpu.TimesStat {
 	}
 }
 
+// Values of kern.memorystatus_vm_pressure_level, and the size in bytes of one
+// host_statistics64 counter word.
+const (
+	machPressureWarning  = 2
+	machPressureCritical = 4
+	machCounterBytes     = 4
+)
+
 func nativePhysicalMemory(ctx context.Context, h *v1.Host, metadata *v1.Metadata) (uint64, uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, 0, err
@@ -183,9 +191,9 @@ func nativePhysicalMemory(ctx context.Context, h *v1.Host, metadata *v1.Metadata
 		switch level {
 		case 1:
 			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_NORMAL)
-		case 2:
+		case machPressureWarning:
 			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_WARNING)
-		case 4:
+		case machPressureCritical:
 			h.MemoryPressureLevel = new(v1.MemoryPressureLevel_MEMORY_PRESSURE_LEVEL_CRITICAL)
 		}
 	}
@@ -195,18 +203,18 @@ func nativePhysicalMemory(ctx context.Context, h *v1.Host, metadata *v1.Metadata
 	}
 	defer m.closeInto(metadata)
 	var statistics machVMStatistics
-	count := uint32(unsafe.Sizeof(statistics) / 4)
+	count := uint32(unsafe.Sizeof(statistics) / machCounterBytes)
 	if status := m.statistics64(m.host, machHostVMInfo64, &statistics.free, &count); status != 0 {
-		return 0, 0, fmt.Errorf("Mach memory status %d", status)
+		return 0, 0, fmt.Errorf("mach memory status %d", status)
 	}
-	if count < uint32((unsafe.Offsetof(statistics.inactive)+unsafe.Sizeof(statistics.inactive))/4) {
+	if count < uint32((unsafe.Offsetof(statistics.inactive)+unsafe.Sizeof(statistics.inactive))/machCounterBytes) {
 		return 0, 0, errors.New("truncated Mach memory counters")
 	}
 	var pageSize uint64
 	if status := m.pageSize(m.host, &pageSize); status != 0 || pageSize == 0 {
 		return 0, 0, fmt.Errorf("mach page size status %d", status)
 	}
-	if count >= uint32((unsafe.Offsetof(statistics.swapOut)+unsafe.Sizeof(statistics.swapOut))/4) {
+	if count >= uint32((unsafe.Offsetof(statistics.swapOut)+unsafe.Sizeof(statistics.swapOut))/machCounterBytes) {
 		if bytes, ok := multiply(statistics.swapIn, pageSize); ok {
 			h.SwapInBytes = &bytes
 		}

@@ -1,0 +1,3373 @@
+[
+  {
+    "Scenario": "linux complete tree",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "d",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 1,
+              "Name": "kworker/0:1��ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+              "IconKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 10,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 10,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 0
+            },
+            {
+              "ID": "d",
+              "PID": 1,
+              "PPID": 0,
+              "Name": "/sbin/init",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 50
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 1,
+              "Birth": 50
+            },
+            {
+              "PID": 10,
+              "Birth": 100
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "1/50": 3,
+            "10/100": 0,
+            "11/110": 1,
+            "12/0": 2
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "d",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 1,
+              "Name": "kworker/0:1��ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+              "IconKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 10,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 10,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 0
+            },
+            {
+              "ID": "d",
+              "PID": 1,
+              "PPID": 0,
+              "Name": "/sbin/init",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 50
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 1,
+              "Birth": 50
+            },
+            {
+              "PID": 10,
+              "Birth": 100
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "1/50": 3,
+            "10/100": 0,
+            "11/110": 1,
+            "12/0": 2
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": "d",
+          "pid": 10,
+          "ppid": 1,
+          "name": "kworker/0:1��ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+          "iconKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "b",
+          "parentId": "a",
+          "pid": 11,
+          "ppid": 10,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "c",
+          "parentId": null,
+          "pid": 12,
+          "ppid": 10,
+          "name": "Unnamed process",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "d",
+          "parentId": null,
+          "pid": 1,
+          "ppid": 0,
+          "name": "/sbin/init",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "darwin paths and invalid tokens",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "e",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "tool",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 0,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 140
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "12/120": 1,
+            "13/130": 2,
+            "14/140": 3
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "e",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "tool",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 0,
+              "Name": "Unnamed process",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 140
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "12/120": 1,
+            "13/130": 2,
+            "14/140": 3
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "tool",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "c",
+          "parentId": null,
+          "pid": 12,
+          "ppid": 0,
+          "name": "Unnamed process",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "d",
+          "parentId": null,
+          "pid": 13,
+          "ppid": 0,
+          "name": "Unnamed process",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "e",
+          "parentId": null,
+          "pid": 14,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ]
+    }
+  },
+  {
+    "Scenario": "parent qualification",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "g",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 11,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 8,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 140
+            },
+            {
+              "ID": "f",
+              "PID": 15,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 150
+            },
+            {
+              "ID": "g",
+              "PID": 16,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 160
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 7,
+              "Birth": 70
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 7,
+              "Birth": 160
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2,
+            "13/130": 3,
+            "14/140": 4,
+            "15/150": 5,
+            "16/160": 6
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "g",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:darwin/native/processes}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 11,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 8,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 140
+            },
+            {
+              "ID": "f",
+              "PID": 15,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 150
+            },
+            {
+              "ID": "g",
+              "PID": 16,
+              "PPID": 7,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 160
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 7,
+              "Birth": 70
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 7,
+              "Birth": 160
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2,
+            "13/130": 3,
+            "14/140": 4,
+            "15/150": 5,
+            "16/160": 6
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 7,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "b",
+          "parentId": null,
+          "pid": 11,
+          "ppid": 11,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "c",
+          "parentId": null,
+          "pid": 12,
+          "ppid": 7,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "d",
+          "parentId": null,
+          "pid": 13,
+          "ppid": 7,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "e",
+          "parentId": null,
+          "pid": 14,
+          "ppid": 8,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "f",
+          "parentId": null,
+          "pid": 15,
+          "ppid": 7,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "g",
+          "parentId": null,
+          "pid": 16,
+          "ppid": 7,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "metrics missing or unsafe",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "g",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": null,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": null,
+              "Birth": 140
+            },
+            {
+              "ID": "f",
+              "PID": 15,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": null,
+              "StartedAtMs": 3000,
+              "Birth": 150
+            },
+            {
+              "ID": "g",
+              "PID": 16,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": null,
+              "UserID": null,
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 160
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2,
+            "13/130": 3,
+            "14/140": 4,
+            "15/150": 5,
+            "16/160": 6
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "g",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": null,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "b",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "c",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            },
+            {
+              "ID": "d",
+              "PID": 13,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 130
+            },
+            {
+              "ID": "e",
+              "PID": 14,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": null,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": null,
+              "Birth": 140
+            },
+            {
+              "ID": "f",
+              "PID": 15,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": null,
+              "StartedAtMs": 3000,
+              "Birth": 150
+            },
+            {
+              "ID": "g",
+              "PID": 16,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": null,
+              "UserID": null,
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 160
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2,
+            "13/130": 3,
+            "14/140": 4,
+            "15/150": 5,
+            "16/160": 6
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": null,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "b",
+          "parentId": null,
+          "pid": 11,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": null,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "c",
+          "parentId": null,
+          "pid": 12,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": null,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "d",
+          "parentId": null,
+          "pid": 13,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": null,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "e",
+          "parentId": null,
+          "pid": 14,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": null,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": null
+        },
+        {
+          "id": "f",
+          "parentId": null,
+          "pid": 15,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": null,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "g",
+          "parentId": null,
+          "pid": 16,
+          "ppid": 0,
+          "name": "name",
+          "state": null,
+          "userId": null,
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "each missing field marks partial",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "missing system cpu marks partial",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "missing rss marks partial",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": null,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": null,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": null,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "foreign identity is skipped",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "c",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "c",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ]
+    }
+  },
+  {
+    "Scenario": "incomplete enumeration",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ]
+    }
+  },
+  {
+    "Scenario": "enumeration unspecified",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": true,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ]
+    }
+  },
+  {
+    "Scenario": "duplicate lifetime",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "b",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "b",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "a",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "a",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "id order violation across batches",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "b",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "b",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "c",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "b",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1
+          }
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "c",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "b",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "d",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "b",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "d",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2
+          }
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "d",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": [
+            {
+              "ID": "b",
+              "PID": 10,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 100
+            },
+            {
+              "ID": "c",
+              "PID": 11,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 110
+            },
+            {
+              "ID": "d",
+              "PID": 12,
+              "PPID": 0,
+              "Name": "name",
+              "IconKey": "",
+              "State": "running",
+              "UserID": "1000",
+              "CPUPercent": 50,
+              "RSSBytes": 4096,
+              "Threads": 3,
+              "StartedAtMs": 3000,
+              "Birth": 120
+            }
+          ],
+          "Parents": [
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            },
+            {
+              "PID": 0,
+              "Birth": 0
+            }
+          ],
+          "Indices": {
+            "10/100": 0,
+            "11/110": 1,
+            "12/120": 2
+          }
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [
+        {
+          "id": "b",
+          "parentId": null,
+          "pid": 10,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "c",
+          "parentId": null,
+          "pid": 11,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        },
+        {
+          "id": "d",
+          "parentId": null,
+          "pid": 12,
+          "ppid": 0,
+          "name": "name",
+          "state": "running",
+          "userId": "1000",
+          "cpuPercent": 50,
+          "rssBytes": 4096,
+          "threads": 3,
+          "startedAtMs": 3000
+        }
+      ],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "invalid id",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "record without process",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "a",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "start carries records",
+    "Steps": [
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": false,
+          "Ended": false,
+          "Sequence": 0,
+          "LastID": "",
+          "SampledAt": 0,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host: boot: namespace:} instance: generation: collector:}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "snapshot before start",
+    "Steps": [
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": false,
+          "Ended": false,
+          "Sequence": 0,
+          "LastID": "",
+          "SampledAt": 0,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host: boot: namespace:} instance: generation: collector:}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "end before start",
+    "Steps": [
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": false,
+          "Ended": false,
+          "Sequence": 0,
+          "LastID": "",
+          "SampledAt": 0,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host: boot: namespace:} instance: generation: collector:}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "end carries records",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "batch after end",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "unexpected kinds",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  },
+  {
+    "Scenario": "continuation fences",
+    "Steps": [
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": true,
+          "Ended": false,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      },
+      {
+        "Err": "",
+        "State": {
+          "Started": true,
+          "Ended": true,
+          "Sequence": 7,
+          "LastID": "",
+          "SampledAt": 5000,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": true,
+          "Source": "{target:{host:host boot:boot namespace:pid:[1]} instance:helper generation:generation collector:linux/procfs}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null
+      },
+      "rows": [],
+      "enumerationComplete": true
+    }
+  },
+  {
+    "Scenario": "start without sync state",
+    "Steps": [
+      {
+        "Err": "incomplete or discontinuous observation",
+        "State": {
+          "Started": false,
+          "Ended": false,
+          "Sequence": 0,
+          "LastID": "",
+          "SampledAt": 0,
+          "Partial": false,
+          "Truncated": false,
+          "EnumerationComplete": false,
+          "Source": "{target:{host: boot: namespace:} instance: generation: collector:}",
+          "Rows": null,
+          "Parents": null,
+          "Indices": {}
+        }
+      }
+    ],
+    "Encoded": null
+  }
+]

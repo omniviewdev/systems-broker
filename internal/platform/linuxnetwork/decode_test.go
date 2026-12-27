@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
-	"slices"
 	"testing"
 )
 
@@ -96,7 +95,13 @@ func testNeighborPayload() []byte {
 	return out
 }
 
-func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
+func testLinkWithoutStats() []byte {
+	payload := testPayload(16, testAttribute(3, []byte("lo\x00")))
+	binary.NativeEndian.PutUint32(payload[4:], 1)
+	return payload
+}
+
+func TestDecodeLink64BitCounters(t *testing.T) {
 	t.Parallel()
 	link, hasStats, err := decodeLink(testLinkPayload(), "net:[42]", true)
 	if err != nil {
@@ -117,30 +122,44 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 	if link.GetLinkState() != "dormant" || !link.GetUp() {
 		t.Fatalf("operational state was replaced by administrative flags: %v", link)
 	}
-	withoutStats := testPayload(16, testAttribute(3, []byte("lo\x00")))
-	binary.NativeEndian.PutUint32(withoutStats[4:], 1)
-	missing, present, missingErr := decodeLink(withoutStats, "net:[42]", true)
+}
+
+func TestDecodeLinkMissingStatisticsStayExplicit(t *testing.T) {
+	t.Parallel()
+	missing, present, missingErr := decodeLink(testLinkWithoutStats(), "net:[42]", true)
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() ||
 		missing.GetName() != "lo" || missing.RxErrors != nil || missing.TxErrors != nil ||
 		missing.RxDrops != nil || missing.TxDrops != nil || missing.LinkState != nil {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
 	}
-	truncated := append(slices.Clip(withoutStats), testAttribute(23, []byte{1})...)
-	missing, present, missingErr = decodeLink(truncated, "net:[42]", true)
+}
+
+func TestDecodeLinkTruncatedOptionalCounters(t *testing.T) {
+	t.Parallel()
+	truncated := append(testLinkWithoutStats(), testAttribute(23, []byte{1})...)
+	missing, present, missingErr := decodeLink(truncated, "net:[42]", true)
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() {
 		t.Fatalf("malformed optional counters removed the interface or looked measured: %v %v", missing, missingErr)
 	}
-	idle := append(slices.Clip(withoutStats), testAttribute(23, make([]byte, 48))...)
+}
+
+func TestDecodeLinkIdleCountersAreMeasuredZero(t *testing.T) {
+	t.Parallel()
+	idle := append(testLinkWithoutStats(), testAttribute(23, make([]byte, 48))...)
 	zero, present, idleErr := decodeLink(idle, "net:[42]", true)
 	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 ||
 		zero.RxErrors == nil || zero.TxErrors == nil || zero.RxDrops != nil || zero.TxDrops != nil {
 		t.Fatalf("idle interface counters mistaken for unavailable: %v %v", zero, idleErr)
 	}
+}
+
+func TestDecodeLink32BitStatistics(t *testing.T) {
+	t.Parallel()
 	stats := make([]byte, 32)
 	binary.NativeEndian.PutUint32(stats, 4294967295)
 	binary.NativeEndian.PutUint32(stats[28:], 123)
-	withoutStats = append(withoutStats, testAttribute(7, stats)...)
-	legacy, legacyPresent, legacyErr := decodeLink(withoutStats, "net:[42]", true)
+	withStats := append(testLinkWithoutStats(), testAttribute(7, stats)...)
+	legacy, legacyPresent, legacyErr := decodeLink(withStats, "net:[42]", true)
 	if legacyErr != nil || !legacyPresent || legacy.GetRxPackets() != 4294967295 ||
 		legacy.RxDrops == nil || legacy.GetRxDrops() != 0 || legacy.GetTxDrops() != 123 {
 		t.Fatalf("32-bit statistics: %v %t %v", legacy, legacyPresent, legacyErr)

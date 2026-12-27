@@ -84,11 +84,26 @@ func (s *ioSampler) clearDetails(snapshot *CapabilitySnapshot, sequence int64) {
 
 func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now time.Time) OperationCapability {
 	var evidence OperationCapability
-	if !s.usable || len(s.devices) == 0 {
+	live := s.usable && len(s.devices) != 0
+	if !live {
 		// An incomplete cut cannot prove continuity, even when the rate
 		// sampler keeps the displayed ID.
 		evidence = e.discard(f.Sequence)
 	}
+	e.adoptPending(s)
+	if !live {
+		return evidence
+	}
+	evidence = e.attachCached(f, now)
+	if e.pending != nil || now.Before(e.next) || ctx.Err() != nil {
+		return evidence
+	}
+	e.startRefresh(ctx, s, now)
+	return evidence
+}
+
+// adoptPending takes a finished metadata request, unless the stream moved on since it began.
+func (e *ioEnrichment) adoptPending(s *ioSampler) {
 	select {
 	case cut := <-e.pending:
 		e.pending = nil
@@ -97,32 +112,40 @@ func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now ti
 		}
 	default:
 	}
-	if !s.usable || len(s.devices) == 0 {
-		return evidence
+}
+
+// attachCached attaches the unexpired cut's details to the frame and returns its evidence.
+// An expired cut is dropped and its operation becomes unassessed.
+func (e *ioEnrichment) attachCached(f *ioFrame, now time.Time) OperationCapability {
+	if !now.Before(e.cached.expires) {
+		id := e.cached.evidence.ID
+		if id == "" {
+			return OperationCapability{}
+		}
+		e.cached = ioDetailCut{}
+		return capability(id, CapabilityUnknown, CapabilityNotAssessed)
 	}
-	if now.Before(e.cached.expires) {
-		evidence = e.cached.evidence
-		matches := 0
-		for i := range f.Devices {
-			device := &f.Devices[i]
-			if details := e.cached.byID[device.ID]; details != nil {
-				matches++
-				device.Health = details.link.attach(device.Health)
-				if details.Kind != "" {
-					device.Details = details
-				}
+	evidence := e.cached.evidence
+	matches := 0
+	for i := range f.Devices {
+		device := &f.Devices[i]
+		if details := e.cached.byID[device.ID]; details != nil {
+			matches++
+			device.Health = details.link.attach(device.Health)
+			if details.Kind != "" {
+				device.Details = details
 			}
 		}
-		if evidence.Availability == CapabilityAvailable && matches < len(f.Devices) {
-			evidence = capability(evidence.ID, CapabilityDegraded, CapabilityPartial)
-		}
-	} else if id := e.cached.evidence.ID; id != "" {
-		e.cached = ioDetailCut{}
-		evidence = capability(id, CapabilityUnknown, CapabilityNotAssessed)
 	}
-	if e.pending != nil || now.Before(e.next) || ctx.Err() != nil {
-		return evidence
+	if evidence.Availability == CapabilityAvailable && matches < len(f.Devices) {
+		evidence = capability(evidence.ID, CapabilityDegraded, CapabilityPartial)
 	}
+	return evidence
+}
+
+// startRefresh requests fresh metadata in the background. The result is
+// delivered through e.pending and never gates a counter credit.
+func (e *ioEnrichment) startRefresh(ctx context.Context, s *ioSampler, now time.Time) {
 	e.next = now.Add(ioDetailsRefresh)
 	ids := s.detailIDs()
 	cut := ioDetailCut{source: s.source, fence: e.fence, expires: now.Add(ioDetailsLifetime)}
@@ -134,7 +157,6 @@ func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now ti
 		result.source, result.fence, result.expires = cut.source, cut.fence, cut.expires
 		done <- result
 	})
-	return evidence
 }
 
 func readIODetails(

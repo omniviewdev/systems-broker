@@ -41,7 +41,7 @@ func (api *darwinAPI) readProcessInventory(
 	if err := api.verifyProcessDetailTarget(ctx, identity, ref); err != nil {
 		return nil, err
 	}
-	pid := int32(ref.GetPid())
+	pid := darwinPID(ref.GetPid())
 	result := &v1.ProcessInventory{Ref: processRef(identity, ref.GetPid(), ref.GetStartToken()), Section: section}
 	var readErr error
 	switch section {
@@ -92,11 +92,11 @@ func (api *darwinAPI) inventoryFDs(ctx context.Context, pid int32) ([]darwinFDIn
 	if size%int32(darwinFDSize) != 0 {
 		return nil, false, unix.EIO
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, false, ctxErr
 	}
 	fds := make([]darwinFDInfo, min(int(size)/darwinFDSize, darwinInventoryFDLimit+1))
-	bytes := int32(len(fds) * darwinFDSize)
+	bytes := darwinBufferBytes(len(fds) * darwinFDSize)
 	read, err := api.callBytes(func() int32 {
 		return api.pidinfo(pid, darwinPIDListFDs, 0, unsafe.Pointer(&fds[0]), bytes)
 	})

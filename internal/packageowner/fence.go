@@ -20,18 +20,6 @@ const (
 	prefixFixedFileCount = 4
 )
 
-type prefixBinding struct {
-	Version   uint32                    `json:"version"`
-	OwnerID   string                    `json:"owner_id"`
-	Epoch     string                    `json:"epoch"`
-	StorePath string                    `json:"store_path"`
-	Prefix    string                    `json:"prefix"`
-	Provider  string                    `json:"provider"`
-	Native    homebrewexec.FileIdentity `json:"native"`
-	Fence     storeObject               `json:"fence"`
-	Anchor    storeObject               `json:"anchor"`
-}
-
 type prefixBarrier struct {
 	Generation uint64 `json:"generation"`
 	JobID      string `json:"job_id"`
@@ -48,17 +36,6 @@ type prefixFence struct {
 	mu         sync.Mutex
 	descriptor *os.File
 	value      uint64
-}
-
-func (f *prefixFence) file() *os.File {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return f.descriptor
-}
-
-func (f *prefixFence) generation() uint64 {
-	return f.value
 }
 
 // Close never issues LOCK_UN: the worker inherits the same open file description.

@@ -3,6 +3,7 @@
 package homebrewexec
 
 import (
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,8 +29,8 @@ func profileFixtureRoot(t *testing.T) string {
 	if err = os.MkdirAll(base, profilePrivateMode); err != nil {
 		t.Fatal(err)
 	}
-	directory, err := os.MkdirTemp(base, "systems-broker-homebrew-")
-	if err != nil {
+	directory := filepath.Join(base, "systems-broker-homebrew-"+rand.Text())
+	if err = os.Mkdir(directory, profilePrivateMode); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(directory) })

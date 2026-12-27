@@ -32,6 +32,7 @@ const (
 
 type diskTopology struct {
 	*ioKit
+
 	matchBSD       func(uint32, uint32, string) uintptr
 	matchService   func(uint32, uintptr) uint32
 	parents        func(uint32, string, *uint32) int32
@@ -67,8 +68,8 @@ func openDiskTopology() (*diskTopology, error) {
 		{kit.cf, "CFNumberGetTypeID", &numberType},
 		{kit.cf, "CFStringGetTypeID", &stringType},
 	} {
-		if err := bindNative(binding.handle, binding.name, binding.target); err != nil {
-			return nil, errors.Join(err, i.close())
+		if bindErr := bindNative(binding.handle, binding.name, binding.target); bindErr != nil {
+			return nil, errors.Join(bindErr, i.close())
 		}
 	}
 	i.booleanType = booleanType()
@@ -95,8 +96,8 @@ func collectDiskDetails(ctx context.Context, b *v1.Batch) error {
 	if err != nil || len(roots) == 0 {
 		return err
 	}
-	if err := i.attachMounts(ctx, roots, b.GetMetadata()); err != nil {
-		return err
+	if attachErr := i.attachMounts(ctx, roots, b.GetMetadata()); attachErr != nil {
+		return attachErr
 	}
 	for _, disk := range roots {
 		b.Records = append(
@@ -493,8 +494,8 @@ func localDiskMounts(stats []unix.Statfs_t, m *v1.Metadata) []diskMount {
 }
 
 func terminatedBytes(field []byte) []byte {
-	if n := bytes.IndexByte(field, 0); n >= 0 {
-		return field[:n]
+	if terminated, _, found := bytes.Cut(field, []byte{0}); found {
+		return terminated
 	}
 	return nil
 }

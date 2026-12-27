@@ -332,7 +332,7 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 					"/T",
 					"/F",
 				)
-				if err := kill.Run(); err != nil {
+				if killErr := kill.Run(); killErr != nil {
 					terminateErr = process.command.Process.Kill()
 				}
 			})
@@ -346,12 +346,12 @@ func startWindowsStream(t *testing.T, script, outerShell string) *windowsStreamP
 			_ = process.command.Wait()
 		}
 	})
-	if err := process.command.Start(); err != nil {
-		t.Fatal(err)
+	if startErr := process.command.Start(); startErr != nil {
+		t.Fatal(startErr)
 	}
 	for _, child := range []*os.File{childInput, childOutput, childError} {
-		if err := child.Close(); err != nil {
-			t.Fatal(err)
+		if closeErr := child.Close(); closeErr != nil {
+			t.Fatal(closeErr)
 		}
 	}
 	return process

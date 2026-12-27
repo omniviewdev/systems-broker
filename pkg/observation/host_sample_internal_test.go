@@ -156,16 +156,11 @@ func TestHostLoadAverages(t *testing.T) {
 	}
 }
 
-func TestHostBoundsAndScalarPresence(t *testing.T) {
-	cpus := make([]*v1.CPU, 0, maxHostCores+2)
-	cpus = append(cpus, &v1.CPU{Index: math.MaxUint32})
-	for i := maxHostCores; i >= 0; i-- {
-		cpus = append(cpus, &v1.CPU{Index: 4096 + uint32(i)*2})
-	}
-	var s hostSampler
-	f, err := s.project("instance", hostMetricsCut(1, cpus...), 2000)
+// requireHostCoreCap checks that a host with more lanes than the cap kept a bounded, ordered, truncated frame.
+func requireHostCoreCap(t *testing.T, f *frame[hostMetrics]) {
+	t.Helper()
 	b, marshalErr := json.Marshal(f)
-	if err != nil || marshalErr != nil || len(b) > maxFrameBytes || !f.Partial || !f.Truncated ||
+	if marshalErr != nil || len(b) > maxFrameBytes || !f.Partial || !f.Truncated ||
 		len(f.Host.Cores) != maxHostCores ||
 		f.Host.LogicalCPUs == nil ||
 		*f.Host.LogicalCPUs != maxHostCores+1 {
@@ -184,6 +179,42 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 		*f.Host.SwapTotalBytes != 0 {
 		t.Fatal("native measured zeros became unavailable")
 	}
+}
+
+// requireHostSwapWireShape checks that a host-only frame encodes empty arrays and that swap is a measured value only when known.
+func requireHostSwapWireShape(t *testing.T, f *frame[hostMetrics], known bool) {
+	t.Helper()
+	innerB, err := json.Marshal(f)
+	var wire struct {
+		Host map[string]json.RawMessage `json:"host"`
+		Rows json.RawMessage            `json:"rows"`
+	}
+	if err != nil || json.Unmarshal(innerB, &wire) != nil || string(wire.Rows) != "[]" ||
+		string(wire.Host["cores"]) != "[]" {
+		t.Fatal("host-only observation did not encode empty arrays")
+	}
+	if known {
+		if string(wire.Host["swapTotalBytes"]) != "1024" || string(wire.Host["swapFreeBytes"]) != "0" {
+			t.Fatal("full swap became unavailable")
+		}
+	} else if string(wire.Host["swapTotalBytes"]) != "null" || string(wire.Host["swapFreeBytes"]) != "null" {
+		t.Fatal("missing or invalid swap looked like measured capacity on the wire")
+	}
+}
+
+func TestHostBoundsAndScalarPresence(t *testing.T) {
+	t.Parallel()
+	cpus := make([]*v1.CPU, 0, maxHostCores+2)
+	cpus = append(cpus, &v1.CPU{Index: math.MaxUint32})
+	for i := maxHostCores; i >= 0; i-- {
+		cpus = append(cpus, &v1.CPU{Index: 4096 + uint32(i)*2})
+	}
+	var s hostSampler
+	f, err := s.project("instance", hostMetricsCut(1, cpus...), 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireHostCoreCap(t, &f)
 
 	for _, tc := range []struct {
 		name, limitation string
@@ -209,22 +240,7 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 			if projectErr != nil {
 				t.Fatal(projectErr)
 			}
-			innerB, projectErr := json.Marshal(innerF)
-			var wire struct {
-				Host map[string]json.RawMessage `json:"host"`
-				Rows json.RawMessage            `json:"rows"`
-			}
-			if projectErr != nil || json.Unmarshal(innerB, &wire) != nil || string(wire.Rows) != "[]" ||
-				string(wire.Host["cores"]) != "[]" {
-				t.Fatal("host-only observation did not encode empty arrays")
-			}
-			if tc.known {
-				if string(wire.Host["swapTotalBytes"]) != "1024" || string(wire.Host["swapFreeBytes"]) != "0" {
-					t.Fatal("full swap became unavailable")
-				}
-			} else if string(wire.Host["swapTotalBytes"]) != "null" || string(wire.Host["swapFreeBytes"]) != "null" {
-				t.Fatal("missing or invalid swap looked like measured capacity on the wire")
-			}
+			requireHostSwapWireShape(t, &innerF, tc.known)
 		})
 	}
 }

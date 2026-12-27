@@ -74,7 +74,7 @@ func (api *darwinAPI) readProcessDetail(
 	if err := api.verifyProcessDetailTarget(ctx, identity, ref); err != nil {
 		return nil, err
 	}
-	pid, token := int32(ref.GetPid()), ref.GetStartToken()
+	pid, token := darwinPID(ref.GetPid()), ref.GetStartToken()
 
 	detail := &v1.ProcessDetail{Ref: processRef(identity, ref.GetPid(), token)}
 	path, err := api.processExecutable(pid)
@@ -111,7 +111,7 @@ func (api *darwinAPI) verifyProcessDetailTarget(
 			v1.Code_STALE_IDENTITY, "process reference does not match the collecting host, boot or namespace",
 		)
 	}
-	return api.verifyProcessDetailLifetime(ctx, int32(ref.GetPid()), ref.GetStartToken())
+	return api.verifyProcessDetailLifetime(ctx, darwinPID(ref.GetPid()), ref.GetStartToken())
 }
 
 func (api *darwinAPI) verifyProcessDetailLifetime(ctx context.Context, pid int32, token uint64) error {
@@ -199,8 +199,7 @@ func darwinProcessDetailStatus(err error) v1.Code {
 		return v1.Code_OK
 	}
 	if status, ok := errors.AsType[*extension.Error](err); ok {
-		switch status.Code {
-		case v1.Code_PERMISSION_DENIED, v1.Code_UNSUPPORTED:
+		if status.Code == v1.Code_PERMISSION_DENIED || status.Code == v1.Code_UNSUPPORTED {
 			return status.Code
 		}
 	}
@@ -227,13 +226,13 @@ func (api *darwinAPI) processThreads(
 	var info darwinThreadInfo
 	size := int32(unsafe.Sizeof(info))
 	for _, id := range ids {
-		if err := ctx.Err(); err != nil {
-			return nil, false, 0, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, false, 0, ctxErr
 		}
-		read, err := api.callBytes(func() int32 {
+		read, readErr := api.callBytes(func() int32 {
 			return api.pidinfo(pid, darwinPIDThreadID64Info, id, unsafe.Pointer(&info), size)
 		})
-		if err != nil || read != size {
+		if readErr != nil || read != size {
 			// A thread may exit or become unavailable after the list read.
 			skipped++
 			continue
@@ -248,7 +247,7 @@ func (api *darwinAPI) processThreadIDs(pid int32, limit int) ([]uint64, error) {
 	// sizing, retrying, or sampling the extra thread.
 	ids := make([]uint64, limit+1)
 	const idBytes = int32(unsafe.Sizeof(uint64(0)))
-	size := int32(len(ids)) * idBytes
+	size := darwinBufferBytes(len(ids)) * idBytes
 	read, err := api.callBytes(func() int32 {
 		return api.pidinfo(pid, darwinPIDListThreadIDs, 0, unsafe.Pointer(&ids[0]), size)
 	})
@@ -282,17 +281,26 @@ func (sample *darwinThreadObservation) set(id uint64, info *darwinThreadInfo) *v
 	return row
 }
 
+// Thread states, TH_STATE_* from sys/proc_info.h.
+const (
+	darwinThreadRunning         = 1
+	darwinThreadStopped         = 2
+	darwinThreadWaiting         = 3
+	darwinThreadUninterruptible = 4
+	darwinThreadHalted          = 5
+)
+
 func darwinThreadState(state int32) string {
 	switch state { // TH_STATE_* from sys/proc_info.h.
-	case 1:
+	case darwinThreadRunning:
 		return "running"
-	case 2:
+	case darwinThreadStopped:
 		return "stopped"
-	case 3:
+	case darwinThreadWaiting:
 		return "waiting"
-	case 4:
+	case darwinThreadUninterruptible:
 		return "uninterruptible"
-	case 5:
+	case darwinThreadHalted:
 		return "halted"
 	default:
 		return ""

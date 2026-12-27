@@ -75,20 +75,7 @@ func readLinuxBlockTopology(ctx context.Context, b *v1.Batch) (linuxBlockTopolog
 				return topology, nil
 			}
 			entries++
-			path, ok := linuxBlockPath(filepath.Join(linuxBlockRoot, name))
-			if !ok || name != filepath.Base(path) || !utf8.ValidString(name) {
-				enumerationGap(m, "some native block devices could not be identified")
-				continue
-			}
-			number, numberOK := linuxBlockNumber(path)
-			if !numberOK || topology.byNumber[number] != nil || topology.byPath[path] != nil {
-				enumerationGap(m, "some native block devices could not be identified")
-				continue
-			}
-			disk := &v1.DiskDetails{Name: name}
-			classifyLinuxDisk(path, disk)
-			topology.byNumber[number], topology.byPath[path] = disk, disk
-			b.Records = append(b.GetRecords(), &v1.Record{Id: name, Value: &v1.Record_DiskDetails{DiskDetails: disk}})
+			topology.addDevice(name, b)
 		}
 		if errors.Is(readErr, io.EOF) {
 			return topology, nil
@@ -98,6 +85,25 @@ func readLinuxBlockTopology(ctx context.Context, b *v1.Batch) (linuxBlockTopolog
 			return topology, nil
 		}
 	}
+}
+
+// addDevice records one /sys/block entry, or notes that it could not be identified.
+func (t *linuxBlockTopology) addDevice(name string, b *v1.Batch) {
+	m := b.GetMetadata()
+	path, ok := linuxBlockPath(filepath.Join(linuxBlockRoot, name))
+	if !ok || name != filepath.Base(path) || !utf8.ValidString(name) {
+		enumerationGap(m, "some native block devices could not be identified")
+		return
+	}
+	number, numberOK := linuxBlockNumber(path)
+	if !numberOK || t.byNumber[number] != nil || t.byPath[path] != nil {
+		enumerationGap(m, "some native block devices could not be identified")
+		return
+	}
+	disk := &v1.DiskDetails{Name: name}
+	classifyLinuxDisk(path, disk)
+	t.byNumber[number], t.byPath[path] = disk, disk
+	b.Records = append(b.GetRecords(), &v1.Record{Id: name, Value: &v1.Record_DiskDetails{DiskDetails: disk}})
 }
 
 func linuxBlockPath(link string) (string, bool) {
@@ -188,23 +194,50 @@ func (t *linuxBlockTopology) mountDisk(number uint64) *v1.DiskDetails {
 	return disk
 }
 
-func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) error {
+// loadMountTree reads the complete mount table and indexes its mount tree.
+// It returns a nil table, after recording a limitation, when the table is not
+// complete or is ambiguous.
+func loadMountTree(ctx context.Context, m *v1.Metadata) ([]mountInfo, *mountTree, error) {
 	mountMetadata := &v1.Metadata{EnumerationComplete: new(true)}
 	mounts, err := readMountInfo(ctx, mountMetadata)
 	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
+		return nil, nil, ctx.Err()
 	}
 	if complete := err == nil && mountMetadata.GetEnumerationComplete(); !complete {
 		limitation(m, "disk mounts unavailable: complete mount table not visible")
-		return nil
+		return nil, nil, nil
 	}
 	tree, err := indexMountTree(ctx, mounts)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		limitation(m, "disk mounts unavailable: native mount tree is ambiguous")
-		return nil
+		return nil, nil, nil
+	}
+	return mounts, tree, nil
+}
+
+// diskVolume describes one mount, with capacity when the filesystem reports a valid one.
+func diskVolume(mi *mountInfo, m *v1.Metadata) *v1.DiskVolume {
+	volume := &v1.DiskVolume{Mount: mi.mount}
+	stat, statErr := statLinuxMount(mi)
+	if statErr == nil {
+		total, _, avail, valid := filesystemBytes(stat.Blocks, stat.Bfree, stat.Bavail, statBlockBytes(&stat))
+		if valid {
+			volume.TotalBytes, volume.AvailableBytes = new(total), new(avail)
+		}
+	}
+	if volume.TotalBytes == nil {
+		limitation(m, "some disk mount capacities are unavailable or invalid")
+	}
+	return volume
+}
+
+func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) error {
+	mounts, tree, err := loadMountTree(ctx, m)
+	if tree == nil {
+		return err
 	}
 	var count int
 	for at := range mounts {
@@ -232,17 +265,7 @@ func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) e
 			limitation(m, "disk topology reached its per-device mount limit")
 			continue
 		}
-		volume := &v1.DiskVolume{Mount: mi.mount}
-		stat, statErr := statLinuxMount(mi)
-		if statErr == nil {
-			total, _, avail, valid := filesystemBytes(stat.Blocks, stat.Bfree, stat.Bavail, statBlockBytes(&stat))
-			if valid {
-				volume.TotalBytes, volume.AvailableBytes = new(total), new(avail)
-			}
-		}
-		if volume.TotalBytes == nil {
-			limitation(m, "some disk mount capacities are unavailable or invalid")
-		}
+		volume := diskVolume(mi, m)
 		disk.Volumes = append(disk.GetVolumes(), volume)
 		count++
 	}

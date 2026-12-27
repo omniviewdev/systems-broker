@@ -210,14 +210,10 @@ func TestDiskTopologyMountBudgets(t *testing.T) {
 	}
 }
 
-func TestDiskTopologyNativeAPFS(t *testing.T) {
-	t.Parallel()
-	if os.Getenv("SYSTEMS_BROKER_DARWIN_DISK_INTEGRATION") != "1" {
-		t.Skip("set SYSTEMS_BROKER_DARWIN_DISK_INTEGRATION=1 on a physical Mac with an APFS boot volume")
-	}
-	if os.Geteuid() == 0 || os.Geteuid() != os.Getuid() {
-		t.Fatal("native disk verification requires a regular unprivileged user")
-	}
+// bootVolumeCapacity returns the capacity of the local boot filesystem, read
+// independently of the topology code, and fails unless it is a local APFS volume.
+func bootVolumeCapacity(t *testing.T) uint64 {
+	t.Helper()
 	// Independent capacity reference for the local boot filesystem only.
 	var root unix.Statfs_t
 	if err := unix.Statfs("/", &root); err != nil {
@@ -230,12 +226,13 @@ func TestDiskTopologyNativeAPFS(t *testing.T) {
 	if !ok || wantTotal == 0 {
 		t.Fatal("boot filesystem reference has no usable capacity")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), maxCollectionTime)
-	defer cancel()
-	b := &v1.Batch{Metadata: &v1.Metadata{}}
-	if err := collectDiskDetails(ctx, b); err != nil {
-		t.Fatal(err)
-	}
+	return wantTotal
+}
+
+// verifyBootVolumes checks every "/" volume in the batch against wantTotal and
+// returns how many there are.
+func verifyBootVolumes(t *testing.T, b *v1.Batch, wantTotal uint64) int {
+	t.Helper()
 	var roots int
 	for _, record := range b.GetRecords() {
 		disk := record.GetDiskDetails()
@@ -261,7 +258,25 @@ func TestDiskTopologyNativeAPFS(t *testing.T) {
 			)
 		}
 	}
-	if roots != 1 {
+	return roots
+}
+
+func TestDiskTopologyNativeAPFS(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("SYSTEMS_BROKER_DARWIN_DISK_INTEGRATION") != "1" {
+		t.Skip("set SYSTEMS_BROKER_DARWIN_DISK_INTEGRATION=1 on a physical Mac with an APFS boot volume")
+	}
+	if os.Geteuid() == 0 || os.Geteuid() != os.Getuid() {
+		t.Fatal("native disk verification requires a regular unprivileged user")
+	}
+	wantTotal := bootVolumeCapacity(t)
+	ctx, cancel := context.WithTimeout(t.Context(), maxCollectionTime)
+	defer cancel()
+	b := &v1.Batch{Metadata: &v1.Metadata{}}
+	if err := collectDiskDetails(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	if roots := verifyBootVolumes(t, b, wantTotal); roots != 1 {
 		t.Fatalf("verified APFS boot volume associations: %d; want 1 (%v)", roots, b.GetMetadata().GetLimitations())
 	}
 }

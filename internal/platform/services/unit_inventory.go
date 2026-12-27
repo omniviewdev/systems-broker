@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -41,26 +40,4 @@ func (p *unitInventory) Capability(ctx context.Context) *v1.Capability {
 
 func (*unitInventory) AssessCapability(ctx context.Context) (v1.CapabilityStatus, string) {
 	return checkUnitInventory(ctx, false)
-}
-
-func unitCapabilityFailure(err error) (v1.CapabilityStatus, string) {
-	status, _ := errors.AsType[*extension.Error](err)
-	code := statusCode(status)
-	if code == v1.Code_UNSUPPORTED {
-		return v1.CapabilityStatus_UNSUPPORTED_OS, err.Error()
-	}
-	if code == v1.Code_PERMISSION_DENIED {
-		return v1.CapabilityStatus_CAP_PERMISSION_DENIED, err.Error()
-	}
-	if code == v1.Code_RESOURCE_EXHAUSTED {
-		return v1.CapabilityStatus_RESOURCE_LIMIT, err.Error()
-	}
-	return v1.CapabilityStatus_FAILED, err.Error()
-}
-
-func statusCode(status *extension.Error) v1.Code {
-	if status == nil {
-		return v1.Code_INTERNAL
-	}
-	return status.Code
 }

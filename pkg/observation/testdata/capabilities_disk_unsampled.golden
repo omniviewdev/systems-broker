@@ -1,0 +1,105 @@
+[
+  {
+    "Step": "declared",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 1,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        },
+        {
+          "id": "disk.metadata",
+          "availability": "unknown",
+          "reason": "not-assessed",
+          "scope": "stream",
+          "coverage": "unknown",
+          "revision": 1
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disk-details": 1,
+      "declare:host.disks": 1
+    }
+  },
+  {
+    "Step": "recheck before any sample",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 3,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "disk.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 3
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disk-details": 1,
+      "declare:host.disks": 1,
+      "host.disk-details": 1,
+      "host.disks": 1
+    }
+  },
+  {
+    "Step": "recheck again",
+    "Err": "",
+    "Snapshot": {
+      "version": 1,
+      "epoch": "epoch",
+      "revision": 4,
+      "entries": [
+        {
+          "id": "disk.io",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 2
+        },
+        {
+          "id": "disk.metadata",
+          "availability": "available",
+          "reason": "none",
+          "scope": "stream",
+          "coverage": "native-visible",
+          "revision": 4
+        }
+      ]
+    },
+    "Frame": null,
+    "Sampled": null,
+    "Calls": {
+      "declare:host.disk-details": 1,
+      "declare:host.disks": 1,
+      "host.disk-details": 2,
+      "host.disks": 2
+    }
+  }
+]

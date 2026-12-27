@@ -1,6 +1,6 @@
 //go:build darwin
 
-package portable
+package portable //nolint:testpackage // Private link-kind classification needs native fixtures.
 
 import (
 	"net"
@@ -39,21 +39,26 @@ func TestDarwinNativeLinkKind(t *testing.T) {
 	}
 }
 
-func TestDarwinNativeInterfaceDetails(t *testing.T) {
+// nativeLoopback returns the host's loopback interface.
+func nativeLoopback(t *testing.T) net.Interface {
+	t.Helper()
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	var loopback net.Interface
 	for _, i := range interfaces {
 		if i.Flags&net.FlagLoopback != 0 {
-			loopback = i
-			break
+			return i
 		}
 	}
-	if loopback.Index == 0 {
-		t.Fatal("macOS did not expose a native loopback interface")
-	}
+	t.Fatal("macOS did not expose a native loopback interface")
+	return net.Interface{}
+}
+
+// classifiedInterfaces collects the native interface details and maps each
+// interface name to its kind, checking the loopback identity on the way.
+func classifiedInterfaces(t *testing.T, loopback net.Interface) map[string]v1.InterfaceKind {
+	t.Helper()
 	b, err := InterfaceDetails().Collect(t.Context(), &v1.Request{})
 	if err != nil {
 		t.Fatal("native classification failed", err)
@@ -73,6 +78,13 @@ func TestDarwinNativeInterfaceDetails(t *testing.T) {
 			t.Fatal("native loopback did not match the routing interface identity")
 		}
 	}
+	return classified
+}
+
+func TestDarwinNativeInterfaceDetails(t *testing.T) {
+	t.Parallel()
+	loopback := nativeLoopback(t)
+	classified := classifiedInterfaces(t, loopback)
 	if classified[loopback.Name] != v1.InterfaceKind_INTERFACE_KIND_LOOPBACK {
 		t.Fatal("native loopback classification is missing")
 	}

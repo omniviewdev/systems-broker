@@ -162,7 +162,7 @@ func (api *darwinAPI) inventoryFDInfo(
 	if err != nil {
 		return err
 	}
-	if read != size || info.kind != int32(fd.kind) {
+	if read != size || int64(info.kind) != int64(fd.kind) {
 		return unix.EIO
 	}
 	return nil
@@ -175,7 +175,7 @@ func (api *darwinAPI) inventorySocket(pid int32, fd darwinFDInfo, info *darwinSo
 func (api *darwinAPI) inventoryFile(pid int32, fd darwinFDInfo, info *darwinVnodeFDPathInfo) (*v1.ProcessFile, error) {
 	kind, flavor, size := darwinInventoryFileFlavor(fd.kind)
 	if flavor == 0 {
-		return &v1.ProcessFile{Fd: uint32(fd.fd), Kind: kind}, nil
+		return &v1.ProcessFile{Fd: darwinUnsigned(fd.fd), Kind: kind}, nil
 	}
 	if err := api.inventoryFDInfo(pid, fd, flavor, &info.file, size); err != nil {
 		return nil, err
@@ -246,7 +246,7 @@ func darwinInventoryVnodeKind(mode uint16) string {
 }
 
 func darwinInventoryFile(fd int32, kind string, flags uint32) *v1.ProcessFile {
-	row := &v1.ProcessFile{Fd: uint32(fd), Kind: kind, Flags: &flags}
+	row := &v1.ProcessFile{Fd: darwinUnsigned(fd), Kind: kind, Flags: &flags}
 	if flags&unix.O_EVTONLY != 0 {
 		return row
 	}
@@ -289,7 +289,7 @@ func darwinInventoryPath(raw []byte) *string {
 }
 
 func darwinInventoryConnection(fd int32, info *darwinSocketInfo, protocol string) *v1.ProcessConnection {
-	row := &v1.ProcessConnection{Fd: uint32(fd), Protocol: protocol}
+	row := &v1.ProcessConnection{Fd: darwinUnsigned(fd), Protocol: protocol}
 	if info.kind != darwinSockInfoIN && info.kind != darwinSockInfoTCP {
 		// A detached protocol control block can leave only the socket header.
 		row.Family = ipv4Family

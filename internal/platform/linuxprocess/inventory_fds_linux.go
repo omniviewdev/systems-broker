@@ -41,6 +41,17 @@ type selectedSocket struct {
 	file     *v1.ProcessFile
 }
 
+// fdInventory is the state of one pass over a process descriptor table.
+type fdInventory struct {
+	target  *os.Root
+	dirFD   int
+	result  *v1.ProcessInventory
+	limit   int
+	files   bool
+	sockets []selectedSocket
+	denied  int
+}
+
 func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit int) error {
 	dir, err := target.Open("fd")
 	if err != nil {
@@ -56,77 +67,87 @@ func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit 
 		return nativeError(s.ctx, err, "list selected process descriptors")
 	}
 	result.Truncated = truncated
-	files := result.GetSection() == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES
-	if files {
+	inv := fdInventory{
+		target: target, dirFD: dirFD, result: result, limit: limit,
+		files: result.GetSection() == v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES,
+	}
+	if inv.files {
 		result.Files = make([]*v1.ProcessFile, 0, min(len(numbers), limit))
 	}
-	var sockets []selectedSocket
 	var link, check [maxLinkBytes + 1]byte
-	var denied int
 	for _, number := range numbers {
 		if errErr := s.ctx.Err(); errErr != nil {
 			return errErr
 		}
-		value, readFDLinkErr := s.readFDLink(dirFD, number.name, link[:])
-		if readFDLinkErr != nil {
-			if errors.Is(readFDLinkErr, errLimit) {
-				result.Truncated = true
-				break
-			}
-			if errors.Is(readFDLinkErr, fs.ErrPermission) {
-				denied++
-			}
-			result.Skipped++
-			continue
-		}
-		socket := selectedSocket{number: number}
-		if bytes.HasPrefix(value, []byte("socket:[")) {
-			socket.inode, readFDLinkErr = procObjectInode(value, "socket")
-			if readFDLinkErr == nil {
-				socket.protocol, readFDLinkErr = fdSocketProtocol(dirFD, number.name)
-			}
-			if readFDLinkErr != nil {
-				result.Skipped++
-				continue
-			}
-		}
-		if files == socket.protocol.internet() {
-			continue
-		}
-		if len(result.GetFiles()) == limit || !files && len(sockets) == limit {
-			result.Truncated = true
+		if s.inventoryFDEntry(&inv, number, link[:], check[:]) {
 			break
-		}
-		if !files {
-			sockets = append(sockets, socket)
-			continue
-		}
-		row, readFDLinkErr := s.inventoryFile(target, dirFD, number, value, check[:], socket)
-		if errors.Is(readFDLinkErr, errLimit) {
-			result.Truncated = true
-			break
-		}
-		if readFDLinkErr != nil {
-			result.Skipped++
-			continue
-		}
-		result.Files = append(result.Files, row)
-		if socket.protocol == socketUnix {
-			socket.file = row
-			sockets = append(sockets, socket)
 		}
 	}
-	if denied != 0 && denied == len(numbers) {
+	if inv.denied != 0 && inv.denied == len(numbers) {
 		return extension.Status(v1.Code_PERMISSION_DENIED, "selected process descriptor links are not readable")
 	}
-	if len(sockets) == 0 {
+	if len(inv.sockets) == 0 {
 		return nil
 	}
-	if files {
-		s.inventoryUnixPaths(target, dirFD, sockets, check[:])
+	if inv.files {
+		s.inventoryUnixPaths(target, dirFD, inv.sockets, check[:])
 		return nil
 	}
-	return s.inventoryConnections(target, dirFD, sockets, check[:], result)
+	return s.inventoryConnections(target, dirFD, inv.sockets, check[:], result)
+}
+
+// inventoryFDEntry classifies one descriptor and records it in the section
+// being inventoried. It reports whether the pass must stop.
+func (s *scan) inventoryFDEntry(inv *fdInventory, number procNumber, link, check []byte) bool {
+	value, err := s.readFDLink(inv.dirFD, number.name, link)
+	if err != nil {
+		if errors.Is(err, errLimit) {
+			inv.result.Truncated = true
+			return true
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			inv.denied++
+		}
+		inv.result.Skipped++
+		return false
+	}
+	socket := selectedSocket{number: number}
+	if bytes.HasPrefix(value, []byte("socket:[")) {
+		socket.inode, err = procObjectInode(value, "socket")
+		if err == nil {
+			socket.protocol, err = fdSocketProtocol(inv.dirFD, number.name)
+		}
+		if err != nil {
+			inv.result.Skipped++
+			return false
+		}
+	}
+	if inv.files == socket.protocol.internet() {
+		return false
+	}
+	if len(inv.result.GetFiles()) == inv.limit || !inv.files && len(inv.sockets) == inv.limit {
+		inv.result.Truncated = true
+		return true
+	}
+	if !inv.files {
+		inv.sockets = append(inv.sockets, socket)
+		return false
+	}
+	row, err := s.inventoryFile(inv.target, inv.dirFD, number, value, check, socket)
+	if errors.Is(err, errLimit) {
+		inv.result.Truncated = true
+		return true
+	}
+	if err != nil {
+		inv.result.Skipped++
+		return false
+	}
+	inv.result.Files = append(inv.result.Files, row)
+	if socket.protocol == socketUnix {
+		socket.file = row
+		inv.sockets = append(inv.sockets, socket)
+	}
+	return false
 }
 
 func selectedProcFilesystem(fd int) error {

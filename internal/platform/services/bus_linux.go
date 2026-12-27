@@ -50,6 +50,38 @@ type busTransport struct {
 	readBytes, writtenBytes int
 }
 
+// readFrameHeader reads the fixed header of the next frame, checks its size
+// against the byte limits, and records how many bytes of the frame remain.
+func (c *busTransport) readFrameHeader() error {
+	if _, err := io.ReadFull(c.Conn, c.header[:]); err != nil {
+		return err
+	}
+	var order binary.ByteOrder
+	switch c.header[0] {
+	case 'l':
+		order = binary.LittleEndian
+	case 'B':
+		order = binary.BigEndian
+	default:
+		return extension.Status(v1.Code_INTERNAL, "Invalid D-Bus byte order")
+	}
+	body := uint64(order.Uint32(c.header[4:8]))
+	headers := uint64(order.Uint32(c.header[12:16]))
+	total := uint64(busHeaderBytes) + ((headers + busAlignment - 1) &^ uint64(busAlignment-1)) + body
+	if total > maxBusFrame {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+	}
+	frameBytes := int(total)
+	if !c.persistent {
+		if frameBytes > maxBusRead-c.readBytes {
+			return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
+		}
+		c.readBytes += frameBytes
+	}
+	c.remaining = frameBytes - busHeaderBytes
+	return nil
+}
+
 func (c *busTransport) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -64,32 +96,9 @@ func (c *busTransport) Read(p []byte) (int, error) {
 		return n, err
 	}
 	if c.headerPos == 0 && c.remaining == 0 {
-		if _, err := io.ReadFull(c.Conn, c.header[:]); err != nil {
+		if err := c.readFrameHeader(); err != nil {
 			return 0, err
 		}
-		var order binary.ByteOrder
-		switch c.header[0] {
-		case 'l':
-			order = binary.LittleEndian
-		case 'B':
-			order = binary.BigEndian
-		default:
-			return 0, extension.Status(v1.Code_INTERNAL, "Invalid D-Bus byte order")
-		}
-		body := uint64(order.Uint32(c.header[4:8]))
-		headers := uint64(order.Uint32(c.header[12:16]))
-		total := uint64(busHeaderBytes) + ((headers + busAlignment - 1) &^ uint64(busAlignment-1)) + body
-		if total > maxBusFrame {
-			return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
-		}
-		frameBytes := int(total)
-		if !c.persistent {
-			if frameBytes > maxBusRead-c.readBytes {
-				return 0, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "D-Bus frame or collection byte limit reached")
-			}
-			c.readBytes += frameBytes
-		}
-		c.remaining = frameBytes - busHeaderBytes
 	}
 	if c.headerPos < busHeaderBytes {
 		n := copy(p, c.header[c.headerPos:])

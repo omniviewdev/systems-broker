@@ -15,13 +15,13 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 )
 
-func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
-	t.Parallel()
-	const group = "/system.slice/selected.service/worker"
-	for _, run := range []struct {
-		name   string
-		change func(*testing.T, string)
-	}{
+type serviceMembershipChange struct {
+	name   string
+	change func(*testing.T, string)
+}
+
+func serviceMembershipChanges() []serviceMembershipChange {
+	return []serviceMembershipChange{
 		{"PID moved", func(t *testing.T, root string) {
 			fixtureWrite(t, root, "proc/42/cgroup", "0::/system.slice/unrelated.service\n")
 		}},
@@ -36,45 +36,58 @@ func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
 			fixtureProcess(t, root, 42, 421)
 			fixtureWrite(t, root, "proc/42/cgroup", "0::/system.slice/unrelated.service\n")
 		}},
-	} {
+	}
+}
+
+// checkServiceMembershipRejectsChange verifies a stable member, then applies
+// change while its cgroup file is read and verifies that no stale row is published.
+func checkServiceMembershipRejectsChange(t *testing.T, group string, change func(*testing.T, string)) {
+	t.Helper()
+	p, root := fixtureProbe(t, 42)
+	fixtureWrite(t, root, "proc/42/cgroup", "0::"+group+"\n")
+	proc, err := os.OpenRoot(filepath.Join(root, "proc"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Close()
+	identity := facts{host: fixtureHost, boot: fixtureBoot, namespace: fixtureNamespace}
+	candidates := map[uint32]serviceCgroupLocation{42: {path: group}}
+	var stable v1.ServiceProcessesSnapshot
+	members := newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{}, candidates, &stable)
+	if len(members) != 1 || stable.GetPartial() || members[0].GetCpuTimeNs() != 1_800_000_000 ||
+		members[0].GetResidentBytes() != 20480 || members[0].GetRef().GetStartToken() != 420 {
+		t.Fatalf("stable descendant membership: %v, %v", members, stable.GetLimitations())
+	}
+	changed := false
+	p.readFile = func(ctx context.Context, target *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
+		data, readNativeErr := readNative(ctx, target, name, limit, buffer)
+		if readNativeErr == nil && name == "cgroup" && !changed {
+			changed = true
+			change(t, root)
+		}
+		return data, readNativeErr
+	}
+	var partial v1.ServiceProcessesSnapshot
+	members = newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{}, candidates, &partial)
+	if len(members) != 0 || !partial.GetPartial() {
+		t.Fatalf("stale membership published: %v, %v", members, partial.GetLimitations())
+	}
+	if member, serviceMemberErr := newScan(
+		t.Context(),
+		p,
+	).serviceMember(proc, identity, serviceCgroupRoot{}, 42, candidates[42], candidates); member != nil ||
+		!errors.Is(serviceMemberErr, errChanged) {
+		t.Fatalf("accepted a PID already outside the enumerated group: %v, %v", member, serviceMemberErr)
+	}
+}
+
+func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
+	t.Parallel()
+	const group = "/system.slice/selected.service/worker"
+	for _, run := range serviceMembershipChanges() {
 		t.Run(run.name, func(t *testing.T) {
 			t.Parallel()
-			p, root := fixtureProbe(t, 42)
-			fixtureWrite(t, root, "proc/42/cgroup", "0::"+group+"\n")
-			proc, err := os.OpenRoot(filepath.Join(root, "proc"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer proc.Close()
-			identity := facts{host: fixtureHost, boot: fixtureBoot, namespace: fixtureNamespace}
-			candidates := map[uint32]serviceCgroupLocation{42: {path: group}}
-			var stable v1.ServiceProcessesSnapshot
-			members := newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{}, candidates, &stable)
-			if len(members) != 1 || stable.GetPartial() || members[0].GetCpuTimeNs() != 1_800_000_000 ||
-				members[0].GetResidentBytes() != 20480 || members[0].GetRef().GetStartToken() != 420 {
-				t.Fatalf("stable descendant membership: %v, %v", members, stable.GetLimitations())
-			}
-			changed := false
-			p.readFile = func(ctx context.Context, target *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
-				data, readNativeErr := readNative(ctx, target, name, limit, buffer)
-				if readNativeErr == nil && name == "cgroup" && !changed {
-					changed = true
-					run.change(t, root)
-				}
-				return data, readNativeErr
-			}
-			var partial v1.ServiceProcessesSnapshot
-			members = newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{}, candidates, &partial)
-			if len(members) != 0 || !partial.GetPartial() {
-				t.Fatalf("stale membership published: %v, %v", members, partial.GetLimitations())
-			}
-			if member, serviceMemberErr := newScan(
-				t.Context(),
-				p,
-			).serviceMember(proc, identity, serviceCgroupRoot{}, 42, candidates[42], candidates); member != nil ||
-				!errors.Is(serviceMemberErr, errChanged) {
-				t.Fatalf("accepted a PID already outside the enumerated group: %v, %v", member, serviceMemberErr)
-			}
+			checkServiceMembershipRejectsChange(t, group, run.change)
 		})
 	}
 }

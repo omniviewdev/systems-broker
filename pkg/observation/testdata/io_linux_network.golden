@@ -1,0 +1,815 @@
+[
+  {
+    "Step": "first",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 1,
+      "sampledAtMs": 1700000000000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 1,
+            "rxDrops": 1
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 2,
+            "rxDrops": 2
+          }
+        },
+        {
+          "id": "net:65537:1",
+          "name": "eth0.100",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 3,
+            "rxDrops": 3
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 1,
+      "Usable": true,
+      "ClockStart": 1,
+      "ClockEnd": 1000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 100,
+          "Second": 200,
+          "FirstCount": 1,
+          "SecondCnt": 1,
+          "Timing": "0 nil nil",
+          "Health": "1 nil 1 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 200,
+          "Second": 400,
+          "FirstCount": 2,
+          "SecondCnt": 2,
+          "Timing": "0 nil nil",
+          "Health": "2 nil 2 nil"
+        },
+        {
+          "Index": 65537,
+          "Name": "eth0.100",
+          "ID": "net:65537:1",
+          "Known": true,
+          "First": 300,
+          "Second": 600,
+          "FirstCount": 3,
+          "SecondCnt": 3,
+          "Timing": "0 nil nil",
+          "Health": "3 nil 3 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "one link unavailable",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 2,
+      "sampledAtMs": 1700000001000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 2,
+            "rxDrops": 2,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "health": {
+            "rxErrors": 3,
+            "rxDrops": 3
+          }
+        },
+        {
+          "id": "net:65537:1",
+          "name": "eth0.100",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 4,
+            "rxDrops": 4,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 2,
+      "Usable": true,
+      "ClockStart": 1000000001,
+      "ClockEnd": 1001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 200,
+          "Second": 400,
+          "FirstCount": 2,
+          "SecondCnt": 2,
+          "Timing": "0 nil nil",
+          "Health": "2 nil 2 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": false,
+          "First": 300,
+          "Second": 600,
+          "FirstCount": 3,
+          "SecondCnt": 3,
+          "Timing": "0 nil nil",
+          "Health": "3 nil 3 nil"
+        },
+        {
+          "Index": 65537,
+          "Name": "eth0.100",
+          "ID": "net:65537:1",
+          "Known": true,
+          "First": 400,
+          "Second": 800,
+          "FirstCount": 4,
+          "SecondCnt": 4,
+          "Timing": "0 nil nil",
+          "Health": "4 nil 4 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "recovered",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 3,
+      "sampledAtMs": 1700000002000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 3,
+            "rxDrops": 3,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 4,
+            "rxDrops": 4
+          }
+        },
+        {
+          "id": "net:65537:1",
+          "name": "eth0.100",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 5,
+            "rxDrops": 5,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 3,
+      "Usable": true,
+      "ClockStart": 2000000001,
+      "ClockEnd": 2001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 300,
+          "Second": 600,
+          "FirstCount": 3,
+          "SecondCnt": 3,
+          "Timing": "0 nil nil",
+          "Health": "3 nil 3 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 400,
+          "Second": 800,
+          "FirstCount": 4,
+          "SecondCnt": 4,
+          "Timing": "0 nil nil",
+          "Health": "4 nil 4 nil"
+        },
+        {
+          "Index": 65537,
+          "Name": "eth0.100",
+          "ID": "net:65537:1",
+          "Known": true,
+          "First": 500,
+          "Second": 1000,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "5 nil 5 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after recovered",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 4,
+      "sampledAtMs": 1700000003000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 4,
+            "rxDrops": 4,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 5,
+            "rxDrops": 5,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        },
+        {
+          "id": "net:65537:1",
+          "name": "eth0.100",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 6,
+            "rxDrops": 6,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 4,
+      "Usable": true,
+      "ClockStart": 3000000001,
+      "ClockEnd": 3001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 400,
+          "Second": 800,
+          "FirstCount": 4,
+          "SecondCnt": 4,
+          "Timing": "0 nil nil",
+          "Health": "4 nil 4 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 500,
+          "Second": 1000,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "5 nil 5 nil"
+        },
+        {
+          "Index": 65537,
+          "Name": "eth0.100",
+          "ID": "net:65537:1",
+          "Known": true,
+          "First": 600,
+          "Second": 1200,
+          "FirstCount": 6,
+          "SecondCnt": 6,
+          "Timing": "0 nil nil",
+          "Health": "6 nil 6 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "counter presence absent",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 5,
+      "sampledAtMs": 1700000004000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "health": {
+            "rxErrors": 5,
+            "rxDrops": 5
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 6,
+            "rxDrops": 6,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 5,
+      "Usable": true,
+      "ClockStart": 4000000001,
+      "ClockEnd": 4001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": false,
+          "First": 500,
+          "Second": 1000,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "5 nil 5 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 600,
+          "Second": 1200,
+          "FirstCount": 6,
+          "SecondCnt": 6,
+          "Timing": "0 nil nil",
+          "Health": "6 nil 6 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "reset",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 6,
+      "sampledAtMs": 1700000005000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 1,
+            "rxDrops": 1
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 7,
+            "rxDrops": 7,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 6,
+      "Usable": true,
+      "ClockStart": 5000000001,
+      "ClockEnd": 5001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 100,
+          "Second": 200,
+          "FirstCount": 1,
+          "SecondCnt": 1,
+          "Timing": "0 nil nil",
+          "Health": "1 nil 1 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 700,
+          "Second": 1400,
+          "FirstCount": 7,
+          "SecondCnt": 7,
+          "Timing": "0 nil nil",
+          "Health": "7 nil 7 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "incomplete enumeration",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 7,
+      "sampledAtMs": 1700000006000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 7,
+      "Usable": false,
+      "ClockStart": 6000000001,
+      "ClockEnd": 6001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": false,
+          "First": 200,
+          "Second": 400,
+          "FirstCount": 2,
+          "SecondCnt": 2,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": false,
+          "First": 800,
+          "Second": 1600,
+          "FirstCount": 8,
+          "SecondCnt": 8,
+          "Timing": "0 nil nil",
+          "Health": "nil nil nil nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 8,
+      "sampledAtMs": 1700000007000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 3,
+            "rxDrops": 3
+          }
+        },
+        {
+          "id": "net:2:1",
+          "name": "eth0",
+          "firstBytesPerSecond": null,
+          "secondBytesPerSecond": null,
+          "warming": true,
+          "health": {
+            "rxErrors": 9,
+            "rxDrops": 9
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 8,
+      "Usable": true,
+      "ClockStart": 7000000001,
+      "ClockEnd": 7001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 300,
+          "Second": 600,
+          "FirstCount": 3,
+          "SecondCnt": 3,
+          "Timing": "0 nil nil",
+          "Health": "3 nil 3 nil"
+        },
+        {
+          "Index": 2,
+          "Name": "eth0",
+          "ID": "net:2:1",
+          "Known": true,
+          "First": 900,
+          "Second": 1800,
+          "FirstCount": 9,
+          "SecondCnt": 9,
+          "Timing": "0 nil nil",
+          "Health": "9 nil 9 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "invalid linux names",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 9,
+      "sampledAtMs": 1700000008000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 4,
+            "rxDrops": 4,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 9,
+      "Usable": true,
+      "ClockStart": 8000000001,
+      "ClockEnd": 8001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 400,
+          "Second": 800,
+          "FirstCount": 4,
+          "SecondCnt": 4,
+          "Timing": "0 nil nil",
+          "Health": "4 nil 4 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "foreign namespace link",
+    "Err": "",
+    "Frame": {
+      "epoch": "fixture-instance",
+      "sequence": 10,
+      "sampledAtMs": 1700000009000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "demand": "network",
+      "devices": [
+        {
+          "id": "net:1:1",
+          "name": "lo",
+          "firstBytesPerSecond": 100,
+          "secondBytesPerSecond": 200,
+          "firstCountPerSecond": 1,
+          "secondCountPerSecond": 1,
+          "health": {
+            "rxErrors": 5,
+            "rxDrops": 5,
+            "rxErrorsIncrease": 1,
+            "rxDropsIncrease": 1
+          }
+        }
+      ]
+    },
+    "CounterPartial": true,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 9000000001,
+      "ClockEnd": 9001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 500,
+          "Second": 1000,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "5 nil 5 nil"
+        }
+      ]
+    }
+  },
+  {
+    "Step": "foreign batch namespace",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "demand": "",
+      "devices": null
+    },
+    "CounterPartial": false,
+    "State": {
+      "Sequence": 10,
+      "Usable": true,
+      "ClockStart": 9000000001,
+      "ClockEnd": 9001000001,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:net:[4026531840]} instance:fixture-instance generation:private-generation collector:linux/netlink}",
+      "Devices": [
+        {
+          "Index": 1,
+          "Name": "lo",
+          "ID": "net:1:1",
+          "Known": true,
+          "First": 500,
+          "Second": 1000,
+          "FirstCount": 5,
+          "SecondCnt": 5,
+          "Timing": "0 nil nil",
+          "Health": "5 nil 5 nil"
+        }
+      ]
+    }
+  }
+]

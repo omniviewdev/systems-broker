@@ -26,6 +26,7 @@ const (
 	hostSlotMemoryPressure
 	hostSlotSwapCapacity
 	hostSlotSwapActivity
+	hostSlotCount
 )
 
 const (
@@ -115,35 +116,80 @@ func observedHost(instance string, b *v1.Batch) (hostSource, *v1.Host) {
 	}
 }
 
-// Availability describes the native input, not whether two samples can form a rate.
-func hostCapabilities(batch *v1.Batch, err error) [7]OperationCapability {
-	ids := [...]CapabilityID{
+// hostCapabilityIDs lists the host capabilities in slot order.
+func hostCapabilityIDs() [hostSlotCount]CapabilityID {
+	return [hostSlotCount]CapabilityID{
 		CapabilityHostCPU, CapabilityHostCPUTopology, CapabilityHostCPUPressure,
 		CapabilityHostMemory, CapabilityHostMemoryPressure, CapabilityHostSwapCapacity, CapabilityHostSwapActivity,
 	}
-	var evidence [len(ids)]OperationCapability
+}
+
+// hostCapabilityEvidence collects one outcome per host capability, in slot order.
+type hostCapabilityEvidence [hostSlotCount]OperationCapability
+
+// observed records evidence for slot i from what the native input carried.
+func (e *hostCapabilityEvidence) observed(i int, anyPresent, complete bool, absent CapabilityReason) {
+	if !anyPresent {
+		e[i] = capability(hostCapabilityIDs()[i], CapabilityUnavailable, absent)
+		return
+	}
+	e[i] = capabilityOutcome(hostCapabilityIDs()[i], !complete, nil)
+	e[i].Coverage = CapabilityCoverageHost
+}
+
+// Availability describes the native input, not whether two samples can form a rate.
+func hostCapabilities(batch *v1.Batch, err error) [7]OperationCapability {
+	var evidence hostCapabilityEvidence
 	m := batch.GetMetadata()
 	_, h := observedHost(batch.GetInstanceId(), batch)
 	if err != nil || h == nil {
 		if err == nil {
 			err = errCut
 		}
-		for i, id := range ids {
+		for i, id := range hostCapabilityIDs() {
 			evidence[i] = capabilityOutcome(id, false, err)
 		}
 		return evidence
 	}
-	observed := func(i int, anyPresent, complete bool, absent CapabilityReason) {
-		if !anyPresent {
-			evidence[i] = capability(ids[i], CapabilityUnavailable, absent)
-			return
-		}
-		evidence[i] = capabilityOutcome(ids[i], !complete, nil)
-		evidence[i].Coverage = CapabilityCoverageHost
-	}
 	gauges := hostGauges(m, h)
+	hasLoad := gauges.Load1 != nil && gauges.Load5 != nil && gauges.Load15 != nil
+	lanes, aggregates := countHostCPUs(h)
 	point := hostCPUPoint(batch, h)
-	var lanes, aggregates int
+	evidence.observed(
+		hostSlotCPU,
+		aggregates != 0 || lanes != 0 || gauges.LogicalCPUs != nil || gauges.Load1 != nil || gauges.Load5 != nil ||
+			gauges.Load15 != nil,
+		aggregates == 1 && lanes == h.GetLogicalCpus() && lanes > 0 && lanes <= maxHostCores &&
+			m.GetEnumerationComplete() && point.mono != 0 && point.skew >= 0 && hasLoad,
+		CapabilityFailed,
+	)
+	topology := hostTopology(h)
+	evidence.observed(hostSlotTopology, topology != nil, topology != nil, CapabilityFailed)
+	linux := h.GetOs() == osLinux
+	cpuPressure := linux && projectPressureLine(h.GetCpuPressure().GetSome()) != nil
+	cpuPressureAbsent := CapabilityFailed
+	if !linux {
+		cpuPressureAbsent = CapabilityUnsupported
+	}
+	evidence.observed(hostSlotCPUPressure, cpuPressure, cpuPressure, cpuPressureAbsent)
+	physical := gauges.MemoryTotalBytes != nil
+	evidence.observed(hostSlotMemory, physical, physical, CapabilityFailed)
+	evidence.observeMemoryPressure(h)
+	swap, _ := swapCapacity(m, h)
+	evidence.observed(hostSlotSwapCapacity, swap != nil, swap != nil, CapabilityFailed)
+	evidence.observed(
+		hostSlotSwapActivity,
+		h.SwapInBytes != nil || h.SwapOutBytes != nil,
+		h.SwapInBytes != nil && h.SwapOutBytes != nil,
+		CapabilityFailed,
+	)
+	return evidence
+}
+
+// countHostCPUs counts the per-lane and aggregate CPU entries of a host record.
+func countHostCPUs(h *v1.Host) (uint32, int) {
+	var lanes uint32
+	var aggregates int
 	for _, cpu := range h.GetCpus() {
 		if cpu == nil {
 			continue
@@ -154,42 +200,18 @@ func hostCapabilities(batch *v1.Batch, err error) [7]OperationCapability {
 			lanes++
 		}
 	}
-	hasLoad := gauges.Load1 != nil && gauges.Load5 != nil && gauges.Load15 != nil
-	observed(
-		hostSlotCPU,
-		aggregates+lanes != 0 || gauges.LogicalCPUs != nil || gauges.Load1 != nil || gauges.Load5 != nil ||
-			gauges.Load15 != nil,
-		aggregates == 1 && uint32(lanes) == h.GetLogicalCpus() && lanes > 0 && lanes <= maxHostCores &&
-			m.GetEnumerationComplete() && point.mono != 0 && point.skew >= 0 && hasLoad,
-		CapabilityFailed,
-	)
-	topology := hostTopology(h)
-	observed(hostSlotTopology, topology != nil, topology != nil, CapabilityFailed)
-	linux := h.GetOs() == osLinux
-	cpuPressure := linux && projectPressureLine(h.GetCpuPressure().GetSome()) != nil
-	cpuPressureAbsent := CapabilityFailed
-	if !linux {
-		cpuPressureAbsent = CapabilityUnsupported
-	}
-	observed(hostSlotCPUPressure, cpuPressure, cpuPressure, cpuPressureAbsent)
-	physical := gauges.MemoryTotalBytes != nil
-	observed(hostSlotMemory, physical, physical, CapabilityFailed)
-	if linux {
-		observed(hostSlotMemoryPressure, h.MemorySomeStallUs != nil || h.MemoryFullStallUs != nil,
+	return lanes, aggregates
+}
+
+// observeMemoryPressure reads Linux pressure-stall totals, or the Darwin pressure level.
+func (e *hostCapabilityEvidence) observeMemoryPressure(h *v1.Host) {
+	if h.GetOs() == osLinux {
+		e.observed(hostSlotMemoryPressure, h.MemorySomeStallUs != nil || h.MemoryFullStallUs != nil,
 			h.MemorySomeStallUs != nil && h.MemoryFullStallUs != nil, CapabilityFailed)
-	} else {
-		hasLevel := pressureLevel(h.GetMemoryPressureLevel()) != nil
-		observed(hostSlotMemoryPressure, hasLevel, hasLevel, CapabilityFailed)
+		return
 	}
-	swap, _ := swapCapacity(m, h)
-	observed(hostSlotSwapCapacity, swap != nil, swap != nil, CapabilityFailed)
-	observed(
-		hostSlotSwapActivity,
-		h.SwapInBytes != nil || h.SwapOutBytes != nil,
-		h.SwapInBytes != nil && h.SwapOutBytes != nil,
-		CapabilityFailed,
-	)
-	return evidence
+	hasLevel := pressureLevel(h.GetMemoryPressureLevel()) != nil
+	e.observed(hostSlotMemoryPressure, hasLevel, hasLevel, CapabilityFailed)
 }
 
 func hostTopology(h *v1.Host) *v1.CPUTopology {
@@ -324,18 +346,12 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		return frame[hostMetrics]{}, errCut
 	}
 
-	// This unary response is owned by this sampler. Sort it in place so the
-	// lowest admitted indices are stable even across reordered, sparse cuts.
-	cpus := h.GetCpus()
-	slices.SortFunc(cpus, func(a, b *v1.CPU) int { return cmp.Compare(a.GetIndex(), b.GetIndex()) })
+	cpus, aggregate, err := splitHostCPUs(h)
+	if err != nil {
+		return frame[hostMetrics]{}, err
+	}
 	point := hostCPUPoint(batch, h)
-	var aggregate *v1.CPU
-	if len(cpus) != 0 && cpus[len(cpus)-1].GetIndex() == math.MaxUint32 {
-		aggregate = cpus[len(cpus)-1]
-		cpus = cpus[:len(cpus)-1]
-		if len(cpus) != 0 && cpus[len(cpus)-1].GetIndex() == math.MaxUint32 {
-			return frame[hostMetrics]{}, errCut
-		}
+	if aggregate != nil {
 		point.counters = hostCounters(h.GetOs(), aggregate)
 	}
 
@@ -346,61 +362,16 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 			out.CPUPressure = &pressure{Some: some}
 		}
 	}
-	var topologyLanes []*v1.CPUTopologyLane
-	if t := hostTopology(h); t != nil {
-		out.PhysicalCores = t.PhysicalCores
-		for _, level := range t.GetPerformanceLevels() {
-			out.PerformanceLevels = append(
-				out.PerformanceLevels,
-				performanceLevel{
-					level.GetName(),
-					optional(level.LogicalCpus != nil, level.GetLogicalCpus()),
-					optional(level.PhysicalCores != nil, level.GetPhysicalCores()),
-				},
-			)
-		}
-		topologyLanes = t.GetLanes()
-	}
+	topologyLanes := out.projectTopology(h)
 	if aggregate != nil && s.hasAggregate {
 		out.CPUPercent = cpuRate(&s.baseline, &point)
 	}
 	out.SwapTotalBytes, out.SwapFreeBytes = swapCapacity(m, h)
-	current := slices.Grow(s.scratch[:0], n)
 	continuous := continuousCPUClock(&s.baseline, &point)
-	var rates []float64
-	previous := s.lanes
-	for i, cpu := range cpus[:n] {
-		index := cpu.GetIndex()
-		if cpu == nil || (i+1 < len(cpus) && index == cpus[i+1].GetIndex()) {
-			return frame[hostMetrics]{}, errCut
-		}
-		counters := hostCounters(h.GetOs(), cpu)
-		current = append(current, corePoint{index, counters})
-		out.Cores[i].Index = index
-		for len(topologyLanes) != 0 && topologyLanes[0].GetIndex() < index {
-			topologyLanes = topologyLanes[1:]
-		}
-		if len(topologyLanes) != 0 && topologyLanes[0].GetIndex() == index && topologyLanes[0] != nil {
-			lane := topologyLanes[0]
-			out.Cores[i].PackageID, out.Cores[i].DieID = lane.PackageId, lane.DieId
-			out.Cores[i].ClusterID, out.Cores[i].CoreID = lane.ClusterId, lane.CoreId
-			topologyLanes = topologyLanes[1:]
-		}
-		if !continuous {
-			continue
-		}
-		for len(previous) != 0 && previous[0].index < index {
-			previous = previous[1:]
-		}
-		if len(previous) != 0 && previous[0].index == index {
-			if rate, ok := cpuPercent(previous[0].counters, counters); ok {
-				if rates == nil {
-					rates = make([]float64, n)
-				}
-				rates[i] = rate
-				out.Cores[i].CPUPercent = &rates[i]
-			}
-		}
+	scan := coreScan{h: h, cpus: cpus, n: n, topology: topologyLanes, previous: s.lanes, continuous: continuous,
+		current: slices.Grow(s.scratch[:0], n)}
+	if scanErr := scan.run(out.Cores); scanErr != nil {
+		return frame[hostMetrics]{}, scanErr
 	}
 
 	memory := memoryCounters{
@@ -413,21 +384,11 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		out.MemoryPressureLevel = pressureLevel(h.GetMemoryPressureLevel())
 	}
 	if delta := point.mono - s.baseline.mono; continuous && delta <= math.MaxInt64 {
-		elapsed := time.Duration(delta)
-		// Match the history gap; never average counters across a missing cut.
-		if elapsed <= time.Duration(cadence)*time.Millisecond*7/4 {
-			perSecond := 1 / elapsed.Seconds()
-			out.SwapInBytesPerSecond = hostCounterRate(s.memory.swapIn, memory.swapIn, perSecond)
-			out.SwapOutBytesPerSecond = hostCounterRate(s.memory.swapOut, memory.swapOut, perSecond)
-			if h.GetOs() == osLinux {
-				out.MemorySomeStallPercent = stallPercent(s.memory.someStall, memory.someStall, perSecond)
-				out.MemoryFullStallPercent = stallPercent(s.memory.fullStall, memory.fullStall, perSecond)
-			}
-		}
+		s.projectMemoryRates(&out, h.GetOs(), time.Duration(delta), cadence, &memory)
 	}
 	s.memory = memory
 	s.baseline, s.hasAggregate = point, aggregate != nil
-	s.lanes, s.scratch = current, s.lanes
+	s.lanes, s.scratch = scan.current, s.lanes
 	s.source = route
 	s.sequence++
 	truncated := len(cpus) > n
@@ -437,6 +398,119 @@ func (s *hostSampler) project(instance string, batch *v1.Batch, cadence int32) (
 		aggregate == nil || point.mono == 0 || point.skew < 0
 	return frame[hostMetrics]{Epoch: route.instance, Sequence: s.sequence, SampledAtMs: out.SampledAtMs,
 		IntervalMs: cadence, Partial: partial, Truncated: truncated, Host: out, Rows: []row{}}, nil
+}
+
+// splitHostCPUs sorts the unary response in place, so the lowest admitted
+// indices are stable even across reordered, sparse cuts. It separates the
+// aggregate entry, and rejects a cut with two of them.
+func splitHostCPUs(h *v1.Host) ([]*v1.CPU, *v1.CPU, error) {
+	cpus := h.GetCpus()
+	slices.SortFunc(cpus, func(a, b *v1.CPU) int { return cmp.Compare(a.GetIndex(), b.GetIndex()) })
+	if len(cpus) == 0 || cpus[len(cpus)-1].GetIndex() != math.MaxUint32 {
+		return cpus, nil, nil
+	}
+	aggregate := cpus[len(cpus)-1]
+	cpus = cpus[:len(cpus)-1]
+	if len(cpus) != 0 && cpus[len(cpus)-1].GetIndex() == math.MaxUint32 {
+		return nil, nil, errCut
+	}
+	return cpus, aggregate, nil
+}
+
+// projectTopology publishes the host's verified topology and returns its per-lane facts.
+func (out *hostMetrics) projectTopology(h *v1.Host) []*v1.CPUTopologyLane {
+	t := hostTopology(h)
+	if t == nil {
+		return nil
+	}
+	out.PhysicalCores = t.PhysicalCores
+	for _, level := range t.GetPerformanceLevels() {
+		out.PerformanceLevels = append(
+			out.PerformanceLevels,
+			performanceLevel{
+				level.GetName(),
+				optional(level.LogicalCpus != nil, level.GetLogicalCpus()),
+				optional(level.PhysicalCores != nil, level.GetPhysicalCores()),
+			},
+		)
+	}
+	return t.GetLanes()
+}
+
+// coreScan walks the admitted logical CPUs in step with the topology lanes and the previous cut's lanes.
+type coreScan struct {
+	h          *v1.Host
+	cpus       []*v1.CPU // Every sorted lane, including any beyond the admitted n.
+	n          int
+	topology   []*v1.CPUTopologyLane
+	previous   []corePoint
+	continuous bool
+	current    []corePoint
+	rates      []float64
+}
+
+func (c *coreScan) run(cores []coreSample) error {
+	for i, cpu := range c.cpus[:c.n] {
+		index := cpu.GetIndex()
+		if cpu == nil || (i+1 < len(c.cpus) && index == c.cpus[i+1].GetIndex()) {
+			return errCut
+		}
+		counters := hostCounters(c.h.GetOs(), cpu)
+		c.current = append(c.current, corePoint{index, counters})
+		cores[i].Index = index
+		c.attachTopology(&cores[i], index)
+		if c.continuous {
+			c.rate(&cores[i], i, counters)
+		}
+	}
+	return nil
+}
+
+func (c *coreScan) attachTopology(core *coreSample, index uint32) {
+	for len(c.topology) != 0 && c.topology[0].GetIndex() < index {
+		c.topology = c.topology[1:]
+	}
+	if len(c.topology) != 0 && c.topology[0].GetIndex() == index && c.topology[0] != nil {
+		lane := c.topology[0]
+		core.PackageID, core.DieID = lane.PackageId, lane.DieId
+		core.ClusterID, core.CoreID = lane.ClusterId, lane.CoreId
+		c.topology = c.topology[1:]
+	}
+}
+
+// rate gives core a CPU rate when the previous cut measured the same lane without a reset.
+func (c *coreScan) rate(core *coreSample, i int, counters cpuCounters) {
+	index := core.Index
+	for len(c.previous) != 0 && c.previous[0].index < index {
+		c.previous = c.previous[1:]
+	}
+	if len(c.previous) == 0 || c.previous[0].index != index {
+		return
+	}
+	if rate, ok := cpuPercent(c.previous[0].counters, counters); ok {
+		if c.rates == nil {
+			c.rates = make([]float64, c.n)
+		}
+		c.rates[i] = rate
+		core.CPUPercent = &c.rates[i]
+	}
+}
+
+// projectMemoryRates publishes swap and stall rates across a continuous interval.
+func (s *hostSampler) projectMemoryRates(
+	out *hostMetrics, os string, elapsed time.Duration, cadence int32, memory *memoryCounters,
+) {
+	// Match the history gap; never average counters across a missing cut.
+	if elapsed > time.Duration(cadence)*time.Millisecond*7/4 {
+		return
+	}
+	perSecond := 1 / elapsed.Seconds()
+	out.SwapInBytesPerSecond = hostCounterRate(s.memory.swapIn, memory.swapIn, perSecond)
+	out.SwapOutBytesPerSecond = hostCounterRate(s.memory.swapOut, memory.swapOut, perSecond)
+	if os == osLinux {
+		out.MemorySomeStallPercent = stallPercent(s.memory.someStall, memory.someStall, perSecond)
+		out.MemoryFullStallPercent = stallPercent(s.memory.fullStall, memory.fullStall, perSecond)
+	}
 }
 
 func pressureLevel(level v1.MemoryPressureLevel) *string {

@@ -306,33 +306,59 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		return r.capabilityDeclaration(ctx, q.GetId(), output)
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS || processicon.Requested(q) {
-		if !r.opts.AllowProcessIcons {
-			return extension.Status(v1.Code_POLICY_DENIED, "process icons disabled by server policy")
-		}
-		if r.processIcons == nil {
-			return extension.Status(v1.Code_UNSUPPORTED, "native process icons require Darwin")
+		if err := r.checkProcessIcons(); err != nil {
+			return err
 		}
 		if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
 			return r.handleProcessIcons(ctx, q.GetProcessIcons(), output)
 		}
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_DETAIL {
-		return r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
+	if handled, err := r.handleDedicatedDomain(ctx, q, output); handled {
+		return err
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {
-		return r.handleProcessInventory(ctx, q.GetProcessInventory(), output)
+	output = guardDomainOutput(output)
+	if handled, err := r.handleManagementDomain(ctx, q, output); handled {
+		return err
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES {
-		return r.handleServiceProcesses(ctx, q.GetServiceProcesses(), output)
+	return r.handleProbe(ctx, q, output)
+}
+
+func (r *Runtime) checkProcessIcons() error {
+	if !r.opts.AllowProcessIcons {
+		return extension.Status(v1.Code_POLICY_DENIED, "process icons disabled by server policy")
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
-		return r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
+	if r.processIcons == nil {
+		return extension.Status(v1.Code_UNSUPPORTED, "native process icons require Darwin")
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_LOGS {
-		return r.handleLogs(ctx, q.GetLogs(), output)
+	return nil
+}
+
+// handleDedicatedDomain runs the operations whose results carry a typed domain payload.
+func (r *Runtime) handleDedicatedDomain(
+	ctx context.Context, q *v1.Request, output func(*v1.Batch) error,
+) (bool, error) {
+	operation := q.GetOperation()
+	if operation == v1.Operation_OPERATION_PROCESS_DETAIL {
+		return true, r.handleProcessDetail(ctx, q.GetProcessDetail().GetRef(), output)
 	}
-	domainOutput := output
-	output = func(batch *v1.Batch) error {
+	if operation == v1.Operation_OPERATION_PROCESS_INVENTORY {
+		return true, r.handleProcessInventory(ctx, q.GetProcessInventory(), output)
+	}
+	if operation == v1.Operation_OPERATION_SERVICE_PROCESSES {
+		return true, r.handleServiceProcesses(ctx, q.GetServiceProcesses(), output)
+	}
+	if operation == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
+		return true, r.handlePackageManagement(ctx, q.GetPackageManagement(), output)
+	}
+	if operation == v1.Operation_OPERATION_LOGS {
+		return true, r.handleLogs(ctx, q.GetLogs(), output)
+	}
+	return false, nil
+}
+
+// guardDomainOutput stops a domain result from leaving through another domain's stream.
+func guardDomainOutput(domainOutput func(*v1.Batch) error) func(*v1.Batch) error {
+	return func(batch *v1.Batch) error {
 		if hasPackageManagementBatch(batch) {
 			return extension.Status(v1.Code_INTERNAL, "package management result cannot enter another runtime domain")
 		}
@@ -353,15 +379,27 @@ func (r *Runtime) Handle(ctx context.Context, q *v1.Request, emit func(*v1.Batch
 		}
 		return domainOutput(batch)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
-		return r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
+}
+
+// handleManagementDomain runs the filesystem observation, filesystem, and service control operations.
+func (r *Runtime) handleManagementDomain(
+	ctx context.Context, q *v1.Request, output func(*v1.Batch) error,
+) (bool, error) {
+	operation := q.GetOperation()
+	if operation == v1.Operation_OPERATION_FILESYSTEM_OBSERVE {
+		return true, r.handleFilesystemObserve(ctx, q.GetFilesystemObserve(), output)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_FILESYSTEM {
-		return r.handleFilesystem(ctx, q.GetFilesystem(), output)
+	if operation == v1.Operation_OPERATION_FILESYSTEM {
+		return true, r.handleFilesystem(ctx, q.GetFilesystem(), output)
 	}
-	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_CONTROL {
-		return r.handleServiceControl(ctx, q.GetServiceControl(), output)
+	if operation == v1.Operation_OPERATION_SERVICE_CONTROL {
+		return true, r.handleServiceControl(ctx, q.GetServiceControl(), output)
 	}
+	return false, nil
+}
+
+// handleProbe dispatches a telemetry request to its registered probe.
+func (r *Runtime) handleProbe(ctx context.Context, q *v1.Request, output func(*v1.Batch) error) error {
 	probe, err := r.lookup(q.GetProbe())
 	if err != nil {
 		_, err = unavailableDeviceDetails(q.GetProbe(), err)

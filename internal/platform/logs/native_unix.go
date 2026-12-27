@@ -39,6 +39,9 @@ const (
 	batchEntryBudget = nativelog.MaxBatchBytes - batchFramingBytes // Leave room for broker framing.
 )
 
+// errSkipRecord marks a native line that is valid but is not a log event.
+var errSkipRecord = errors.New("native log line is not an event")
+
 type diagnostics struct {
 	prefix [4096]byte
 	used   int
@@ -172,30 +175,12 @@ func scanNative(ctx context.Context, path string, args []string, budget *nativeS
 	defer r.close()
 	for budget.rows > 0 && budget.bytes > 0 {
 		line, readErr := r.read()
-		if ctx.Err() != nil {
-			return "", false, ctx.Err()
-		}
-		if work.Err() != nil {
-			return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
+		if err = nativeInterruption(ctx, work); err != nil {
+			return "", false, err
 		}
 		if errors.Is(readErr, io.EOF) {
-			innerDiagnostic, waitErr := r.wait()
-			if ctx.Err() != nil {
-				return "", false, ctx.Err()
-			}
-			if work.Err() != nil {
-				return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
-			}
-			if permissionDenied(innerDiagnostic) {
-				return innerDiagnostic, false, extension.Status(
-					v1.Code_PERMISSION_DENIED,
-					"native log access was denied for the current account",
-				)
-			}
-			if waitErr != nil {
-				return innerDiagnostic, false, extension.Status(v1.Code_INTERNAL, "native log read failed")
-			}
-			return innerDiagnostic, false, nil
+			diagnostic, finishErr := finishNativeScan(ctx, work, r)
+			return diagnostic, false, finishErr
 		}
 		if readErr != nil {
 			return "", false, readErr
@@ -214,6 +199,37 @@ func scanNative(ctx context.Context, path string, args []string, budget *nativeS
 		}
 	}
 	return "", true, ctx.Err()
+}
+
+// nativeInterruption reports the caller's cancellation, or the scan's own
+// time limit, when either has ended the scan.
+func nativeInterruption(ctx, work context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if work.Err() != nil {
+		return extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
+	}
+	return nil
+}
+
+// finishNativeScan reaps the native tool after its output ended and maps its
+// outcome, with the diagnostic that it wrote, to the scan result.
+func finishNativeScan(ctx, work context.Context, r *nativeReader) (string, error) {
+	diagnostic, waitErr := r.wait()
+	if err := nativeInterruption(ctx, work); err != nil {
+		return "", err
+	}
+	if permissionDenied(diagnostic) {
+		return diagnostic, extension.Status(
+			v1.Code_PERMISSION_DENIED,
+			"native log access was denied for the current account",
+		)
+	}
+	if waitErr != nil {
+		return diagnostic, extension.Status(v1.Code_INTERNAL, "native log read failed")
+	}
+	return diagnostic, nil
 }
 
 type nativeHistory struct {
@@ -251,11 +267,21 @@ func readNativeHistory(ctx context.Context, tool string, args []string, request 
 	return history.result, diagnostic, nil
 }
 
+// decodeNativeLine decodes one line. A decoder reports errSkipRecord for a
+// line that is not an entry, which yields no entry and no error.
+func decodeNativeLine(decode func([]byte) (*v1.LogEntry, error), line []byte) (*v1.LogEntry, error) {
+	entry, err := decode(line)
+	if errors.Is(err, errSkipRecord) {
+		return entry, nil
+	}
+	return entry, err
+}
+
 func (h *nativeHistory) read(ctx context.Context, tool string, args []string, start, end int64,
 	decode func([]byte) (*v1.LogEntry, error),
 ) (string, error) {
 	diagnostic, limited, err := scanNative(ctx, tool, args, &h.scan, func(line []byte) (bool, error) {
-		entry, err := decode(line)
+		entry, err := decodeNativeLine(decode, line)
 		if err != nil || entry == nil {
 			return false, err
 		}
@@ -297,68 +323,96 @@ func streamNative(ctx context.Context, path string, args []string, source string
 	if emitErr := emit(&v1.LogBatch{SourceId: source, Started: true, InitialTailEntries: initialTail}); emitErr != nil {
 		return emitErr
 	}
-	var entries []*v1.LogEntry
-	var size int
-	flush := func() error {
-		if len(entries) == 0 {
-			return nil
-		}
-		if errErr := ctx.Err(); errErr != nil {
-			return errErr
-		}
-		emitErr := emit(&v1.LogBatch{SourceId: source, Entries: entries})
-		entries, size = nil, 0
-		return emitErr
-	}
+	batch := logBatcher{ctx: ctx, emit: emit, source: source}
 	for {
 		line, readErr := r.read()
 		if errErr := ctx.Err(); errErr != nil {
 			return errErr
 		}
 		if readErr != nil {
-			if flushErr := flush(); flushErr != nil {
-				return flushErr
-			}
-			if !errors.Is(readErr, io.EOF) {
-				return readErr
-			}
-			diagnostic, _ := r.wait()
-			if errErr := ctx.Err(); errErr != nil {
-				return errErr
-			}
-			if permissionDenied(diagnostic) {
-				return extension.Status(
-					v1.Code_PERMISSION_DENIED,
-					"native log access was denied for the current account",
-				)
-			}
-			return extension.Status(v1.Code_DATA_GAP, "native log stream ended; continuity is not known")
+			return batch.flushThen(func() error { return nativeStreamEnd(ctx, r, readErr) })
 		}
-		entry, decodeErr := decode(line)
+		entry, decodeErr := decodeNativeLine(decode, line)
 		if decodeErr != nil {
-			if emitErr := flush(); emitErr != nil {
-				return emitErr
-			}
-			return decodeErr
+			return batch.flushThen(func() error { return decodeErr })
 		}
-		if entry != nil {
-			entry.IngestedUnixNano = time.Now().UnixNano()
-			entrySize := proto.Size(entry) + entryPrefixBytes
-			if size+entrySize > batchEntryBudget {
-				if flushErr := flush(); flushErr != nil {
-					return flushErr
-				}
-			}
-			entries = append(entries, entry)
-			size += entrySize
+		if flushErr := batch.add(entry); flushErr != nil {
+			return flushErr
 		}
 		// Batch ready records without waiting to fill a frame on an idle source.
-		if len(entries) == nativelog.MaxBatchEntries || !r.bufferedLine() {
-			if flushErr := flush(); flushErr != nil {
+		if len(batch.entries) == nativelog.MaxBatchEntries || !r.bufferedLine() {
+			if flushErr := batch.flush(); flushErr != nil {
 				return flushErr
 			}
 		}
 	}
+}
+
+// logBatcher collects stream entries into frames that fit the batch budget.
+type logBatcher struct {
+	ctx     context.Context
+	emit    func(*v1.LogBatch) error
+	source  string
+	entries []*v1.LogEntry
+	size    int
+}
+
+func (b *logBatcher) flush() error {
+	if len(b.entries) == 0 {
+		return nil
+	}
+	if errErr := b.ctx.Err(); errErr != nil {
+		return errErr
+	}
+	emitErr := b.emit(&v1.LogBatch{SourceId: b.source, Entries: b.entries})
+	b.entries, b.size = nil, 0
+	return emitErr
+}
+
+// flushThen emits the collected entries, then returns what next reports. A
+// failed flush is reported instead of next, which is not called.
+func (b *logBatcher) flushThen(next func() error) error {
+	if err := b.flush(); err != nil {
+		return err
+	}
+	return next()
+}
+
+// add appends an entry, flushing first when it would overflow the frame. A nil
+// entry is a record that the decoder skipped.
+func (b *logBatcher) add(entry *v1.LogEntry) error {
+	if entry == nil {
+		return nil
+	}
+	entry.IngestedUnixNano = time.Now().UnixNano()
+	entrySize := proto.Size(entry) + entryPrefixBytes
+	if b.size+entrySize > batchEntryBudget {
+		if err := b.flush(); err != nil {
+			return err
+		}
+	}
+	b.entries = append(b.entries, entry)
+	b.size += entrySize
+	return nil
+}
+
+// nativeStreamEnd maps the end of a native stream to its error. A stream never
+// ends cleanly, because its continuity cannot be known after it stops.
+func nativeStreamEnd(ctx context.Context, r *nativeReader, readErr error) error {
+	if !errors.Is(readErr, io.EOF) {
+		return readErr
+	}
+	diagnostic, _ := r.wait()
+	if errErr := ctx.Err(); errErr != nil {
+		return errErr
+	}
+	if permissionDenied(diagnostic) {
+		return extension.Status(
+			v1.Code_PERMISSION_DENIED,
+			"native log access was denied for the current account",
+		)
+	}
+	return extension.Status(v1.Code_DATA_GAP, "native log stream ended; continuity is not known")
 }
 
 func limitEntry(entry *v1.LogEntry) *v1.LogEntry {

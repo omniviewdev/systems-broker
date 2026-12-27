@@ -179,6 +179,53 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 	return appendInterfaceDetails(ctx, b, buffer, kinds, mediaFD)
 }
 
+// darwinLinkMessage is one RTM_IFINFO2 message with its decoded link address.
+// header and link point into the message buffer.
+type darwinLinkMessage struct {
+	header *unix.IfMsghdr2
+	link   []byte
+	name   string
+}
+
+// nextRouteMessage splits the first routing message off buffer.
+func nextRouteMessage(buffer []byte) ([]byte, []byte, error) {
+	if len(buffer) < darwinMessagePrefixSize {
+		return nil, nil, unix.EIO
+	}
+	size := int(binary.LittleEndian.Uint16(buffer))
+	if size < darwinMessagePrefixSize || size > len(buffer) || buffer[2] != unix.RTM_VERSION {
+		return nil, nil, unix.EIO
+	}
+	return buffer[:size], buffer[size:], nil
+}
+
+// decodeLinkMessage decodes an RTM_IFINFO2 message. It reports false for a
+// message whose link name is absent, malformed or does not match its index.
+func decodeLinkMessage(message []byte) (darwinLinkMessage, bool, error) {
+	const headerSize = int(unsafe.Sizeof(unix.IfMsghdr2{}))
+	if len(message) < headerSize {
+		return darwinLinkMessage{}, false, unix.EIO
+	}
+	header := (*unix.IfMsghdr2)(unsafe.Pointer(&message[0]))
+	addresses, err := darwinRouteAddresses(message[headerSize:], header.Addrs)
+	if err != nil {
+		return darwinLinkMessage{}, false, err
+	}
+	link := addresses[unix.RTAX_IFP]
+	if len(link) < darwinLinkAddressOffset || link[darwinSockaddrFamilyOffset] != unix.AF_LINK ||
+		header.Index == 0 || binary.LittleEndian.Uint16(link[2:]) != header.Index {
+		return darwinLinkMessage{}, false, nil
+	}
+	end := darwinLinkAddressOffset + int(link[darwinLinkNameLengthOffset])
+	if end > len(link) || end == darwinLinkAddressOffset || end-darwinLinkAddressOffset >= unix.IFNAMSIZ {
+		return darwinLinkMessage{}, false, nil
+	}
+	if !darwinDetailsBSDName(link[darwinLinkAddressOffset:end]) {
+		return darwinLinkMessage{}, false, nil
+	}
+	return darwinLinkMessage{header: header, link: link, name: string(link[darwinLinkAddressOffset:end])}, true, nil
+}
+
 func appendInterfaceDetails(
 	ctx context.Context,
 	b *v1.Batch,
@@ -186,53 +233,35 @@ func appendInterfaceDetails(
 	kinds map[string]v1.InterfaceKind,
 	mediaFD int,
 ) error {
-	const headerSize = int(unsafe.Sizeof(unix.IfMsghdr2{}))
 	for len(buffer) != 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(buffer) < darwinMessagePrefixSize {
-			return unix.EIO
-		}
-		size := int(binary.LittleEndian.Uint16(buffer))
-		if size < darwinMessagePrefixSize || size > len(buffer) || buffer[2] != unix.RTM_VERSION {
-			return unix.EIO
-		}
-		message := buffer[:size]
-		buffer = buffer[size:]
-		if message[darwinMessageTypeOffset] != unix.RTM_IFINFO2 {
-			continue
-		}
-		if len(message) < headerSize {
-			return unix.EIO
-		}
-		header := (*unix.IfMsghdr2)(unsafe.Pointer(&message[0]))
-		addresses, err := darwinRouteAddresses(message[headerSize:], header.Addrs)
+		message, rest, err := nextRouteMessage(buffer)
 		if err != nil {
 			return err
 		}
-		link := addresses[unix.RTAX_IFP]
-		if len(link) < darwinLinkAddressOffset || link[darwinSockaddrFamilyOffset] != unix.AF_LINK ||
-			header.Index == 0 || binary.LittleEndian.Uint16(link[2:]) != header.Index {
+		buffer = rest
+		if message[darwinMessageTypeOffset] != unix.RTM_IFINFO2 {
 			continue
 		}
-		end := darwinLinkAddressOffset + int(link[darwinLinkNameLengthOffset])
-		if end > len(link) || end == darwinLinkAddressOffset || end-darwinLinkAddressOffset >= unix.IFNAMSIZ {
+		decoded, ok, err := decodeLinkMessage(message)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			continue
 		}
-		if !darwinDetailsBSDName(link[darwinLinkAddressOffset:end]) {
-			continue
-		}
-		name := string(link[darwinLinkAddressOffset:end])
-		kind := nativeLinkKind(header.Data.Type, header.Flags, kinds[name])
-		if kind == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED && !b.Metadata.GetPartial() {
+		header := decoded.header
+		kind := nativeLinkKind(header.Data.Type, header.Flags, kinds[decoded.name])
+		if kind == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED && !b.GetMetadata().GetPartial() {
 			b.Metadata.Partial = true
 			b.Metadata.Limitations = append(
 				b.Metadata.Limitations,
 				"some link kinds are not verified by native link attributes",
 			)
 		}
-		if len(b.Records) == devicedetails.MaxDevices {
+		if len(b.GetRecords()) == devicedetails.MaxDevices {
 			b.Metadata.Partial = true
 			b.Metadata.EnumerationComplete = new(false)
 			b.Metadata.Limitations = append(
@@ -241,9 +270,9 @@ func appendInterfaceDetails(
 			)
 			break
 		}
-		details := &v1.InterfaceDetails{Index: uint32(header.Index), Name: name, Kind: kind}
+		details := &v1.InterfaceDetails{Index: uint32(header.Index), Name: decoded.name, Kind: kind}
 		if mediaFD >= 0 {
-			details.LinkState, details.LinkSpeedBitsPerSecond = darwinLinkHealth(mediaFD, header, link)
+			details.LinkState, details.LinkSpeedBitsPerSecond = darwinLinkHealth(mediaFD, header, decoded.link)
 		}
 		b.Records = append(b.Records, &v1.Record{
 			Id: strconv.Itoa(int(header.Index)), Value: &v1.Record_InterfaceDetails{InterfaceDetails: details},
@@ -254,8 +283,9 @@ func appendInterfaceDetails(
 
 func darwinDetailsBSDName(raw []byte) bool {
 	for i, c := range raw {
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(i > 0 && ((c >= '0' && c <= '9') || c == '_' || c == '-'))) {
+		letter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		suffix := i > 0 && ((c >= '0' && c <= '9') || c == '_' || c == '-')
+		if !letter && !suffix {
 			return false
 		}
 	}

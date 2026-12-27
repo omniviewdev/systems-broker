@@ -157,8 +157,8 @@ func TestDarwinProcessImageChangesOnNativeExec(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := api.darwinProcessImage(pid)
-	if _, err := fmt.Fprintln(input, "exec"); err != nil {
-		t.Fatal(err)
+	if _, writeErr := fmt.Fprintln(input, "exec"); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	if !stream.Scan() || stream.Text() != "after" {
 		t.Fatalf("child did not reach second image: %q (%v)", stream.Text(), stream.Err())

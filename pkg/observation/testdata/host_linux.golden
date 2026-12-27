@@ -1,0 +1,4177 @@
+[
+  {
+    "Step": "first",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 1,
+      "sampledAtMs": 1000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 1000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": null,
+            "packageId": 1,
+            "coreId": 7
+          },
+          {
+            "index": 1,
+            "cpuPercent": null
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        },
+        "physicalCores": 1,
+        "performanceLevels": [
+          {
+            "name": "P",
+            "logicalCPUs": 2
+          },
+          {
+            "name": "E"
+          }
+        ]
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 1,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 1000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842664,
+        0,
+        1125899906842644,
+        1125899906842724,
+        1125899906842629,
+        1125899906842625,
+        1125899906842625,
+        1125899906842626
+      ],
+      "Memory": [
+        "0",
+        "0",
+        "100",
+        "200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842634,
+            0,
+            1125899906842629,
+            1125899906842649,
+            1125899906842625,
+            1125899906842624,
+            1125899906842624,
+            1125899906842625
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842634,
+            0,
+            1125899906842629,
+            1125899906842649,
+            1125899906842625,
+            1125899906842624,
+            1125899906842624,
+            1125899906842625
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "normal",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 2,
+      "sampledAtMs": 2000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 2000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 40,
+        "swapOutBytesPerSecond": 60,
+        "memorySomeStallPercent": 25,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 2,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 2000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842704,
+        0,
+        1125899906842664,
+        1125899906842824,
+        1125899906842634,
+        1125899906842626,
+        1125899906842626,
+        1125899906842628
+      ],
+      "Memory": [
+        "250000",
+        "100000",
+        "140",
+        "260"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842644,
+            0,
+            1125899906842634,
+            1125899906842674,
+            1125899906842626,
+            1125899906842624,
+            1125899906842624,
+            1125899906842626
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842644,
+            0,
+            1125899906842634,
+            1125899906842674,
+            1125899906842626,
+            1125899906842624,
+            1125899906842624,
+            1125899906842626
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "stall saturates",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 3,
+      "sampledAtMs": 3000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 3000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 1,
+        "swapOutBytesPerSecond": 0,
+        "memorySomeStallPercent": 100,
+        "memoryFullStallPercent": 0,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 3,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 3000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842744,
+        0,
+        1125899906842684,
+        1125899906842924,
+        1125899906842639,
+        1125899906842627,
+        1125899906842627,
+        1125899906842630
+      ],
+      "Memory": [
+        "5000000",
+        "100000",
+        "141",
+        "260"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842654,
+            0,
+            1125899906842639,
+            1125899906842699,
+            1125899906842627,
+            1125899906842624,
+            1125899906842624,
+            1125899906842627
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842654,
+            0,
+            1125899906842639,
+            1125899906842699,
+            1125899906842627,
+            1125899906842624,
+            1125899906842624,
+            1125899906842627
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "swap counter decrease",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 4,
+      "sampledAtMs": 4000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 4000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": 40,
+        "memorySomeStallPercent": 0,
+        "memoryFullStallPercent": 0,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 4,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 4000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842784,
+        0,
+        1125899906842704,
+        1125899906843024,
+        1125899906842644,
+        1125899906842628,
+        1125899906842628,
+        1125899906842632
+      ],
+      "Memory": [
+        "5000000",
+        "100000",
+        "1",
+        "300"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842664,
+            0,
+            1125899906842644,
+            1125899906842724,
+            1125899906842628,
+            1125899906842624,
+            1125899906842624,
+            1125899906842628
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842664,
+            0,
+            1125899906842644,
+            1125899906842724,
+            1125899906842628,
+            1125899906842624,
+            1125899906842624,
+            1125899906842628
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "lane reset",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 5,
+      "sampledAtMs": 5000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 5000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": null
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 4,
+        "swapOutBytesPerSecond": 10,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 0,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 5,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 5000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842824,
+        0,
+        1125899906842724,
+        1125899906843124,
+        1125899906842649,
+        1125899906842629,
+        1125899906842629,
+        1125899906842634
+      ],
+      "Memory": [
+        "5100000",
+        "100000",
+        "5",
+        "310"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842674,
+            0,
+            1125899906842649,
+            1125899906842749,
+            1125899906842629,
+            1125899906842624,
+            1125899906842624,
+            1125899906842629
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842625,
+            0,
+            1125899906842625,
+            1125899906842625,
+            1125899906842625,
+            1125899906842625,
+            1125899906842625,
+            1125899906842625
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "iowait regression on aggregate",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 6,
+      "sampledAtMs": 6000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 6000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": null
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 4,
+        "swapOutBytesPerSecond": 10,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 6,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 6000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842864,
+        0,
+        1125899906842744,
+        1125899906843224,
+        1125899906842625,
+        1125899906842630,
+        1125899906842630,
+        1125899906842636
+      ],
+      "Memory": [
+        "5200000",
+        "200000",
+        "9",
+        "320"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842684,
+            0,
+            1125899906842654,
+            1125899906842774,
+            1125899906842630,
+            1125899906842624,
+            1125899906842624,
+            1125899906842630
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842684,
+            0,
+            1125899906842654,
+            1125899906842774,
+            1125899906842630,
+            1125899906842624,
+            1125899906842624,
+            1125899906842630
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after regression",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 7,
+      "sampledAtMs": 7000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 7000,
+        "cpuPercent": 31.313131313131315,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 4,
+        "swapOutBytesPerSecond": 10,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 7,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 7000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842904,
+        0,
+        1125899906842764,
+        1125899906843324,
+        1125899906842659,
+        1125899906842631,
+        1125899906842631,
+        1125899906842638
+      ],
+      "Memory": [
+        "5300000",
+        "300000",
+        "13",
+        "330"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842694,
+            0,
+            1125899906842659,
+            1125899906842799,
+            1125899906842631,
+            1125899906842624,
+            1125899906842624,
+            1125899906842631
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842694,
+            0,
+            1125899906842659,
+            1125899906842799,
+            1125899906842631,
+            1125899906842624,
+            1125899906842624,
+            1125899906842631
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "swap counters absent",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 8,
+      "sampledAtMs": 8000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 8000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      }
+    ],
+    "State": {
+      "Sequence": 8,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 8000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842944,
+        0,
+        1125899906842784,
+        1125899906843424,
+        1125899906842664,
+        1125899906842632,
+        1125899906842632,
+        1125899906842640
+      ],
+      "Memory": [
+        "5400000",
+        "nil",
+        "nil",
+        "nil"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842704,
+            0,
+            1125899906842664,
+            1125899906842824,
+            1125899906842632,
+            1125899906842624,
+            1125899906842624,
+            1125899906842632
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842704,
+            0,
+            1125899906842664,
+            1125899906842824,
+            1125899906842632,
+            1125899906842624,
+            1125899906842624,
+            1125899906842632
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "counters return",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 9,
+      "sampledAtMs": 9000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 9000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 9,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 9000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906842984,
+        0,
+        1125899906842804,
+        1125899906843524,
+        1125899906842669,
+        1125899906842633,
+        1125899906842633,
+        1125899906842642
+      ],
+      "Memory": [
+        "5500000",
+        "400000",
+        "1000",
+        "2000"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842714,
+            0,
+            1125899906842669,
+            1125899906842849,
+            1125899906842633,
+            1125899906842624,
+            1125899906842624,
+            1125899906842633
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842714,
+            0,
+            1125899906842669,
+            1125899906842849,
+            1125899906842633,
+            1125899906842624,
+            1125899906842624,
+            1125899906842633
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "gap of two cadences",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 10,
+      "sampledAtMs": 11000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 11000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 10,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 11000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906843064,
+        0,
+        1125899906842844,
+        1125899906843724,
+        1125899906842679,
+        1125899906842635,
+        1125899906842635,
+        1125899906842646
+      ],
+      "Memory": [
+        "5600000",
+        "500000",
+        "1100",
+        "2100"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842734,
+            0,
+            1125899906842679,
+            1125899906842899,
+            1125899906842635,
+            1125899906842624,
+            1125899906842624,
+            1125899906842635
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842734,
+            0,
+            1125899906842679,
+            1125899906842899,
+            1125899906842635,
+            1125899906842624,
+            1125899906842624,
+            1125899906842635
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after gap",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 11,
+      "sampledAtMs": 12000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 12000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 11,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 12000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906843104,
+        0,
+        1125899906842864,
+        1125899906843824,
+        1125899906842684,
+        1125899906842636,
+        1125899906842636,
+        1125899906842648
+      ],
+      "Memory": [
+        "5700000",
+        "600000",
+        "1200",
+        "2200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842744,
+            0,
+            1125899906842684,
+            1125899906842924,
+            1125899906842636,
+            1125899906842624,
+            1125899906842624,
+            1125899906842636
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842744,
+            0,
+            1125899906842684,
+            1125899906842924,
+            1125899906842636,
+            1125899906842624,
+            1125899906842624,
+            1125899906842636
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "cadence two seconds",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 12,
+      "sampledAtMs": 14000,
+      "intervalMs": 2000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 14000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 50,
+        "swapOutBytesPerSecond": 50,
+        "memorySomeStallPercent": 5,
+        "memoryFullStallPercent": 5,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 12,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 14000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906843184,
+        0,
+        1125899906842904,
+        1125899906844024,
+        1125899906842694,
+        1125899906842638,
+        1125899906842638,
+        1125899906842652
+      ],
+      "Memory": [
+        "5800000",
+        "700000",
+        "1300",
+        "2300"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906842764,
+            0,
+            1125899906842694,
+            1125899906842974,
+            1125899906842638,
+            1125899906842624,
+            1125899906842624,
+            1125899906842638
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906842764,
+            0,
+            1125899906842694,
+            1125899906842974,
+            1125899906842638,
+            1125899906842624,
+            1125899906842624,
+            1125899906842638
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "stale far gap",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 13,
+      "sampledAtMs": 60000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 60000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": null
+          },
+          {
+            "index": 1,
+            "cpuPercent": null
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 13,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 60000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845024,
+        0,
+        1125899906843824,
+        1125899906848624,
+        1125899906842924,
+        1125899906842684,
+        1125899906842684,
+        1125899906842744
+      ],
+      "Memory": [
+        "5900000",
+        "800000",
+        "1400",
+        "2400"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843224,
+            0,
+            1125899906842924,
+            1125899906844124,
+            1125899906842684,
+            1125899906842624,
+            1125899906842624,
+            1125899906842684
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843224,
+            0,
+            1125899906842924,
+            1125899906844124,
+            1125899906842684,
+            1125899906842624,
+            1125899906842624,
+            1125899906842684
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "no aggregate",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 14,
+      "sampledAtMs": 61000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 61000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 14,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 61000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "Memory": [
+        "6000000",
+        "900000",
+        "1500",
+        "2500"
+      ],
+      "HasAggregate": false,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843234,
+            0,
+            1125899906842929,
+            1125899906844149,
+            1125899906842685,
+            1125899906842624,
+            1125899906842624,
+            1125899906842685
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843234,
+            0,
+            1125899906842929,
+            1125899906844149,
+            1125899906842685,
+            1125899906842624,
+            1125899906842624,
+            1125899906842685
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "aggregate returns",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 15,
+      "sampledAtMs": 62000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 62000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 15,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 62000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845104,
+        0,
+        1125899906843864,
+        1125899906848824,
+        1125899906842934,
+        1125899906842686,
+        1125899906842686,
+        1125899906842748
+      ],
+      "Memory": [
+        "6100000",
+        "1000000",
+        "1600",
+        "2600"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843244,
+            0,
+            1125899906842934,
+            1125899906844174,
+            1125899906842686,
+            1125899906842624,
+            1125899906842624,
+            1125899906842686
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843244,
+            0,
+            1125899906842934,
+            1125899906844174,
+            1125899906842686,
+            1125899906842624,
+            1125899906842624,
+            1125899906842686
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "logical cpu count mismatch",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 16,
+      "sampledAtMs": 63000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 63000,
+        "cpuPercent": null,
+        "logicalCPUs": 3,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 16,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 63000000000,
+      "Skew": 1000000,
+      "Cores": 3,
+      "OS": "linux",
+      "Counters": [
+        1125899906845144,
+        0,
+        1125899906843884,
+        1125899906848924,
+        1125899906842939,
+        1125899906842687,
+        1125899906842687,
+        1125899906842750
+      ],
+      "Memory": [
+        "6200000",
+        "1100000",
+        "1700",
+        "2700"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843254,
+            0,
+            1125899906842939,
+            1125899906844199,
+            1125899906842687,
+            1125899906842624,
+            1125899906842624,
+            1125899906842687
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843254,
+            0,
+            1125899906842939,
+            1125899906844199,
+            1125899906842687,
+            1125899906842624,
+            1125899906842624,
+            1125899906842687
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "after count change",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 17,
+      "sampledAtMs": 64000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 64000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 17,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 64000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845184,
+        0,
+        1125899906843904,
+        1125899906849024,
+        1125899906842944,
+        1125899906842688,
+        1125899906842688,
+        1125899906842752
+      ],
+      "Memory": [
+        "6300000",
+        "1200000",
+        "1800",
+        "2800"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843264,
+            0,
+            1125899906842944,
+            1125899906844224,
+            1125899906842688,
+            1125899906842624,
+            1125899906842624,
+            1125899906842688
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843264,
+            0,
+            1125899906842944,
+            1125899906844224,
+            1125899906842688,
+            1125899906842624,
+            1125899906842624,
+            1125899906842688
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "enumeration incomplete",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 18,
+      "sampledAtMs": 65000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 65000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 18,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 65000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845224,
+        0,
+        1125899906843924,
+        1125899906849124,
+        1125899906842949,
+        1125899906842689,
+        1125899906842689,
+        1125899906842754
+      ],
+      "Memory": [
+        "6400000",
+        "1300000",
+        "1900",
+        "2900"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843274,
+            0,
+            1125899906842949,
+            1125899906844249,
+            1125899906842689,
+            1125899906842624,
+            1125899906842624,
+            1125899906842689
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843274,
+            0,
+            1125899906842949,
+            1125899906844249,
+            1125899906842689,
+            1125899906842624,
+            1125899906842624,
+            1125899906842689
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "swap limitation",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 19,
+      "sampledAtMs": 66000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 66000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 19,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 66000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845264,
+        0,
+        1125899906843944,
+        1125899906849224,
+        1125899906842954,
+        1125899906842690,
+        1125899906842690,
+        1125899906842756
+      ],
+      "Memory": [
+        "6500000",
+        "1400000",
+        "2000",
+        "3000"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843284,
+            0,
+            1125899906842954,
+            1125899906844274,
+            1125899906842690,
+            1125899906842624,
+            1125899906842624,
+            1125899906842690
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843284,
+            0,
+            1125899906842954,
+            1125899906844274,
+            1125899906842690,
+            1125899906842624,
+            1125899906842624,
+            1125899906842690
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "memory unavailable and load invalid",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 20,
+      "sampledAtMs": 67000,
+      "intervalMs": 1000,
+      "partial": true,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 67000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 20,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 67000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845304,
+        0,
+        1125899906843964,
+        1125899906849324,
+        1125899906842959,
+        1125899906842691,
+        1125899906842691,
+        1125899906842758
+      ],
+      "Memory": [
+        "6600000",
+        "1500000",
+        "2100",
+        "3100"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843294,
+            0,
+            1125899906842959,
+            1125899906844299,
+            1125899906842691,
+            1125899906842624,
+            1125899906842624,
+            1125899906842691
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843294,
+            0,
+            1125899906842959,
+            1125899906844299,
+            1125899906842691,
+            1125899906842624,
+            1125899906842624,
+            1125899906842691
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "unsafe pressure",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 21,
+      "sampledAtMs": 68000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 68000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": 100,
+        "swapOutBytesPerSecond": 100,
+        "memorySomeStallPercent": 10,
+        "memoryFullStallPercent": 10,
+        "memoryPressureLevel": null
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "duplicate lane",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": null,
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null
+      },
+      "rows": null
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "two aggregates",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": null,
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null
+      },
+      "rows": null
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "nil lane",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": null,
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null
+      },
+      "rows": null
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "different broker",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": null,
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null
+      },
+      "rows": null
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "unknown os",
+    "Err": "incomplete or discontinuous observation",
+    "Frame": {
+      "epoch": "",
+      "sequence": 0,
+      "sampledAtMs": 0,
+      "intervalMs": 0,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 0,
+        "cpuPercent": null,
+        "logicalCPUs": null,
+        "memoryTotalBytes": null,
+        "memoryAvailableBytes": null,
+        "load1": null,
+        "load5": null,
+        "load15": null,
+        "cores": null,
+        "swapTotalBytes": null,
+        "swapFreeBytes": null,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null
+      },
+      "rows": null
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.memory",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      }
+    ],
+    "State": {
+      "Sequence": 21,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 68000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845344,
+        0,
+        1125899906843984,
+        1125899906849424,
+        1125899906842964,
+        1125899906842692,
+        1125899906842692,
+        1125899906842760
+      ],
+      "Memory": [
+        "6700000",
+        "1600000",
+        "2200",
+        "3200"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843304,
+            0,
+            1125899906842964,
+            1125899906844324,
+            1125899906842692,
+            1125899906842624,
+            1125899906842624,
+            1125899906842692
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "recover",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 22,
+      "sampledAtMs": 74000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 74000,
+        "cpuPercent": 36.68639053254438,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": 35.714285714285715
+          },
+          {
+            "index": 1,
+            "cpuPercent": 35.714285714285715
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 22,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 74000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845584,
+        0,
+        1125899906844104,
+        1125899906850024,
+        1125899906842994,
+        1125899906842698,
+        1125899906842698,
+        1125899906842772
+      ],
+      "Memory": [
+        "7300000",
+        "2200000",
+        "2800",
+        "3800"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843364,
+            0,
+            1125899906842994,
+            1125899906844474,
+            1125899906842698,
+            1125899906842624,
+            1125899906842624,
+            1125899906842698
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843364,
+            0,
+            1125899906842994,
+            1125899906844474,
+            1125899906842698,
+            1125899906842624,
+            1125899906842624,
+            1125899906842698
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "Step": "monotonic clock stuck",
+    "Err": "",
+    "Frame": {
+      "epoch": "instance",
+      "sequence": 23,
+      "sampledAtMs": 74000,
+      "intervalMs": 1000,
+      "partial": false,
+      "truncated": false,
+      "host": {
+        "sampledAtMs": 74000,
+        "cpuPercent": null,
+        "logicalCPUs": 2,
+        "memoryTotalBytes": 68719476736,
+        "memoryAvailableBytes": 0,
+        "load1": 0,
+        "load5": 3.5,
+        "load15": 4.5,
+        "cores": [
+          {
+            "index": 0,
+            "cpuPercent": null
+          },
+          {
+            "index": 1,
+            "cpuPercent": null
+          }
+        ],
+        "swapTotalBytes": 1000,
+        "swapFreeBytes": 400,
+        "swapInBytesPerSecond": null,
+        "swapOutBytesPerSecond": null,
+        "memorySomeStallPercent": null,
+        "memoryFullStallPercent": null,
+        "memoryPressureLevel": null,
+        "cpuPressure": {
+          "some": {
+            "avg10": 1,
+            "avg60": 2,
+            "avg300": 3,
+            "totalUs": 4
+          }
+        }
+      },
+      "rows": []
+    },
+    "Capabilities": [
+      {
+        "id": "host.cpu",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.cpu.topology",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      {
+        "id": "host.cpu.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.memory.pressure",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.capacity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      },
+      {
+        "id": "host.swap.activity",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "host"
+      }
+    ],
+    "State": {
+      "Sequence": 23,
+      "Source": "{target:{host:private-machine boot:private-boot namespace:mnt:[4026531841]} instance:instance generation:generation collector:linux:procfs,sysfs,uname,clock_gettime,statfs}",
+      "Mono": 74000000000,
+      "Skew": 1000000,
+      "Cores": 2,
+      "OS": "linux",
+      "Counters": [
+        1125899906845584,
+        0,
+        1125899906844104,
+        1125899906850024,
+        1125899906842994,
+        1125899906842698,
+        1125899906842698,
+        1125899906842772
+      ],
+      "Memory": [
+        "7400000",
+        "2300000",
+        "2900",
+        "3900"
+      ],
+      "HasAggregate": true,
+      "Lanes": [
+        {
+          "Index": 0,
+          "Counters": [
+            1125899906843364,
+            0,
+            1125899906842994,
+            1125899906844474,
+            1125899906842698,
+            1125899906842624,
+            1125899906842624,
+            1125899906842698
+          ]
+        },
+        {
+          "Index": 1,
+          "Counters": [
+            1125899906843364,
+            0,
+            1125899906842994,
+            1125899906844474,
+            1125899906842698,
+            1125899906842624,
+            1125899906842624,
+            1125899906842698
+          ]
+        }
+      ]
+    }
+  }
+]

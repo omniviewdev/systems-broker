@@ -24,6 +24,8 @@ const (
 	darwinAppHintLimit = 256
 	darwinIconStride   = processicon.MaxDimension * 4
 
+	darwinIconBitsPerComponent = 8
+
 	// Public AppKit and CoreGraphics constants.
 	darwinAppRegular        = 0
 	darwinAppAccessory      = 1
@@ -131,9 +133,9 @@ func bindDarwinAppIcons(cg uintptr) (*darwinAppIconAPI, error) {
 		{"CGBitmapContextGetData", &api.bitmapData},
 		{"CGContextRelease", &api.release},
 	} {
-		address, err := purego.Dlsym(cg, binding.name)
-		if err != nil {
-			return nil, fmt.Errorf("bind %s: %w", binding.name, err)
+		address, bindErr := purego.Dlsym(cg, binding.name)
+		if bindErr != nil {
+			return nil, fmt.Errorf("bind %s: %w", binding.name, bindErr)
 		}
 		purego.RegisterFunc(binding.fn, address)
 	}
@@ -223,7 +225,7 @@ func (api *darwinAppIconAPI) renderIcon(app objc.ID) []byte {
 	}
 	const size = processicon.MaxDimension
 	sRGB := api.colorSpaceClass.Send(api.sRGBColorSpace).Send(api.cgColorSpace)
-	bitmap := api.createBitmap(nil, size, size, 8, darwinIconStride, sRGB, darwinAlphaLastRGBA)
+	bitmap := api.createBitmap(nil, size, size, darwinIconBitsPerComponent, darwinIconStride, sRGB, darwinAlphaLastRGBA)
 	if bitmap == 0 {
 		return nil
 	}

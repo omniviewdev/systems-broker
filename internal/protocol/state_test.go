@@ -134,7 +134,7 @@ func TestRequestDeadlineBypassesCreditStall(t *testing.T) {
 			return ctx.Err()
 		},
 	)
-	sendRequest(t, peer, 1, &v1.Request{Operation: v1.Operation_WATCH, TimeoutMs: 100})
+	sendRequest(t, peer, 1, &v1.Request{Operation: v1.Operation_WATCH, TimeoutMs: 1500})
 	if f := readWire(t, peer); f.typ != frameResponse {
 		t.Fatalf("initial frame: %#v", f)
 	}

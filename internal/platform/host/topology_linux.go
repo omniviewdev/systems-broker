@@ -60,6 +60,40 @@ func onlineMatches(raw string, ids []uint32) bool {
 	}) && len(ids) == 0
 }
 
+// readTopologyID reads a non-negative int32 topology identifier, or nil when
+// it is absent or malformed.
+func readTopologyID(dir, name string) *int32 {
+	raw, err := readSmall(filepath.Join(dir, name))
+	if err != nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || id < 0 {
+		return nil
+	}
+	return new(int32(id))
+}
+
+// readCoreMask returns the sibling mask of a logical CPU and whether it is
+// readable and lists the CPU itself.
+func readCoreMask(dir string, index uint32) (string, bool) {
+	mask, err := readSmall(filepath.Join(dir, "core_cpus_list"))
+	if err != nil {
+		mask, err = readSmall(filepath.Join(dir, "thread_siblings_list"))
+	}
+	if err != nil {
+		return "", false
+	}
+	contains := false
+	if !walkCPUList(mask, func(first, last uint32) bool {
+		contains = contains || first <= index && index <= last
+		return true
+	}) || !contains {
+		return "", false
+	}
+	return mask, true
+}
+
 func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTopology {
 	online := filepath.Join(root, "online")
 	before, err := readSmall(online)
@@ -78,36 +112,17 @@ func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTop
 			return nil
 		}
 		dir := filepath.Join(root, "cpu"+strconv.FormatUint(uint64(index), 10), "topology")
-		readID := func(name string) *int32 {
-			raw, readSmallErr := readSmall(filepath.Join(dir, name))
-			if readSmallErr != nil {
-				return nil
-			}
-			id, readSmallErr := strconv.ParseInt(raw, 10, 32)
-			if readSmallErr != nil || id < 0 {
-				return nil
-			}
-			return new(int32(id))
-		}
 		lane := &v1.CPUTopologyLane{
-			Index: index, PackageId: readID("physical_package_id"), DieId: readID("die_id"),
-			ClusterId: readID("cluster_id"), CoreId: readID("core_id"),
+			Index: index, PackageId: readTopologyID(dir, "physical_package_id"), DieId: readTopologyID(dir, "die_id"),
+			ClusterId: readTopologyID(dir, "cluster_id"), CoreId: readTopologyID(dir, "core_id"),
 		}
 		if lane.PackageId != nil || lane.DieId != nil || lane.ClusterId != nil || lane.CoreId != nil {
 			t.Lanes = append(t.Lanes, lane)
 		}
-		mask, readSmallErr := readSmall(filepath.Join(dir, "core_cpus_list"))
-		if readSmallErr != nil {
-			mask, readSmallErr = readSmall(filepath.Join(dir, "thread_siblings_list"))
-		}
-		contains := false
-		if readSmallErr != nil || !walkCPUList(mask, func(first, last uint32) bool {
-			contains = contains || first <= index && index <= last
-			return true
-		}) || !contains {
-			maskComplete = false
-		} else {
+		if mask, ok := readCoreMask(dir, index); ok {
 			cores[mask] = struct{}{}
+		} else {
+			maskComplete = false
 		}
 	}
 	// If the online set changed during the scan, no lane mapping is proven.

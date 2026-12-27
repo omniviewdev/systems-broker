@@ -153,10 +153,6 @@ func (s *store) ownerIdentity() *v1.PackageOwnerIdentity {
 	}
 }
 
-func (s *store) rootPath() string {
-	return s.directory
-}
-
 func (s *store) lockListener() (io.Closer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

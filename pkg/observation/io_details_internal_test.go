@@ -143,7 +143,29 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 	}
 }
 
+// requireRecheckedDisksKeepOnlyVerifiedLifetimes checks the credit after a recheck that did, or did not, still see the second disk.
+func requireRecheckedDisksKeepOnlyVerifiedLifetimes(t *testing.T, keepSecond bool, before, after *ioFrame) {
+	t.Helper()
+	reappeared, second := after.Devices[0], after.Devices[1]
+	requireIOGap(t, &reappeared)
+	if reappeared.ID == before.Devices[0].ID || !reappeared.Warming || reappeared.Details != nil {
+		t.Fatal("a missing disk reused its previous identity or mounts")
+	}
+	if !keepSecond {
+		requireIOGap(t, &second)
+		if second.ID == before.Devices[1].ID || second.Details != nil {
+			t.Fatal("an empty recheck reused retired disk evidence")
+		}
+		return
+	}
+	requireIORate(t, &second, 15, 15)
+	if second.ID != before.Devices[1].ID || second.Details == nil || second.Details.Volumes[0].Mount != "/same" {
+		t.Fatal("the stable disk lost its mounts or rate baseline")
+	}
+}
+
 func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
+	t.Parallel()
 	for _, keepSecond := range []bool{false, true} {
 		t.Run(strconv.FormatBool(keepSecond), func(t *testing.T) {
 			t.Parallel()
@@ -178,23 +200,7 @@ func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel() // Deliver the in-flight cut without scheduling another collection.
 			active.details.add(ctx, active, &after, now.Add(time.Second))
-			reappeared, second := after.Devices[0], after.Devices[1]
-			requireIOGap(t, &reappeared)
-			if reappeared.ID == before.Devices[0].ID || !reappeared.Warming || reappeared.Details != nil {
-				t.Fatal("a missing disk reused its previous identity or mounts")
-			}
-			if keepSecond {
-				requireIORate(t, &second, 15, 15)
-				if second.ID != before.Devices[1].ID || second.Details == nil ||
-					second.Details.Volumes[0].Mount != "/same" {
-					t.Fatal("the stable disk lost its mounts or rate baseline")
-				}
-			} else {
-				requireIOGap(t, &second)
-				if second.ID == before.Devices[1].ID || second.Details != nil {
-					t.Fatal("an empty recheck reused retired disk evidence")
-				}
-			}
+			requireRecheckedDisksKeepOnlyVerifiedLifetimes(t, keepSecond, &before, &after)
 		})
 	}
 }

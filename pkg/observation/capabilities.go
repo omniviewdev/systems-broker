@@ -324,58 +324,8 @@ func (s *Sampler) Capabilities(ctx context.Context, demand Demand, recheck bool)
 	hadProcessSnapshot := s.processCapabilities != nil
 	snapshot := s.capabilitySnapshot(ctx, demand)
 	if recheck {
-		switch demand {
-		case Process:
-			var entries []OperationCapability
-			if hadProcessSnapshot {
-				s.selectedDeclarations(ctx, func(entry OperationCapability) { entries = append(entries, entry) })
-			}
-			cut, processesErr := processes(ctx, s.broker, recheckIntervalMs, false, true)
-			if processesErr != nil && ctx.Err() == nil && !recoverableObservationError(processesErr) {
-				return nil, processesErr
-			}
-			if ctx.Err() == nil {
-				if processesErr != nil && s.selection != nil {
-					s.selection.clear()
-				}
-				listing := capabilityOutcome(CapabilityProcessList, cut.partial || cut.truncated, processesErr)
-				s.updateCapability(snapshot, &listing)
-				for i := range entries {
-					s.updateCapability(snapshot, &entries[i])
-				}
-			}
-		case Host:
-			sampler, sampling := s.collector.(*hostSampler)
-			batch, callErr := s.broker.Call(ctx, &v1.Request{Probe: "host.metrics", RequireFresh: true})
-			if callErr == nil {
-				route, host := observedHost(s.broker.InstanceID(), batch)
-				// Preserve the stream's source identity across explicit rechecks.
-				if host == nil || sampling && sampler.source != (hostSource{}) && sampler.source != route {
-					return nil, errCut
-				}
-			} else if ctx.Err() == nil && !recoverableObservationError(callErr) {
-				return nil, callErr
-			}
-			if ctx.Err() == nil {
-				if sampling {
-					if callErr != nil {
-						batch = nil
-					}
-					sampler.invalidateRecheck(batch)
-				}
-				host := hostCapabilities(batch, callErr)
-				for i := range host {
-					s.updateCapability(snapshot, &host[i])
-				}
-			}
-		case Disk, Network:
-			if recheckIOCapabilitiesErr := s.recheckIOCapabilities(
-				ctx,
-				demand,
-				snapshot,
-			); recheckIOCapabilitiesErr != nil {
-				return nil, recheckIOCapabilitiesErr
-			}
+		if recheckErr := s.recheckCapabilities(ctx, demand, snapshot, hadProcessSnapshot); recheckErr != nil {
+			return nil, recheckErr
 		}
 	}
 	if errErr := ctx.Err(); errErr != nil {
@@ -386,6 +336,83 @@ func (s *Sampler) Capabilities(ctx context.Context, demand Demand, recheck bool)
 		s.selection.needsStamp.Store(true)
 	}
 	return data, err
+}
+
+// recheckCapabilities collects the demand's native operations again and publishes what they show.
+func (s *Sampler) recheckCapabilities(
+	ctx context.Context, demand Demand, snapshot *CapabilitySnapshot, hadProcessSnapshot bool,
+) error {
+	switch demand {
+	case Process:
+		return s.recheckProcessCapabilities(ctx, snapshot, hadProcessSnapshot)
+	case Host:
+		return s.recheckHostCapabilities(ctx, snapshot)
+	case Disk, Network:
+		return s.recheckIOCapabilities(ctx, demand, snapshot)
+	}
+	return nil
+}
+
+func (s *Sampler) recheckProcessCapabilities(
+	ctx context.Context, snapshot *CapabilitySnapshot, hadProcessSnapshot bool,
+) error {
+	var entries []OperationCapability
+	if hadProcessSnapshot {
+		s.selectedDeclarations(ctx, func(entry OperationCapability) { entries = append(entries, entry) })
+	}
+	cut, processesErr := processes(ctx, s.broker, recheckIntervalMs, false, true)
+	if processesErr != nil && ctx.Err() == nil && !recoverableObservationError(processesErr) {
+		return processesErr
+	}
+	if ctx.Err() == nil {
+		if processesErr != nil && s.selection != nil {
+			s.selection.clear()
+		}
+		listing := capabilityOutcome(CapabilityProcessList, cut.partial || cut.truncated, processesErr)
+		s.updateCapability(snapshot, &listing)
+		for i := range entries {
+			s.updateCapability(snapshot, &entries[i])
+		}
+	}
+	return nil
+}
+
+func (s *Sampler) recheckHostCapabilities(ctx context.Context, snapshot *CapabilitySnapshot) error {
+	sampler, sampling := s.collector.(*hostSampler)
+	batch, callErr := s.broker.Call(ctx, &v1.Request{Probe: "host.metrics", RequireFresh: true})
+	if callErr == nil {
+		route, host := observedHost(s.broker.InstanceID(), batch)
+		// Preserve the stream's source identity across explicit rechecks.
+		if host == nil || sampling && sampler.source != (hostSource{}) && sampler.source != route {
+			return errCut
+		}
+	} else if ctx.Err() == nil && !recoverableObservationError(callErr) {
+		return callErr
+	}
+	if ctx.Err() == nil {
+		s.publishHostRecheck(snapshot, sampler, batch, callErr)
+	}
+	return nil
+}
+
+// publishHostRecheck publishes what a host read showed. A sampler on the same
+// stream also drops the baselines that the read proved discontinuous.
+func (s *Sampler) publishHostRecheck(
+	snapshot *CapabilitySnapshot,
+	sampler *hostSampler,
+	batch *v1.Batch,
+	callErr error,
+) {
+	if sampler != nil {
+		if callErr != nil {
+			batch = nil
+		}
+		sampler.invalidateRecheck(batch)
+	}
+	host := hostCapabilities(batch, callErr)
+	for i := range host {
+		s.updateCapability(snapshot, &host[i])
+	}
 }
 
 func recoverableObservationError(err error) bool {

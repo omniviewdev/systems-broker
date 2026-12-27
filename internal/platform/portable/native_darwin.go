@@ -297,6 +297,34 @@ func nativeCollect(
 	return identity, records, notes, err
 }
 
+// darwinPID converts a process reference PID to the native signed PID. A PID
+// beyond the signed range cannot name a Darwin process and becomes -1, which
+// every native lookup rejects like any other negative PID.
+func darwinPID(pid uint32) int32 {
+	if pid > math.MaxInt32 {
+		return -1
+	}
+	return int32(pid)
+}
+
+// darwinUnsigned converts a native identifier that the kernel reports as
+// non-negative, such as a PID or a descriptor number.
+func darwinUnsigned(id int32) uint32 {
+	if id < 0 {
+		return 0
+	}
+	return uint32(id)
+}
+
+// darwinBufferBytes returns the byte size of a native buffer, never more than
+// the largest size the native calls accept.
+func darwinBufferBytes(n int) int32 {
+	if n > math.MaxInt32 {
+		n = math.MaxInt32
+	}
+	return int32(n)
+}
+
 func darwinFailure(operation string, err error) error {
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 		return extension.Status(v1.Code_PERMISSION_DENIED, "%s: native access denied", operation)

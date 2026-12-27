@@ -1,6 +1,6 @@
 //go:build darwin
 
-package portable
+package portable //nolint:testpackage // Private native link-health helpers need native fixtures.
 
 import (
 	"testing"

@@ -45,17 +45,8 @@ func (s *Service) executeNative(
 	if err = verifyUnitID(ctx, conn, owner, path, operation.unit); err != nil {
 		return nil, err
 	}
-	if s.hasWideRestartGrant() {
-		load, readErr := readProperty(ctx, conn, owner, path, unitInterface, "LoadState")
-		if readErr != nil {
-			return nil, readErr
-		}
-		if load != "loaded" {
-			return nil, extension.Status(
-				v1.Code_POLICY_DENIED,
-				"wide restart requires a loaded canonical system service",
-			)
-		}
+	if err = s.requireLoadedForWideRestart(ctx, conn, owner, path); err != nil {
+		return nil, err
 	}
 	if err = verifyOwner(ctx, conn, owner); err != nil {
 		return nil, err
@@ -66,6 +57,45 @@ func (s *Service) executeNative(
 	if err = ctx.Err(); err != nil {
 		return nil, safeError(err, "submit native action")
 	}
+	result := submitNativeAction(ctx, conn, owner, path, signals, operation, restart)
+	if restart && result.GetSubmission() == v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_SUBMITTED {
+		s.observeRestart(ctx, conn, busPeer, owner, path, operation.unit, before, signals.changed, result)
+	} else {
+		s.appendAfter(ctx, conn, busPeer, owner, path, operation.unit, result)
+	}
+	return &v1.ServiceControlResult{Result: &v1.ServiceControlResult_Execute{Execute: result}}, nil
+}
+
+// requireLoadedForWideRestart refuses a wide restart grant on a unit that is not loaded.
+func (s *Service) requireLoadedForWideRestart(
+	ctx context.Context, conn *dbus.Conn, owner string, path dbus.ObjectPath,
+) error {
+	if !s.hasWideRestartGrant() {
+		return nil
+	}
+	load, err := readProperty(ctx, conn, owner, path, unitInterface, "LoadState")
+	if err != nil {
+		return err
+	}
+	if load != "loaded" {
+		return extension.Status(
+			v1.Code_POLICY_DENIED,
+			"wide restart requires a loaded canonical system service",
+		)
+	}
+	return nil
+}
+
+// submitNativeAction sends the one mutating call and records what the manager reported.
+func submitNativeAction(
+	ctx context.Context,
+	conn *dbus.Conn,
+	owner string,
+	path dbus.ObjectPath,
+	signals *jobSignals,
+	operation operation,
+	restart bool,
+) *v1.ServiceControlExecuteResult {
 	result := &v1.ServiceControlExecuteResult{
 		Target: operation.target, Action: operation.action,
 		Submission: v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_UNKNOWN,
@@ -75,7 +105,7 @@ func (s *Service) executeNative(
 	// Unit methods operate on the already loaded object. The fixed fail mode
 	// refuses destructive job replacement. No interactive authorization flag is
 	// sent, and no policy or native permission is inferred from inspection.
-	err = conn.Object(owner, path).
+	err := conn.Object(owner, path).
 		CallWithContext(ctx, unitInterface+"."+actionMethod(operation.action), dbus.FlagNoAutoStart, "fail").Store(&job)
 	if err != nil {
 		recordSubmissionError(result, err)
@@ -94,12 +124,7 @@ func (s *Service) executeNative(
 			result.Outcome = nativeOutcome(nativeResult)
 		}
 	}
-	if restart && result.GetSubmission() == v1.ServiceControlSubmission_SERVICE_CONTROL_SUBMISSION_SUBMITTED {
-		s.observeRestart(ctx, conn, busPeer, owner, path, operation.unit, before, signals.changed, result)
-	} else {
-		s.appendAfter(ctx, conn, busPeer, owner, path, operation.unit, result)
-	}
-	return &v1.ServiceControlResult{Result: &v1.ServiceControlResult_Execute{Execute: result}}, nil
+	return result
 }
 
 func subscribeJobs(ctx context.Context, conn *dbus.Conn, signals *jobSignals, owner string) error {

@@ -59,6 +59,7 @@ type linuxInspectReady struct {
 // TestNativeLinuxSelectedCgroup uses an administrator-provisioned service with
 // 48 MiB MemoryMax and 25% CPUQuota, plus the SSH session, init, and kthreadd.
 func TestNativeLinuxSelectedCgroup(t *testing.T) {
+	t.Parallel()
 	binary, pidText := os.Getenv("BROKER_LINUX_INSPECT_BINARY"), os.Getenv("BROKER_LINUX_CGROUP_PID")
 	if binary == "" || pidText == "" || os.Geteuid() == 0 {
 		t.Skip("set BROKER_LINUX_INSPECT_BINARY and BROKER_LINUX_CGROUP_PID as a nonroot Linux user")
@@ -74,63 +75,27 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sdk.Close()
-	read := func(path string) string {
-		t.Helper()
-		data, readFileErr := os.ReadFile(path)
-		if readFileErr != nil {
-			t.Fatal(readFileErr)
-		}
-		return strings.TrimSpace(string(data))
-	}
-	sample := func(pid uint32) *v1.ProcessDetail {
-		t.Helper()
-		list, callErr := sdk.Call(
-			ctx,
-			&v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: pid}},
-		)
-		if callErr != nil || len(list.GetRecords()) != 1 {
-			t.Fatalf("get process %d: %v, %v", pid, list, callErr)
-		}
-		batch, callErr := sdk.ProcessDetail(ctx, list.GetRecords()[0].GetProcess().GetRef())
-		if callErr != nil {
-			t.Fatal(callErr)
-		}
-		return batch.GetProcessDetail()
-	}
 	proc := fmt.Sprintf("/proc/%d/", pid)
-	membership, ok := strings.CutPrefix(read(proc+"cgroup"), "0::/")
+	membership, ok := strings.CutPrefix(readTrimmed(t, proc+"cgroup"), "0::/")
 	if !ok || membership == "" || strings.Contains(membership, "\n") {
 		t.Fatalf("expected non-root v2 membership, got %q", membership)
 	}
 	groupPath := "/sys/fs/cgroup/" + membership + "/"
 	const maxBytes = 48 << 20
 	const quota, period = 25_000, 100_000
-	if memoryMax := read(
-		groupPath + "memory.max",
+	if memoryMax := readTrimmed(
+		t, groupPath+"memory.max",
 	); memoryMax != strconv.Itoa(maxBytes) ||
-		read(groupPath+"cpu.max") != "25000 100000" {
+		readTrimmed(t, groupPath+"cpu.max") != "25000 100000" {
 		t.Fatal("service must have 48 MiB MemoryMax and 25% CPUQuota at 100 ms")
 	}
-	current, err := strconv.ParseUint(read(groupPath+"memory.current"), 10, 64)
+	current, err := strconv.ParseUint(readTrimmed(t, groupPath+"memory.current"), 10, 64)
 	if err != nil || current == 0 {
 		t.Fatalf("invalid kernel memory.current: %d, %v", current, err)
 	}
-	var pss, private uint64
-	for line := range strings.SplitSeq(read(proc+"smaps_rollup"), "\n") {
-		switch fields := strings.Fields(line); {
-		case len(fields) != 3 || fields[2] != "kB":
-			continue
-		case fields[0] == "Pss:":
-			_, _ = fmt.Sscan(fields[1], &pss)
-		case fields[0] == "Private_Clean:" || fields[0] == "Private_Dirty:" || fields[0] == "Private_Hugetlb:":
-			var n uint64
-			_, _ = fmt.Sscan(fields[1], &n)
-			private += n
-		}
-	}
-	detail := sample(uint32(pid))
+	pss, private := linuxSmapsTotals(readTrimmed(t, proc+"smaps_rollup"))
+	detail := sampleLinuxProcess(ctx, t, sdk, uint32(pid))
 	group := detail.GetCgroup()
-	delta := func(a, b uint64) uint64 { return max(a, b) - min(a, b) }
 	t.Logf(
 		"pid=%d kernel pss=%d private=%d current=%d max=%d cpu=%d/%d; broker pss=%d private=%d current=%d max=%d cpu=%d/%d",
 		pid,
@@ -147,29 +112,30 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 		group.GetCpuQuotaUs(),
 		group.GetCpuPeriodUs(),
 	)
-	if pss == 0 || private == 0 || detail.GetPssBytes() == 0 || detail.GetPrivateResidentBytes() == 0 ||
-		delta(
-			detail.GetPssBytes(),
-			pss*1024,
-		) > 1<<20 || delta(detail.GetPrivateResidentBytes(), private*1024) > 1<<20 ||
-		delta(group.GetMemoryCurrentBytes(), current) > 1<<20 || group.GetMemoryMaxBytes() != maxBytes ||
+	if !linuxDetailMatchesKernel(detail, pss, private, current) || group.GetMemoryMaxBytes() != maxBytes ||
 		group.GetCpuQuotaUs() != quota || group.GetCpuPeriodUs() != period ||
 		group.GetMemoryVersion() != "v2" || group.GetCpuVersion() != "v2" {
 		t.Fatalf("selected cgroup or process counters differ from native references: %v", detail)
 	}
-	self := sample(uint32(os.Getpid())).GetCgroup()
+	requireLinuxSessionAndRootCgroups(ctx, t, sdk)
+}
+
+// requireLinuxSessionAndRootCgroups checks the unlimited session, the denied PID 1, and the root cgroup of kthreadd.
+func requireLinuxSessionAndRootCgroups(ctx context.Context, t *testing.T, sdk *client.Client) {
+	t.Helper()
+	self := sampleLinuxProcess(ctx, t, sdk, uint32(os.Getpid())).GetCgroup()
 	if !self.GetMemoryUnlimited() || !self.GetCpuUnlimited() || self.MemoryMaxBytes != nil || self.CpuQuotaUs != nil {
 		t.Fatalf("unlimited session limits did not remain unlimited: %v", self)
 	}
 	t.Logf("unlimited session: memory=max cpu=max/%d", self.GetCpuPeriodUs())
-	init := sample(1)
+	init := sampleLinuxProcess(ctx, t, sdk, 1)
 	if init.GetSmapsStatus() != v1.Code_PERMISSION_DENIED || init.PssBytes != nil || init.PrivateResidentBytes != nil {
 		t.Fatalf("PID 1 denial produced process memory metrics: %v", init)
 	}
-	if read("/proc/2/cgroup") != "0::/" {
+	if readTrimmed(t, "/proc/2/cgroup") != "0::/" {
 		t.Fatal("expected kthreadd in the root cgroup")
 	}
-	rootGroup := sample(2).GetCgroup()
+	rootGroup := sampleLinuxProcess(ctx, t, sdk, 2).GetCgroup()
 	if rootGroup.GetMemoryCurrentStatus() != v1.Code_UNSUPPORTED ||
 		rootGroup.GetMemoryMaxStatus() != v1.Code_UNSUPPORTED ||
 		rootGroup.GetCpuStatus() != v1.Code_UNSUPPORTED ||
@@ -181,15 +147,68 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 		rootGroup.GetMemoryCurrentStatus(), rootGroup.GetMemoryMaxStatus(), rootGroup.GetCpuStatus())
 }
 
-// TestNativeLinuxSelectedProcess uses a separate, opt-in real broker and a
-// same-user sibling fixture. No fixture broker or inherited descriptor is used.
-func TestNativeLinuxSelectedProcess(t *testing.T) {
-	path := os.Getenv("BROKER_LINUX_INSPECT_BINARY")
-	if path == "" || os.Geteuid() == 0 {
-		t.Skip("set BROKER_LINUX_INSPECT_BINARY and run as a nonroot Linux user")
+func readTrimmed(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
-	defer cancel()
+	return strings.TrimSpace(string(data))
+}
+
+func sampleLinuxProcess(ctx context.Context, t *testing.T, sdk *client.Client, pid uint32) *v1.ProcessDetail {
+	t.Helper()
+	list, callErr := sdk.Call(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: pid}},
+	)
+	if callErr != nil || len(list.GetRecords()) != 1 {
+		t.Fatalf("get process %d: %v, %v", pid, list, callErr)
+	}
+	batch, callErr := sdk.ProcessDetail(ctx, list.GetRecords()[0].GetProcess().GetRef())
+	if callErr != nil {
+		t.Fatal(callErr)
+	}
+	return batch.GetProcessDetail()
+}
+
+// linuxSmapsTotals sums proportional and private resident kilobytes from smaps_rollup.
+func linuxSmapsTotals(rollup string) (uint64, uint64) {
+	var pss, private uint64
+	for line := range strings.SplitSeq(rollup, "\n") {
+		switch fields := strings.Fields(line); {
+		case len(fields) != 3 || fields[2] != "kB":
+			continue
+		case fields[0] == "Pss:":
+			_, _ = fmt.Sscan(fields[1], &pss)
+		case fields[0] == "Private_Clean:" || fields[0] == "Private_Dirty:" || fields[0] == "Private_Hugetlb:":
+			var n uint64
+			_, _ = fmt.Sscan(fields[1], &n)
+			private += n
+		}
+	}
+	return pss, private
+}
+
+// linuxDetailMatchesKernel reports whether the broker's memory counters agree with the kernel's within 1 MiB.
+func linuxDetailMatchesKernel(detail *v1.ProcessDetail, pssKB, privateKB, current uint64) bool {
+	delta := func(a, b uint64) uint64 { return max(a, b) - min(a, b) }
+	return pssKB != 0 && privateKB != 0 && detail.GetPssBytes() != 0 && detail.GetPrivateResidentBytes() != 0 &&
+		delta(detail.GetPssBytes(), pssKB*1024) <= 1<<20 &&
+		delta(detail.GetPrivateResidentBytes(), privateKB*1024) <= 1<<20 &&
+		delta(detail.GetCgroup().GetMemoryCurrentBytes(), current) <= 1<<20
+}
+
+// linuxInspectionFixture is the same-user sibling process that the broker inspects.
+type linuxInspectionFixture struct {
+	command *exec.Cmd
+	stdin   io.WriteCloser
+	decoder *json.Decoder
+	ready   linuxInspectReady
+}
+
+func startLinuxInspectionFixture(ctx context.Context, t *testing.T) *linuxInspectionFixture {
+	t.Helper()
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -215,11 +234,61 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 			_ = fixture.Wait()
 		}
 	})
-	var ready linuxInspectReady
-	decoder := json.NewDecoder(out)
-	if decodeErr := decoder.Decode(&ready); decodeErr != nil {
+	started := &linuxInspectionFixture{command: fixture, stdin: in, decoder: json.NewDecoder(out)}
+	if decodeErr := started.decoder.Decode(&started.ready); decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
+	return started
+}
+
+// linuxDetailIsComplete reports whether the detail matches the fixture and carries every native field.
+func linuxDetailIsComplete(batch *v1.Batch, err error, ready *linuxInspectReady) bool {
+	detail := batch.GetProcessDetail()
+	return err == nil && batch.GetMetadata().GetSource() == "linux/procfs" &&
+		detail.GetExecutable() == ready.Exe && detail.GetRssBytes() != 0 &&
+		detail.GetVirtualBytes() >= detail.GetRssBytes() &&
+		detail.CpuUserNs != nil && detail.CpuSystemNs != nil && detail.GetPageFaults() != 0 &&
+		detail.DiskReadBytes != nil && detail.DiskWriteBytes != nil && detail.GetDiskWriteBytes() == ready.WriteBytes &&
+		detail.PhysicalFootprintBytes == nil &&
+		detail.SmapsStatus != nil && detail.GetSmapsStatus() == v1.Code_OK && detail.GetPssBytes() != 0 &&
+		detail.GetPrivateResidentBytes() != 0 &&
+		detail.PageIns == nil && detail.IdleWakeups == nil && detail.InterruptWakeups == nil
+}
+
+// linuxDetailShowsDenial reports whether denied fields are absent and available fields remain.
+func linuxDetailShowsDenial(batch *v1.Batch, err error) bool {
+	detail := batch.GetProcessDetail()
+	return err == nil && batch.GetMetadata().GetPartial() &&
+		detail.GetExecutableStatus() == v1.Code_PERMISSION_DENIED &&
+		detail.GetRusageStatus() == v1.Code_PERMISSION_DENIED && detail.Executable == nil &&
+		detail.DiskReadBytes == nil && detail.DiskWriteBytes == nil && detail.RssBytes != nil &&
+		detail.CpuUserNs != nil && detail.GetSmapsStatus() == v1.Code_PERMISSION_DENIED &&
+		detail.PssBytes == nil && detail.PrivateResidentBytes == nil
+}
+
+func hasLinuxFixtureThread(threads []*v1.ProcessThread, ready *linuxInspectReady) bool {
+	var found bool
+	for _, thread := range threads {
+		if thread.GetThreadId() == ready.Thread {
+			found = thread.GetName() == inspectThreadName && thread.CpuUserNs != nil &&
+				thread.CpuSystemNs != nil && thread.CurrentPriority != nil && thread.BasePriority == nil
+		}
+	}
+	return found
+}
+
+// TestNativeLinuxSelectedProcess uses a separate, opt-in real broker and a
+// same-user sibling fixture. No fixture broker or inherited descriptor is used.
+func TestNativeLinuxSelectedProcess(t *testing.T) {
+	t.Parallel()
+	path := os.Getenv("BROKER_LINUX_INSPECT_BINARY")
+	if path == "" || os.Geteuid() == 0 {
+		t.Skip("set BROKER_LINUX_INSPECT_BINARY and run as a nonroot Linux user")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	fixture := startLinuxInspectionFixture(ctx, t)
+	ready := &fixture.ready
 
 	sdk, err := client.Local(ctx, path, &client.LocalOptions{AllowProcessDetail: true, AllowProcessInventory: true})
 	if err != nil {
@@ -235,14 +304,7 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	}
 	ref := list.GetRecords()[0].GetProcess().GetRef()
 	batch, err := sdk.ProcessDetail(ctx, ref)
-	detail := batch.GetProcessDetail()
-	if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" ||
-		detail.GetExecutable() != ready.Exe || detail.GetRssBytes() == 0 || detail.GetVirtualBytes() < detail.GetRssBytes() ||
-		detail.CpuUserNs == nil || detail.CpuSystemNs == nil || detail.GetPageFaults() == 0 ||
-		detail.DiskReadBytes == nil || detail.DiskWriteBytes == nil || detail.GetDiskWriteBytes() != ready.WriteBytes ||
-		detail.PhysicalFootprintBytes != nil ||
-		detail.SmapsStatus == nil || detail.GetSmapsStatus() != v1.Code_OK || detail.GetPssBytes() == 0 || detail.GetPrivateResidentBytes() == 0 ||
-		detail.PageIns != nil || detail.IdleWakeups != nil || detail.InterruptWakeups != nil {
+	if !linuxDetailIsComplete(batch, err, ready) {
 		t.Fatalf("native Linux detail unavailable or invalid: %v, %v", batch, err)
 	}
 
@@ -260,16 +322,9 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 		}
 		return innerBatch.GetProcessInventory()
 	}
-	checkLinuxFixtureFiles(t, inventory(files), &ready)
+	checkLinuxFixtureFiles(t, inventory(files), ready)
 	checkLinuxFixtureSockets(t, inventory(sockets), ready.Connections)
-	var foundThread bool
-	for _, thread := range inventory(threads).GetThreads() {
-		if thread.GetThreadId() == ready.Thread {
-			foundThread = thread.GetName() == inspectThreadName && thread.CpuUserNs != nil &&
-				thread.CpuSystemNs != nil && thread.CurrentPriority != nil && thread.BasePriority == nil
-		}
-	}
-	if !foundThread {
+	if !hasLinuxFixtureThread(inventory(threads).GetThreads(), ready) {
 		t.Fatalf("native thread %d was not observed", ready.Thread)
 	}
 
@@ -285,29 +340,25 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	requireLinuxInspectStatus(t, batch, err, v1.Code_STALE_IDENTITY)
 	t.Log("selected PID kept its source host and rejected a foreign host reference")
 
-	if _, err = io.WriteString(in, "d"); err != nil {
+	if _, err = io.WriteString(fixture.stdin, "d"); err != nil {
 		t.Fatal(err)
 	}
 	var denied bool
-	if err = decoder.Decode(&denied); err != nil || !denied {
+	if err = fixture.decoder.Decode(&denied); err != nil || !denied {
 		t.Fatalf("disable fixture ptrace reads: %v", err)
 	}
 	batch, err = sdk.ProcessDetail(ctx, ref)
-	detail = batch.GetProcessDetail()
-	if err != nil || !batch.GetMetadata().GetPartial() || detail.GetExecutableStatus() != v1.Code_PERMISSION_DENIED ||
-		detail.GetRusageStatus() != v1.Code_PERMISSION_DENIED || detail.Executable != nil ||
-		detail.DiskReadBytes != nil || detail.DiskWriteBytes != nil || detail.RssBytes == nil || detail.CpuUserNs == nil ||
-		detail.GetSmapsStatus() != v1.Code_PERMISSION_DENIED || detail.PssBytes != nil || detail.PrivateResidentBytes != nil {
+	if !linuxDetailShowsDenial(batch, err) {
 		t.Fatalf("native denial hid available memory/CPU or reported denied fields: %v, %v", batch, err)
 	}
 	for _, section := range []v1.ProcessInventorySection{files, sockets} {
 		batch, err = sdk.ProcessInventory(ctx, ref, section)
 		requireLinuxInspectStatus(t, batch, err, v1.Code_PERMISSION_DENIED)
 	}
-	if err = in.Close(); err != nil {
+	if err = fixture.stdin.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err = fixture.Wait(); err != nil {
+	if err = fixture.command.Wait(); err != nil {
 		t.Fatal(err)
 	}
 	batch, err = sdk.ProcessDetail(ctx, ref)

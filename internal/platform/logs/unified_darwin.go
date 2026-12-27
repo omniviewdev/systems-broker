@@ -22,6 +22,12 @@ const (
 	subsystemPrefix  = "subsystem:"
 	maxSubsystemName = 255
 	unifiedVisible   = "Default and higher levels visible to the current account. macOS privacy redaction applies."
+	// Utility arguments that more than one invocation repeats.
+	styleFlag         = "--style"
+	ndjsonStyle       = "ndjson"
+	colorFlag         = "--color"
+	colorNone         = "none"
+	unifiedHistoryRun = 2500 * time.Millisecond // Total read time that History allows itself.
 )
 
 func nativeProcAttr() *syscall.SysProcAttr {
@@ -51,10 +57,10 @@ func unifiedSample(ctx context.Context, window, predicate string, visit func(uni
 		"show",
 		"--last",
 		window,
-		"--style",
-		"ndjson",
-		"--color",
-		"none",
+		styleFlag,
+		ndjsonStyle,
+		colorFlag,
+		colorNone,
 		"--no-pager",
 		"--predicate",
 		predicate,
@@ -123,7 +129,7 @@ func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v
 	// log show walks forward. Examine the closest suffix first, then expand
 	// backwards without revisiting events or resetting the total read budget.
 	// Reserve delivery time so a slow older slice can leave a partial suffix.
-	workTime := 2500 * time.Millisecond
+	workTime := unifiedHistoryRun
 	if deadline, ok := ctx.Deadline(); ok {
 		workTime = min(workTime, time.Until(deadline)-200*time.Millisecond)
 	}
@@ -132,7 +138,7 @@ func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v
 	end := request.GetEndUnixNano()
 	for _, width := range [...]time.Duration{2 * time.Second, 20 * time.Second, nativelog.MaxHistoryWindow} {
 		start := max(request.GetStartUnixNano(), request.GetEndUnixNano()-int64(width))
-		first := len(history.result.Entries)
+		first := len(history.result.GetEntries())
 		_, err = history.read(
 			work,
 			unifiedTool,
@@ -147,18 +153,18 @@ func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v
 			return nil, ctx.Err()
 		}
 		if err != nil {
-			if work.Err() != context.DeadlineExceeded || len(history.result.Entries) == 0 {
+			if work.Err() != context.DeadlineExceeded || len(history.result.GetEntries()) == 0 {
 				return nil, err
 			}
 			history.result.Truncated = true
 		}
-		slices.Reverse(history.result.Entries[first:])
+		slices.Reverse(history.result.GetEntries()[first:])
 		if history.result.GetTruncated() || start == request.GetStartUnixNano() {
 			break
 		}
 		end = start - 1
 	}
-	slices.Reverse(history.result.Entries)
+	slices.Reverse(history.result.GetEntries())
 	return history.result, nil
 }
 
@@ -168,7 +174,7 @@ func unifiedHistoryArgs(start, end int64) []string {
 	lower := time.Unix(0, start).Unix()
 	upper := time.Unix(0, end).Unix() + 1
 	return []string{"show", "--start", "@" + strconv.FormatInt(lower, 10), "--end", "@" + strconv.FormatInt(upper, 10),
-		"--style", "ndjson", "--color", "none", "--no-pager"}
+		styleFlag, ndjsonStyle, colorFlag, colorNone, "--no-pager"}
 }
 
 // Subscribe follows default-level and more severe log events. macOS retains
@@ -219,14 +225,14 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 	timeout := strconv.FormatInt(int64((max(lease, time.Second)+time.Second-1)/time.Second), 10)
 	args := []string{
 		"stream",
-		"--style",
-		"ndjson",
+		styleFlag,
+		ndjsonStyle,
 		"--level",
 		"default",
 		"--type",
 		"log",
-		"--color",
-		"none",
+		colorFlag,
+		colorNone,
 		"--timeout",
 		timeout,
 	}
@@ -250,16 +256,18 @@ func (h unifiedHeader) valid() bool {
 
 type unifiedRecord struct {
 	unifiedHeader
+
 	Message   string `json:"eventMessage"`
 	Timestamp string `json:"timestamp"`
 	Level     string `json:"messageType"`
 	Process   string `json:"processImagePath"`
 }
 
+// decodeUnified returns errSkipRecord for lines that are not log events.
 func decodeUnified(line []byte, subsystem string) (*v1.LogEntry, error) {
 	if bytes.HasPrefix(line, []byte("Filtering the log data using ")) {
 		// The CLI prints a predicate banner before NDJSON even with color off.
-		return nil, nil
+		return nil, errSkipRecord
 	}
 	event, err := parseRecord[unifiedRecord](line)
 	if err != nil {
@@ -279,13 +287,13 @@ func decodeUnified(line []byte, subsystem string) (*v1.LogEntry, error) {
 			)
 		}
 	default:
-		return nil, nil
+		return nil, errSkipRecord
 	}
 	var timestamp int64
-	if stamp, err := time.Parse(
+	if stamp, parseErr := time.Parse(
 		"2006-01-02 15:04:05.999999999-0700",
 		event.Timestamp,
-	); err == nil && stamp.After(time.Unix(0, 0)) &&
+	); parseErr == nil && stamp.After(time.Unix(0, 0)) &&
 		!stamp.After(time.Unix(0, math.MaxInt64)) {
 		timestamp = stamp.UnixNano()
 	}

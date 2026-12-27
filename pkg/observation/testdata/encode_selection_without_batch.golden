@@ -1,0 +1,1322 @@
+[
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED//failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/darwin/native/processes/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_UNSPECIFIED/linux/procfs/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.overview",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      },
+      "groupCapability": {
+        "id": "process.group-counters",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES//failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/darwin/native/processes/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_FILES/linux/procfs/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.files",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS//failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/darwin/native/processes/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_CONNECTIONS/linux/procfs/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.connections",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS//failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/darwin/native/processes/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/stale-selection",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "stale-selection",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/unsupported",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "unsupported",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/permission-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "permission-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/policy-denied",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/api-missing",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "api-missing",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  },
+  {
+    "Name": "PROCESS_INVENTORY_SECTION_THREADS/linux/procfs/failed",
+    "Projection": null,
+    "Reply": {
+      "epoch": "instance",
+      "rowId": "opaque",
+      "section": "s",
+      "state": "unavailable",
+      "capability": {
+        "id": "process.threads",
+        "availability": "unavailable",
+        "reason": "failed",
+        "scope": "selected-process",
+        "coverage": "unknown"
+      }
+    },
+    "ReplyErr": ""
+  }
+]

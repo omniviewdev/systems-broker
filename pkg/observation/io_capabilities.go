@@ -66,6 +66,26 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 	base, details := ioOperations(demand)
 	active, _ := s.collector.(*ioSampler)
 	read := ioSampler{demand: demand}
+	if err := s.recheckIOCounters(ctx, snapshot, base, active, &read); err != nil {
+		return err
+	}
+	if !read.usable || len(read.devices) == 0 {
+		// No device lifetime remains to bind details to. Preserve independent
+		// non-availability evidence, such as policy denial.
+		s.unassessIODetails(snapshot, details.id)
+		return nil
+	}
+	if !s.options.DeviceDetails {
+		return nil
+	}
+	return s.recheckIODetails(ctx, demand, snapshot, active, &read)
+}
+
+// recheckIOCounters reads one fresh counter cut into read and publishes its evidence.
+// It reuses only the identity chain of the active sampler, never its rate baseline.
+func (s *Sampler) recheckIOCounters(
+	ctx context.Context, snapshot *CapabilitySnapshot, base ioOperation, active, read *ioSampler,
+) error {
 	if active != nil {
 		// Reuse only the identity chain; do not advance the live rate baseline.
 		read.source, read.clock, read.devices, read.sequence = active.source, active.clock, active.devices, active.sequence
@@ -84,36 +104,34 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 	counters := capabilityOutcome(base.id, frame.counterPartial, err)
 	s.updateCapability(snapshot, &counters)
 	if active != nil {
-		active.retainRecheckedDevices(&read, snapshot)
+		active.retainRecheckedDevices(read, snapshot)
 	}
-	if !read.usable || len(read.devices) == 0 {
-		// No device lifetime remains to bind details to. Preserve independent
-		// non-availability evidence, such as policy denial.
-		for _, entry := range snapshot.Entries {
-			if entry.ID == details.id &&
-				(entry.Availability == CapabilityAvailable || entry.Availability == CapabilityDegraded) {
-				unassessed := capability(details.id, CapabilityUnknown, CapabilityNotAssessed)
-				s.updateCapability(snapshot, &unassessed)
-				break
-			}
+	return nil
+}
+
+// unassessIODetails withdraws available or degraded detail evidence that no device lifetime can back.
+func (s *Sampler) unassessIODetails(snapshot *CapabilitySnapshot, id CapabilityID) {
+	for _, entry := range snapshot.Entries {
+		if entry.ID == id &&
+			(entry.Availability == CapabilityAvailable || entry.Availability == CapabilityDegraded) {
+			unassessed := capability(id, CapabilityUnknown, CapabilityNotAssessed)
+			s.updateCapability(snapshot, &unassessed)
+			return
 		}
-		return nil
 	}
-	if !s.options.DeviceDetails {
-		return nil
-	}
+}
+
+// recheckIODetails reads fresh device details for the rechecked devices and publishes their evidence.
+func (s *Sampler) recheckIODetails(
+	ctx context.Context, demand Demand, snapshot *CapabilitySnapshot, active, read *ioSampler,
+) error {
 	var enrichment *ioEnrichment
 	if active != nil {
 		enrichment = active.details
 		// The previous request may still hold the native slot. Drain it before
 		// issuing this refresh, and never publish its superseded payload.
-		if enrichment.pending != nil {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-enrichment.pending:
-				enrichment.pending = nil
-			}
+		if err := enrichment.drain(ctx); err != nil {
+			return err
 		}
 	}
 	now := time.Now()
@@ -123,17 +141,36 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 	}
 	s.refreshIOMetadata(snapshot, &cut.evidence)
 	if enrichment != nil {
-		// Recheck can assess newly observed devices, but it cannot attach
-		// their payload to a lifetime before the next sampled credit.
-		for i := range read.devices {
-			if _, kept := searchIOPoints(active.devices, read.devices[i].key); !kept {
-				delete(cut.byID, read.devices[i].id)
-			}
-		}
-		cut.source, cut.fence, cut.expires = read.source, enrichment.fence, now.Add(ioDetailsLifetime)
-		enrichment.cached, enrichment.next = cut, now.Add(ioDetailsRefresh)
+		enrichment.adoptRechecked(active, read, &cut, now)
 	}
 	return nil
+}
+
+// drain waits for an in-flight metadata request and discards its payload.
+func (e *ioEnrichment) drain(ctx context.Context) error {
+	if e.pending == nil {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-e.pending:
+		e.pending = nil
+		return nil
+	}
+}
+
+// adoptRechecked caches a rechecked details cut. Recheck can assess newly
+// observed devices, but it cannot attach their payload to a lifetime before
+// the next sampled credit.
+func (e *ioEnrichment) adoptRechecked(active, read *ioSampler, cut *ioDetailCut, now time.Time) {
+	for i := range read.devices {
+		if _, kept := searchIOPoints(active.devices, read.devices[i].key); !kept {
+			delete(cut.byID, read.devices[i].id)
+		}
+	}
+	cut.source, cut.fence, cut.expires = read.source, e.fence, now.Add(ioDetailsLifetime)
+	e.cached, e.next = *cut, now.Add(ioDetailsRefresh)
 }
 
 // A fresh explicit read supersedes old detail payload even if its verdict did

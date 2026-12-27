@@ -1,0 +1,869 @@
+[
+  {
+    "Name": "unusable discards cache",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "unknown",
+      "reason": "not-assessed",
+      "scope": "stream",
+      "coverage": "unknown"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 1,
+    "NextIn": "zero",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "unusable with matching pending",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 1,
+    "NextIn": "zero",
+    "Cached": {
+      "Fence": 1,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|"
+      }
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "empty devices unusable with no cache",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 1,
+    "NextIn": "zero",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "valid cache all matched",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "available",
+      "reason": "none",
+      "scope": "stream",
+      "coverage": "native-visible"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "details": {
+          "kind": "wifi"
+        },
+        "health": {
+          "linkState": "up",
+          "linkSpeedBitsPerSecond": 5
+        }
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "details": {
+          "kind": "ethernet"
+        }
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1",
+        "net:3:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|up",
+        "net:3:1": "ethernet|"
+      }
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "valid cache one missing",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "degraded",
+      "reason": "partial",
+      "scope": "stream",
+      "coverage": "native-visible"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "details": {
+          "kind": "wifi"
+        }
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|"
+      }
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "valid cache link only",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "available",
+      "reason": "none",
+      "scope": "stream",
+      "coverage": "native-visible"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "health": {
+          "linkState": "down"
+        }
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "health": {
+          "linkSpeedBitsPerSecond": 9
+        }
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1",
+        "net:3:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "|down",
+        "net:3:1": "|"
+      }
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "valid cache unavailable evidence",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "unavailable",
+      "reason": "policy-denied",
+      "scope": "stream",
+      "coverage": "unknown"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "unavailable",
+        "reason": "policy-denied",
+        "scope": "stream",
+        "coverage": "unknown"
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "expired cache",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "unknown",
+      "reason": "not-assessed",
+      "scope": "stream",
+      "coverage": "unknown"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "expired cache then refresh",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "unknown",
+      "reason": "not-assessed",
+      "scope": "stream",
+      "coverage": "unknown"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "15s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": true,
+    "PendingResult": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "30s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|"
+      }
+    },
+    "Requested": 1
+  },
+  {
+    "Name": "no cache refresh starts",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 4,
+    "NextIn": "15s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": true,
+    "PendingResult": {
+      "Fence": 4,
+      "Source": "fixture-instance",
+      "ExpiresIn": "30s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|"
+      }
+    },
+    "Requested": 1
+  },
+  {
+    "Name": "refresh not due",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "refresh due exactly",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "15s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": true,
+    "PendingResult": {
+      "Fence": 0,
+      "Source": "fixture-instance",
+      "ExpiresIn": "30s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "degraded",
+        "reason": "partial",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|"
+      }
+    },
+    "Requested": 1
+  },
+  {
+    "Name": "request in flight",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "zero",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": true,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "canceled stream",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "zero",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "pending delivered and adopted",
+    "Evidence": {
+      "id": "network.metadata",
+      "availability": "available",
+      "reason": "none",
+      "scope": "stream",
+      "coverage": "native-visible"
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "details": {
+          "kind": "wifi"
+        }
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true,
+        "details": {
+          "kind": "ethernet"
+        }
+      }
+    ],
+    "Fence": 2,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 2,
+      "Source": "fixture-instance",
+      "ExpiresIn": "1m0s",
+      "Evidence": {
+        "id": "network.metadata",
+        "availability": "available",
+        "reason": "none",
+        "scope": "stream",
+        "coverage": "native-visible"
+      },
+      "DetailKeys": [
+        "net:2:1",
+        "net:3:1"
+      ],
+      "HasDetails": {
+        "net:2:1": "wifi|",
+        "net:3:1": "ethernet|"
+      }
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "pending from old fence dropped",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 3,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  },
+  {
+    "Name": "pending from other source dropped",
+    "Evidence": {
+      "id": "",
+      "availability": "",
+      "reason": "",
+      "scope": "",
+      "coverage": ""
+    },
+    "Devices": [
+      {
+        "id": "net:2:1",
+        "name": "en0",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      },
+      {
+        "id": "net:3:1",
+        "name": "en1",
+        "firstBytesPerSecond": null,
+        "secondBytesPerSecond": null,
+        "warming": true
+      }
+    ],
+    "Fence": 0,
+    "NextIn": "1h0m0s",
+    "Cached": {
+      "Fence": 0,
+      "Source": "",
+      "ExpiresIn": "zero",
+      "Evidence": {
+        "id": "",
+        "availability": "",
+        "reason": "",
+        "scope": "",
+        "coverage": ""
+      },
+      "DetailKeys": null,
+      "HasDetails": {}
+    },
+    "PendingRunning": false,
+    "PendingResult": null,
+    "Requested": 0
+  }
+]

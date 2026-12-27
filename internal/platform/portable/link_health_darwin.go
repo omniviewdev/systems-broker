@@ -42,6 +42,12 @@ func darwinLinkHealth(fd int, header *unix.IfMsghdr2, link []byte) (*string, *ui
 	}
 	var req darwinMediaRequest
 	copy(req.name[:], name)
+	// ioctl is variadic. On darwin/arm64 a variadic argument goes on the stack, while purego
+	// passes every argument of a registered function in registers, so a libSystem binding
+	// would hand the kernel a wrong request pointer there. The raw syscall has one fixed
+	// register convention on both architectures. x/sys/unix exports no ioctl wrapper for
+	// this request type, so keep the syscall until a binding can be verified on a Mac.
+	//nolint:staticcheck // SA1019: see the comment above.
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.SIOCGIFMEDIA, uintptr(unsafe.Pointer(&req)))
 	if errno != 0 {
 		return nil, nil

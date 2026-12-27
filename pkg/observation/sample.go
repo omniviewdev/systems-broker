@@ -202,77 +202,7 @@ func (c *processCut) accept(instance string, b *v1.Batch) error {
 		}
 		c.ended = true
 	case v1.EventKind_SNAPSHOT:
-		for _, record := range b.GetRecords() {
-			id := record.GetId()
-			// The broker streams its immutable snapshot in opaque ID order.
-			if id <= c.lastID || !validSelectionID(id) {
-				return errCut
-			}
-			c.lastID = id
-			if len(c.rows) == maxRows {
-				c.truncated = true
-				continue
-			}
-			p := record.GetProcess()
-			if p == nil {
-				return errCut
-			}
-			key, ok := c.key(p.GetRef())
-			if !ok {
-				c.partial = true
-				c.enumerationComplete = false
-				continue
-			}
-			if _, duplicate := c.indices[key]; duplicate {
-				return errCut
-			}
-			c.indices[key] = len(c.rows)
-			parent, ok := c.key(p.GetParent())
-			if !ok || parent.pid != p.GetParentPid() || parent.pid == key.pid || parent.birth > key.birth {
-				parent = lifetime{}
-			}
-			c.parents = append(c.parents, parent)
-			name := p.GetName()
-			if c.collector != linuxProcessSource {
-				name = path.Base(name)
-				if name == "/" || name == "." {
-					name = ""
-				}
-			}
-			name = text(name, maxProcessNameBytes)
-			if name == "" {
-				name = "Unnamed process"
-			}
-			r := row{
-				ID:      id,
-				PID:     key.pid,
-				PPID:    p.GetParentPid(),
-				Name:    name,
-				State:   nullableText(p.GetState()),
-				UserID:  nullableText(p.GetUserId()),
-				Threads: p.Threads,
-				birth:   key.birth,
-			}
-			if icon := p.GetIconKey(); c.allowIcons && client.ValidProcessIconKey(icon) {
-				r.IconKey = icon
-			}
-			if p.RssBytes != nil && p.GetRssBytes() <= maxSafeInt {
-				r.RSSBytes = p.RssBytes
-			}
-			if p.CpuCores != nil && finite(p.GetCpuCores()*percentMax) {
-				r.CPUPercent = new(p.GetCpuCores() * percentMax)
-			}
-			if p.GetStartUnixNano() > 0 {
-				r.StartedAtMs = new(p.GetStartUnixNano() / int64(time.Millisecond))
-			}
-			// A first CPU interval is warming, not partial. Distinguish native
-			// permissions from irrelevant limitations (e.g. unrequested disk I/O).
-			c.partial = c.partial || r.RSSBytes == nil || r.Threads == nil || p.CpuUserNs == nil ||
-				p.CpuSystemNs == nil ||
-				r.State == nil ||
-				r.UserID == nil
-			c.rows = append(c.rows, r)
-		}
+		return c.admitRecords(b.GetRecords())
 	case v1.EventKind_SNAPSHOT_START, v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE,
 		v1.EventKind_RESET, v1.EventKind_GAP, v1.EventKind_PROGRESS:
 		return errCut
@@ -280,6 +210,101 @@ func (c *processCut) accept(instance string, b *v1.Batch) error {
 		return errCut
 	}
 	return nil
+}
+
+// admitRecords takes one page of the cut's rows. Rows beyond maxRows only mark the cut truncated.
+func (c *processCut) admitRecords(records []*v1.Record) error {
+	for _, record := range records {
+		id := record.GetId()
+		// The broker streams its immutable snapshot in opaque ID order.
+		if id <= c.lastID || !validSelectionID(id) {
+			return errCut
+		}
+		c.lastID = id
+		if len(c.rows) == maxRows {
+			c.truncated = true
+			continue
+		}
+		if err := c.admitProcess(id, record.GetProcess()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// admitProcess adds one row. A row of another lifetime scope makes the cut partial and is skipped.
+func (c *processCut) admitProcess(id string, p *v1.Process) error {
+	if p == nil {
+		return errCut
+	}
+	key, ok := c.key(p.GetRef())
+	if !ok {
+		c.partial = true
+		c.enumerationComplete = false
+		return nil
+	}
+	if _, duplicate := c.indices[key]; duplicate {
+		return errCut
+	}
+	c.indices[key] = len(c.rows)
+	c.parents = append(c.parents, c.parentLifetime(key, p))
+	r := c.projectRow(id, key, p)
+	// A first CPU interval is warming, not partial. Distinguish native
+	// permissions from irrelevant limitations (e.g. unrequested disk I/O).
+	c.partial = c.partial || r.RSSBytes == nil || r.Threads == nil || p.CpuUserNs == nil ||
+		p.CpuSystemNs == nil ||
+		r.State == nil ||
+		r.UserID == nil
+	c.rows = append(c.rows, r)
+	return nil
+}
+
+// parentLifetime is the qualified parent, or the zero lifetime when the
+// reference is foreign, inconsistent, self-referential, or younger than the child.
+func (c *processCut) parentLifetime(key lifetime, p *v1.Process) lifetime {
+	parent, ok := c.key(p.GetParent())
+	if !ok || parent.pid != p.GetParentPid() || parent.pid == key.pid || parent.birth > key.birth {
+		return lifetime{}
+	}
+	return parent
+}
+
+// projectRow copies only the allowlisted, bounded fields of a verified process.
+func (c *processCut) projectRow(id string, key lifetime, p *v1.Process) row {
+	name := p.GetName()
+	if c.collector != linuxProcessSource {
+		name = path.Base(name)
+		if name == "/" || name == "." {
+			name = ""
+		}
+	}
+	name = text(name, maxProcessNameBytes)
+	if name == "" {
+		name = "Unnamed process"
+	}
+	r := row{
+		ID:      id,
+		PID:     key.pid,
+		PPID:    p.GetParentPid(),
+		Name:    name,
+		State:   nullableText(p.GetState()),
+		UserID:  nullableText(p.GetUserId()),
+		Threads: p.Threads,
+		birth:   key.birth,
+	}
+	if icon := p.GetIconKey(); c.allowIcons && client.ValidProcessIconKey(icon) {
+		r.IconKey = icon
+	}
+	if p.RssBytes != nil && p.GetRssBytes() <= maxSafeInt {
+		r.RSSBytes = p.RssBytes
+	}
+	if p.CpuCores != nil && finite(p.GetCpuCores()*percentMax) {
+		r.CPUPercent = new(p.GetCpuCores() * percentMax)
+	}
+	if p.GetStartUnixNano() > 0 {
+		r.StartedAtMs = new(p.GetStartUnixNano() / int64(time.Millisecond))
+	}
+	return r
 }
 
 type cpuPoint struct {
@@ -424,22 +449,7 @@ func (s *sampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 		s.owner.updateCapability(capSnapshot, &listing)
 	}
 	if err != nil {
-		if capSnapshot == nil || !recoverableObservationError(err) || ctx.Err() != nil || s.sequence == maxSafeInt {
-			return nil, err
-		}
-		s.sequence++
-		s.baseline = cpuPoint{}
-		now := time.Now().UnixMilli()
-		return json.Marshal(frame[hostSample]{
-			Epoch:        s.client.InstanceID(),
-			Sequence:     s.sequence,
-			SampledAtMs:  now,
-			IntervalMs:   cadence,
-			Host:         hostSample{SampledAtMs: now},
-			Partial:      true,
-			Rows:         []row{},
-			Capabilities: capSnapshot,
-		})
+		return s.recoverListFailure(ctx, capSnapshot, cadence, err)
 	}
 	if s.sequence == maxSafeInt || s.source != (hostSource{}) && s.source != cut.hostSource {
 		return nil, errCut
@@ -447,17 +457,13 @@ func (s *sampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 	host := hostSample{SampledAtMs: cut.sampledAt}
 	partial := cut.partial || cut.truncated
 	if !s.listOnly {
-		h, hostMetricsErr := s.client.HostMetrics(ctx)
-		if hostMetricsErr != nil {
-			return nil, hostMetricsErr
+		var hostPartial bool
+		var hostErr error
+		host, hostPartial, hostErr = s.projectProcessHost(ctx, &cut.hostSource)
+		if hostErr != nil {
+			return nil, hostErr
 		}
-		projected, baseline, route, hostMetricsErr := projectHost(h, &cut.hostSource, &s.baseline)
-		if hostMetricsErr != nil || s.hostSource != (hostSource{}) && route != s.hostSource {
-			return nil, errCut
-		}
-		host, s.hostSource, s.baseline = projected, route, baseline
-		partial = partial || host.MemoryTotalBytes == nil || host.LogicalCPUs == nil ||
-			host.Load1 == nil || host.Load5 == nil || host.Load15 == nil || baseline.mono == 0 || baseline.skew < 0
+		partial = partial || hostPartial
 	}
 	s.source = cut.hostSource
 	s.sequence++
@@ -475,6 +481,47 @@ func (s *sampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 		}
 	}
 	return data, err
+}
+
+// recoverListFailure turns a recoverable refusal of the process list into an
+// empty, partial frame that keeps the stream, or returns the original error.
+func (s *sampler) recoverListFailure(
+	ctx context.Context, capSnapshot *CapabilitySnapshot, cadence int32, err error,
+) ([]byte, error) {
+	if capSnapshot == nil || !recoverableObservationError(err) || ctx.Err() != nil || s.sequence == maxSafeInt {
+		return nil, err
+	}
+	s.sequence++
+	s.baseline = cpuPoint{}
+	now := time.Now().UnixMilli()
+	return json.Marshal(frame[hostSample]{
+		Epoch:        s.client.InstanceID(),
+		Sequence:     s.sequence,
+		SampledAtMs:  now,
+		IntervalMs:   cadence,
+		Host:         hostSample{SampledAtMs: now},
+		Partial:      true,
+		Rows:         []row{},
+		Capabilities: capSnapshot,
+	})
+}
+
+// projectProcessHost reads the host gauges that accompany a process cut. The
+// returned flag says that some gauge, or the CPU baseline, is missing.
+func (s *sampler) projectProcessHost(ctx context.Context, route *hostSource) (hostSample, bool, error) {
+	h, err := s.client.HostMetrics(ctx)
+	if err != nil {
+		return hostSample{}, false, err
+	}
+	projected, baseline, hostRoute, err := projectHost(h, route, &s.baseline)
+	if err != nil || s.hostSource != (hostSource{}) && hostRoute != s.hostSource {
+		return hostSample{}, false, errCut
+	}
+	s.hostSource, s.baseline = hostRoute, baseline
+	partial := projected.MemoryTotalBytes == nil || projected.LogicalCPUs == nil ||
+		projected.Load1 == nil || projected.Load5 == nil || projected.Load15 == nil || baseline.mono == 0 ||
+		baseline.skew < 0
+	return projected, partial, nil
 }
 
 func (c *processCut) encode(f *frame[hostSample]) ([]byte, error) {

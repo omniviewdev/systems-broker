@@ -148,7 +148,7 @@ func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
 		})
 	}
 	request := &v1.LogHistoryRequest{StartUnixNano: 10, EndUnixNano: 12}
-	got, _, err := readNativeHistory(
+	got, diagnostic, err := readNativeHistory(
 		t.Context(),
 		"/usr/bin/awk",
 		args,
@@ -157,6 +157,9 @@ func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
 		nativelog.MaxHistoryBytes,
 		decode,
 	)
+	if diagnostic != "" {
+		t.Fatalf("clean native exit wrote a diagnostic: %q", diagnostic)
+	}
 	if err != nil || got.GetTruncated() || len(got.GetEntries()) != 2 ||
 		got.GetEntries()[1].GetTimestampUnixNano() != 12 {
 		t.Fatalf("history escaped its window or lost the inclusive end: %v, %v", got, err)
@@ -210,18 +213,12 @@ func TestEntryBoundsDoNotSplitUTF8(t *testing.T) {
 	}
 }
 
-func TestNativeLogSourceIntegration(t *testing.T) {
-	id := os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_SOURCE")
-	if id == "" {
-		t.Skip("set SYSTEMS_BROKER_LOG_INTEGRATION_SOURCE to an active platform source ID")
-	}
-	marker := os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_MARKER")
-	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
-	defer cancel()
-	inventory, err := Discover(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+// integrationSources finds the requested source and the default readable
+// source in an inventory.
+func integrationSources(
+	t *testing.T, inventory *v1.LogSourcesResult, id string,
+) (*v1.LogSource, *v1.LogSource) {
+	t.Helper()
 	var selected, defaultSource *v1.LogSource
 	for _, source := range inventory.GetSources() {
 		if source.GetId() == id {
@@ -235,6 +232,75 @@ func TestNativeLogSourceIntegration(t *testing.T) {
 			t.Logf("kernel visibility: %v", source.GetStatus())
 		}
 	}
+	return selected, defaultSource
+}
+
+// selectedBatchMatches checks that every entry of a batch belongs to the
+// selected source and reports whether the marker, when one is set, was seen.
+func selectedBatchMatches(batch *v1.LogBatch, selected *v1.LogSource, marker string) (bool, error) {
+	matchedMarker := marker == ""
+	for _, entry := range batch.GetEntries() {
+		nativeName := entry.GetUnit()
+		if selected.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM {
+			nativeName = entry.GetSubsystem()
+		}
+		if nativeName != selected.GetNativeName() {
+			return false, errors.New("native stream returned an event outside its selected source")
+		}
+		matchedMarker = matchedMarker || entry.GetMessage() == marker
+	}
+	return matchedMarker, nil
+}
+
+// integrationSubscription checks the batches of one subscription against the
+// source that it must attach to.
+type integrationSubscription struct {
+	source, id, marker string
+	expected, selected *v1.LogSource
+	attached           string
+	witness            error
+}
+
+// batch accepts the attachment batch, then returns the witness error once data
+// from the expected source has been observed.
+func (s *integrationSubscription) batch(batch *v1.LogBatch) error {
+	if batch.GetStarted() {
+		if s.attached != "" || batch.GetSourceId() != s.expected.GetId() ||
+			batch.GetInitialTailEntries() != s.expected.GetInitialTailEntries() {
+			return errors.New("unexpected source identity or initial tail at attachment")
+		}
+		s.attached = batch.GetSourceId()
+		return nil
+	}
+	if s.attached == "" || s.attached != batch.GetSourceId() || len(batch.GetEntries()) == 0 {
+		return errors.New("data arrived without the expected attachment")
+	}
+	if s.source == s.id {
+		matchedMarker, err := selectedBatchMatches(batch, s.selected, s.marker)
+		if err != nil {
+			return err
+		}
+		if !matchedMarker {
+			return nil
+		}
+	}
+	return s.witness
+}
+
+func TestNativeLogSourceIntegration(t *testing.T) {
+	t.Parallel()
+	id := os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_SOURCE")
+	if id == "" {
+		t.Skip("set SYSTEMS_BROKER_LOG_INTEGRATION_SOURCE to an active platform source ID")
+	}
+	marker := os.Getenv("SYSTEMS_BROKER_LOG_INTEGRATION_MARKER")
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	inventory, err := Discover(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, defaultSource := integrationSources(t, inventory, id)
 	if !inventory.GetIncomplete() || selected == nil || selected.GetStatus() != v1.CapabilityStatus_AVAILABLE ||
 		selected.GetNativeName() == "" {
 		t.Fatalf("source %q was not available in the bounded sample", id)
@@ -244,41 +310,13 @@ func TestNativeLogSourceIntegration(t *testing.T) {
 	}
 	witness := errors.New("observed requested log source")
 	for _, source := range []string{"", id} {
-		var attached string
-		expected := selected
-		if source == "" {
-			expected = defaultSource
+		subscription := &integrationSubscription{
+			source: source, id: id, marker: marker, expected: selected, selected: selected, witness: witness,
 		}
-		subscribeErr := Subscribe(ctx, &v1.LogSubscribeRequest{SourceId: source}, func(batch *v1.LogBatch) error {
-			if batch.GetStarted() {
-				if attached != "" || batch.GetSourceId() != expected.GetId() ||
-					batch.GetInitialTailEntries() != expected.GetInitialTailEntries() {
-					return errors.New("unexpected source identity or initial tail at attachment")
-				}
-				attached = batch.GetSourceId()
-				return nil
-			}
-			if attached == "" || attached != batch.GetSourceId() || len(batch.GetEntries()) == 0 {
-				return errors.New("data arrived without the expected attachment")
-			}
-			if source == id {
-				matchedMarker := marker == ""
-				for _, entry := range batch.GetEntries() {
-					nativeName := entry.GetUnit()
-					if selected.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM {
-						nativeName = entry.GetSubsystem()
-					}
-					if nativeName != selected.GetNativeName() {
-						return errors.New("native stream returned an event outside its selected source")
-					}
-					matchedMarker = matchedMarker || entry.GetMessage() == marker
-				}
-				if !matchedMarker {
-					return nil
-				}
-			}
-			return witness
-		})
+		if source == "" {
+			subscription.expected = defaultSource
+		}
+		subscribeErr := Subscribe(ctx, &v1.LogSubscribeRequest{SourceId: source}, subscription.batch)
 		if !errors.Is(subscribeErr, witness) {
 			t.Fatalf("subscription %q: %v", source, subscribeErr)
 		}
