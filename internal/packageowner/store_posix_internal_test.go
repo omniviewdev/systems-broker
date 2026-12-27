@@ -259,6 +259,23 @@ func replaceStoreTestObject(t *testing.T, kind string) string {
 	return path
 }
 
+// countOutputByte adds one byte to the receipt of the job. The file lock is not
+// fair: on a slow disk one writer can hold it for the complete wait of the other.
+// That is a refusal and not a lost update, so it is tried again.
+func countOutputByte(writer *store, attempts int) error {
+	var err error
+	for range attempts {
+		_, err = writer.updateJob("job", func(current *jobRecord) error {
+			current.Receipt.Output.StdoutBytes++
+			return nil
+		})
+		if _, busy := errors.AsType[*storeLockBusyError](err); !busy {
+			return err
+		}
+	}
+	return err
+}
+
 func TestStoreCrossProcessDescriptionsPreserveLatestSequence(t *testing.T) {
 	t.Parallel()
 	s := newStoreTest(t)
@@ -279,11 +296,7 @@ func TestStoreCrossProcessDescriptionsPreserveLatestSequence(t *testing.T) {
 	for _, writer := range []*store{s, other} {
 		writers.Go(func() {
 			for range updates {
-				_, updateErr := writer.updateJob("job", func(current *jobRecord) error {
-					current.Receipt.Output.StdoutBytes++
-					return nil
-				})
-				if updateErr != nil {
+				if updateErr := countOutputByte(writer, updates); updateErr != nil {
 					failures <- updateErr
 					return
 				}
