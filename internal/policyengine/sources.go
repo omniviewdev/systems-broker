@@ -85,7 +85,7 @@ func (s *liveSources) Fetch(ctx context.Context, request *policy.Request, instan
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	limits := engineLimits(request)
-	return engine.exchanges.get(wait, key, s.loaded.handle, freshness,
+	return engine.exchanges.get(wait, key, s.loaded.policy.Name(), freshness,
 		func(fetch context.Context, reserve func(int64) error) ([]byte, error) {
 			return engine.options.Transport.Exchange(fetch, request, instance, covered.UIDs, limits, reserve)
 		})
@@ -152,6 +152,7 @@ type exchangeCache struct {
 	flights map[exchangeKey]*flight
 	paths   map[string]chan struct{}
 	recent  map[string][]command // socket exchanges in the last minute
+	members map[string]bool      // loaded policies that use a socket, by name
 	now     func() time.Time
 }
 
@@ -165,7 +166,7 @@ type command struct {
 func newExchangeCache(ctx context.Context, memory *policy.Memory) *exchangeCache {
 	return &exchangeCache{
 		ctx: ctx, memory: memory, entries: map[exchangeKey]*cacheEntry{}, flights: map[exchangeKey]*flight{},
-		paths: map[string]chan struct{}{}, recent: map[string][]command{}, now: time.Now,
+		paths: map[string]chan struct{}{}, recent: map[string][]command{}, members: map[string]bool{}, now: time.Now,
 	}
 }
 
@@ -199,9 +200,15 @@ func (c *exchangeCache) get(ctx context.Context, key exchangeKey, owner string, 
 	}
 	current := c.flights[key]
 	if current == nil {
+		// Admission happens before the exchange exists, so a refusal is never
+		// shared with a policy that has room.
+		if !c.admitLocked(key, owner, now) {
+			c.mu.Unlock()
+			return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_COMMAND_BUDGET}
+		}
 		current = &flight{done: make(chan struct{})}
 		c.flights[key] = current
-		go c.fetch(key, owner, fresh, current, run)
+		go c.fetch(key, fresh, current, run)
 	}
 	c.mu.Unlock()
 	select {
@@ -214,13 +221,13 @@ func (c *exchangeCache) get(ctx context.Context, key exchangeKey, owner string, 
 
 // fetch runs one shared exchange with the engine's limits and caches its
 // outcome, unless the engine closed meanwhile or the socket's rate was spent.
-func (c *exchangeCache) fetch(key exchangeKey, owner string, fresh freshness, current *flight,
+func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
 	run func(ctx context.Context, reserve func(int64) error) ([]byte, error),
 ) {
 	ctx, cancel := context.WithTimeout(c.ctx, fetchTimeout)
 	defer cancel()
 	var reserved int64
-	data, cacheable, err := c.exchange(ctx, key, owner, func(reserve func(int64) error) ([]byte, error) {
+	data, cacheable, err := c.exchange(ctx, key, func(reserve func(int64) error) ([]byte, error) {
 		return run(ctx, reserve)
 	}, &reserved)
 	c.mu.Lock()
@@ -239,12 +246,9 @@ func (c *exchangeCache) fetch(key exchangeKey, owner string, fresh freshness, cu
 	close(current.done)
 }
 
-func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey, owner string,
+func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
 	run func(reserve func(int64) error) ([]byte, error), reserved *int64,
 ) ([]byte, bool, error) {
-	if !c.admit(key, owner) {
-		return nil, false, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_COMMAND_BUDGET}
-	}
 	unlock, err := c.lockPath(ctx, key.path)
 	if err != nil {
 		return nil, false, err
@@ -265,56 +269,93 @@ func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey, owner str
 	return data, true, nil
 }
 
-// admit charges one socket exchange of a policy against the socket's
-// command budget, shared in two levels:
+// join counts a loaded policy that uses sockets, by name, in the division of
+// the command budget; leave stops counting it. Its charges stay in the total
+// until their minute is over.
+func (c *exchangeCache) join(name string) {
+	c.mu.Lock()
+	c.members[name] = true
+	c.mu.Unlock()
+}
+
+func (c *exchangeCache) leave(name string) {
+	c.mu.Lock()
+	delete(c.members, name)
+	c.mu.Unlock()
+}
+
+// memberCount returns the loaded policies that use sockets.
+func (c *exchangeCache) memberCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.members)
+}
+
+// admitLocked charges one socket exchange of a policy, named owner, against
+// the socket's command budget. The budget is a hard cap: never more than
+// policy.MaxSocketCommandsPerMinute charges in any sliding minute, whoever
+// asks. Charges belong to the policy name and stay until their minute is over,
+// also when the policy is unloaded.
 //
-// Between policies, each policy that used the socket within the last minute
-// is guaranteed an equal part of the budget. A policy below its part is
-// always admitted, so a lender gets its part back at once; the socket may
-// then briefly exceed the budget by the parts handed back. A policy over its
-// part may take what is unspent, while the socket stays within the budget.
+// Between policies, the share is the cap divided by the loaded policies that
+// use sockets. A policy below its share gets a command while the total is
+// below the cap. A policy at or above its share gets one only when the room
+// left exceeds the unused shares of the other loaded policies, so a policy
+// that loads later waits at most one minute and no policy starves another.
 //
 // Within a policy, each request type is guaranteed an equal part of the
-// policy's part, and a type that used nothing keeps one command free from its
-// siblings. A policy over its part gives the unspent budget to its request
-// types in turn, the least used first.
-func (c *exchangeCache) admit(key exchangeKey, owner string) bool {
+// policy's share, and a type that used nothing keeps one command free from
+// its siblings. Beyond the share, the borrowed room goes to the request types
+// in turn, the least used first.
+func (c *exchangeCache) admitLocked(key exchangeKey, owner string, now time.Time) bool {
 	if key.kind != pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET {
 		return true
 	}
-	now := c.now()
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	recent := c.recent[key.path]
 	for len(recent) != 0 && now.Sub(recent[0].at) >= time.Minute {
 		recent = recent[1:]
 	}
-	policies := map[string]bool{owner: true}
+	c.recent[key.path] = recent
+	total := len(recent)
+	if total >= policy.MaxSocketCommandsPerMinute {
+		return false
+	}
+	byOwner := map[string]int{}
 	requests := map[string]int{key.request: 0}
-	ownCount := 0
 	for _, charged := range recent {
-		policies[charged.owner] = true
+		byOwner[charged.owner]++
 		if charged.owner == owner {
-			ownCount++
 			requests[charged.request]++
 		}
 	}
-	share := max(1, policy.MaxSocketCommandsPerMinute/len(policies))
+	members := len(c.members)
+	if !c.members[owner] {
+		members++
+	}
+	share := max(1, policy.MaxSocketCommandsPerMinute/members)
+	unusedByOthers := 0
+	for name := range c.members {
+		if name != owner {
+			unusedByOthers += max(0, share-byOwner[name])
+		}
+	}
+	ownCount := byOwner[owner]
 	perRequest := max(1, share/len(requests))
 	count := requests[key.request]
 	reserved, leastUsed := 0, count
 	for request, used := range requests {
 		leastUsed = min(leastUsed, used)
-		if request != key.request {
-			if used == 0 {
-				reserved++
-			}
+		if request != key.request && used == 0 {
+			reserved++
 		}
 	}
-	admit := (count < perRequest && ownCount < share) || ownCount+reserved < share ||
-		(ownCount >= share && len(recent) < policy.MaxSocketCommandsPerMinute && count <= leastUsed)
+	var admit bool
+	if ownCount < share {
+		admit = (count < perRequest) || ownCount+reserved < share
+	} else {
+		admit = policy.MaxSocketCommandsPerMinute-total > unusedByOthers && count <= leastUsed
+	}
 	if !admit {
-		c.recent[key.path] = recent
 		return false
 	}
 	c.recent[key.path] = append(recent, command{at: now, owner: owner, request: key.request})

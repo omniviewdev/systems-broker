@@ -490,23 +490,35 @@ memory is released at the timeout.
 
 ### The command budget
 
-A socket gets 30 commands per minute over all policies of a session,
-whatever the arguments. The budget is shared fairly:
+A socket gets at most 30 commands in any sliding minute, over all policies of
+a session, whatever the arguments. This is a hard cap: nothing, including a
+policy that loads later or loads again and again, goes above it. The budget is
+shared fairly:
 
-- Each policy that used the socket in the last minute is guaranteed 30
-  divided by the number of those policies per minute. A policy may use what
-  others leave unused. A policy that needs its part back gets it at once, so
-  while others borrow, the socket may briefly see up to twice 30 commands in
-  a minute, never more.
+- Commands are charged to the policy name, not to its load handle. The charge
+  of an unloaded policy stays in the total until its minute is over, so
+  unloading and loading again gains nothing.
+- The share of a policy is 30 divided by the number of loaded policies that
+  read sockets. A policy below its share gets a command while the total is
+  below the cap. A policy above its share gets one only if enough room stays
+  for the unused shares of the other loaded policies. A policy that loads
+  later therefore waits at most one minute for its share, and no policy can
+  starve another.
 - Within one policy, the distinct requests to a socket are guaranteed an
-  equal part of the policy's part, and a request that has used nothing keeps
-  one command free from its siblings. Beyond the policy's part, the unspent
-  budget goes to the requests in turn, the least used first: a policy that
-  sends 15 variants of one command cannot starve its other requests.
+  equal part of the policy's share, and a request that has used nothing keeps
+  one command free from its siblings. Beyond the share, the room goes to the
+  requests in turn, the least used first.
 - A refused request is not sent and reports `COMMAND_BUDGET`
-  (`policy: command_budget`), never `busy`. Only the policy that started an
-  exchange pays for it; policies that ask the same question within its
-  interval share the answer free.
+  (`policy: command_budget`), never `busy`. Only the policy that starts an
+  exchange pays for it, and a refusal is never shared: a policy with room that
+  asks the same question runs it itself. Policies that ask the same question
+  within its interval share an admitted answer free.
+- If the share is smaller than what a policy needs, for example with 16
+  policies and an example that needs 11.5 commands per minute, the policy gets
+  its requests in the order they come, not a rotation: the load reply warns
+  that the budget is too small, and some requests report `command_budget`
+  until policies are unloaded or rates are lowered. The count of policies
+  includes every loaded policy that reads sockets, whatever socket it reads.
 
 A request runs at most once per effective interval: the largest of
 `interval.min`, 5 s and its `refresh.every`. Per-lifetime requests count as

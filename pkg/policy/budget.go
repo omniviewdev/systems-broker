@@ -77,3 +77,16 @@ func (p *Policy) socketRate(source *Source) (float64, []string) {
 	}
 	return total, terms
 }
+
+// SocketCommandsPerMinute returns the commands per minute the policy sends to
+// one socket of its busiest socket source, or 0 when it reads no socket.
+func (p *Policy) SocketCommandsPerMinute() float64 {
+	var most float64
+	for _, source := range p.sources {
+		if rules, _ := rulesFor(source.kind); rules.socket {
+			perMinute, _ := p.socketRate(source)
+			most = max(most, perMinute)
+		}
+	}
+	return most
+}

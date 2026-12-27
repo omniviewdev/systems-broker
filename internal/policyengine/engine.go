@@ -195,6 +195,33 @@ func (e *Engine) check(document *pb.CollectionPolicy) (*pb.CollectionPolicyResul
 	return result, compiled, coverage
 }
 
+func usesSockets(compiled *policy.Policy) bool {
+	return slices.ContainsFunc(compiled.Sources(), func(source *policy.Source) bool {
+		return source.Kind() == pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET
+	})
+}
+
+// budgetTooSmall reports a policy whose commands per minute exceed its share
+// of a socket's budget once it is loaded. It still loads and is served part
+// of its requests; the warning says so.
+func (e *Engine) budgetTooSmall(compiled *policy.Policy) (policy.Diagnostic, bool) {
+	need := compiled.SocketCommandsPerMinute()
+	loaded := e.exchanges.memberCount() + 1
+	if need == 0 || loaded == 1 { // a lone policy over the budget is warned by Warnings
+		return policy.Diagnostic{}, false
+	}
+	share := float64(policy.MaxSocketCommandsPerMinute) / float64(loaded)
+	if need <= share {
+		return policy.Diagnostic{}, false
+	}
+	return policy.Diagnostic{
+		Pointer: "/spec/sources", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_COMMAND_BUDGET,
+		Message: fmt.Sprintf("this policy needs about %.1f commands per minute per socket, but with %d policies "+
+			"using sockets each gets %.1f of the %d the socket allows; some requests will report command_budget. "+
+			"Unload a policy or lower the rate", need, loaded, share, policy.MaxSocketCommandsPerMinute),
+	}, true
+}
+
 func supportsHost(compiled *policy.Policy) bool {
 	for _, platform := range compiled.Platforms() {
 		if strings.EqualFold(strings.TrimPrefix(platform.String(), "PLATFORM_"), goruntime.GOOS) {
@@ -234,6 +261,9 @@ func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (*Repl
 	}
 	entry := newLoaded(e, compiled, coverage, hex.EncodeToString(nonce[:]))
 	result.Handle = entry.handle
+	if warning, small := e.budgetTooSmall(compiled); small {
+		result.Warnings = append(result.Warnings, warning.Proto())
+	}
 	records := entry.capabilities(ctx)
 	if err := e.fits(entry, result, records); err != nil {
 		entry.stop()
@@ -244,6 +274,9 @@ func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (*Repl
 		return nil, err
 	}
 	e.loaded[entry.handle] = entry
+	if usesSockets(compiled) {
+		e.exchanges.join(compiled.Name())
+	}
 	e.order = append(e.order, entry.handle)
 	handle := entry.handle
 	return &Reply{Result: result, Records: records, Undo: func() { _ = e.unload(handle) }}, nil
@@ -306,6 +339,9 @@ func (e *Engine) unload(handle string) error {
 		return extension.Status(v1.Code_NOT_FOUND, "no loaded policy has this handle")
 	}
 	delete(e.loaded, handle)
+	if usesSockets(entry.policy) {
+		e.exchanges.leave(entry.policy.Name())
+	}
 	e.order = slices.DeleteFunc(e.order, func(candidate string) bool { return candidate == handle })
 	e.mu.Unlock()
 	entry.stop()

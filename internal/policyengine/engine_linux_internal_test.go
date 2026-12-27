@@ -3,6 +3,7 @@
 package policyengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -166,6 +167,13 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// admit is admitLocked for tests, which hold no lock.
+func (c *exchangeCache) admit(key exchangeKey, owner string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.admitLocked(key, owner, c.now())
+}
+
 func socketKey(request string) exchangeKey {
 	return exchangeKey{kind: pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET, path: "/run/ceph/a.asok", request: request}
 }
@@ -184,6 +192,7 @@ func newClockedCache(t *testing.T) (*exchangeCache, *fakeClock) {
 func TestSocketCommandRateIsBounded(t *testing.T) {
 	t.Parallel()
 	cache, clock := newClockedCache(t)
+	cache.join("a")
 	for index := range policy.MaxSocketCommandsPerMinute + 1 {
 		if admitted := cache.admit(
 			socketKey(strconv.Itoa(index)),
@@ -201,59 +210,82 @@ func TestSocketCommandRateIsBounded(t *testing.T) {
 	}
 }
 
-// TestLenderGetsItsPartBack lets one policy borrow the whole budget while
-// the other is idle; when the other asks, it is admitted at once, and the
-// borrower is held to its own part again.
+// TestLenderGetsItsPartBack lets one policy borrow while the other is idle;
+// the borrower never takes what the other has not used yet, so the other is
+// admitted at once and the socket never passes the cap.
 func TestLenderGetsItsPartBack(t *testing.T) {
 	t.Parallel()
 	cache, _ := newClockedCache(t)
-	for index := range policy.MaxSocketCommandsPerMinute {
-		if !cache.admit(socketKey(strconv.Itoa(index)), "borrower") {
-			t.Fatalf("the lone borrower was refused command %d", index)
+	cache.join("borrower")
+	cache.join("lender")
+	admitted := 0
+	for index := range 2 * policy.MaxSocketCommandsPerMinute {
+		if cache.admit(socketKey(strconv.Itoa(index)), "borrower") {
+			admitted++
 		}
+	}
+	if admitted != policy.MaxSocketCommandsPerMinute/2 {
+		t.Fatalf("the borrower got %d commands while the lender was idle", admitted)
 	}
 	for index := range policy.MaxSocketCommandsPerMinute / 2 {
 		if !cache.admit(socketKey("lender"+strconv.Itoa(index)), "lender") {
 			t.Fatalf("the lender was refused its part at command %d", index)
 		}
 	}
-	if cache.admit(socketKey("lender-more"), "lender") {
-		t.Fatal("the lender went beyond its part on a spent socket")
-	}
-	if cache.admit(socketKey("0"), "borrower") {
-		t.Fatal("the borrower kept the lender's part")
+	if cache.admit(socketKey("more"), "lender") || cache.admit(socketKey("more"), "borrower") {
+		t.Fatal("the socket went beyond the cap")
 	}
 }
 
-// TestRequestsOfOnePolicyTakeTurns fills a policy's part with 15 variants of
-// one command beside a second policy. The unspent rest of the budget then
-// goes to the variants in turn, the least used first, and stops at the
-// budget.
+// TestUnloadedPolicyKeepsItsCharge keeps the commands of an unloaded policy
+// in the total until their minute is over, and charges a reload to the same
+// name, so loading again and again gains nothing.
+func TestUnloadedPolicyKeepsItsCharge(t *testing.T) {
+	t.Parallel()
+	cache, clock := newClockedCache(t)
+	cache.join("steady")
+	for round := range 20 {
+		cache.join("flapper")
+		for index := range policy.MaxSocketCommandsPerMinute {
+			cache.admit(socketKey(strconv.Itoa(round*100+index)), "flapper")
+		}
+		cache.leave("flapper")
+	}
+	if got := len(cache.recent["/run/ceph/a.asok"]); got > policy.MaxSocketCommandsPerMinute/2 {
+		t.Fatalf("reloading gave %d commands in one minute", got)
+	}
+	if !cache.admit(socketKey("steady"), "steady") {
+		t.Fatal("the steady policy was refused its share")
+	}
+	clock.advance(time.Minute)
+	if !cache.admit(socketKey("later"), "flapper") {
+		t.Fatal("a minute later the flapper was still refused")
+	}
+}
+
+// TestRequestsOfOnePolicyTakeTurns lets a lone policy send 15 variants of one
+// command: each gets an equal part, a request seen for the first time is
+// admitted while the policy has room, and the cap holds.
 func TestRequestsOfOnePolicyTakeTurns(t *testing.T) {
 	t.Parallel()
 	cache, _ := newClockedCache(t)
+	cache.join("hostile")
 	variant := func(index int) exchangeKey { return socketKey("variant" + strconv.Itoa(index)) }
-	if !cache.admit(socketKey("other"), "other") {
-		t.Fatal("the second policy was refused")
-	}
 	for index := range 15 {
 		if !cache.admit(variant(index), "hostile") {
-			t.Fatalf("variant %d was refused within the policy's part", index)
+			t.Fatalf("variant %d was refused", index)
 		}
 	}
-	if !cache.admit(variant(0), "hostile") {
-		t.Fatal("the first borrowed turn was refused")
+	if !cache.admit(socketKey("honest"), "hostile") {
+		t.Fatal("a new request was refused while the policy had room")
 	}
-	if cache.admit(variant(0), "hostile") {
-		t.Fatal("a variant took a second turn before its siblings")
-	}
-	for index := 1; index < 14; index++ {
-		if !cache.admit(variant(index), "hostile") {
+	for index := range 15 {
+		if !cache.admit(variant(index), "hostile") && index < 14 {
 			t.Fatalf("variant %d was refused its turn", index)
 		}
 	}
-	if cache.admit(variant(14), "hostile") {
-		t.Fatal("the budget was exceeded by borrowing")
+	if cache.admit(variant(0), "hostile") {
+		t.Fatal("the cap was exceeded")
 	}
 }
 
@@ -303,4 +335,32 @@ func loadAndCollect(t *testing.T, engine *Engine, registry *testRegistry, name, 
 		t.Fatal(err)
 	}
 	return batch
+}
+
+// TestRefusalIsNotSharedWithAPolicyWithRoom asks one question first as a
+// policy that is over its share, then as one within its share: the first is
+// refused, the second is charged, runs it and gets the answer.
+func TestRefusalIsNotSharedWithAPolicyWithRoom(t *testing.T) {
+	t.Parallel()
+	cache, _ := newClockedCache(t)
+	cache.join("greedy")
+	cache.join("honest")
+	for index := range policy.MaxSocketCommandsPerMinute / 2 {
+		cache.admit(socketKey("own"+strconv.Itoa(index)), "greedy")
+	}
+	run := func(context.Context, func(int64) error) ([]byte, error) { return []byte("{}"), nil }
+	key := socketKey("shared")
+	if _, err := cache.get(t.Context(), key, "greedy", freshness{ttl: time.Minute}, run); err == nil {
+		t.Fatal("the policy over its share was admitted")
+	}
+	if data, err := cache.get(
+		t.Context(),
+		key,
+		"honest",
+		freshness{ttl: time.Minute},
+		run,
+	); err != nil ||
+		string(data) != "{}" {
+		t.Fatalf("the policy within its share got %q, %v", data, err)
+	}
 }

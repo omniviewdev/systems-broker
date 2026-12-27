@@ -32,6 +32,7 @@ type fakeOSD struct {
 
 	mu        sync.Mutex
 	perMinute map[int]int
+	times     []time.Time
 }
 
 func (f *fakeOSD) serve(t *testing.T, listener net.Listener) {
@@ -59,6 +60,7 @@ func (f *fakeOSD) serve(t *testing.T, listener net.Listener) {
 			}
 			f.mu.Lock()
 			f.perMinute[int(f.clock.Now().Sub(f.start)/time.Minute)]++
+			f.times = append(f.times, f.clock.Now())
 			f.mu.Unlock()
 			body := []byte("{}")
 			if file, ok := files[request.Prefix]; ok && !strings.Contains(string(raw), `"logger"`) {
@@ -75,6 +77,10 @@ func (f *fakeOSD) serve(t *testing.T, listener net.Listener) {
 }
 
 func hostilePolicy(t *testing.T, dir string) *pb.CollectionPolicy {
+	return namedHostile(t, dir, "hostile")
+}
+
+func namedHostile(t *testing.T, dir, name string) *pb.CollectionPolicy {
 	t.Helper()
 	var requests, fields strings.Builder
 	for index := range 15 {
@@ -94,7 +100,7 @@ func hostilePolicy(t *testing.T, dir string) *pb.CollectionPolicy {
 	}
 	document, _, err := yamlload.Policy("hostile.yaml", []byte(`apiVersion: broker.omniview.dev/v1alpha1
 kind: CollectionPolicy
-metadata: {name: hostile, version: 1.0.0}
+metadata: {name: `+name+`, version: 1.0.0}
 spec:
   platforms: [linux]
   interval: {default: 5s, min: 5s}
@@ -274,4 +280,114 @@ func (f *fakeOSD) requireWithin(t *testing.T, most int) {
 		}
 	}
 	t.Logf("commands per minute: %v", f.perMinute)
+}
+
+// requireSlidingCap requires at most the documented cap in every sliding minute.
+func (f *fakeOSD) requireSlidingCap(t *testing.T) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	low := 0
+	for high, at := range f.times {
+		for at.Sub(f.times[low]) >= time.Minute {
+			low++
+		}
+		if high-low+1 > policy.MaxSocketCommandsPerMinute {
+			t.Fatalf("%d commands in the minute before %v", high-low+1, at)
+		}
+	}
+}
+
+func newFakeSocket(t *testing.T) (string, *fakeOSD, *fakeClock) {
+	t.Helper()
+	dir := t.TempDir()
+	listener, err := net.Listen("unix", filepath.Join(dir, "ceph-osd.0.asok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	clock := newFakeClock()
+	osd := &fakeOSD{clock: clock, start: clock.Now(), perMinute: map[int]int{}}
+	go osd.serve(t, listener)
+	return dir, osd, clock
+}
+
+func unloadPolicy(t *testing.T, engine *Engine, handle string) {
+	t.Helper()
+	if _, err := engine.Handle(t.Context(), &pb.CollectionPolicyRequest{
+		Action: &pb.CollectionPolicyRequest_Unload{Unload: handle},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestReloadingCannotBreakTheCap loads, collects and unloads the hostile
+// policy 20 times per 5 s for 5 fake minutes beside the example. The socket
+// never sees more than 30 commands in any sliding minute, and every record
+// type of the example keeps getting records.
+func TestReloadingCannotBreakTheCap(t *testing.T) {
+	t.Parallel()
+	dir, osd, clock := newFakeSocket(t)
+	engine, registry := newBudgetEngine(t, dir)
+	engine.exchanges.now = clock.Now
+	loadDocument(t, engine, exampleDocument(t, dir))
+	example := registry.probeIDs("policy.ceph-osd.")
+	for cycle := range 60 {
+		for range 20 {
+			reply, err := engine.Handle(t.Context(), &pb.CollectionPolicyRequest{
+				Action: &pb.CollectionPolicyRequest_Load{Load: hostilePolicy(t, dir)},
+			})
+			if err != nil || reply.Result.GetHandle() == "" {
+				t.Fatalf("load: %v %v", reply, err)
+			}
+			listLimitations(t, registry, "policy.hostile.hostile")
+			unloadPolicy(t, engine, reply.Result.GetHandle())
+		}
+		requireListed(t, registry, example, cycle)
+		clock.advance(5 * time.Second)
+	}
+	osd.requireSlidingCap(t)
+}
+
+// TestFifteenPoliciesStayWithinTheCap loads 15 hostile policies and the
+// example: the socket stays within the cap in every sliding minute, and the
+// example is told, at load and in its records, that the budget is too small.
+func TestFifteenPoliciesStayWithinTheCap(t *testing.T) {
+	t.Parallel()
+	dir, osd, clock := newFakeSocket(t)
+	engine, registry := newBudgetEngine(t, dir)
+	engine.exchanges.now = clock.Now
+	hostile := make([]string, 0, 15)
+	for index := range 15 {
+		name := fmt.Sprintf("hostile%d", index)
+		loadDocument(t, engine, namedHostile(t, dir, name))
+		hostile = append(hostile, registry.probeIDs("policy."+name+".")...)
+	}
+	reply, err := engine.Handle(t.Context(), &pb.CollectionPolicyRequest{
+		Action: &pb.CollectionPolicyRequest_Load{Load: exampleDocument(t, dir)},
+	})
+	if err != nil || reply.Result.GetHandle() == "" {
+		t.Fatalf("load example: %v %v", reply, err)
+	}
+	if warned := reply.Result.GetWarnings(); len(warned) == 0 ||
+		!strings.Contains(warned[len(warned)-1].GetMessage(), "command_budget") {
+		t.Fatalf("the example was not warned at load: %v", warned)
+	}
+	example := registry.probeIDs("policy.ceph-osd.")
+	var told bool
+	for range 60 {
+		for _, id := range hostile {
+			listLimitations(t, registry, id)
+		}
+		for _, id := range example {
+			for _, text := range listLimitations(t, registry, id) {
+				told = told || strings.Contains(text, "command budget")
+			}
+		}
+		clock.advance(5 * time.Second)
+	}
+	if !told {
+		t.Fatal("the example was never told that the budget is used up")
+	}
+	osd.requireSlidingCap(t)
 }
