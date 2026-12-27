@@ -37,6 +37,8 @@ type cliOptions struct {
 	filesystemReadContent     []string
 	filesystemObserveMetadata []string
 	allowProcessInventory     bool
+	allowDriveTopology        bool
+	allowEnclosureQueries     bool
 	local                     bool
 	json                      bool
 	duration                  time.Duration
@@ -44,9 +46,10 @@ type cliOptions struct {
 }
 
 type invocation struct {
-	options    cliOptions
-	request    *v1.Request
-	filesystem *filesystemCommand
+	options       cliOptions
+	request       *v1.Request
+	filesystem    *filesystemCommand
+	driveTopology bool
 }
 
 type command struct {
@@ -55,6 +58,7 @@ type command struct {
 	target           string
 	filesystemAction string
 	inventorySection v1.ProcessInventorySection
+	driveTopology    bool
 }
 
 type requestFlags struct {
@@ -92,14 +96,16 @@ func parseInvocation(args []string) (invocation, error) {
 	var processRef v1.ProcessRef
 	filesystem := selected.operation == v1.Operation_OPERATION_FILESYSTEM
 	inventory := selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY
-	if filesystem {
+	switch {
+	case selected.driveTopology:
+		driveTopologyFlags(flags, &options)
+	case filesystem:
 		fsCommand.action = selected.filesystemAction
 		filesystemFlags(flags, &options, &fsCommand)
-	}
-	if inventory {
+	case inventory:
 		processInventoryFlags(flags, &options, &processRef)
 	}
-	if !filesystem && !inventory {
+	if !filesystem && !inventory && !selected.driveTopology {
 		outputFlags(flags, &options)
 		queryFlags(flags, &selectors)
 		if selected.probe == linuxcgroup.Probe {
@@ -120,6 +126,13 @@ func parseInvocation(args []string) (invocation, error) {
 			return invocation{}, validationErr
 		}
 		return invocation{options: options, filesystem: &fsCommand}, nil
+	}
+	if selected.driveTopology {
+		request, requestErr := makeDriveTopologyRequest(&options)
+		if requestErr != nil {
+			return invocation{}, requestErr
+		}
+		return invocation{options: options, request: request, driveTopology: true}, nil
 	}
 	if selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY {
 		request, makeProcessInventoryRequestErr := makeProcessInventoryRequest(selected, &options, &processRef)
@@ -183,6 +196,8 @@ func parseSubcommand(group, action string) (command, error) {
 	case "processes files", "processes connections", "processes threads":
 		selected.operation = v1.Operation_OPERATION_PROCESS_INVENTORY
 		selected.inventorySection = inventorySection(action)
+	case "host drives":
+		selected.probe, selected.driveTopology = driveTopologyProbe, true
 	case "network sockets":
 		selected.probe = socketProbe
 	case "network watch":
@@ -346,6 +361,8 @@ func usage(w io.Writer) error {
     Reads one verified native process lifetime. Emits one bounded JSON batch.
   network sockets|watch|interfaces|routes|neighbors
   host metrics|filesystems|disks|sensors|zfs
+  host drives --allow-drive-topology [--allow-enclosure-queries]
+    Reads block topology, drive identities, enclosures and slots; serials and WWNs are sensitive.
   filesystem roots|stat|list|read
   capabilities | diagnostics
   services list|watch

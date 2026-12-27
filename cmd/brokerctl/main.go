@@ -54,6 +54,16 @@ func execute(ctx context.Context, invocation *invocation, out io.Writer) error {
 	switch {
 	case invocation.filesystem != nil:
 		operationErr = consumeFilesystem(ctx, connection, invocation, out)
+	case invocation.driveTopology:
+		topology, topologyErr := connection.DriveTopology(ctx)
+		if topologyErr != nil {
+			operationErr = fmt.Errorf("read drive topology: %w", topologyErr)
+		} else {
+			if !invocation.options.json {
+				sortDriveTopology(topology.Batch)
+			}
+			operationErr = printBatch(out, topology.Batch, invocation.options.json)
+		}
 	case operation == v1.Operation_OPERATION_PROCESS_INVENTORY:
 		batch, processInventoryErr := connection.ProcessInventory(
 			ctx,
@@ -84,6 +94,8 @@ func connect(ctx context.Context, options *cliOptions) (*client.Client, error) {
 	connection, err := client.Local(ctx, options.broker, &client.LocalOptions{
 		FilesystemRoots:       options.filesystemRoots,
 		AllowProcessInventory: options.allowProcessInventory,
+		AllowDriveTopology:    options.allowDriveTopology,
+		AllowEnclosureQueries: options.allowEnclosureQueries,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start local broker: %w", err)

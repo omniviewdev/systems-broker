@@ -428,3 +428,33 @@ func processRecord(pid, parent uint32, name string) *v1.Record {
 		}},
 	}
 }
+
+func TestDriveSlotsSortByNumber(t *testing.T) {
+	t.Parallel()
+	slot := func(id string) *v1.Record {
+		return &v1.Record{Id: id, Value: &v1.Record_DriveSlot{DriveSlot: &v1.DriveSlot{}}}
+	}
+	batch := &v1.Batch{Records: []*v1.Record{
+		{Id: "drive/wwn:a", Value: &v1.Record_PhysicalDrive{PhysicalDrive: &v1.PhysicalDrive{}}},
+		slot("slot/a/b10"), slot("slot/a/b2"), slot("slot/a/b1"), slot("slot/b/n0"),
+	}}
+	sortDriveTopology(batch)
+	ids := make([]string, 0, len(batch.GetRecords()))
+	for _, record := range batch.GetRecords() {
+		ids = append(ids, record.GetId())
+	}
+	if want := []string{"drive/wwn:a", "slot/a/b1", "slot/a/b2", "slot/a/b10", "slot/b/n0"}; !slices.Equal(ids, want) {
+		t.Fatalf("slot order %v, want %v", ids, want)
+	}
+}
+
+func TestDriveSlotLinePrintsEvidence(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	slot := &v1.DriveSlot{DriveKey: new("wwn:naa.1"), Join: v1.SlotJoin_SLOT_JOIN_FIRMWARE_BAY,
+		Occupancy: v1.SlotOccupancy_SLOT_OCCUPANCY_OCCUPIED}
+	err := printDriveSlot(&out, "slot/1/b0", slot)
+	if err != nil || !strings.Contains(out.String(), "evidence=one-reader") {
+		t.Fatalf("slot line without evidence: %q %v", out.String(), err)
+	}
+}

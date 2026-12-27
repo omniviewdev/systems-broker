@@ -4836,6 +4836,40 @@ type DiskDetails struct {
 	// virtual_device means native evidence identifies a virtual whole disk.
 	// It does not imply a physical medium or attachment location.
 	VirtualDevice bool `protobuf:"varint,5,opt,name=virtual_device,json=virtualDevice,proto3" json:"virtual_device,omitempty"`
+	// Fields 6 and later are populated only by host.drive-topology.
+	// major is the kernel major device number. It is reused after removal and is not identity.
+	Major *uint32 `protobuf:"varint,6,opt,name=major,proto3,oneof" json:"major,omitempty"`
+	// minor is the kernel minor device number.
+	Minor *uint32 `protobuf:"varint,7,opt,name=minor,proto3,oneof" json:"minor,omitempty"`
+	// size_bytes is the current kernel capacity.
+	SizeBytes *uint64 `protobuf:"varint,8,opt,name=size_bytes,json=sizeBytes,proto3,oneof" json:"size_bytes,omitempty"`
+	// logical_block_bytes is the logical block size.
+	LogicalBlockBytes *uint32 `protobuf:"varint,9,opt,name=logical_block_bytes,json=logicalBlockBytes,proto3,oneof" json:"logical_block_bytes,omitempty"`
+	// physical_block_bytes is the physical block size.
+	PhysicalBlockBytes *uint32 `protobuf:"varint,10,opt,name=physical_block_bytes,json=physicalBlockBytes,proto3,oneof" json:"physical_block_bytes,omitempty"`
+	// partitions lists the kernel partitions of this device.
+	Partitions []*BlockPartition `protobuf:"bytes,11,rep,name=partitions,proto3" json:"partitions,omitempty"`
+	// holders lists kernel block devices stacked on this device.
+	Holders []string `protobuf:"bytes,12,rep,name=holders,proto3" json:"holders,omitempty"`
+	// slaves lists kernel block devices this device is stacked on.
+	Slaves []string `protobuf:"bytes,13,rep,name=slaves,proto3" json:"slaves,omitempty"`
+	// device_mapper_name is the device-mapper name.
+	DeviceMapperName *string `protobuf:"bytes,14,opt,name=device_mapper_name,json=deviceMapperName,proto3,oneof" json:"device_mapper_name,omitempty"`
+	// device_mapper_uuid is the device-mapper UUID with its subsystem prefix kept.
+	DeviceMapperUuid *string `protobuf:"bytes,15,opt,name=device_mapper_uuid,json=deviceMapperUuid,proto3,oneof" json:"device_mapper_uuid,omitempty"`
+	// md_name is the software RAID array name from /dev/md.
+	MdName *string `protobuf:"bytes,16,opt,name=md_name,json=mdName,proto3,oneof" json:"md_name,omitempty"`
+	// zvol_name is the ZFS volume dataset path from /dev/zvol.
+	ZvolName *string `protobuf:"bytes,17,opt,name=zvol_name,json=zvolName,proto3,oneof" json:"zvol_name,omitempty"`
+	// by_path is the udev /dev/disk/by-path name of this device.
+	ByPath *string `protobuf:"bytes,18,opt,name=by_path,json=byPath,proto3,oneof" json:"by_path,omitempty"`
+	// drive is the physical drive identity seen through this path; absent for virtual layers.
+	Drive *DriveRef `protobuf:"bytes,19,opt,name=drive,proto3" json:"drive,omitempty"`
+	// raid_controller is the native driver of a RAID controller presenting this device as a
+	// logical volume. Its physical drives are hidden and no PhysicalDrive is reported.
+	RaidController *string `protobuf:"bytes,20,opt,name=raid_controller,json=raidController,proto3,oneof" json:"raid_controller,omitempty"`
+	// removable is the kernel's removable-media flag, for example card readers and floppy drives.
+	Removable     *bool `protobuf:"varint,21,opt,name=removable,proto3,oneof" json:"removable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4901,6 +4935,118 @@ func (x *DiskDetails) GetVolumes() []*DiskVolume {
 func (x *DiskDetails) GetVirtualDevice() bool {
 	if x != nil {
 		return x.VirtualDevice
+	}
+	return false
+}
+
+func (x *DiskDetails) GetMajor() uint32 {
+	if x != nil && x.Major != nil {
+		return *x.Major
+	}
+	return 0
+}
+
+func (x *DiskDetails) GetMinor() uint32 {
+	if x != nil && x.Minor != nil {
+		return *x.Minor
+	}
+	return 0
+}
+
+func (x *DiskDetails) GetSizeBytes() uint64 {
+	if x != nil && x.SizeBytes != nil {
+		return *x.SizeBytes
+	}
+	return 0
+}
+
+func (x *DiskDetails) GetLogicalBlockBytes() uint32 {
+	if x != nil && x.LogicalBlockBytes != nil {
+		return *x.LogicalBlockBytes
+	}
+	return 0
+}
+
+func (x *DiskDetails) GetPhysicalBlockBytes() uint32 {
+	if x != nil && x.PhysicalBlockBytes != nil {
+		return *x.PhysicalBlockBytes
+	}
+	return 0
+}
+
+func (x *DiskDetails) GetPartitions() []*BlockPartition {
+	if x != nil {
+		return x.Partitions
+	}
+	return nil
+}
+
+func (x *DiskDetails) GetHolders() []string {
+	if x != nil {
+		return x.Holders
+	}
+	return nil
+}
+
+func (x *DiskDetails) GetSlaves() []string {
+	if x != nil {
+		return x.Slaves
+	}
+	return nil
+}
+
+func (x *DiskDetails) GetDeviceMapperName() string {
+	if x != nil && x.DeviceMapperName != nil {
+		return *x.DeviceMapperName
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetDeviceMapperUuid() string {
+	if x != nil && x.DeviceMapperUuid != nil {
+		return *x.DeviceMapperUuid
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetMdName() string {
+	if x != nil && x.MdName != nil {
+		return *x.MdName
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetZvolName() string {
+	if x != nil && x.ZvolName != nil {
+		return *x.ZvolName
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetByPath() string {
+	if x != nil && x.ByPath != nil {
+		return *x.ByPath
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetDrive() *DriveRef {
+	if x != nil {
+		return x.Drive
+	}
+	return nil
+}
+
+func (x *DiskDetails) GetRaidController() string {
+	if x != nil && x.RaidController != nil {
+		return *x.RaidController
+	}
+	return ""
+}
+
+func (x *DiskDetails) GetRemovable() bool {
+	if x != nil && x.Removable != nil {
+		return *x.Removable
 	}
 	return false
 }
@@ -7213,6 +7359,9 @@ type Record struct {
 	//	*Record_InterfaceDetails
 	//	*Record_ServiceUnit
 	//	*Record_ResourceGroup
+	//	*Record_PhysicalDrive
+	//	*Record_Enclosure
+	//	*Record_DriveSlot
 	//	*Record_ZfsPool
 	//	*Record_ZfsArc
 	//	*Record_Sensor
@@ -7436,6 +7585,33 @@ func (x *Record) GetResourceGroup() *ResourceGroup {
 	return nil
 }
 
+func (x *Record) GetPhysicalDrive() *PhysicalDrive {
+	if x != nil {
+		if x, ok := x.Value.(*Record_PhysicalDrive); ok {
+			return x.PhysicalDrive
+		}
+	}
+	return nil
+}
+
+func (x *Record) GetEnclosure() *Enclosure {
+	if x != nil {
+		if x, ok := x.Value.(*Record_Enclosure); ok {
+			return x.Enclosure
+		}
+	}
+	return nil
+}
+
+func (x *Record) GetDriveSlot() *DriveSlot {
+	if x != nil {
+		if x, ok := x.Value.(*Record_DriveSlot); ok {
+			return x.DriveSlot
+		}
+	}
+	return nil
+}
+
 func (x *Record) GetZfsPool() *ZfsPool {
 	if x != nil {
 		if x, ok := x.Value.(*Record_ZfsPool); ok {
@@ -7562,6 +7738,21 @@ type Record_ResourceGroup struct {
 	ResourceGroup *ResourceGroup `protobuf:"bytes,20,opt,name=resource_group,json=resourceGroup,proto3,oneof"`
 }
 
+type Record_PhysicalDrive struct {
+	// physical_drive merges every OS-visible path of one physical drive.
+	PhysicalDrive *PhysicalDrive `protobuf:"bytes,21,opt,name=physical_drive,json=physicalDrive,proto3,oneof"`
+}
+
+type Record_Enclosure struct {
+	// enclosure describes one drive shelf or backplane.
+	Enclosure *Enclosure `protobuf:"bytes,22,opt,name=enclosure,proto3,oneof"`
+}
+
+type Record_DriveSlot struct {
+	// drive_slot describes one enclosure device slot.
+	DriveSlot *DriveSlot `protobuf:"bytes,23,opt,name=drive_slot,json=driveSlot,proto3,oneof"`
+}
+
 type Record_ZfsPool struct {
 	// zfs_pool describes one imported OpenZFS pool.
 	ZfsPool *ZfsPool `protobuf:"bytes,25,opt,name=zfs_pool,json=zfsPool,proto3,oneof"`
@@ -7614,6 +7805,12 @@ func (*Record_InterfaceDetails) isRecord_Value() {}
 func (*Record_ServiceUnit) isRecord_Value() {}
 
 func (*Record_ResourceGroup) isRecord_Value() {}
+
+func (*Record_PhysicalDrive) isRecord_Value() {}
+
+func (*Record_Enclosure) isRecord_Value() {}
+
+func (*Record_DriveSlot) isRecord_Value() {}
 
 func (*Record_ZfsPool) isRecord_Value() {}
 
@@ -10065,7 +10262,7 @@ var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
 
 const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\n" +
-	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\x1bbroker/v1/node_health.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"^\n" +
+	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1ebroker/v1/drive_topology.proto\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\x1bbroker/v1/node_health.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"^\n" +
 	"\x05Error\x12#\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x0f.broker.v1.CodeR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x16\n" +
@@ -10480,13 +10677,50 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\vtotal_bytes\x18\x03 \x01(\x04H\x01R\n" +
 	"totalBytes\x88\x01\x01B\x12\n" +
 	"\x10_available_bytesB\x0e\n" +
-	"\f_total_bytes\"\xdd\x01\n" +
+	"\f_total_bytes\"\x9a\b\n" +
 	"\vDiskDetails\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x123\n" +
 	"\blocation\x18\x02 \x01(\x0e2\x17.broker.v1.DiskLocationR\blocation\x12-\n" +
 	"\x06medium\x18\x03 \x01(\x0e2\x15.broker.v1.DiskMediumR\x06medium\x12/\n" +
 	"\avolumes\x18\x04 \x03(\v2\x15.broker.v1.DiskVolumeR\avolumes\x12%\n" +
-	"\x0evirtual_device\x18\x05 \x01(\bR\rvirtualDevice\"\xfd\x01\n" +
+	"\x0evirtual_device\x18\x05 \x01(\bR\rvirtualDevice\x12\x19\n" +
+	"\x05major\x18\x06 \x01(\rH\x00R\x05major\x88\x01\x01\x12\x19\n" +
+	"\x05minor\x18\a \x01(\rH\x01R\x05minor\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"size_bytes\x18\b \x01(\x04H\x02R\tsizeBytes\x88\x01\x01\x123\n" +
+	"\x13logical_block_bytes\x18\t \x01(\rH\x03R\x11logicalBlockBytes\x88\x01\x01\x125\n" +
+	"\x14physical_block_bytes\x18\n" +
+	" \x01(\rH\x04R\x12physicalBlockBytes\x88\x01\x01\x129\n" +
+	"\n" +
+	"partitions\x18\v \x03(\v2\x19.broker.v1.BlockPartitionR\n" +
+	"partitions\x12\x18\n" +
+	"\aholders\x18\f \x03(\tR\aholders\x12\x16\n" +
+	"\x06slaves\x18\r \x03(\tR\x06slaves\x121\n" +
+	"\x12device_mapper_name\x18\x0e \x01(\tH\x05R\x10deviceMapperName\x88\x01\x01\x121\n" +
+	"\x12device_mapper_uuid\x18\x0f \x01(\tH\x06R\x10deviceMapperUuid\x88\x01\x01\x12\x1c\n" +
+	"\amd_name\x18\x10 \x01(\tH\aR\x06mdName\x88\x01\x01\x12 \n" +
+	"\tzvol_name\x18\x11 \x01(\tH\bR\bzvolName\x88\x01\x01\x12\x1c\n" +
+	"\aby_path\x18\x12 \x01(\tH\tR\x06byPath\x88\x01\x01\x12)\n" +
+	"\x05drive\x18\x13 \x01(\v2\x13.broker.v1.DriveRefR\x05drive\x12,\n" +
+	"\x0fraid_controller\x18\x14 \x01(\tH\n" +
+	"R\x0eraidController\x88\x01\x01\x12!\n" +
+	"\tremovable\x18\x15 \x01(\bH\vR\tremovable\x88\x01\x01B\b\n" +
+	"\x06_majorB\b\n" +
+	"\x06_minorB\r\n" +
+	"\v_size_bytesB\x16\n" +
+	"\x14_logical_block_bytesB\x17\n" +
+	"\x15_physical_block_bytesB\x15\n" +
+	"\x13_device_mapper_nameB\x15\n" +
+	"\x13_device_mapper_uuidB\n" +
+	"\n" +
+	"\b_md_nameB\f\n" +
+	"\n" +
+	"_zvol_nameB\n" +
+	"\n" +
+	"\b_by_pathB\x12\n" +
+	"\x10_raid_controllerB\f\n" +
+	"\n" +
+	"_removable\"\xfd\x01\n" +
 	"\x10InterfaceDetails\x12\x14\n" +
 	"\x05index\x18\x01 \x01(\rR\x05index\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
@@ -10776,7 +11010,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"remotePort\x12\x16\n" +
 	"\x06result\x18\n" +
 	" \x01(\x05R\x06result\x12\x12\n" +
-	"\x04lost\x18\v \x01(\x04R\x04lost\"\xc4\t\n" +
+	"\x04lost\x18\v \x01(\x04R\x04lost\"\xf4\n" +
+	"\n" +
 	"\x06Record\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\aprocess\x18\x02 \x01(\v2\x12.broker.v1.ProcessH\x00R\aprocess\x12%\n" +
@@ -10802,7 +11037,11 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\fdisk_details\x18\x11 \x01(\v2\x16.broker.v1.DiskDetailsH\x00R\vdiskDetails\x12J\n" +
 	"\x11interface_details\x18\x12 \x01(\v2\x1b.broker.v1.InterfaceDetailsH\x00R\x10interfaceDetails\x12;\n" +
 	"\fservice_unit\x18\x13 \x01(\v2\x16.broker.v1.ServiceUnitH\x00R\vserviceUnit\x12A\n" +
-	"\x0eresource_group\x18\x14 \x01(\v2\x18.broker.v1.ResourceGroupH\x00R\rresourceGroup\x12/\n" +
+	"\x0eresource_group\x18\x14 \x01(\v2\x18.broker.v1.ResourceGroupH\x00R\rresourceGroup\x12A\n" +
+	"\x0ephysical_drive\x18\x15 \x01(\v2\x18.broker.v1.PhysicalDriveH\x00R\rphysicalDrive\x124\n" +
+	"\tenclosure\x18\x16 \x01(\v2\x14.broker.v1.EnclosureH\x00R\tenclosure\x125\n" +
+	"\n" +
+	"drive_slot\x18\x17 \x01(\v2\x14.broker.v1.DriveSlotH\x00R\tdriveSlot\x12/\n" +
 	"\bzfs_pool\x18\x19 \x01(\v2\x12.broker.v1.ZfsPoolH\x00R\azfsPool\x12,\n" +
 	"\azfs_arc\x18\x1a \x01(\v2\x11.broker.v1.ZfsArcH\x00R\x06zfsArc\x12+\n" +
 	"\x06sensor\x18\x1b \x01(\v2\x11.broker.v1.SensorH\x00R\x06sensorB\a\n" +
@@ -11368,23 +11607,28 @@ var file_api_proto_broker_v1_broker_proto_goTypes = []any{
 	(*HostMemoryDetail)(nil),               // 97: broker.v1.HostMemoryDetail
 	(*HostVmstat)(nil),                     // 98: broker.v1.HostVmstat
 	(*HostClock)(nil),                      // 99: broker.v1.HostClock
-	(InterfaceDuplex)(0),                   // 100: broker.v1.InterfaceDuplex
-	(*InterfaceErrorCounters)(nil),         // 101: broker.v1.InterfaceErrorCounters
-	(*BondInfo)(nil),                       // 102: broker.v1.BondInfo
-	(*BondMember)(nil),                     // 103: broker.v1.BondMember
-	(*BridgeInfo)(nil),                     // 104: broker.v1.BridgeInfo
-	(*BridgePort)(nil),                     // 105: broker.v1.BridgePort
-	(*VlanInfo)(nil),                       // 106: broker.v1.VlanInfo
-	(*InstalledPackage)(nil),               // 107: broker.v1.InstalledPackage
-	(*PackageProvider)(nil),                // 108: broker.v1.PackageProvider
-	(*ServiceUnit)(nil),                    // 109: broker.v1.ServiceUnit
-	(*ZfsPool)(nil),                        // 110: broker.v1.ZfsPool
-	(*ZfsArc)(nil),                         // 111: broker.v1.ZfsArc
-	(*Sensor)(nil),                         // 112: broker.v1.Sensor
-	(*FilesystemResult)(nil),               // 113: broker.v1.FilesystemResult
-	(*ServiceControlResult)(nil),           // 114: broker.v1.ServiceControlResult
-	(*FilesystemObservation)(nil),          // 115: broker.v1.FilesystemObservation
-	(*PackageManagementResult)(nil),        // 116: broker.v1.PackageManagementResult
+	(*BlockPartition)(nil),                 // 100: broker.v1.BlockPartition
+	(*DriveRef)(nil),                       // 101: broker.v1.DriveRef
+	(InterfaceDuplex)(0),                   // 102: broker.v1.InterfaceDuplex
+	(*InterfaceErrorCounters)(nil),         // 103: broker.v1.InterfaceErrorCounters
+	(*BondInfo)(nil),                       // 104: broker.v1.BondInfo
+	(*BondMember)(nil),                     // 105: broker.v1.BondMember
+	(*BridgeInfo)(nil),                     // 106: broker.v1.BridgeInfo
+	(*BridgePort)(nil),                     // 107: broker.v1.BridgePort
+	(*VlanInfo)(nil),                       // 108: broker.v1.VlanInfo
+	(*InstalledPackage)(nil),               // 109: broker.v1.InstalledPackage
+	(*PackageProvider)(nil),                // 110: broker.v1.PackageProvider
+	(*ServiceUnit)(nil),                    // 111: broker.v1.ServiceUnit
+	(*PhysicalDrive)(nil),                  // 112: broker.v1.PhysicalDrive
+	(*Enclosure)(nil),                      // 113: broker.v1.Enclosure
+	(*DriveSlot)(nil),                      // 114: broker.v1.DriveSlot
+	(*ZfsPool)(nil),                        // 115: broker.v1.ZfsPool
+	(*ZfsArc)(nil),                         // 116: broker.v1.ZfsArc
+	(*Sensor)(nil),                         // 117: broker.v1.Sensor
+	(*FilesystemResult)(nil),               // 118: broker.v1.FilesystemResult
+	(*ServiceControlResult)(nil),           // 119: broker.v1.ServiceControlResult
+	(*FilesystemObservation)(nil),          // 120: broker.v1.FilesystemObservation
+	(*PackageManagementResult)(nil),        // 121: broker.v1.PackageManagementResult
 }
 var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	0,   // 0: broker.v1.Error.code:type_name -> broker.v1.Code
@@ -11453,122 +11697,127 @@ var file_api_proto_broker_v1_broker_proto_depIdxs = []int32{
 	5,   // 63: broker.v1.DiskDetails.location:type_name -> broker.v1.DiskLocation
 	6,   // 64: broker.v1.DiskDetails.medium:type_name -> broker.v1.DiskMedium
 	51,  // 65: broker.v1.DiskDetails.volumes:type_name -> broker.v1.DiskVolume
-	7,   // 66: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
-	8,   // 67: broker.v1.Disk.timing_source:type_name -> broker.v1.DiskTimingSource
-	100, // 68: broker.v1.Interface.duplex:type_name -> broker.v1.InterfaceDuplex
-	101, // 69: broker.v1.Interface.errors:type_name -> broker.v1.InterfaceErrorCounters
-	102, // 70: broker.v1.Interface.bond:type_name -> broker.v1.BondInfo
-	103, // 71: broker.v1.Interface.bond_member:type_name -> broker.v1.BondMember
-	104, // 72: broker.v1.Interface.bridge:type_name -> broker.v1.BridgeInfo
-	105, // 73: broker.v1.Interface.bridge_port:type_name -> broker.v1.BridgePort
-	106, // 74: broker.v1.Interface.vlan:type_name -> broker.v1.VlanInfo
-	27,  // 75: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
-	27,  // 76: broker.v1.ServiceProcessMember.ref:type_name -> broker.v1.ProcessRef
-	27,  // 77: broker.v1.ServiceProcessMember.parent:type_name -> broker.v1.ProcessRef
-	9,   // 78: broker.v1.ServiceProcessesSnapshot.source:type_name -> broker.v1.ServiceProcessSource
-	62,  // 79: broker.v1.ServiceProcessesSnapshot.processes:type_name -> broker.v1.ServiceProcessMember
-	63,  // 80: broker.v1.ServiceProcessesSnapshot.cgroup:type_name -> broker.v1.ServiceProcessCgroup
-	1,   // 81: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
-	66,  // 82: broker.v1.Descriptor.operation_capabilities:type_name -> broker.v1.OperationCapabilityDeclaration
-	1,   // 83: broker.v1.OperationCapabilityDeclaration.operation:type_name -> broker.v1.Operation
-	11,  // 84: broker.v1.OperationCapabilityDeclaration.scope:type_name -> broker.v1.CapabilityEvidenceScope
-	12,  // 85: broker.v1.OperationCapabilityDeclaration.coverage:type_name -> broker.v1.CapabilityCoverage
-	2,   // 86: broker.v1.OperationCapabilityDeclaration.process_inventory_section:type_name -> broker.v1.ProcessInventorySection
-	65,  // 87: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
-	10,  // 88: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
-	87,  // 89: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
-	42,  // 90: broker.v1.Record.process:type_name -> broker.v1.Process
-	49,  // 91: broker.v1.Record.host:type_name -> broker.v1.Host
-	50,  // 92: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
-	54,  // 93: broker.v1.Record.disk:type_name -> broker.v1.Disk
-	55,  // 94: broker.v1.Record.interface:type_name -> broker.v1.Interface
-	56,  // 95: broker.v1.Record.route:type_name -> broker.v1.Route
-	57,  // 96: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
-	58,  // 97: broker.v1.Record.socket:type_name -> broker.v1.Socket
-	59,  // 98: broker.v1.Record.identity:type_name -> broker.v1.Identity
-	60,  // 99: broker.v1.Record.service:type_name -> broker.v1.Service
-	67,  // 100: broker.v1.Record.capability:type_name -> broker.v1.Capability
-	68,  // 101: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
-	69,  // 102: broker.v1.Record.trace:type_name -> broker.v1.Trace
-	107, // 103: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
-	108, // 104: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
-	52,  // 105: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
-	53,  // 106: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
-	109, // 107: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
-	72,  // 108: broker.v1.Record.resource_group:type_name -> broker.v1.ResourceGroup
-	110, // 109: broker.v1.Record.zfs_pool:type_name -> broker.v1.ZfsPool
-	111, // 110: broker.v1.Record.zfs_arc:type_name -> broker.v1.ZfsArc
-	112, // 111: broker.v1.Record.sensor:type_name -> broker.v1.Sensor
-	71,  // 112: broker.v1.ResourceGroup.ref:type_name -> broker.v1.ResourceGroupRef
-	71,  // 113: broker.v1.ResourceGroup.parent:type_name -> broker.v1.ResourceGroupRef
-	13,  // 114: broker.v1.ResourceGroup.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	74,  // 115: broker.v1.ResourceGroup.cpu:type_name -> broker.v1.ResourceGroupCPU
-	75,  // 116: broker.v1.ResourceGroup.memory:type_name -> broker.v1.ResourceGroupMemory
-	78,  // 117: broker.v1.ResourceGroup.pids:type_name -> broker.v1.ResourceGroupPids
-	79,  // 118: broker.v1.ResourceGroup.io:type_name -> broker.v1.ResourceGroupIO
-	81,  // 119: broker.v1.ResourceGroup.pressure:type_name -> broker.v1.ResourceGroupPressure
-	13,  // 120: broker.v1.ResourceGroupLimit.status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 121: broker.v1.ResourceGroupCPU.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 122: broker.v1.ResourceGroupCPU.throttling_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 123: broker.v1.ResourceGroupCPU.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 124: broker.v1.ResourceGroupMemory.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 125: broker.v1.ResourceGroupMemory.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 126: broker.v1.ResourceGroupMemory.min:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 127: broker.v1.ResourceGroupMemory.low:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 128: broker.v1.ResourceGroupMemory.high:type_name -> broker.v1.ResourceGroupLimit
-	73,  // 129: broker.v1.ResourceGroupMemory.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 130: broker.v1.ResourceGroupMemory.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	76,  // 131: broker.v1.ResourceGroupMemory.stat:type_name -> broker.v1.ResourceGroupMemoryStat
-	13,  // 132: broker.v1.ResourceGroupMemory.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	77,  // 133: broker.v1.ResourceGroupMemory.events:type_name -> broker.v1.ResourceGroupMemoryEvents
-	13,  // 134: broker.v1.ResourceGroupMemory.swap_current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 135: broker.v1.ResourceGroupMemory.swap_peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 136: broker.v1.ResourceGroupMemory.swap_max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 137: broker.v1.ResourceGroupPids.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 138: broker.v1.ResourceGroupPids.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	73,  // 139: broker.v1.ResourceGroupPids.max:type_name -> broker.v1.ResourceGroupLimit
-	13,  // 140: broker.v1.ResourceGroupPids.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	13,  // 141: broker.v1.ResourceGroupIO.status:type_name -> broker.v1.ResourceGroupFieldStatus
-	80,  // 142: broker.v1.ResourceGroupIO.devices:type_name -> broker.v1.ResourceGroupIODevice
-	13,  // 143: broker.v1.ResourceGroupPressure.cpu_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 144: broker.v1.ResourceGroupPressure.cpu:type_name -> broker.v1.Pressure
-	13,  // 145: broker.v1.ResourceGroupPressure.memory_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 146: broker.v1.ResourceGroupPressure.memory:type_name -> broker.v1.Pressure
-	13,  // 147: broker.v1.ResourceGroupPressure.io_status:type_name -> broker.v1.ResourceGroupFieldStatus
-	45,  // 148: broker.v1.ResourceGroupPressure.io:type_name -> broker.v1.Pressure
-	83,  // 149: broker.v1.LogRequest.sources:type_name -> broker.v1.LogSourcesRequest
-	84,  // 150: broker.v1.LogRequest.subscribe:type_name -> broker.v1.LogSubscribeRequest
-	85,  // 151: broker.v1.LogRequest.history:type_name -> broker.v1.LogHistoryRequest
-	16,  // 152: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
-	17,  // 153: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
-	10,  // 154: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
-	86,  // 155: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
-	87,  // 156: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
-	18,  // 157: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
-	89,  // 158: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
-	86,  // 159: broker.v1.LogHistoryResult.source:type_name -> broker.v1.LogSource
-	89,  // 160: broker.v1.LogHistoryResult.entries:type_name -> broker.v1.LogEntry
-	26,  // 161: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
-	70,  // 162: broker.v1.Batch.records:type_name -> broker.v1.Record
-	14,  // 163: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
-	15,  // 164: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
-	113, // 165: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
-	114, // 166: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
-	115, // 167: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
-	116, // 168: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
-	29,  // 169: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
-	35,  // 170: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
-	40,  // 171: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
-	45,  // 172: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
-	64,  // 173: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
-	88,  // 174: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
-	90,  // 175: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
-	91,  // 176: broker.v1.Batch.log_history:type_name -> broker.v1.LogHistoryResult
-	177, // [177:177] is the sub-list for method output_type
-	177, // [177:177] is the sub-list for method input_type
-	177, // [177:177] is the sub-list for extension type_name
-	177, // [177:177] is the sub-list for extension extendee
-	0,   // [0:177] is the sub-list for field type_name
+	100, // 66: broker.v1.DiskDetails.partitions:type_name -> broker.v1.BlockPartition
+	101, // 67: broker.v1.DiskDetails.drive:type_name -> broker.v1.DriveRef
+	7,   // 68: broker.v1.InterfaceDetails.kind:type_name -> broker.v1.InterfaceKind
+	8,   // 69: broker.v1.Disk.timing_source:type_name -> broker.v1.DiskTimingSource
+	102, // 70: broker.v1.Interface.duplex:type_name -> broker.v1.InterfaceDuplex
+	103, // 71: broker.v1.Interface.errors:type_name -> broker.v1.InterfaceErrorCounters
+	104, // 72: broker.v1.Interface.bond:type_name -> broker.v1.BondInfo
+	105, // 73: broker.v1.Interface.bond_member:type_name -> broker.v1.BondMember
+	106, // 74: broker.v1.Interface.bridge:type_name -> broker.v1.BridgeInfo
+	107, // 75: broker.v1.Interface.bridge_port:type_name -> broker.v1.BridgePort
+	108, // 76: broker.v1.Interface.vlan:type_name -> broker.v1.VlanInfo
+	27,  // 77: broker.v1.Socket.owners:type_name -> broker.v1.ProcessRef
+	27,  // 78: broker.v1.ServiceProcessMember.ref:type_name -> broker.v1.ProcessRef
+	27,  // 79: broker.v1.ServiceProcessMember.parent:type_name -> broker.v1.ProcessRef
+	9,   // 80: broker.v1.ServiceProcessesSnapshot.source:type_name -> broker.v1.ServiceProcessSource
+	62,  // 81: broker.v1.ServiceProcessesSnapshot.processes:type_name -> broker.v1.ServiceProcessMember
+	63,  // 82: broker.v1.ServiceProcessesSnapshot.cgroup:type_name -> broker.v1.ServiceProcessCgroup
+	1,   // 83: broker.v1.Descriptor.operations:type_name -> broker.v1.Operation
+	66,  // 84: broker.v1.Descriptor.operation_capabilities:type_name -> broker.v1.OperationCapabilityDeclaration
+	1,   // 85: broker.v1.OperationCapabilityDeclaration.operation:type_name -> broker.v1.Operation
+	11,  // 86: broker.v1.OperationCapabilityDeclaration.scope:type_name -> broker.v1.CapabilityEvidenceScope
+	12,  // 87: broker.v1.OperationCapabilityDeclaration.coverage:type_name -> broker.v1.CapabilityCoverage
+	2,   // 88: broker.v1.OperationCapabilityDeclaration.process_inventory_section:type_name -> broker.v1.ProcessInventorySection
+	65,  // 89: broker.v1.Capability.descriptor:type_name -> broker.v1.Descriptor
+	10,  // 90: broker.v1.Capability.status:type_name -> broker.v1.CapabilityStatus
+	87,  // 91: broker.v1.Capability.log_limits:type_name -> broker.v1.LogLimits
+	42,  // 92: broker.v1.Record.process:type_name -> broker.v1.Process
+	49,  // 93: broker.v1.Record.host:type_name -> broker.v1.Host
+	50,  // 94: broker.v1.Record.filesystem:type_name -> broker.v1.Filesystem
+	54,  // 95: broker.v1.Record.disk:type_name -> broker.v1.Disk
+	55,  // 96: broker.v1.Record.interface:type_name -> broker.v1.Interface
+	56,  // 97: broker.v1.Record.route:type_name -> broker.v1.Route
+	57,  // 98: broker.v1.Record.neighbor:type_name -> broker.v1.Neighbor
+	58,  // 99: broker.v1.Record.socket:type_name -> broker.v1.Socket
+	59,  // 100: broker.v1.Record.identity:type_name -> broker.v1.Identity
+	60,  // 101: broker.v1.Record.service:type_name -> broker.v1.Service
+	67,  // 102: broker.v1.Record.capability:type_name -> broker.v1.Capability
+	68,  // 103: broker.v1.Record.diagnostics:type_name -> broker.v1.Diagnostics
+	69,  // 104: broker.v1.Record.trace:type_name -> broker.v1.Trace
+	109, // 105: broker.v1.Record.installed_package:type_name -> broker.v1.InstalledPackage
+	110, // 106: broker.v1.Record.package_provider:type_name -> broker.v1.PackageProvider
+	52,  // 107: broker.v1.Record.disk_details:type_name -> broker.v1.DiskDetails
+	53,  // 108: broker.v1.Record.interface_details:type_name -> broker.v1.InterfaceDetails
+	111, // 109: broker.v1.Record.service_unit:type_name -> broker.v1.ServiceUnit
+	72,  // 110: broker.v1.Record.resource_group:type_name -> broker.v1.ResourceGroup
+	112, // 111: broker.v1.Record.physical_drive:type_name -> broker.v1.PhysicalDrive
+	113, // 112: broker.v1.Record.enclosure:type_name -> broker.v1.Enclosure
+	114, // 113: broker.v1.Record.drive_slot:type_name -> broker.v1.DriveSlot
+	115, // 114: broker.v1.Record.zfs_pool:type_name -> broker.v1.ZfsPool
+	116, // 115: broker.v1.Record.zfs_arc:type_name -> broker.v1.ZfsArc
+	117, // 116: broker.v1.Record.sensor:type_name -> broker.v1.Sensor
+	71,  // 117: broker.v1.ResourceGroup.ref:type_name -> broker.v1.ResourceGroupRef
+	71,  // 118: broker.v1.ResourceGroup.parent:type_name -> broker.v1.ResourceGroupRef
+	13,  // 119: broker.v1.ResourceGroup.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	74,  // 120: broker.v1.ResourceGroup.cpu:type_name -> broker.v1.ResourceGroupCPU
+	75,  // 121: broker.v1.ResourceGroup.memory:type_name -> broker.v1.ResourceGroupMemory
+	78,  // 122: broker.v1.ResourceGroup.pids:type_name -> broker.v1.ResourceGroupPids
+	79,  // 123: broker.v1.ResourceGroup.io:type_name -> broker.v1.ResourceGroupIO
+	81,  // 124: broker.v1.ResourceGroup.pressure:type_name -> broker.v1.ResourceGroupPressure
+	13,  // 125: broker.v1.ResourceGroupLimit.status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 126: broker.v1.ResourceGroupCPU.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 127: broker.v1.ResourceGroupCPU.throttling_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 128: broker.v1.ResourceGroupCPU.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 129: broker.v1.ResourceGroupMemory.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 130: broker.v1.ResourceGroupMemory.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 131: broker.v1.ResourceGroupMemory.min:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 132: broker.v1.ResourceGroupMemory.low:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 133: broker.v1.ResourceGroupMemory.high:type_name -> broker.v1.ResourceGroupLimit
+	73,  // 134: broker.v1.ResourceGroupMemory.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 135: broker.v1.ResourceGroupMemory.stat_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	76,  // 136: broker.v1.ResourceGroupMemory.stat:type_name -> broker.v1.ResourceGroupMemoryStat
+	13,  // 137: broker.v1.ResourceGroupMemory.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	77,  // 138: broker.v1.ResourceGroupMemory.events:type_name -> broker.v1.ResourceGroupMemoryEvents
+	13,  // 139: broker.v1.ResourceGroupMemory.swap_current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 140: broker.v1.ResourceGroupMemory.swap_peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 141: broker.v1.ResourceGroupMemory.swap_max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 142: broker.v1.ResourceGroupPids.current_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 143: broker.v1.ResourceGroupPids.peak_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	73,  // 144: broker.v1.ResourceGroupPids.max:type_name -> broker.v1.ResourceGroupLimit
+	13,  // 145: broker.v1.ResourceGroupPids.events_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	13,  // 146: broker.v1.ResourceGroupIO.status:type_name -> broker.v1.ResourceGroupFieldStatus
+	80,  // 147: broker.v1.ResourceGroupIO.devices:type_name -> broker.v1.ResourceGroupIODevice
+	13,  // 148: broker.v1.ResourceGroupPressure.cpu_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 149: broker.v1.ResourceGroupPressure.cpu:type_name -> broker.v1.Pressure
+	13,  // 150: broker.v1.ResourceGroupPressure.memory_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 151: broker.v1.ResourceGroupPressure.memory:type_name -> broker.v1.Pressure
+	13,  // 152: broker.v1.ResourceGroupPressure.io_status:type_name -> broker.v1.ResourceGroupFieldStatus
+	45,  // 153: broker.v1.ResourceGroupPressure.io:type_name -> broker.v1.Pressure
+	83,  // 154: broker.v1.LogRequest.sources:type_name -> broker.v1.LogSourcesRequest
+	84,  // 155: broker.v1.LogRequest.subscribe:type_name -> broker.v1.LogSubscribeRequest
+	85,  // 156: broker.v1.LogRequest.history:type_name -> broker.v1.LogHistoryRequest
+	16,  // 157: broker.v1.LogSubscribeRequest.start_mode:type_name -> broker.v1.LogStartMode
+	17,  // 158: broker.v1.LogSource.kind:type_name -> broker.v1.LogSourceKind
+	10,  // 159: broker.v1.LogSource.status:type_name -> broker.v1.CapabilityStatus
+	86,  // 160: broker.v1.LogSourcesResult.sources:type_name -> broker.v1.LogSource
+	87,  // 161: broker.v1.LogSourcesResult.limits:type_name -> broker.v1.LogLimits
+	18,  // 162: broker.v1.LogEntry.severity:type_name -> broker.v1.LogSeverity
+	89,  // 163: broker.v1.LogBatch.entries:type_name -> broker.v1.LogEntry
+	86,  // 164: broker.v1.LogHistoryResult.source:type_name -> broker.v1.LogSource
+	89,  // 165: broker.v1.LogHistoryResult.entries:type_name -> broker.v1.LogEntry
+	26,  // 166: broker.v1.Batch.metadata:type_name -> broker.v1.Metadata
+	70,  // 167: broker.v1.Batch.records:type_name -> broker.v1.Record
+	14,  // 168: broker.v1.Batch.kind:type_name -> broker.v1.EventKind
+	15,  // 169: broker.v1.Batch.sync_state:type_name -> broker.v1.SyncState
+	118, // 170: broker.v1.Batch.filesystem:type_name -> broker.v1.FilesystemResult
+	119, // 171: broker.v1.Batch.service_control:type_name -> broker.v1.ServiceControlResult
+	120, // 172: broker.v1.Batch.filesystem_observation:type_name -> broker.v1.FilesystemObservation
+	121, // 173: broker.v1.Batch.package_management:type_name -> broker.v1.PackageManagementResult
+	29,  // 174: broker.v1.Batch.process_detail:type_name -> broker.v1.ProcessDetail
+	35,  // 175: broker.v1.Batch.process_inventory:type_name -> broker.v1.ProcessInventory
+	40,  // 176: broker.v1.Batch.process_icons:type_name -> broker.v1.ProcessIconsResult
+	45,  // 177: broker.v1.Batch.io_pressure:type_name -> broker.v1.Pressure
+	64,  // 178: broker.v1.Batch.service_processes:type_name -> broker.v1.ServiceProcessesSnapshot
+	88,  // 179: broker.v1.Batch.log_sources:type_name -> broker.v1.LogSourcesResult
+	90,  // 180: broker.v1.Batch.logs:type_name -> broker.v1.LogBatch
+	91,  // 181: broker.v1.Batch.log_history:type_name -> broker.v1.LogHistoryResult
+	182, // [182:182] is the sub-list for method output_type
+	182, // [182:182] is the sub-list for method input_type
+	182, // [182:182] is the sub-list for extension type_name
+	182, // [182:182] is the sub-list for extension extendee
+	0,   // [0:182] is the sub-list for field type_name
 }
 
 func init() { file_api_proto_broker_v1_broker_proto_init() }
@@ -11576,6 +11825,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	if File_api_proto_broker_v1_broker_proto != nil {
 		return
 	}
+	file_broker_v1_drive_topology_proto_init()
 	file_broker_v1_filesystem_proto_init()
 	file_broker_v1_filesystem_observe_proto_init()
 	file_broker_v1_node_health_proto_init()
@@ -11596,6 +11846,7 @@ func file_api_proto_broker_v1_broker_proto_init() {
 	file_api_proto_broker_v1_broker_proto_msgTypes[29].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[30].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[32].OneofWrappers = []any{}
+	file_api_proto_broker_v1_broker_proto_msgTypes[33].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[34].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[35].OneofWrappers = []any{}
 	file_api_proto_broker_v1_broker_proto_msgTypes[36].OneofWrappers = []any{}
@@ -11623,6 +11874,9 @@ func file_api_proto_broker_v1_broker_proto_init() {
 		(*Record_InterfaceDetails)(nil),
 		(*Record_ServiceUnit)(nil),
 		(*Record_ResourceGroup)(nil),
+		(*Record_PhysicalDrive)(nil),
+		(*Record_Enclosure)(nil),
+		(*Record_DriveSlot)(nil),
 		(*Record_ZfsPool)(nil),
 		(*Record_ZfsArc)(nil),
 		(*Record_Sensor)(nil),

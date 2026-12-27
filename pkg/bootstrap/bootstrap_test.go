@@ -395,6 +395,62 @@ func requireWindowsLauncherArguments(t *testing.T) {
 	}
 }
 
+// TestDriveTopologyAuthorityIsSeparate checks that the drive topology grant
+// defaults off, is snapshotted, and reaches the Windows launcher on its own.
+func TestDriveTopologyAuthorityIsSeparate(t *testing.T) {
+	t.Parallel()
+	options := testOptions()
+	options.AllowDeviceDetails = true
+	empty, err := normalize(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.DriveTopology || strings.Contains(windowsConfig(empty, "snapshot"), "$DriveTopology=$true\n") {
+		t.Fatal("device details granted drive topology")
+	}
+	options.AllowDriveTopology = true
+	normalized, err := normalize(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.AllowDriveTopology = false
+	if !normalized.DriveTopology || !strings.Contains(windowsConfig(normalized, "snapshot"), "$DriveTopology=$true\n") {
+		t.Fatal("drive topology grant was not snapshotted")
+	}
+	if !strings.Contains(windowsLifecycleBody, "if($DriveTopology){$Info.Arguments+=' --allow-drive-topology'}") {
+		t.Fatal("Windows launcher lost the drive topology argument")
+	}
+}
+
+// TestEnclosureQueryAuthorityIsSeparate: SES commands need their own grant,
+// default off, and only together with drive topology.
+func TestEnclosureQueryAuthorityIsSeparate(t *testing.T) {
+	t.Parallel()
+	options := testOptions()
+	options.AllowDriveTopology = true
+	passive, err := normalize(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if passive.EnclosureQueries || strings.Contains(windowsConfig(passive, "snapshot"), "$EnclosureQueries=$true\n") {
+		t.Fatal("drive topology granted enclosure queries")
+	}
+	options.AllowEnclosureQueries = true
+	active, err := normalize(options)
+	if err != nil || !active.EnclosureQueries ||
+		!strings.Contains(windowsConfig(active, "snapshot"), "$EnclosureQueries=$true\n") ||
+		!strings.Contains(
+			windowsLifecycleBody,
+			"if($EnclosureQueries){$Info.Arguments+=' --allow-enclosure-queries'}",
+		) {
+		t.Fatalf("enclosure query grant was not snapshotted: %v", err)
+	}
+	options.AllowDriveTopology = false
+	if _, err = normalize(options); err == nil {
+		t.Fatal("enclosure queries were accepted without drive topology")
+	}
+}
+
 func requireRawURLPolicyArgument(t *testing.T, policy string) {
 	t.Helper()
 	for _, character := range policy {

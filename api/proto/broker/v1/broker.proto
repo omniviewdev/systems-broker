@@ -3,6 +3,7 @@ syntax = "proto3";
 // Package broker.v1 defines typed payloads for the broker's framed transport.
 package broker.v1;
 
+import "broker/v1/drive_topology.proto";
 import "broker/v1/filesystem.proto";
 import "broker/v1/filesystem_observe.proto";
 import "broker/v1/node_health.proto";
@@ -829,6 +830,40 @@ message DiskDetails {
   // virtual_device means native evidence identifies a virtual whole disk.
   // It does not imply a physical medium or attachment location.
   bool virtual_device = 5;
+  // Fields 6 and later are populated only by host.drive-topology.
+  // major is the kernel major device number. It is reused after removal and is not identity.
+  optional uint32 major = 6;
+  // minor is the kernel minor device number.
+  optional uint32 minor = 7;
+  // size_bytes is the current kernel capacity.
+  optional uint64 size_bytes = 8;
+  // logical_block_bytes is the logical block size.
+  optional uint32 logical_block_bytes = 9;
+  // physical_block_bytes is the physical block size.
+  optional uint32 physical_block_bytes = 10;
+  // partitions lists the kernel partitions of this device.
+  repeated BlockPartition partitions = 11;
+  // holders lists kernel block devices stacked on this device.
+  repeated string holders = 12;
+  // slaves lists kernel block devices this device is stacked on.
+  repeated string slaves = 13;
+  // device_mapper_name is the device-mapper name.
+  optional string device_mapper_name = 14;
+  // device_mapper_uuid is the device-mapper UUID with its subsystem prefix kept.
+  optional string device_mapper_uuid = 15;
+  // md_name is the software RAID array name from /dev/md.
+  optional string md_name = 16;
+  // zvol_name is the ZFS volume dataset path from /dev/zvol.
+  optional string zvol_name = 17;
+  // by_path is the udev /dev/disk/by-path name of this device.
+  optional string by_path = 18;
+  // drive is the physical drive identity seen through this path; absent for virtual layers.
+  DriveRef drive = 19;
+  // raid_controller is the native driver of a RAID controller presenting this device as a
+  // logical volume. Its physical drives are hidden and no PhysicalDrive is reported.
+  optional string raid_controller = 20;
+  // removable is the kernel's removable-media flag, for example card readers and floppy drives.
+  optional bool removable = 21;
 }
 
 // InterfaceKind identifies a network interface from native link evidence.
@@ -1417,6 +1452,12 @@ message Record {
     ServiceUnit service_unit = 19;
     // resource_group describes one Linux cgroup v2 group lifetime.
     ResourceGroup resource_group = 20;
+    // physical_drive merges every OS-visible path of one physical drive.
+    PhysicalDrive physical_drive = 21;
+    // enclosure describes one drive shelf or backplane.
+    Enclosure enclosure = 22;
+    // drive_slot describes one enclosure device slot.
+    DriveSlot drive_slot = 23;
     // zfs_pool describes one imported OpenZFS pool.
     ZfsPool zfs_pool = 25;
     // zfs_arc describes the OpenZFS adaptive replacement cache of the host.

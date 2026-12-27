@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/devicedetails"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
@@ -47,6 +48,8 @@ const (
 	CapabilityHostMemoryPressure   CapabilityID = "host.memory.pressure"
 	CapabilityHostSwapCapacity     CapabilityID = "host.swap.capacity"
 	CapabilityHostSwapActivity     CapabilityID = "host.swap.activity"
+	CapabilityDriveTopology        CapabilityID = devicedetails.CapabilityDriveTopology
+	CapabilityEnclosureStatus      CapabilityID = devicedetails.CapabilityEnclosureStatus
 
 	CapabilityUnknown     CapabilityAvailability = "unknown"
 	CapabilityAvailable   CapabilityAvailability = "available"
@@ -147,13 +150,15 @@ func declareCapabilities(
 	}
 	entries := make([]OperationCapability, 0, len(ids))
 	for _, id := range ids {
-		if id == CapabilityProcessGroupCounters &&
-			!slices.ContainsFunc(
-				d.GetDescriptor_().GetOperationCapabilities(),
-				func(op *v1.OperationCapabilityDeclaration) bool {
-					return op.GetId() == string(id)
-				},
-			) {
+		declared := slices.ContainsFunc(d.GetDescriptor_().GetOperationCapabilities(),
+			func(op *v1.OperationCapabilityDeclaration) bool { return op.GetId() == string(id) })
+		if id == CapabilityProcessGroupCounters && !declared {
+			continue
+		}
+		if id == CapabilityEnclosureStatus && !declared && err == nil &&
+			d.GetStatus() == v1.CapabilityStatus_AVAILABLE {
+			// Drive topology without the enclosure query grant: no SES status by policy.
+			entries = append(entries, capability(id, CapabilityUnavailable, CapabilityPolicyDenied))
 			continue
 		}
 		entry, _ := declaredCapability(id, d, err)

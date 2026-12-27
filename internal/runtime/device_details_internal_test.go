@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -54,5 +55,47 @@ func TestDeviceDetailsDoNotEnterPollingOrHistory(t *testing.T) {
 	r.mu.Unlock()
 	if retained {
 		t.Fatal("optional mount details entered runtime retention")
+	}
+}
+
+func TestDriveTopologyPolicyAndBusyMessagesStayTrue(t *testing.T) {
+	t.Parallel()
+	r, err := New(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	noBatch := func(*v1.Batch) error { return nil }
+	err = r.Handle(t.Context(), &v1.Request{Probe: devicedetails.DriveTopologyProbe}, noBatch)
+	if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_POLICY_DENIED &&
+		status.Code != v1.Code_UNSUPPORTED || status.Code == v1.Code_POLICY_DENIED &&
+		!strings.Contains(status.Message, "--allow-drive-topology") {
+		t.Fatalf("policy denial must name the drive topology grant: %v", err)
+	}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	p := devicedetails.DriveTopology(func(context.Context, *v1.Batch) error {
+		close(started)
+		<-release
+		return nil
+	}, false)
+	busy, err := New(t.Context(), nil, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = busy.Close() })
+	done := make(chan error, 1)
+	go func() {
+		done <- busy.Handle(t.Context(), &v1.Request{Probe: devicedetails.DriveTopologyProbe}, noBatch)
+	}()
+	<-started
+	err = busy.Handle(t.Context(), &v1.Request{Probe: devicedetails.DriveTopologyProbe}, noBatch)
+	close(release)
+	if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_RESOURCE_EXHAUSTED ||
+		!strings.Contains(status.Message, "busy") {
+		t.Fatalf("a second request must say the collection is busy: %v", err)
+	}
+	if first := <-done; first != nil {
+		t.Fatal(first)
 	}
 }

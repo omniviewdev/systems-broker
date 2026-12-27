@@ -46,6 +46,8 @@ type Options struct {
 	ServiceGrants         []servicecontrol.Grant
 	AllowProcessControl   bool
 	AllowDeviceDetails    bool
+	AllowDriveTopology    bool
+	AllowEnclosureQueries bool
 	AllowProcessDetail    bool
 	AllowProcessInventory bool
 	AllowProcessIcons     bool
@@ -111,6 +113,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
 		FilesystemRoots: options.FilesystemRoots, ServiceGrants: options.ServiceGrants,
 		AllowProcessControl: options.AllowProcessControl, AllowDeviceDetails: options.AllowDeviceDetails,
+		AllowDriveTopology: options.AllowDriveTopology, AllowEnclosureQueries: options.AllowEnclosureQueries,
 		AllowProcessDetail: options.AllowProcessDetail, AllowProcessInventory: options.AllowProcessInventory,
 		AllowProcessIcons: options.AllowProcessIcons, PackageManagement: options.PackageManagement,
 		AllowServiceProcesses: options.AllowServiceProcesses,

@@ -46,6 +46,8 @@ type brokerOptions struct {
 	allowServiceProcesses bool
 	allowLogs             bool
 	allowDeviceDetails    bool
+	allowDriveTopology    bool
+	allowEnclosureQuery   bool
 	tracingEnabled        bool
 	lifetime              time.Duration
 	filesystemRoots       []filesystem.RootGrant
@@ -122,6 +124,20 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	)
 	flags.BoolVar(&options.allowDeviceDetails, "allow-device-details", false,
 		"Explicitly authorize bounded native device details, including verified local mount points")
+	flags.BoolVar(
+		&options.allowDriveTopology,
+		"allow-drive-topology",
+		false,
+		"Explicitly authorize block topology, drive serial numbers and WWNs, and enclosure slots from sysfs; sends no command to any device",
+	)
+	flags.BoolVar(
+		&options.allowEnclosureQuery,
+		"allow-enclosure-queries",
+		false,
+		"Explicitly authorize SES RECEIVE DIAGNOSTIC commands to enclosure processors (requires --allow-drive-topology). "+
+			"RISK: some enclosure modules (NetApp IOM3/IOM6/IOM12, refused even with this grant) are reported to stall "+
+			"on these commands and reset, dropping disks; a busy processor is retried by the kernel for up to 30 seconds",
+	)
 	flags.BoolVar(&options.tracingEnabled, "enable-tracing", false,
 		"Explicitly activate optional native tracing; never elevate privileges")
 	flags.DurationVar(&options.lifetime, "max-lifetime", defaultSessionLifetime, "Maximum session lifetime")
@@ -149,6 +165,9 @@ func parseOptions(args []string, diagnostics io.Writer) (brokerOptions, error) {
 	if !*useStdio {
 		return brokerOptions{}, errors.New("stdio is the only supported transport")
 	}
+	if options.allowEnclosureQuery && !options.allowDriveTopology {
+		return brokerOptions{}, errors.New("--allow-enclosure-queries requires --allow-drive-topology")
+	}
 	if options.lifetime <= 0 || options.lifetime > maxSessionLifetime {
 		return brokerOptions{}, fmt.Errorf("max-lifetime must be positive and at most %s", maxSessionLifetime)
 	}
@@ -174,6 +193,9 @@ func serve(ctx context.Context, options *brokerOptions) error {
 	probes := nativeProbes(options.tracingEnabled)
 	if options.allowDeviceDetails {
 		probes = appendDeviceDetails(probes)
+	}
+	if options.allowDriveTopology {
+		probes = appendDriveTopology(probes, options.allowEnclosureQuery)
 	}
 	engine, err := brokerruntime.New(ctx, &brokerruntime.Options{
 		AllowProcessControl:   options.allowProcessControl,

@@ -1,0 +1,347 @@
+syntax = "proto3";
+
+// Package broker.v1 defines read-only physical drive, enclosure and slot observations.
+package broker.v1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/v1;v1";
+
+// DriveIdentityStrength ranks the evidence behind DriveRef.key.
+enum DriveIdentityStrength {
+  // DRIVE_IDENTITY_STRENGTH_UNSPECIFIED means no identity was established.
+  DRIVE_IDENTITY_STRENGTH_UNSPECIFIED = 0;
+  // DRIVE_IDENTITY_STRENGTH_WWN means a globally unique device identifier (NAA, EUI-64, NGUID or UUID).
+  DRIVE_IDENTITY_STRENGTH_WWN = 1;
+  // DRIVE_IDENTITY_STRENGTH_SERIAL means vendor, model and serial number; bridges and clones can repeat it.
+  DRIVE_IDENTITY_STRENGTH_SERIAL = 2;
+  // DRIVE_IDENTITY_STRENGTH_PATH means only the attachment path; it changes with cabling and controller moves.
+  DRIVE_IDENTITY_STRENGTH_PATH = 3;
+  // DRIVE_IDENTITY_STRENGTH_KERNEL_NAME means only the current kernel name; it is not stable across boots.
+  DRIVE_IDENTITY_STRENGTH_KERNEL_NAME = 4;
+}
+
+// DriveTransport identifies the native attachment of one drive path.
+enum DriveTransport {
+  // DRIVE_TRANSPORT_UNSPECIFIED means the attachment could not be determined.
+  DRIVE_TRANSPORT_UNSPECIFIED = 0;
+  // DRIVE_TRANSPORT_SATA means a libata (SATA or PATA) port.
+  DRIVE_TRANSPORT_SATA = 1;
+  // DRIVE_TRANSPORT_SAS means a SAS end device, including SATA drives behind a SAS expander.
+  DRIVE_TRANSPORT_SAS = 2;
+  // DRIVE_TRANSPORT_NVME means an NVMe controller or subsystem.
+  DRIVE_TRANSPORT_NVME = 3;
+  // DRIVE_TRANSPORT_USB means a USB storage device.
+  DRIVE_TRANSPORT_USB = 4;
+  // DRIVE_TRANSPORT_VIRTIO means a virtio block or virtio SCSI device presented by a hypervisor.
+  DRIVE_TRANSPORT_VIRTIO = 5;
+  // DRIVE_TRANSPORT_SCSI means another SCSI host bus adapter, such as parallel SCSI. Drives behind
+  // RAID controllers stay unspecified because the controller hides the physical link.
+  DRIVE_TRANSPORT_SCSI = 6;
+  // DRIVE_TRANSPORT_MMC means an MMC or SD device.
+  DRIVE_TRANSPORT_MMC = 7;
+  // DRIVE_TRANSPORT_FIBRE_CHANNEL means a Fibre Channel remote port.
+  DRIVE_TRANSPORT_FIBRE_CHANNEL = 8;
+  // DRIVE_TRANSPORT_ISCSI means an iSCSI session.
+  DRIVE_TRANSPORT_ISCSI = 9;
+}
+
+// DriveRef is the one identity and join key for a physical drive. Serial
+// numbers and WWNs are sensitive hardware identifiers.
+message DriveRef {
+  // key is "wwn:<id>", "serial:<vendor>:<model>:<serial>", "path:<by-path>" or "kernel:<name>".
+  // Serial key components are percent-encoded for "%" and ":". Absent identities produce no key.
+  string key = 1;
+  // strength names the evidence behind key.
+  DriveIdentityStrength strength = 2;
+  // wwn is the native identifier with its prefix kept (naa., eui. or uuid.). NVMe namespace
+  // identifiers are not drive identity and are never reported here. A WWN equal to the
+  // path's SAS address is derived from the port and is not reported.
+  optional string wwn = 3;
+  // serial is the trimmed unit serial number.
+  optional string serial = 4;
+  // model is the trimmed native model string.
+  optional string model = 5;
+  // vendor is the trimmed native vendor string; NVMe and virtio report none.
+  optional string vendor = 6;
+  // transport is the attachment of the path that supplied this identity.
+  DriveTransport transport = 7;
+}
+
+// BlockPartition describes one kernel partition of a block device.
+message BlockPartition {
+  // name is the kernel partition name.
+  string name = 1;
+  // major is the kernel major device number.
+  uint32 major = 2;
+  // minor is the kernel minor device number.
+  uint32 minor = 3;
+  // number is the kernel partition number.
+  optional uint32 number = 4;
+  // start_bytes is the partition offset from the start of its parent.
+  optional uint64 start_bytes = 5;
+  // size_bytes is the partition capacity.
+  optional uint64 size_bytes = 6;
+  // holders lists kernel block devices stacked on this partition.
+  repeated string holders = 7;
+}
+
+// DrivePath is one operating-system path to a physical drive.
+message DrivePath {
+  // block_device is the kernel whole-disk name of this path.
+  string block_device = 1;
+  // by_path is the udev /dev/disk/by-path name of this path, if present.
+  optional string by_path = 2;
+  // sas_address is this path's SAS end-device address.
+  optional uint64 sas_address = 3;
+  // expander_sas_addresses lists upstream SAS expanders, nearest first.
+  repeated uint64 expander_sas_addresses = 4;
+  // host_driver is the native SCSI host or controller driver name.
+  optional string host_driver = 5;
+  // controller_pci is the PCI address of the nearest storage controller.
+  optional string controller_pci = 6;
+  // state is the native SCSI device state, for example "running" or "offline".
+  optional string state = 7;
+  // firmware_enclosure_identifier is the HBA firmware's enclosure logical identifier.
+  optional uint64 firmware_enclosure_identifier = 8;
+  // firmware_bay is the HBA firmware's bay number for this path.
+  optional uint32 firmware_bay = 9;
+  // controller_port is the RAID controller's port label from path_info.
+  optional string controller_port = 10;
+  // controller_box is the RAID controller's box number from path_info.
+  optional uint32 controller_box = 11;
+  // controller_bay is the RAID controller's bay number from path_info.
+  optional uint32 controller_bay = 12;
+}
+
+// PhysicalDrive merges every OS-visible path of one drive. Record.id is "drive/" + drive.key.
+message PhysicalDrive {
+  // drive is the merged identity.
+  DriveRef drive = 1;
+  // paths lists every block device that presents this drive.
+  repeated DrivePath paths = 2;
+  // multipath_devices lists kernel device-mapper multipath devices whose slaves are these paths.
+  repeated string multipath_devices = 3;
+  // identity_conflicts lists fixed descriptions of disagreeing path identities.
+  repeated string identity_conflicts = 4;
+}
+
+// EnclosureRead describes the SES diagnostic read of one enclosure processor.
+enum EnclosureRead {
+  // ENCLOSURE_READ_UNSPECIFIED means no SES read was attempted; only sysfs data is present.
+  ENCLOSURE_READ_UNSPECIFIED = 0;
+  // ENCLOSURE_READ_COMPLETE means pages 1, 2, 7 and 10 were read and consistent.
+  ENCLOSURE_READ_COMPLETE = 1;
+  // ENCLOSURE_READ_PARTIAL means pages 1 and 2 were read; page 7 or 10 was unavailable.
+  ENCLOSURE_READ_PARTIAL = 2;
+  // ENCLOSURE_READ_NO_GENERIC_DEVICE means no SCSI generic node exists for the processor.
+  ENCLOSURE_READ_NO_GENERIC_DEVICE = 3;
+  // ENCLOSURE_READ_PERMISSION_DENIED means the OS denied opening or commanding the node.
+  ENCLOSURE_READ_PERMISSION_DENIED = 4;
+  // ENCLOSURE_READ_BUSY means an earlier request to this processor has not returned.
+  ENCLOSURE_READ_BUSY = 5;
+  // ENCLOSURE_READ_TIMEOUT means the processor did not answer before the collection deadline or
+  // the 30-second command timeout. A pending command keeps the processor busy until it returns.
+  ENCLOSURE_READ_TIMEOUT = 6;
+  // ENCLOSURE_READ_DEVICE_ERROR means the processor or transport rejected the command.
+  ENCLOSURE_READ_DEVICE_ERROR = 7;
+  // ENCLOSURE_READ_MALFORMED means a page failed validation and was discarded.
+  ENCLOSURE_READ_MALFORMED = 8;
+  // ENCLOSURE_READ_CHANGED means the configuration generation changed during the read.
+  ENCLOSURE_READ_CHANGED = 9;
+  // ENCLOSURE_READ_NODE_MISMATCH means the device node did not match the sysfs device number.
+  ENCLOSURE_READ_NODE_MISMATCH = 10;
+  // ENCLOSURE_READ_DEFERRED means an earlier command from this broker process to this processor
+  // timed out or failed in transport (the kernel or HBA aborted or reset it); this broker process
+  // does not query the processor again. Another broker process keeps its own record. A device
+  // error status is not deferred.
+  ENCLOSURE_READ_DEFERRED = 11;
+  // ENCLOSURE_READ_NOT_GRANTED means the broker was not granted enclosure queries
+  // (--allow-enclosure-queries); no command was sent. This is the default.
+  ENCLOSURE_READ_NOT_GRANTED = 12;
+  // ENCLOSURE_READ_REFUSED_KNOWN_RISK means the processor's identification belongs to a family
+  // reported to stall on SES commands and reset (NetApp IOM3, IOM6 and IOM12, also sold as IBM N
+  // series EXN shelves), or cannot be read; it is never queried, even with the grant.
+  ENCLOSURE_READ_REFUSED_KNOWN_RISK = 13;
+}
+
+// EnclosureProcessor is one SES enclosure services process path.
+message EnclosureProcessor {
+  // scsi_address is the kernel H:C:T:L address; it is not stable across boots.
+  string scsi_address = 1;
+  // generic_device is the SCSI generic node name, for example "sg4".
+  optional string generic_device = 2;
+  // host_driver is the native SCSI host driver name.
+  optional string host_driver = 3;
+  // controller_pci is the PCI address of the nearest storage controller.
+  optional string controller_pci = 4;
+  // logical_identifier is the enclosure logical identifier reported by this processor.
+  optional uint64 logical_identifier = 5;
+  // generation is the SES configuration generation code.
+  optional uint32 generation = 6;
+  // relative_id is the SES relative enclosure services process identifier.
+  optional uint32 relative_id = 7;
+  // read is the outcome of the SES diagnostic read.
+  EnclosureRead read = 8;
+  // behind_raid_controller means the host driver presents logical volumes and hides drives.
+  bool behind_raid_controller = 9;
+  // firmware_enclosure_identifier is the HBA firmware enclosure identifier of the processor's own
+  // SAS end device. It identifies the shelf when SES and the kernel enclosure class are unavailable.
+  optional uint64 firmware_enclosure_identifier = 10;
+}
+
+// Enclosure merges every processor of one shelf or backplane. Record.id is "enclosure/" and the
+// lowercase hexadecimal logical identifier when one is known, so hosts attached to the same shelf
+// report the same id. An enclosure without processors is known only from HBA firmware identifiers;
+// it lists only bays that hold a drive and never invents empty slots.
+message Enclosure {
+  // logical_identifier is the enclosure logical identifier from SES or HBA firmware, when all sources agree.
+  optional uint64 logical_identifier = 1;
+  // vendor is the trimmed vendor identification.
+  optional string vendor = 2;
+  // product is the trimmed product identification.
+  optional string product = 3;
+  // revision is the trimmed product revision.
+  optional string revision = 4;
+  // processors lists every enclosure services process path merged into this enclosure.
+  repeated EnclosureProcessor processors = 5;
+  // slot_count is the number of device slot elements observed.
+  uint32 slot_count = 6;
+  // merge_evidence lists fixed reasons used to merge processors.
+  repeated string merge_evidence = 7;
+  // conflicts lists fixed descriptions of disagreeing processor reports.
+  repeated string conflicts = 8;
+  // slot_number_source names the one number scale of this enclosure's slots: SES when a
+  // processor was read, else the kernel and HBA numbers when they agree, else HBA numbers, else
+  // kernel component numbers. slot_count counts slots of this scale only.
+  SlotNumberSource slot_number_source = 9;
+}
+
+// SlotOccupancy separates slot states that must not be confused.
+enum SlotOccupancy {
+  // SLOT_OCCUPANCY_UNSPECIFIED means no data proves the slot empty or occupied, or evidence
+  // conflicts. DriveSlot.occupancy_reason says which.
+  SLOT_OCCUPANCY_UNSPECIFIED = 0;
+  // SLOT_OCCUPANCY_EMPTY means the enclosure reports no device installed.
+  SLOT_OCCUPANCY_EMPTY = 1;
+  // SLOT_OCCUPANCY_OCCUPIED means the slot names exactly one drive under the join rule.
+  SLOT_OCCUPANCY_OCCUPIED = 2;
+  // SLOT_OCCUPANCY_NO_OS_DEVICE means it is proven that the enclosure reports an installed SAS
+  // device and this host's OS presents none: the enclosure reports the address of every phy of the
+  // device, the block scan and the SAS device list were complete, and no OS device has any of the
+  // slot's SAS addresses, for example a failed drive the kernel removed. Another host sharing the
+  // shelf may present the drive.
+  SLOT_OCCUPANCY_NO_OS_DEVICE = 3;
+  // SLOT_OCCUPANCY_HIDDEN_BY_CONTROLLER means the enclosure reports a device behind a RAID
+  // controller that exposes only logical volumes.
+  SLOT_OCCUPANCY_HIDDEN_BY_CONTROLLER = 4;
+}
+
+// ElementStatus is the SES element status code.
+enum ElementStatus {
+  // ELEMENT_STATUS_UNSPECIFIED means no status was read.
+  ELEMENT_STATUS_UNSPECIFIED = 0;
+  // ELEMENT_STATUS_UNSUPPORTED means the element reports no status.
+  ELEMENT_STATUS_UNSUPPORTED = 1;
+  // ELEMENT_STATUS_OK means the element is installed and operating.
+  ELEMENT_STATUS_OK = 2;
+  // ELEMENT_STATUS_CRITICAL means a critical condition.
+  ELEMENT_STATUS_CRITICAL = 3;
+  // ELEMENT_STATUS_NONCRITICAL means a noncritical condition.
+  ELEMENT_STATUS_NONCRITICAL = 4;
+  // ELEMENT_STATUS_UNRECOVERABLE means an unrecoverable condition.
+  ELEMENT_STATUS_UNRECOVERABLE = 5;
+  // ELEMENT_STATUS_NOT_INSTALLED means no device is installed.
+  ELEMENT_STATUS_NOT_INSTALLED = 6;
+  // ELEMENT_STATUS_UNKNOWN means the enclosure cannot determine the status.
+  ELEMENT_STATUS_UNKNOWN = 7;
+  // ELEMENT_STATUS_NOT_AVAILABLE means installed but not available, for example powered off.
+  ELEMENT_STATUS_NOT_AVAILABLE = 8;
+  // ELEMENT_STATUS_NO_ACCESS means the processor may not access the element.
+  ELEMENT_STATUS_NO_ACCESS = 9;
+  // ELEMENT_STATUS_RESERVED means a reserved status code.
+  ELEMENT_STATUS_RESERVED = 10;
+}
+
+// SlotJoin names the evidence that joined a slot to a drive.
+enum SlotJoin {
+  // SLOT_JOIN_UNSPECIFIED means no drive is joined.
+  SLOT_JOIN_UNSPECIFIED = 0;
+  // SLOT_JOIN_KERNEL_LINK is reserved: a kernel enclosure component link alone never names a drive
+  // (see SLOT_JOIN_KERNEL_LINK_AND_FIRMWARE_BAY).
+  SLOT_JOIN_KERNEL_LINK = 1;
+  // SLOT_JOIN_SAS_ADDRESS means an SES additional-status SAS address equals a path address.
+  SLOT_JOIN_SAS_ADDRESS = 2;
+  // SLOT_JOIN_FIRMWARE_BAY means only HBA firmware enclosure and bay numbers place the drive: the
+  // number of the controller, not verified against the enclosure.
+  SLOT_JOIN_FIRMWARE_BAY = 3;
+  // SLOT_JOIN_KERNEL_LINK_AND_FIRMWARE_BAY means the kernel enclosure component links the drive
+  // and the HBA firmware bay of the drive's current path equals the component's slot, in an
+  // enclosure where both agree, in at least two bays, for every linked drive the HBA numbers there.
+  // Both readers may take the number from the same enclosure data: this is agreement of two
+  // readers, not proof of the printed bay label.
+  SLOT_JOIN_KERNEL_LINK_AND_FIRMWARE_BAY = 4;
+}
+
+// SlotNumberSource names the source of DriveSlot.slot_number.
+enum SlotNumberSource {
+  // SLOT_NUMBER_SOURCE_UNSPECIFIED means no slot number is known.
+  SLOT_NUMBER_SOURCE_UNSPECIFIED = 0;
+  // SLOT_NUMBER_SOURCE_SES means the SES additional element status device slot number (slot key
+  // "n<number>").
+  SLOT_NUMBER_SOURCE_SES = 1;
+  // SLOT_NUMBER_SOURCE_KERNEL means the kernel component slot, which may be an element ordinal
+  // (slot key "k<number>"). It is a different scale from SES slot numbers.
+  SLOT_NUMBER_SOURCE_KERNEL = 2;
+  // SLOT_NUMBER_SOURCE_FIRMWARE means the HBA firmware bay number of a drive path (slot key
+  // "b<number>"), not verified. It is a different scale from SES slot numbers.
+  SLOT_NUMBER_SOURCE_FIRMWARE = 3;
+  // SLOT_NUMBER_SOURCE_KERNEL_AND_FIRMWARE means the kernel component slot and the HBA firmware
+  // bay number, which agree for every linked drive of the enclosure (slot key "b<number>").
+  SLOT_NUMBER_SOURCE_KERNEL_AND_FIRMWARE = 4;
+}
+
+// DriveSlot describes one device slot of an enclosure. Record.id starts with "slot/".
+message DriveSlot {
+  // enclosure_id is the Record.id of the Enclosure.
+  string enclosure_id = 1;
+  // slot_number is the device slot number.
+  optional uint32 slot_number = 2;
+  // slot_number_source names where slot_number came from.
+  SlotNumberSource slot_number_source = 3;
+  // element_index is the SES individual element index, excluding overall elements.
+  optional uint32 element_index = 4;
+  // label is the untrusted SES element descriptor from page 7, such as "Slot 03".
+  optional string label = 5;
+  // occupancy separates empty, occupied, removed and hidden states.
+  SlotOccupancy occupancy = 6;
+  // status is the SES element status.
+  ElementStatus status = 7;
+  // identify is the SES IDENT (locate) indicator.
+  optional bool identify = 8;
+  // fault_sensed is the SES FAULT SENSED indicator.
+  optional bool fault_sensed = 9;
+  // fault_requested is the SES FAULT REQSTD indicator.
+  optional bool fault_requested = 10;
+  // predicted_failure is the SES PRDFAIL indicator.
+  optional bool predicted_failure = 11;
+  // device_off is the SES DEVICE OFF indicator.
+  optional bool device_off = 12;
+  // drive_key names a drive only if at least one strong piece of evidence points to exactly one
+  // drive, that drive is named by evidence in exactly one slot, and no other evidence contradicts.
+  // With SES the evidence is a page 10 SAS address; kernel links and HBA bays never name a drive
+  // in an SES slot. Without SES it is a kernel component link together with an agreeing HBA bay,
+  // or an HBA bay alone (the controller's number, not verified). Otherwise drive_key is absent,
+  // occupancy is unspecified and conflicts names every candidate.
+  optional string drive_key = 13;
+  // join names the evidence that joined drive_key.
+  SlotJoin join = 14;
+  // sas_addresses lists SES additional-status SAS addresses for this slot.
+  repeated uint64 sas_addresses = 15;
+  // conflicts lists disagreeing evidence, naming candidate drive keys and slot ids.
+  repeated string conflicts = 16;
+  // occupancy_reason is a fixed explanation when occupancy is unspecified or no drive is named.
+  optional string occupancy_reason = 17;
+  // subenclosure_id is the SES subenclosure identifier of the slot element.
+  optional uint32 subenclosure_id = 18;
+  // element_type is the SES element type code of the slot element (0x01 or 0x17).
+  optional uint32 element_type = 19;
+}
