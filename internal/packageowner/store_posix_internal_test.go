@@ -279,10 +279,18 @@ func TestStoreCrossProcessDescriptionsPreserveLatestSequence(t *testing.T) {
 	for _, writer := range []*store{s, other} {
 		writers.Go(func() {
 			for range updates {
-				_, updateErr := writer.updateJob("job", func(current *jobRecord) error {
-					current.Receipt.Output.StdoutBytes++
-					return nil
-				})
+				var updateErr error
+				// The file lock is not fair: on a slow disk one writer can hold it for
+				// the complete wait of the other. That is a refusal, not a lost update.
+				for range updates {
+					_, updateErr = writer.updateJob("job", func(current *jobRecord) error {
+						current.Receipt.Output.StdoutBytes++
+						return nil
+					})
+					if _, busy := errors.AsType[*storeLockBusyError](updateErr); !busy {
+						break
+					}
+				}
 				if updateErr != nil {
 					failures <- updateErr
 					return

@@ -57,8 +57,8 @@ jobs:
           cache: true
       - name: Formatting
         run: make fmt-check
-      - name: Linux integration tests
-        run: make integration
+      - name: Linux integration tests with a real SSH server
+        run: bash tests/integration/run.sh
       - name: Race detector
         run: make race
       - name: Fuzz all discovered targets
