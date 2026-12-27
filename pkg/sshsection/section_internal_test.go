@@ -1,0 +1,148 @@
+package sshsection
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// examples splits a testdata file into its documents, each named by its
+// first comment line.
+func examples(t *testing.T, file string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := strings.Split(string(data), "\n---\n")[1:]
+	out := make(map[string]string, len(docs))
+	for _, doc := range docs {
+		name, _, _ := strings.Cut(strings.TrimPrefix(doc, "# "), "\n")
+		if _, dup := out[name]; dup || name == "" {
+			t.Fatalf("%s: example %q is not named once", file, name)
+		}
+		out[name] = doc
+	}
+	return out
+}
+
+func TestValidExamples(t *testing.T) {
+	t.Parallel()
+	for name, doc := range examples(t, "testdata/valid.yaml") {
+		if _, err := Parse([]byte(doc)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestInvalidExamples(t *testing.T) {
+	t.Parallel()
+	for name, doc := range examples(t, "testdata/invalid.yaml") {
+		if _, err := Parse([]byte(doc)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The section is strict inside a file whose decoder is not.
+func TestSectionIsStrictInsideALenientFile(t *testing.T) {
+	t.Parallel()
+	var file struct {
+		Clusters []struct {
+			ID  string   `yaml:"id"`
+			SSH *Section `yaml:"ssh"`
+		} `yaml:"clusters"`
+	}
+	lenient := "clusters:\n  - id: a\n    other: kept\n    ssh:\n      user: root\n      identity_file: x\n"
+	if err := yaml.Unmarshal(
+		[]byte(lenient),
+		&file,
+	); err == nil ||
+		!strings.Contains(err.Error(), "line 6: ssh.identity_file is not a key") {
+		t.Fatalf("an unknown key of the section decoded: %v", err)
+	}
+	if err := yaml.Unmarshal([]byte("clusters:\n  - id: a\n    ssh: {port: 22}\n"), &file); err == nil {
+		t.Fatal("a section without user decoded")
+	}
+	if err := yaml.Unmarshal(
+		[]byte("clusters:\n  - id: a\n    ssh: {user: root, nodes: {pve1: {port: 2222}}}\n"),
+		&file,
+	); err != nil ||
+		file.Clusters[0].SSH.NodePort("pve1") != 2222 {
+		t.Fatalf("a valid section: %+v, %v", file.Clusters[0].SSH, err)
+	}
+}
+
+func TestMeaning(t *testing.T) {
+	t.Parallel()
+	examples := examples(t, "testdata/valid.yaml")
+	s, err := Parse([]byte(examples["every key of the section"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.AgentEnabled() || s.DefaultShell() != ShellTermproxy || s.NodeUser("pve1") != "admin" ||
+		s.NodeUser("pve2") != "root" ||
+		s.NodePort("pve1") != 22 ||
+		s.NodePort("pve2") != 2222 ||
+		len(s.Nodes["pve3"].Jump) != 2 {
+		t.Fatalf("section = %+v", s)
+	}
+	for _, host := range []string{"pve1", "bastion.example.org"} {
+		if keys, pinErr := s.PinnedKeys(host); pinErr != nil || len(keys) != 1 {
+			t.Errorf("pins of %s = %v, %v", host, keys, pinErr)
+		}
+	}
+	if keys, _ := s.PinnedKeys("pve2"); keys != nil {
+		t.Errorf("pve2 has pins %v", keys)
+	}
+	minimal, err := Parse([]byte(examples["only the account"]))
+	if err != nil || !minimal.AgentEnabled() || minimal.DefaultShell() != ShellSSH || minimal.NodePort("pve1") != 0 {
+		t.Fatalf("defaults: %+v, %v", minimal, err)
+	}
+}
+
+// An error names the line of the value it refuses, not of the section.
+func TestErrorsNameTheLineOfTheValue(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ doc, want string }{
+		{"user: root\nnodes:\n  pve1:\n    jump:\n      - a\n      - 'b c'\n", "line 6: ssh.nodes.pve1.jump[1]"},
+		{"user: root\nshell: auto\n", "line 2: ssh.shell"},
+		{"port: 22\n", "line 1: ssh.user"},
+		{"user: root\nhost_keys:\n  pve1:\n    - x\n", "line 4: ssh.host_keys.pve1[0]"},
+	} {
+		if _, err := Parse([]byte(c.doc)); err == nil || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%q: %v, want %s", c.doc, err, c.want)
+		}
+	}
+}
+
+// A key ssh: without a value is a mistake, not a missing section.
+func TestSectionWithoutAValueIsAnError(t *testing.T) {
+	t.Parallel()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte("ssh:\n"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(
+		mappingValue(doc.Content[0], "ssh"),
+	); err == nil ||
+		!strings.Contains(err.Error(), "line 1: ssh has no value") {
+		t.Fatalf("Decode of a bare ssh: %v", err)
+	}
+}
+
+func TestPinNamesCompareInOneForm(t *testing.T) {
+	t.Parallel()
+	s, err := Parse([]byte("user: root\nnodes:\n  pve1: {jump: ['ssh://admin@Bastion.example.org.:2222']}\n" +
+		"host_keys:\n  bastion.example.org: [\"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bastion.example.org", "Bastion.Example.Org", "bastion.example.org.", JumpHost("ssh://admin@BASTION.example.org:22")} {
+		if keys, _ := s.PinnedKeys(name); len(keys) != 1 {
+			t.Errorf("%q is not pinned", name)
+		}
+	}
+}
