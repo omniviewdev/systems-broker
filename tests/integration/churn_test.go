@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -119,11 +120,35 @@ func TestSSHHighSocketAndProcessChurn(t *testing.T) {
 	}
 }
 
+// requireStreamLimit opens streams until the connection refuses one, and closes
+// them again. The refusal must be typed, and the open subscribers must not notice.
+func requireStreamLimit(t *testing.T, ctx context.Context, broker *client.Client) {
+	t.Helper()
+	const maxStreams = 32
+	for range maxStreams {
+		stream, err := broker.Watch(
+			ctx,
+			&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
+		)
+		if err != nil {
+			var refused *client.Error
+			if !errors.As(err, &refused) || refused.Code != v1.Code_RESOURCE_EXHAUSTED {
+				t.Fatalf("a stream above the limit failed with %v, want RESOURCE_EXHAUSTED", err)
+			}
+			return
+		}
+		defer func() { _ = stream.Close() }()
+	}
+	t.Fatalf("the connection admitted more than %d streams", maxStreams)
+}
+
 func TestSSHConcurrentSubscribers(t *testing.T) {
 	env := remoteEnvironment(t)
 	ctx := testContext(t)
 	broker, _ := remoteClient(t, ctx, env)
-	const subscribers = 8
+	// Each stream reserves its complete receive window, so the byte budget of a
+	// connection admits fewer streams than MaxStreams. Six leave room for a call.
+	const subscribers = 6
 	streams := make([]*client.Subscription, subscribers)
 	for i := range streams {
 		stream, err := broker.Watch(
@@ -137,6 +162,7 @@ func TestSSHConcurrentSubscribers(t *testing.T) {
 		t.Cleanup(func() { _ = stream.Close() })
 		readSnapshot(t, ctx, stream)
 	}
+	requireStreamLimit(t, ctx, broker)
 	work := startWorkload(t, ctx, env, 0, 0, false)
 	var workers sync.WaitGroup
 	failures := make(chan error, subscribers)

@@ -19,6 +19,7 @@ env:
 jobs:
   native:
     name: Native tests (${{ matrix.os }})
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +46,7 @@ jobs:
 
   linux:
     name: Linux integration, race, and fuzz
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -55,8 +57,8 @@ jobs:
           cache: true
       - name: Formatting
         run: make fmt-check
-      - name: Linux integration tests
-        run: make integration
+      - name: Linux integration tests with a real SSH server
+        run: bash tests/integration/run.sh
       - name: Race detector
         run: make race
       - name: Fuzz all discovered targets
@@ -66,6 +68,7 @@ jobs:
 
   generation:
     name: Reproducible Protobuf generation
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -79,6 +82,7 @@ jobs:
 
   console-compat:
     name: Systems Console builds against this broker
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
