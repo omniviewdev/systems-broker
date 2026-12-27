@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      console-ref:
+        description: Systems Console branch or tag that the compatibility job builds
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -91,6 +96,7 @@ jobs:
     timeout-minutes: 30
     env:
       GIT_TERMINAL_PROMPT: '0'
+      CONSOLE_REF: ${{ inputs.console-ref || 'main' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -102,7 +108,8 @@ jobs:
       - name: Fetch the public console
         run: |
           set -euo pipefail
-          git clone --quiet --depth 1 https://github.com/omniviewdev/systems-console.git "${RUNNER_TEMP}/systems-console"
+          git clone --quiet --depth 1 --branch "${CONSOLE_REF}" \
+            https://github.com/omniviewdev/systems-console.git "${RUNNER_TEMP}/systems-console"
           echo "Checking console commit $(git -C "${RUNNER_TEMP}/systems-console" rev-parse HEAD)"
       - name: Create a temporary workspace outside both source trees
         run: |
