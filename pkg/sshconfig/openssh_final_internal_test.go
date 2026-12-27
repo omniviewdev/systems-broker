@@ -134,7 +134,9 @@ func checkOpenSSHResolution(t *testing.T, test *openSSHResolution, localUser str
 		t.Fatal(err)
 	}
 	if test.system != "" {
-		roots = append(roots, configSource{path: filepath.Join(directory, "ssh_config"), system: true})
+		roots = append(roots, configSource{
+			path: filepath.Join(directory, "ssh_config"), system: true, includeDir: directory,
+		})
 		if err := os.WriteFile(roots[1].path, []byte(test.system), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -5,6 +5,7 @@ package sshconfig
 import (
 	"errors"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,19 +20,23 @@ func openConfig(path string) (*os.File, error) {
 	return os.NewFile(uintptr(descriptor), path), nil
 }
 
-func systemConfigPath() (string, error) {
-	return systemConfigPathIn("/etc/ssh/ssh_config", "/usr/etc/ssh/ssh_config"), nil
+func systemConfigSource() (configSource, error) {
+	return systemSourceIn("/etc/ssh/ssh_config", "/usr/etc/ssh/ssh_config"), nil
 }
 
-// systemConfigPathIn returns primary, or vendor when primary is absent and
-// vendor exists: openSUSE's OpenSSH reads its vendor file /usr/etc/ssh/ssh_config
-// in place of an absent /etc/ssh/ssh_config.
-func systemConfigPathIn(primary, vendor string) string {
-	if _, err := os.Lstat(primary); !errors.Is(err, os.ErrNotExist) {
-		return primary
+// systemSourceIn returns primary, or vendor when primary is absent and vendor
+// exists: openSUSE's OpenSSH reads its vendor file /usr/etc/ssh/ssh_config in
+// place of an absent /etc/ssh/ssh_config. Like its stat check, the test
+// follows symlinks, so a dangling symlink counts as absent. Relative Include
+// lines of either file resolve against primary's directory, /etc/ssh, as
+// "ssh -G -v" shows on openSUSE Tumbleweed.
+func systemSourceIn(primary, vendor string) configSource {
+	source := configSource{path: primary, includeDir: filepath.Dir(primary), system: true}
+	if _, err := os.Stat(primary); !errors.Is(err, os.ErrNotExist) {
+		return source
 	}
-	if _, err := os.Lstat(vendor); err == nil {
-		return vendor
+	if _, err := os.Stat(vendor); err == nil {
+		source.path = vendor
 	}
-	return primary
+	return source
 }

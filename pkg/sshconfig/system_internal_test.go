@@ -31,7 +31,7 @@ func writeSystemTree(t *testing.T, user, system string) []configSource {
 			t.Fatal(err)
 		}
 	}
-	return []configSource{{path: userPath}, {path: systemPath, system: true}}
+	return []configSource{{path: userPath}, {path: systemPath, system: true, includeDir: directory}}
 }
 
 func TestDebianSystemConfigurationWorks(t *testing.T) {

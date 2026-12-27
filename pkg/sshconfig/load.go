@@ -29,10 +29,12 @@ type configuration struct {
 	hosts  []Host
 }
 
-// configSource is one root configuration file. A system file may be absent.
+// configSource is one root configuration file. A system file may be absent;
+// its relative Include lines resolve against includeDir, as in OpenSSH.
 type configSource struct {
-	path   string
-	system bool
+	path       string
+	includeDir string
+	system     bool
 }
 
 type loader struct {
@@ -52,11 +54,11 @@ func sources(path string, local localIdentity) ([]configSource, error) {
 	if err != nil || path != "" {
 		return []configSource{{path: user}}, err
 	}
-	system, err := systemConfigPath()
+	system, err := systemConfigSource()
 	if err != nil {
 		return nil, err
 	}
-	return []configSource{{path: user}, {path: system, system: true}}, nil
+	return []configSource{{path: user}, system}, nil
 }
 
 func load(ctx context.Context, path string) (*configuration, localIdentity, error) {
@@ -91,7 +93,10 @@ func loadSources(ctx context.Context, roots []configSource, local localIdentity)
 			return nil, missing
 		}
 		reader.includeBase = filepath.Join(local.home, ".ssh")
-		if root.system || root.path == filepath.Join(string(filepath.Separator), "etc", "ssh", "ssh_config") {
+		switch {
+		case root.system:
+			reader.includeBase = root.includeDir
+		case root.path == filepath.Join(string(filepath.Separator), "etc", "ssh", "ssh_config"):
 			reader.includeBase = filepath.Dir(root.path)
 		}
 		nodes, err := reader.file(ctx, root.path, 0)
