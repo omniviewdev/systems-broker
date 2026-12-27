@@ -179,6 +179,9 @@ func validateRequestSelectors(q *v1.Request) error {
 	if q.GetFilter().GetResourceGroups() != nil && q.GetProbe() != linuxcgroup.Probe {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "resource group selection is only for %s", linuxcgroup.Probe)
 	}
+	if q.GetFilter().GetCgroupSubtree() != "" && q.GetProbe() != processesProbeID {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "cgroup subtree selection is only for %s", processesProbeID)
+	}
 	if !validProcessRef(q.GetAction().GetProcess()) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid process identity")
 	}
@@ -408,7 +411,8 @@ func validFilter(filter *v1.Filter) bool {
 	return filter.GetPort() <= maxFilterPort && validText(filter.GetAddress(), maxFilterAddressBytes) &&
 		validText(filter.GetProtocol(), maxFilterProtocolBytes) &&
 		validText(filter.GetState(), maxFilterStateBytes) && validText(filter.GetNamespace(), maxNamespaceBytes) &&
-		(filter.GetResourceGroups() == nil || linuxcgroup.ValidSelection(filter.GetResourceGroups()))
+		(filter.GetResourceGroups() == nil || linuxcgroup.ValidSelection(filter.GetResourceGroups())) &&
+		(filter.GetCgroupSubtree() == "" || linuxcgroup.ValidSubtree(filter.GetCgroupSubtree()))
 }
 
 func validProcessRef(ref *v1.ProcessRef) bool {

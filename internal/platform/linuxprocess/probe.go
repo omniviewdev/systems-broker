@@ -31,13 +31,18 @@ func descriptor() *v1.Descriptor {
 	}
 }
 
-type fieldSet struct{ executable, arguments, read, write, cgroup, cpu bool }
+type fieldSet struct {
+	executable, arguments, read, write, cgroup, cpu bool
+	// subtree selects processes by their cgroup v2 group; empty selects every process.
+	subtree string
+}
 
 func requestedFields(request *v1.Request) (fieldSet, error) {
 	var fields fieldSet
 	if request == nil {
 		return fields, nil
 	}
+	fields.subtree = request.GetFilter().GetCgroupSubtree()
 	for _, name := range request.GetFields() {
 		switch name {
 		case "executable":

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/platform/procfs"
 	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -39,6 +40,8 @@ const (
 var (
 	errLimit   = errors.New("process collection resource limit")
 	errChanged = errors.New("process lifetime or parent changed during collection")
+	// errNotSelected is a process outside the requested cgroup subtree; it is no issue.
+	errNotSelected = errors.New("process outside the selected cgroup subtree")
 )
 
 type readFileFunc func(context.Context, *os.Root, string, int, []byte) ([]byte, error)
@@ -378,13 +381,20 @@ func (s *scan) limitations() []string {
 	return out
 }
 
-func requestedPID(request *v1.Request) (uint32, error) {
+// requestedSelection is the PID and cgroup subtree a request selects; zero and empty select all.
+func requestedSelection(request *v1.Request) (uint32, string, error) {
 	filter := request.GetFilter()
 	if filter.GetPort() != 0 || filter.GetProtocol() != "" || filter.GetAddress() != "" ||
 		filter.GetState() != "" || filter.GetNamespace() != "" {
-		return 0, extension.Status(v1.Code_INVALID_ARGUMENT, "process collection supports only the PID filter")
+		return 0, "", extension.Status(
+			v1.Code_INVALID_ARGUMENT, "process collection supports only the PID and cgroup subtree filters",
+		)
 	}
-	return filter.GetPid(), nil
+	subtree := filter.GetCgroupSubtree()
+	if subtree != "" && !linuxcgroup.ValidSubtree(subtree) {
+		return 0, "", extension.Status(v1.Code_INVALID_ARGUMENT, "invalid cgroup subtree")
+	}
+	return filter.GetPid(), subtree, nil
 }
 
 func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
@@ -392,7 +402,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	if err != nil {
 		return nil, err
 	}
-	pid, err := requestedPID(request)
+	pid, _, err := requestedSelection(request)
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +535,17 @@ func (s *scan) processAt(
 		return nil, sample, errChanged
 	}
 	value := &v1.Process{}
+	if fields.subtree != "" {
+		// Membership is read before anything else of an unselected process,
+		// and within the lifetime the stat reads below verify.
+		if value.Cgroup, err = s.cgroup(root); err != nil {
+			return nil, sample, err
+		}
+		if !linuxcgroup.InSubtree(value.GetCgroup(), fields.subtree) {
+			return nil, sample, errNotSelected
+		}
+		fields.cgroup = false
+	}
 	s.enrich(root, value, fields)
 	var parentErr error
 	if first.parent != 0 {

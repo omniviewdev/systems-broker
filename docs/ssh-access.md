@@ -37,7 +37,7 @@
 - There is at most one connection per node. Callers that wait for the same node share one dial, and leases on it share one client.
 - A dial runs while anyone waits for it. When the last waiter's context ends, the dial stops, and a later caller starts a new one. A stopped dial of a node does not count against the open-node limit when that node is asked for again.
 - A connection closes when its last lease is released and it stays idle for `IdleTimeout`.
-- At most `MaxSessionsPerNode` leases share one connection.
+- At most `MaxSessionsPerNode` (9) leases share one connection: eight shells and a broker, which holds a lease of its own. OpenSSH's default of 10 sessions leaves one for the short sessions of a broker's start.
 - At most `MaxOpenNodes` connections are open. Above the limit, the least recently used idle one closes.
 - At most `MaxConcurrentDials` dials run at once.
 - Only sshroute's keepalive rule ends a connection as lost. Received data and keepalive answers both count as life.

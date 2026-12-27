@@ -128,19 +128,31 @@ func (p *probe) Capability(ctx context.Context) *v1.Capability {
 	}
 }
 
-func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
-	if request == nil {
-		request = &v1.Request{}
-	}
+// refuse rejects what portable probes never collect: other operations, Linux
+// cgroup selection, and the process environment.
+func refuse(request *v1.Request) error {
 	if request.GetOperation() != v1.Operation_LIST && request.GetOperation() != v1.Operation_GET &&
 		request.GetOperation() != v1.Operation_WATCH {
-		return nil, extension.Status(v1.Code_UNSUPPORTED, "portable probes expose sampled read-only snapshots")
+		return extension.Status(v1.Code_UNSUPPORTED, "portable probes expose sampled read-only snapshots")
+	}
+	if request.GetFilter().GetCgroupSubtree() != "" {
+		return extension.Status(v1.Code_UNSUPPORTED, "cgroup subtree selection requires Linux cgroup v2")
 	}
 	for _, field := range request.GetFields() {
 		name := strings.TrimPrefix(strings.ToLower(field), "process.")
 		if strings.Contains(name, "environment") || name == "env" || name == "environ" {
-			return nil, extension.Status(v1.Code_POLICY_DENIED, "process environment collection is not exposed")
+			return extension.Status(v1.Code_POLICY_DENIED, "process environment collection is not exposed")
 		}
+	}
+	return nil
+}
+
+func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, error) {
+	if request == nil {
+		request = &v1.Request{}
+	}
+	if err := refuse(request); err != nil {
+		return nil, err
 	}
 	budget := maxCollectionTime
 	if request.GetTimeoutMs() > 0 && time.Duration(request.GetTimeoutMs())*time.Millisecond < budget {

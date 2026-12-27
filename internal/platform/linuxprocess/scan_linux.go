@@ -16,6 +16,7 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/resourceid"
 )
 
@@ -110,6 +111,9 @@ func (s *scan) selectedProcess(proc *os.Root, identity facts, fields fieldSet, p
 	}
 	defer root.Close()
 	record, sample, err := s.processAt(root, proc, identity, pid, fields)
+	if errors.Is(err, errNotSelected) {
+		return
+	}
 	if err != nil {
 		table.complete = false
 		s.issue(err)
@@ -169,6 +173,9 @@ func (s *scan) scanNames(proc *os.Root, identity facts, fields fieldSet, names [
 			return true
 		}
 		record, sample, err := s.process(proc, identity, pid, fields)
+		if errors.Is(err, errNotSelected) {
+			continue
+		}
 		if err != nil {
 			table.complete = false
 			s.issue(err)
@@ -208,7 +215,7 @@ func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidat
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	pid, err := requestedPID(request)
+	pid, subtree, err := requestedSelection(request)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +247,7 @@ func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidat
 			unresolved = true
 			break
 		}
-		if s.candidateAbsent(proc, identity, pid, candidate, visibilityErr == nil) {
+		if s.candidateAbsent(proc, identity, pid, subtree, candidate, visibilityErr == nil) {
 			absent = append(absent, candidate.GetId())
 		} else {
 			unresolved = true
@@ -255,7 +262,14 @@ func (p *probe) ConfirmAbsent(ctx context.Context, request *v1.Request, candidat
 	return absent, nil
 }
 
-func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candidate *v1.Record, visible bool) bool {
+func (s *scan) candidateAbsent(
+	proc *os.Root,
+	identity facts,
+	pid uint32,
+	subtree string,
+	candidate *v1.Record,
+	visible bool,
+) bool {
 	reference := candidate.GetProcess().GetRef()
 	if reference == nil || reference.GetPid() == 0 ||
 		candidate.GetId() != resourceid.Process(reference) {
@@ -277,5 +291,23 @@ func (s *scan) candidateAbsent(proc *os.Root, identity facts, pid uint32, candid
 	current, err := s.stat(root)
 	// A different verified start token proves the old lifetime ended. A
 	// matching token or failed stat never proves exit.
-	return err == nil && current.pid == reference.GetPid() && current.start != reference.GetStartToken()
+	if err != nil || current.pid != reference.GetPid() {
+		return false
+	}
+	if current.start != reference.GetStartToken() {
+		return true
+	}
+	return subtree != "" && s.leftSubtree(root, &current, subtree)
+}
+
+// leftSubtree proves that a live process moved out of the selected subtree:
+// its membership is read between two stat reads of the same lifetime.
+func (s *scan) leftSubtree(root *os.Root, current *processStat, subtree string) bool {
+	cgroup, err := s.cgroup(root)
+	if err != nil {
+		return false
+	}
+	last, err := s.stat(root)
+	return err == nil && last.pid == current.pid && last.start == current.start &&
+		!linuxcgroup.InSubtree(cgroup, subtree)
 }

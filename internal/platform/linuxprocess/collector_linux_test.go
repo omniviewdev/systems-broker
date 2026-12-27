@@ -263,6 +263,99 @@ func TestCollectRejectsUnsupportedFilters(t *testing.T) {
 	}
 }
 
+// A cgroup subtree selects whole path components of the v2 line, read in the
+// same verified lifetime as the record, and the record carries it as proof.
+func TestCollectCgroupSubtreeSelectsWholeComponents(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20, 30, 40, 50, 60)
+	for pid, cgroup := range map[string]string{
+		"10": "0::/lxc/201\n",
+		"20": "0::/lxc/201/ns/user.slice\n",
+		"30": "0::/lxc/2010\n",
+		"40": "0::/lxc.monitor/201\n",
+		"60": "12:pids:/lxc/201\n0::/system.slice/pve-container@201.service\n",
+	} {
+		fixtureWrite(t, root, "proc/"+pid+"/cgroup", cgroup)
+	}
+	statusReads := 0
+	p.readFile = func(ctx context.Context, dir *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
+		if name == "status" && (strings.HasSuffix(dir.Name(), "/30") || strings.HasSuffix(dir.Name(), "/40")) {
+			statusReads++
+		}
+		return readNative(ctx, dir, name, limit, buffer)
+	}
+	var consumer extension.Probe = p
+	batch, err := consumer.Collect(
+		t.Context(),
+		&v1.Request{Fields: []string{"cpu_cores"}, Filter: &v1.Filter{CgroupSubtree: "lxc/201"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batch.GetRecords()) != 2 || statusReads != 0 {
+		t.Fatalf("selection %v read %d unselected processes", batch.GetRecords(), statusReads)
+	}
+	for pid, want := range map[uint32]string{10: "0::/lxc/201", 20: "0::/lxc/201/ns/user.slice"} {
+		if got := processRecord(t, batch, pid).GetProcess().GetCgroup(); got != want {
+			t.Fatalf("PID %d carries cgroup %q, want %q", pid, got, want)
+		}
+	}
+	// PID 50 has no cgroup file: its membership is unknown, so the selection is not complete.
+	if !batch.GetMetadata().GetPartial() || batch.GetMetadata().GetEnumerationComplete() || len(p.previous) != 2 {
+		t.Fatalf("unknown membership was treated as absent: %v", batch.GetMetadata())
+	}
+	selected, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: 20, CgroupSubtree: "lxc/201"}})
+	if err != nil || len(selected.GetRecords()) != 1 || !selected.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("PID inside the subtree: %v %v", selected, err)
+	}
+	outside, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{Pid: 30, CgroupSubtree: "lxc/201"}})
+	if err != nil || len(outside.GetRecords()) != 0 || !outside.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("PID outside the subtree: %v %v", outside, err)
+	}
+	all, err := consumer.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: "."}})
+	if err != nil || len(all.GetRecords()) != 5 {
+		t.Fatalf("the root subtree: %v %v", all, err)
+	}
+}
+
+// A process whose PID is reused while its cgroup is read is never selected.
+func TestCollectCgroupSubtreeRejectsAChangedLifetime(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 42)
+	fixtureWrite(t, root, "proc/42/cgroup", "0::/qemu.slice/300.scope\n")
+	changeFixtureOnSecondStat(t, p, root, true)
+	batch, err := p.Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: "qemu.slice/300.scope"}})
+	if err != nil || len(batch.GetRecords()) != 0 || batch.GetMetadata().GetEnumerationComplete() {
+		t.Fatalf("a reused PID was selected: %v %v", batch, err)
+	}
+}
+
+func TestCollectRejectsInvalidCgroupSubtrees(t *testing.T) {
+	t.Parallel()
+	for _, subtree := range []string{"/lxc/201", "lxc/201/", "lxc//201", "lxc/../201", "./lxc", "lxc/\x00", "\xff", strings.Repeat("a", 1025)} {
+		_, err := NewAt(t.TempDir()).Collect(t.Context(), &v1.Request{Filter: &v1.Filter{CgroupSubtree: subtree}})
+		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
+	}
+}
+
+// A live process that left the subtree is proved absent from the selection.
+func TestConfirmAbsentCgroupSubtree(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20)
+	fixtureWrite(t, root, "proc/10/cgroup", "0::/lxc/201\n")
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/lxc/201/ns\n")
+	request := &v1.Request{Filter: &v1.Filter{CgroupSubtree: "lxc/201"}}
+	before, err := p.Collect(t.Context(), request)
+	if err != nil || len(before.GetRecords()) != 2 {
+		t.Fatalf("%v %v", before, err)
+	}
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/system.slice\n")
+	absent, err := p.ConfirmAbsent(t.Context(), request, before.GetRecords())
+	if len(absent) != 1 || absent[0] != processRecord(t, before, 20).GetId() || err == nil {
+		t.Fatalf("moved process not proved absent, or the staying one was: absent=%v err=%v", absent, err)
+	}
+}
+
 func TestCollectPIDSelectorAbsentVisibilityIsIncomplete(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ name, mountinfo string }{

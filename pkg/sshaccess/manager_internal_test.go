@@ -348,6 +348,27 @@ func TestSessionLimit(t *testing.T) {
 	c.Release()
 }
 
+// Eight shells fit on a node beside its broker, which holds a lease of its
+// own, and the limit's message counts both.
+func TestEightShellsFitBesideABroker(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	leases := make([]*Lease, 0, 9)
+	for range 9 {
+		leases = append(leases, acquire(t, e.m, "pve1"))
+	}
+	_, err := e.m.Acquire(context.Background(), "pve1")
+	if failure, ok := errors.AsType[*Error](
+		err,
+	); !ok || failure.Class != ClassSessionLimit || !strings.Contains(failure.Message, "9 sessions") ||
+		!strings.Contains(failure.Message, "broker") {
+		t.Fatalf("tenth Acquire = %v", err)
+	}
+	for _, l := range leases {
+		l.Release()
+	}
+}
+
 func TestOpenNodeLimitEvictsAnIdleNode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)

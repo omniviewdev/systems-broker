@@ -31,10 +31,11 @@ import (
 const (
 	// IdleTimeout is how long a node's connection stays open with nothing on it.
 	IdleTimeout = time.Minute
-	// MaxSessionsPerNode is the most leases (shells) one node connection
-	// carries. OpenSSH allows 10 sessions per connection by default; the
-	// rest is left for a broker.
-	MaxSessionsPerNode = 8
+	// MaxSessionsPerNode is the most leases one node connection carries:
+	// eight shells and a broker, which holds a lease of its own. OpenSSH
+	// allows 10 sessions per connection by default; the rest is left for the
+	// short sessions of a broker's start.
+	MaxSessionsPerNode = 9
 	// MaxOpenNodes is the most nodes connected or connecting at once.
 	MaxOpenNodes = 16
 	// MaxConcurrentDials bounds handshakes in flight, below OpenSSH's
@@ -281,9 +282,17 @@ func (m *Manager) Acquire(ctx context.Context, name string) (*Lease, error) {
 // lease takes a share of c. The caller holds m.mu.
 func (m *Manager) lease(n *node, c *connection) (*Lease, error) {
 	if c.leases >= m.maxSessions {
-		return nil, newError(ClassSessionLimit, n.name, "Too many shells on this node",
-			"The plugin opens at most "+strconv.Itoa(m.maxSessions)+" shells on one node's SSH connection.",
-			"Close another shell on "+n.name+", then try again.", true, nil)
+		return nil, newError(
+			ClassSessionLimit,
+			n.name,
+			"Too many shells on this node",
+			"The plugin opens at most "+strconv.Itoa(
+				m.maxSessions,
+			)+" sessions on one node's SSH connection: shells, and a broker when one runs.",
+			"Close another shell on "+n.name+", then try again.",
+			true,
+			nil,
+		)
 	}
 	c.leases++
 	c.lastUsed = m.now()

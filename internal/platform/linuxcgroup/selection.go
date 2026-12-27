@@ -75,6 +75,26 @@ func validRoot(root string) bool {
 	return true
 }
 
+// ValidSubtree reports whether a process selector names a group as a selection root does.
+func ValidSubtree(subtree string) bool { return validRoot(subtree) }
+
+// InSubtree reports whether the cgroup v2 line ("0::/path") of a process's cgroup file is the
+// group subtree or a group below it, on whole path components. Cgroup v1 lines never match.
+func InSubtree(cgroup, subtree string) bool {
+	for line := range strings.SplitSeq(cgroup, "\n") {
+		path, ok := strings.CutPrefix(line, "0::")
+		if !ok {
+			continue
+		}
+		if subtree == "." {
+			return strings.HasPrefix(path, "/")
+		}
+		rest, ok := strings.CutPrefix(path, "/"+subtree)
+		return ok && (rest == "" || rest[0] == '/')
+	}
+	return false
+}
+
 func parseRequest(request *v1.Request) (selection, error) {
 	filter := request.GetFilter()
 	if filter.GetPid() != 0 || filter.GetPort() != 0 || filter.GetProtocol() != "" || filter.GetAddress() != "" ||

@@ -31,3 +31,21 @@ func TestResourceGroupSelectionIsValidatedAndProbeBound(t *testing.T) {
 		}
 	}
 }
+
+func TestCgroupSubtreeIsValidatedAndProbeBound(t *testing.T) {
+	t.Parallel()
+	if err := validate(&v1.Request{Probe: processesProbeID, Filter: &v1.Filter{CgroupSubtree: "lxc/201"}}); err != nil {
+		t.Fatalf("valid subtree: %v", err)
+	}
+	for _, request := range []*v1.Request{
+		{Probe: "network.sockets", Filter: &v1.Filter{CgroupSubtree: "lxc/201"}},
+		{Probe: "resource-groups", Filter: &v1.Filter{CgroupSubtree: "lxc/201"}},
+		{Probe: processesProbeID, Filter: &v1.Filter{CgroupSubtree: "../lxc"}},
+		{Probe: processesProbeID, Filter: &v1.Filter{CgroupSubtree: "/lxc/201"}},
+	} {
+		err := validate(request)
+		if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_INVALID_ARGUMENT {
+			t.Fatalf("%v: %v", request, err)
+		}
+	}
+}

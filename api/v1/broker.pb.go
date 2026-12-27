@@ -1840,8 +1840,15 @@ type Filter struct {
 	Namespace string `protobuf:"bytes,6,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// resource_groups selects Linux cgroup v2 groups; only the resource-groups probe accepts it.
 	ResourceGroups *ResourceGroupSelection `protobuf:"bytes,7,opt,name=resource_groups,json=resourceGroups,proto3" json:"resource_groups,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// cgroup_subtree selects processes whose Linux cgroup v2 group is this group or one below
+	// it. It names a directory relative to the cgroup2 root as ResourceGroupSelection roots do
+	// ("." is the root) and matches whole path components: "lxc/201" selects "/lxc/201" and
+	// "/lxc/201/ns", never "/lxc/2010". Membership is the "0::" line of the process's own cgroup
+	// file, read within the verified lifetime of the record, and every selected record carries
+	// that file as cgroup. Only the Linux processes probe accepts it; empty means no selector.
+	CgroupSubtree string `protobuf:"bytes,8,opt,name=cgroup_subtree,json=cgroupSubtree,proto3" json:"cgroup_subtree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Filter) Reset() {
@@ -1921,6 +1928,13 @@ func (x *Filter) GetResourceGroups() *ResourceGroupSelection {
 		return x.ResourceGroups
 	}
 	return nil
+}
+
+func (x *Filter) GetCgroupSubtree() string {
+	if x != nil {
+		return x.CgroupSubtree
+	}
+	return ""
 }
 
 // ResourceGroupSelection bounds one Linux cgroup v2 collection. Every bound is explicit.
@@ -10313,7 +10327,7 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\x16capability_declaration\x18\x16 \x01(\bR\x15capabilityDeclaration\x12#\n" +
 	"\rrequire_fresh\x18\x17 \x01(\bR\frequireFresh\x12O\n" +
 	"\x11service_processes\x18\x18 \x01(\v2\".broker.v1.ServiceProcessesRequestR\x10serviceProcesses\x12)\n" +
-	"\x04logs\x18\x19 \x01(\v2\x15.broker.v1.LogRequestR\x04logs\"\xe4\x01\n" +
+	"\x04logs\x18\x19 \x01(\v2\x15.broker.v1.LogRequestR\x04logs\"\x8b\x02\n" +
 	"\x06Filter\x12\x10\n" +
 	"\x03pid\x18\x01 \x01(\rR\x03pid\x12\x12\n" +
 	"\x04port\x18\x02 \x01(\rR\x04port\x12\x1a\n" +
@@ -10321,7 +10335,8 @@ const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x14\n" +
 	"\x05state\x18\x05 \x01(\tR\x05state\x12\x1c\n" +
 	"\tnamespace\x18\x06 \x01(\tR\tnamespace\x12J\n" +
-	"\x0fresource_groups\x18\a \x01(\v2!.broker.v1.ResourceGroupSelectionR\x0eresourceGroups\"c\n" +
+	"\x0fresource_groups\x18\a \x01(\v2!.broker.v1.ResourceGroupSelectionR\x0eresourceGroups\x12%\n" +
+	"\x0ecgroup_subtree\x18\b \x01(\tR\rcgroupSubtree\"c\n" +
 	"\x16ResourceGroupSelection\x12\x14\n" +
 	"\x05roots\x18\x01 \x03(\tR\x05roots\x12\x14\n" +
 	"\x05depth\x18\x02 \x01(\rR\x05depth\x12\x1d\n" +
