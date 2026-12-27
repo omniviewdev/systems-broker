@@ -77,7 +77,7 @@ func TestProcessDetailDeclarationsAreGrantFilteredAndUnassessed(t *testing.T) {
 		operations := declared.GetDescriptor_().GetOperationCapabilities()
 		want := []string{"process.overview"}
 		if goruntime.GOOS == "linux" {
-			want = append(want, "process.group-counters")
+			want = append(want, "process.group-counters", "process.namespaces")
 		}
 		if declared.GetStatus() != status || len(operations) != len(want) || processes.collections.Load() != 0 {
 			t.Fatalf("selected declaration assumed native visibility or scanned processes: %v", declared)

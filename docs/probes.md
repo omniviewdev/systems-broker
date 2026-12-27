@@ -11,6 +11,7 @@ A compiled-in probe implements `pkg/extension.Probe`: descriptor, capability rep
 | network.interfaces | Native interfaces, addresses and counters | Shared polling |
 | network.routes / network.neighbors | Linux route netlink; explicit unsupported capabilities elsewhere | Shared polling |
 | network.sockets | Linux SOCK_DIAG; native platform socket APIs | Shared polling |
+| resource-groups | Linux cgroup v2 files below explicit roots of the hierarchy at `/sys/fs/cgroup` | Shared polling; deletion and creation when a group is replaced |
 | identity.users / identity.groups / identity.current | Local accounts and effective credentials | Bounded snapshots |
 | services | Linux systemd D-Bus | Shared polling reconciliation |
 | packages | Native dpkg/APK installed databases; Darwin Homebrew receipts and installed cask metadata | Bounded inventory snapshots and polling; no provider execution or network work |
@@ -20,6 +21,12 @@ A compiled-in probe implements `pkg/extension.Probe`: descriptor, capability rep
 | process.lifecycle / network.lifecycle | Explicitly enabled optional Linux eBPF | Shared native events |
 
 Descriptors and capabilities determine actual host availability. This inventory is not a runtime validation claim. Environment variables and logs are not collected. Process enrichment requires explicit fields: `executable`, `arguments`, `read_bytes`, `write_bytes`, `cgroup`, `cpu_cores`. Typed process actions require `--allow-process-control`, the complete stable identity, and native permission.
+
+## Resource groups
+
+`resource-groups` reads Linux cgroup v2 groups without a process or service selector. Every LIST and WATCH needs `filter.resource_groups`: one to sixteen distinct roots relative to the cgroup2 mount at `/sys/fs/cgroup` (`"."` is the mounted root, for example `system.slice`, `qemu.slice` or `lxc`), a descendant `depth` from 0 to 32, and `max_groups` from 1 to 4096. Roots never contain empty, `.` or `..` components and are opened with `openat2` without symlinks, magic links or mount crossings. The runtime rejects this selection on every other probe. Request fields project sections: `cpu`, `memory`, `memory.stat`, `memory.events`, `swap`, `pids`, `io` and `pressure`. Without fields a group carries identity and `cgroup.events` state only. Capability declarations are `cgroup.groups`, `cgroup.io` and `cgroup.pressure`.
+
+The broker never writes a cgroup file, never resets `memory.peak`, and reads no cgroup v1 counters. A hybrid or v1-only layout, a cgroup2 mount that is a subtree, or no cgroup2 mount at `/sys/fs/cgroup` returns `UNSUPPORTED` and an `UNSUPPORTED_KERNEL` capability with a fixed reason for each layout. `brokerctl cgroups list|watch --root PATH --depth N --max-groups N --fields ...` prints one row per group; unavailable values print their status, never zero. Units, states and identity are in [the metrics contract](metrics.md#linux-resource-groups).
 
 ## Separate package-management domain
 

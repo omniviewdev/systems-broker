@@ -64,12 +64,16 @@ func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.Proces
 		return false
 	}
 	if processinventory.IsLinuxNamespace(ref.GetNamespace()) {
-		return !footprint && !extraUsage && validLinuxMemoryDetail(detail) &&
+		// A broker that predates namespace detail omits it entirely.
+		namespaces := detail.GetNamespaces() == nil ||
+			processinventory.ValidNamespaceDetail(detail.GetNamespaces(), ref.GetPid())
+		return !footprint && !extraUsage && namespaces && validLinuxMemoryDetail(detail) &&
 			processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
 			processDetailPresence(ioStatus, read, write)
 	}
 	return detail.SmapsStatus == nil && detail.PssBytes == nil && detail.PrivateResidentBytes == nil &&
-		detail.GetCgroup() == nil && processDetailPresence(detail.GetVirtualStatus(), virtual) &&
+		detail.GetCgroup() == nil && detail.GetNamespaces() == nil &&
+		processDetailPresence(detail.GetVirtualStatus(), virtual) &&
 		(!extraUsage || ioStatus == v1.Code_OK) && processDetailPresence(ioStatus, rss, footprint, read, write)
 }
 

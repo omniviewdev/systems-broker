@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/resourceid"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -529,7 +530,7 @@ func (s *scan) serviceGroupTotals(group *os.File, out *v1.ServiceProcessesSnapsh
 		cgroupMemoryCurrentLimit,
 		s.buffer,
 	); err == nil {
-		if current, parseErr := decimal(bytes.TrimSpace(raw)); parseErr == nil {
+		if current, parseErr := linuxcgroup.ParseCounter(string(bytes.TrimSpace(raw))); parseErr == nil {
 			out.Cgroup.MemoryCurrentBytes = &current
 		}
 	}
@@ -548,17 +549,11 @@ func readCgroupControlFile(ctx context.Context, group *os.File, name string, lim
 }
 
 func serviceCgroupCPU(raw []byte) *uint64 {
-	var usage *uint64
-	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
-		if value, ok := bytes.CutPrefix(line, []byte("usage_usec ")); ok {
-			us, err := decimal(value)
-			if usage != nil || err != nil || us > math.MaxUint64/nanosecondsPerMicrosecond {
-				return nil
-			}
-			usage = new(us * nanosecondsPerMicrosecond)
-		}
+	stat, err := linuxcgroup.ParseCPUStat(raw)
+	if err != nil || !stat.UsageUsec.Present || stat.UsageUsec.Value > math.MaxUint64/nanosecondsPerMicrosecond {
+		return nil
 	}
-	return usage
+	return new(stat.UsageUsec.Value * nanosecondsPerMicrosecond)
 }
 
 func serviceMembershipGap(out *v1.ServiceProcessesSnapshot, note string) {

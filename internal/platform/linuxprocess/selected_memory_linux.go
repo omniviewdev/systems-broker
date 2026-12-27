@@ -16,17 +16,14 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 )
-
-// cgroupMaxValue is the cgroup v2 spelling of "no limit".
-const cgroupMaxValue = "max"
 
 const (
 	smapsRollupLimit = 16 << 10
 	mountinfoLimit   = 512 << 10
 	bytesPerKiB      = 1024
 	bits32           = 32
-	cpuMaxFields     = 2 // cpu.max holds a quota and a period.
 	// mountinfo lines carry six fixed fields before the optional-field separator.
 	mountinfoFixedFields = 6
 
@@ -220,7 +217,7 @@ func parseCgroupMountLine(
 	if len(fields) < mountinfoFixedFields {
 		return cgroupMount{}, 0, false, errMalformed
 	}
-	root := unescapeMountPath(string(fields[3]))
+	root := linuxcgroup.UnescapeMountPath(string(fields[3]))
 	if !validCgroupPath(root) {
 		return cgroupMount{}, 0, false, nil
 	}
@@ -234,7 +231,7 @@ func parseCgroupMountLine(
 	if len(root) <= bestRoot {
 		return cgroupMount{}, 0, false, nil
 	}
-	point := unescapeMountPath(string(fields[4]))
+	point := linuxcgroup.UnescapeMountPath(string(fields[4]))
 	major, minor, _ := strings.Cut(string(fields[2]), ":")
 	a, errA := strconv.ParseUint(major, 10, 32)
 	b, errB := strconv.ParseUint(minor, 10, 32)
@@ -247,13 +244,6 @@ func parseCgroupMountLine(
 		mount.point = "."
 	}
 	return mount, len(root), true, nil
-}
-
-func unescapeMountPath(value string) string {
-	if !strings.Contains(value, `\`) {
-		return value
-	}
-	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(value)
 }
 
 func verifyCgroupFile(file *os.File, mount cgroupMount) error {
@@ -447,7 +437,7 @@ func (s *scan) cgroupMemory(out *v1.ProcessCgroupDetail, group *os.Root, mount c
 	value, err := s.readCgroup(group, mount, current)
 	if err == nil {
 		var n uint64
-		n, err = parseCgroupCounter(value)
+		n, err = linuxcgroup.ParseCounter(value)
 		if err == nil {
 			out.MemoryCurrentBytes = &n
 		}
@@ -473,13 +463,17 @@ func (s *scan) memoryLimitEvents(out *v1.ProcessCgroupDetail, group *os.Root, mo
 	if err != nil {
 		return err
 	}
+	var n uint64
 	if out.GetMemoryVersion() == "v2" {
-		if raw, err = cgroupStatField(raw, cgroupMaxValue); err != nil {
+		var events linuxcgroup.MemoryEvents
+		if events, err = linuxcgroup.ParseMemoryEvents([]byte(raw)); err != nil {
 			return err
 		}
-	}
-	n, err := parseCgroupCounter(raw)
-	if err != nil {
+		if !events.Max.Present {
+			return fs.ErrNotExist
+		}
+		n = events.Max.Value
+	} else if n, err = linuxcgroup.ParseCounter(raw); err != nil {
 		return err
 	}
 	out.MemoryGroupIdentity, err = s.cgroupIdentity(group, mount)
@@ -490,81 +484,55 @@ func (s *scan) memoryLimitEvents(out *v1.ProcessCgroupDetail, group *os.Root, mo
 	return nil
 }
 
-// readCPULimit reads a group's CPU quota and period, and the spelling of "no quota".
-func (s *scan) readCPULimit(
-	group *os.Root, mount cgroupMount, version string,
-) (string, string, string, error) {
+// readCPULimit reads and validates a group's CPU quota and period.
+func (s *scan) readCPULimit(group *os.Root, mount cgroupMount, version string) (uint64, bool, uint64, error) {
 	if version == "v1" {
 		quota, err := s.readCgroup(group, mount, "cpu.cfs_quota_us")
 		if err != nil {
-			return quota, "", "-1", err
+			return 0, false, 0, err
 		}
 		period, err := s.readCgroup(group, mount, "cpu.cfs_period_us")
-		return quota, period, "-1", err
+		if err != nil {
+			return 0, false, 0, err
+		}
+		return linuxcgroup.ParseCPUQuota(quota, period, "-1")
 	}
 	raw, err := s.readCgroup(group, mount, "cpu.max")
 	if err != nil {
-		return "", "", cgroupMaxValue, err
+		return 0, false, 0, err
 	}
-	fields := strings.Fields(raw)
-	if len(fields) != cpuMaxFields {
-		return "", "", cgroupMaxValue, errMalformed
-	}
-	return fields[0], fields[1], cgroupMaxValue, nil
-}
-
-// applyCPULimit records the quota and period only when both are valid.
-func applyCPULimit(out *v1.ProcessCgroupDetail, quota, period, unlimited string) error {
-	p, err := parseCgroupCounter(period)
-	if err == nil && p == 0 {
-		err = errMalformed
-	}
-	if err != nil {
-		return err
-	}
-	if quota == unlimited {
-		out.CpuUnlimited = true
-	} else {
-		q, quotaErr := parseCgroupCounter(quota)
-		if quotaErr == nil && q == 0 {
-			quotaErr = errMalformed
-		}
-		if quotaErr != nil {
-			return quotaErr
-		}
-		out.CpuQuotaUs = &q
-	}
-	out.CpuPeriodUs = &p
-	return nil
+	return linuxcgroup.ParseCPUMax(raw)
 }
 
 // cpuThrottling records the throttling counters, with the identity of the group
-// they were read from.
+// they were read from. Their absence from cpu.stat is unsupported.
 func (s *scan) cpuThrottling(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) error {
 	raw, err := s.readCgroup(group, mount, "cpu.stat")
 	if err != nil {
 		return err
 	}
-	periods, err := cgroupStatCounter(raw, "nr_periods")
+	stat, err := linuxcgroup.ParseCPUStat([]byte(raw))
 	if err != nil {
 		return err
 	}
-	throttled, err := cgroupStatCounter(raw, "nr_throttled")
-	if err != nil {
-		return err
+	if !stat.Periods.Present || !stat.Throttled.Present {
+		return fs.ErrNotExist
 	}
 	out.CpuGroupIdentity, err = s.cgroupIdentity(group, mount)
 	if err != nil {
 		return err
 	}
-	out.CpuPeriods, out.CpuThrottledPeriods = &periods, &throttled
+	out.CpuPeriods, out.CpuThrottledPeriods = &stat.Periods.Value, &stat.Throttled.Value
 	return nil
 }
 
 func (s *scan) cgroupCPU(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) {
-	quota, period, unlimited, err := s.readCPULimit(group, mount, out.GetCpuVersion())
+	quota, unlimited, period, err := s.readCPULimit(group, mount, out.GetCpuVersion())
 	if err == nil {
-		err = applyCPULimit(out, quota, period, unlimited)
+		out.CpuUnlimited, out.CpuPeriodUs = unlimited, &period
+		if !unlimited {
+			out.CpuQuotaUs = &quota
+		}
 	}
 	out.CpuStatus = selectedFieldStatus(err)
 	out.CpuPeriodsStatus = selectedFieldStatus(s.cpuThrottling(out, group, mount))
@@ -574,7 +542,7 @@ func (s *scan) cgroupTasks(out *v1.ProcessCgroupDetail, group *os.Root, mount cg
 	value, err := s.readCgroup(group, mount, "pids.current")
 	if err == nil {
 		var n uint64
-		n, err = parseCgroupCounter(value)
+		n, err = linuxcgroup.ParseCounter(value)
 		if err == nil {
 			out.TasksCurrent = &n
 		}
@@ -582,14 +550,10 @@ func (s *scan) cgroupTasks(out *v1.ProcessCgroupDetail, group *os.Root, mount cg
 	out.TasksCurrentStatus = selectedFieldStatus(err)
 	value, err = s.readCgroup(group, mount, "pids.max")
 	if err == nil {
-		if value == cgroupMaxValue {
-			out.TasksUnlimited = true
-		} else {
-			var n uint64
-			n, err = parseCgroupCounter(value)
-			if err == nil {
-				out.TasksMax = &n
-			}
+		var n uint64
+		n, out.TasksUnlimited, err = linuxcgroup.ParseLimit(value)
+		if err == nil && !out.GetTasksUnlimited() {
+			out.TasksMax = &n
 		}
 	}
 	out.TasksMaxStatus = selectedFieldStatus(err)
@@ -614,46 +578,17 @@ func (s *scan) cgroupIdentity(group *os.Root, mount cgroupMount) (string, error)
 	return fmt.Sprintf("%x:%x:%x", mount.id, stat.Dev, stat.Ino), nil
 }
 
-func cgroupStatField(raw, key string) (string, error) {
-	var value string
-	for line := range strings.SplitSeq(raw, "\n") {
-		name, rest, _ := strings.Cut(line, " ")
-		if name == key {
-			if value != "" || rest == "" {
-				return "", errMalformed
-			}
-			value = strings.TrimSpace(rest)
-		}
-	}
-	if value == "" {
-		return "", fs.ErrNotExist
-	}
-	return value, nil
-}
-
-func cgroupStatCounter(raw, key string) (uint64, error) {
-	value, err := cgroupStatField(raw, key)
-	if err != nil {
-		return 0, err
-	}
-	return parseCgroupCounter(value)
-}
-
-func parseCgroupCounter(value string) (uint64, error) {
-	n, err := strconv.ParseUint(value, 10, 64)
-	if err != nil {
-		return 0, errMalformed
-	}
-	return n, nil
-}
-
 // applyMemoryMax records a cgroup memory limit, or that the group is unlimited.
 func applyMemoryMax(out *v1.ProcessCgroupDetail, value string) error {
-	if out.GetMemoryVersion() == "v2" && value == cgroupMaxValue {
-		out.MemoryUnlimited = true
-		return nil
+	if out.GetMemoryVersion() == "v2" {
+		n, unlimited, err := linuxcgroup.ParseLimit(value)
+		if err == nil && !unlimited {
+			out.MemoryMaxBytes = &n
+		}
+		out.MemoryUnlimited = unlimited
+		return err
 	}
-	n, err := parseCgroupCounter(value)
+	n, err := linuxcgroup.ParseCounter(value)
 	if err != nil {
 		return err
 	}

@@ -133,6 +133,12 @@ func compareRecords(first, second *v1.Record) int {
 	case secondProcess != nil:
 		return 1
 	}
+	firstGroup, secondGroup := first.GetResourceGroup(), second.GetResourceGroup()
+	if firstGroup != nil && secondGroup != nil {
+		if order := strings.Compare(firstGroup.GetRef().GetPath(), secondGroup.GetRef().GetPath()); order != 0 {
+			return order
+		}
+	}
 	return strings.Compare(first.GetId(), second.GetId())
 }
 
@@ -151,6 +157,8 @@ func printRecord(w io.Writer, record *v1.Record, processes map[uint32]*v1.Proces
 			host.GetMemoryAvailableBytes(), host.GetMemoryTotalBytes())
 	case *v1.Record_Socket:
 		err = printSocket(w, record.GetSocket())
+	case *v1.Record_ResourceGroup:
+		err = printResourceGroup(w, record.GetResourceGroup())
 	case *v1.Record_Capability:
 		capability := record.GetCapability()
 		_, err = fmt.Fprintf(w, "%s\t%s\t%s\n", record.GetId(), capability.GetStatus(), capability.GetReason())

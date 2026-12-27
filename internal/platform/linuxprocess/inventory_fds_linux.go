@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
@@ -204,7 +205,7 @@ func fdSocketProtocol(dir int, name string) (socketProtocol, error) {
 func (s *scan) inventoryFile(
 	target *os.Root, dir int, number procNumber, link, check []byte, socket selectedSocket,
 ) (*v1.ProcessFile, error) {
-	kind, inode, offsetMeaningful, err := fdKind(dir, number.name, link, socket)
+	class, err := fdKind(dir, number.name, link, socket)
 	if err != nil {
 		return nil, err
 	}
@@ -214,11 +215,13 @@ func (s *scan) inventoryFile(
 	if err != nil && (!errors.Is(err, errLimit) || len(data) <= inventoryFDInfoBytes) {
 		return nil, err
 	}
-	info, err := parseFDInfo(data)
+	// TUN/TAP descriptors append their attached interface after the header.
+	character := class.mode == unix.S_IFCHR
+	info, err := parseFDInfo(data, character)
 	if err != nil {
 		return nil, err
 	}
-	if info.inode != 0 && inode != 0 && info.inode != inode {
+	if info.inode != 0 && class.inode != 0 && info.inode != class.inode {
 		return nil, errChanged
 	}
 	if current, readFDLinkErr := s.readFDLink(
@@ -232,68 +235,121 @@ func (s *scan) inventoryFile(
 		}
 		return nil, errChanged
 	}
-	row := &v1.ProcessFile{Fd: number.id, Kind: kind, Flags: &info.flags, AccessMode: fileAccessMode(info.flags)}
+	row := &v1.ProcessFile{Fd: number.id, Kind: class.kind, Flags: &info.flags, AccessMode: fileAccessMode(info.flags)}
 	if len(link) > 0 && link[0] == '/' && utf8.Valid(link) {
 		row.Path = new(string(link))
 	}
-	if offsetMeaningful && info.flags&unix.O_PATH == 0 {
+	if class.offset && info.flags&unix.O_PATH == 0 {
 		row.Offset = &info.position
+	}
+	class.describe(row, link)
+	if character && info.tun != "" {
+		row.TunInterface = &info.tun
 	}
 	return row, nil
 }
 
-func fdKind(
-	dir int,
-	name string,
-	link []byte,
-	socket selectedSocket,
-) (string, uint64, bool, error) {
+// fdClass is a descriptor's native class. Device numbers come from the stat of
+// the descriptor's own inode, never from the observed pathname.
+type fdClass struct {
+	kind         string
+	inode        uint64
+	offset, stat bool
+	mode         uint32
+	dev, rdev    uint64
+}
+
+func (c fdClass) describe(row *v1.ProcessFile, link []byte) {
+	if c.stat {
+		row.FilesystemDeviceMajor, row.FilesystemDeviceMinor = new(unix.Major(c.dev)), new(unix.Minor(c.dev))
+		if c.mode == unix.S_IFBLK || c.mode == unix.S_IFCHR {
+			row.DeviceMajor, row.DeviceMinor = new(unix.Major(c.rdev)), new(unix.Minor(c.rdev))
+		}
+	}
+	if anon, ok := anonInodeType(link); ok {
+		row.AnonInodeType = &anon
+	}
+}
+
+// anonInodeType extracts the class of "anon_inode:[eventfd]" or "anon_inode:kvm-vm".
+func anonInodeType(link []byte) (string, bool) {
+	name, ok := bytes.CutPrefix(link, []byte("anon_inode:"))
+	if !ok {
+		return "", false
+	}
+	if inner, bracketed := bytes.CutPrefix(name, []byte{'['}); bracketed {
+		name, ok = bytes.CutSuffix(inner, []byte{']'})
+	}
+	if !ok || !printableName(name, processinventory.MaxAnonInodeTypeBytes) {
+		return "", false
+	}
+	return string(name), true
+}
+
+func printableName(name []byte, limit int) bool {
+	if len(name) == 0 || len(name) > limit {
+		return false
+	}
+	for _, c := range name {
+		if c <= ' ' || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func fdKind(dir int, name string, link []byte, socket selectedSocket) (fdClass, error) {
 	if socket.inode != 0 {
 		if socket.protocol == socketUnix {
-			return "unix-socket", socket.inode, false, nil
+			return fdClass{kind: "unix-socket", inode: socket.inode}, nil
 		}
-		return "socket", socket.inode, false, nil
+		return fdClass{kind: "socket", inode: socket.inode}, nil
 	}
 	if bytes.HasPrefix(link, []byte("pipe:[")) {
-		inode, inodeErr := procObjectInode(link, "pipe")
-		return "pipe", inode, false, inodeErr
+		inode, err := procObjectInode(link, "pipe")
+		return fdClass{kind: "pipe", inode: inode}, err
 	}
 	if bytes.HasPrefix(link, []byte("anon_inode:")) {
-		return "anon-inode", 0, false, nil
+		return fdClass{kind: "anon-inode"}, nil
 	}
 	// stat follows this trusted procfs magic link to the existing descriptor's
 	// inode. It never resolves the observed pathname or opens the underlying file.
 	var stat unix.Stat_t
-	if statErr := unix.Fstatat(dir, name, &stat, 0); statErr != nil {
-		return "", 0, false, statErr
+	if err := unix.Fstatat(dir, name, &stat, 0); err != nil {
+		return fdClass{}, err
 	}
-	switch stat.Mode & unix.S_IFMT {
+	class := fdClass{inode: stat.Ino, stat: true, mode: stat.Mode & unix.S_IFMT, dev: stat.Dev, rdev: stat.Rdev}
+	switch class.mode {
 	case unix.S_IFREG:
-		return "file", stat.Ino, true, nil
+		class.kind, class.offset = "file", true
 	case unix.S_IFDIR:
-		return "directory", stat.Ino, true, nil
+		class.kind, class.offset = "directory", true
 	case unix.S_IFBLK:
-		return "block-device", stat.Ino, true, nil
+		class.kind, class.offset = "block-device", true
 	case unix.S_IFCHR:
-		return "character-device", stat.Ino, true, nil
+		class.kind, class.offset = "character-device", true
 	case unix.S_IFLNK:
-		return "symlink", stat.Ino, false, nil
+		class.kind = "symlink"
 	case unix.S_IFIFO:
-		return "fifo", stat.Ino, false, nil
+		class.kind = "fifo"
 	case unix.S_IFSOCK:
-		return "socket", stat.Ino, false, nil
+		class.kind = "socket"
 	default:
-		return "unknown", stat.Ino, false, nil
+		class.kind = "unknown"
 	}
+	return class, nil
 }
 
 type fdInfo struct {
 	position int64
 	flags    uint32
 	inode    uint64
+	tun      string
 }
 
-func parseFDInfo(data []byte) (fdInfo, error) {
+// parseFDInfo reads the fixed fdinfo header. With wantInterface it also reads the
+// "iff" line that Linux appends for a TUN/TAP descriptor attached to an interface.
+func parseFDInfo(data []byte, wantInterface bool) (fdInfo, error) {
 	var info fdInfo
 	var havePosition, haveFlags bool
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
@@ -313,11 +369,15 @@ func parseFDInfo(data []byte) (fdInfo, error) {
 			info.flags, haveFlags = uint32(flags), true
 		case "ino":
 			info.inode, err = decimal(value)
+		case "iff":
+			if wantInterface && info.tun == "" && validInterfaceName(value) {
+				info.tun = string(value)
+			}
 		}
 		if err != nil {
 			return fdInfo{}, errMalformed
 		}
-		if havePosition && haveFlags && info.inode != 0 {
+		if havePosition && haveFlags && info.inode != 0 && (!wantInterface || info.tun != "") {
 			break
 		}
 	}
@@ -325,6 +385,11 @@ func parseFDInfo(data []byte) (fdInfo, error) {
 		return fdInfo{}, errMalformed
 	}
 	return info, nil
+}
+
+func validInterfaceName(name []byte) bool {
+	return printableName(name, processinventory.MaxTunInterfaceBytes) && bytes.IndexByte(name, '/') < 0 &&
+		string(name) != "." && string(name) != ".."
 }
 
 func fileAccessMode(flags uint32) v1.ProcessFileAccessMode {

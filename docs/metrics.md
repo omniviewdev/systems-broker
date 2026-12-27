@@ -135,3 +135,54 @@ BROKER_NATIVE_CONFORMANCE=1 go test ./internal/platform/portable -run 'Test(Darw
 `TestDarwinNativeProcessCPUAndRSS` uses the actual provider for its own lifetime, requests `cpu_cores`, verifies the first rate is absent, touches a 32 MiB allocation, and runs a CPU-bound loop for 250 ms. It compares converted task CPU deltas with public `getrusage(RUSAGE_SELF)` timeval CPU accounting, then requires a positive finite provider rate and known nonzero RSS. The comparison allows bounded call overhead and does not require an unrealistically exact scheduler percentage. It does not inspect or mutate another process.
 
 For sustained console proof, keep a disposable same-user fixture alive with one CPU-bound thread, then two CPU-bound threads, and a retained/touched allocation. Watch the same process lifetime at a fixed cadence for at least three samples. Expect the initial CPU gap, then useful CPU values; on a host with execution capacity, two busy threads may exceed 100%. Pause the workload and check that CPU falls toward idle without turning missing readings into zero. Grow the touched allocation and check known RSS rather than demanding equality with Activity Monitor's Memory figure. Stop/restart the fixture and confirm a fresh lifetime starts with unknown CPU. Record architecture, native/translated execution, sampling interval, and permission limitations separately. Keep native process names, IDs, and screenshots/logs private; this document records methodology, not new runtime acceptance.
+
+## Linux resource groups
+
+The `resource-groups` probe returns one `ResourceGroup` record per cgroup v2 directory below the selected roots. Selection, bounds and the field projection are described in [Probes and runtime](probes.md#resource-groups).
+
+### Identity and lifetimes
+
+`ResourceGroupRef` holds host ID, boot ID, the broker's cgroup namespace link (`cgroup:[inode]`), the path relative to the mounted cgroup2 root (`"."` is the root), and `object_id`. The object ID is the kernfs node ID that `name_to_handle_at` returns for the held group directory; it is the cgroup ID that BPF and systemd report and is not reused within one boot. The record ID hashes host, boot, namespace and object ID. A group removed and recreated under the same path is a new record: a watch reports a deletion and a creation, never an update, and counter baselines never cross the two lifetimes. The path is a display label and is not an identity. `parent` names the containing group; it is absent for the hierarchy root.
+
+Each group directory is opened with `openat2` below its held parent, without symlinks, magic links or mount crossings, and is held while its files are read. Every file is opened relative to that held descriptor, so a group replaced during a read cannot contribute the replacement's values. When a read fails because a file is absent, the broker checks afterwards that the held group still exists. A group removed at any point during its read produces no record, not a record of zeros; the batch counts it as removed. A selected root that is absent is reported and leaves enumeration complete.
+
+### Field states
+
+Every section of values has a `ResourceGroupFieldStatus`. Values are present only with `OK`; every other state leaves them absent:
+
+| State | Meaning |
+|---|---|
+| `UNSPECIFIED` | The field projection did not request the section. |
+| `CONTROLLER_DISABLED` | The file or key is absent and the group's `cgroup.controllers` does not list the controller. |
+| `PRESSURE_DISABLED` | `cgroup.pressure` is `0` for the group, or the kernel exposes no `/proc/pressure` (booted with `psi=0` or built without PSI). |
+| `MISSING` | The controller is enabled but the kernel exposes no such file or key, for example `memory.peak` on older kernels or limits on the hierarchy root. |
+| `PERMISSION_DENIED` | The broker may not read the file. |
+| `MALFORMED` | The content does not match the kernel format; no value from the file is used. |
+| `FAILED` | Another native failure or a read bound. |
+
+`PERMISSION_DENIED`, `MALFORMED` and `FAILED` mark the batch partial. Disabled controllers, disabled pressure and missing files are complete observations of the group and do not.
+
+A `ResourceGroupLimit` (`cpu.max` quota, `memory.min`, `memory.low`, `memory.high`, `memory.max`, `memory.swap.max`, `pids.max`) has `unlimited=true` and no value when the kernel reports `max`. A finite zero is a present zero. An unavailable limit has neither.
+
+### Units and semantics
+
+- `cpu`: `usage_usec`, `user_usec`, `system_usec` from `cpu.stat` are cumulative microseconds for the group and its descendants. `nr_periods`, `nr_throttled` and `throttled_usec` exist only while the cpu controller is enabled and describe the group's own `cpu.max`. `throttled_usec` sums the throttled time of each CPU's run queue, so it grows faster than wall time when the group runs on several CPUs; `nr_bursts` and `burst_usec` are absent on kernels without CPU burst. `max` and `period_usec` come from `cpu.max` in microseconds.
+- `memory`: `memory.current` and `memory.peak` are bytes; the broker never writes `memory.peak`. `memory.stat` exposes selected byte gauges and the cumulative `pgfault`, `pgmajfault` and `workingset_refault_*` counts. A key absent on the running kernel stays absent. `memory.events` counters are hierarchical.
+- `swap`: `memory.swap.current`, `memory.swap.peak` and `memory.swap.max` in bytes. Without swap accounting these files are `MISSING`.
+- `pids`: `pids.current` and `pids.peak` are task counts; `events_max` counts fork failures at the limit.
+- `io`: one row per `MAJ:MIN` in ascending order with cumulative bytes and operations: block I/O submitted by the group's own tasks. A client must label it so, for example "block I/O submitted by this group", and never as the group's storage traffic. It excludes I/O that kernel threads submit for the group, such as ZFS transaction-group writes, kernel RBD and writeback the kernel charges elsewhere, and network storage such as NFS and librbd. A container on ZFS therefore shows no writes while it writes. No cheap and certain fact in the cgroup tree tells which storage a group uses: a group's processes can write to several filesystems in other mount namespaces, so the broker does not guess. The kernel prints a device without counters when the group did no reads or writes on it; such a row carries no value and is omitted, so a missing row means no accounted block I/O on that device. Rows are never summed: device mapper, LVM, MD and loop devices account the same I/O as the devices below them, so a sum counts it more than once. Unknown keys such as `io.cost` statistics are ignored.
+- `pressure`: `cpu.pressure`, `memory.pressure` and `io.pressure` reuse `Pressure`; averages are percentages and `total_us` is cumulative stall time in microseconds. The hierarchy root (object ID 1) has no CPU `full` line, because system-wide CPU `full` is undefined.
+
+### Rates
+
+`pkg/observation.ReadResourceGroups` takes the first snapshot of a fresh watch, so one sample comes from one native collection with its broker monotonic capture window. `ResourceGroupRates(previous, current, cadence)` derives CPU cores, throttled run-queue seconds per second (summed over CPUs, so it can exceed 1; measured 3.7 with a two-CPU quota and six busy threads), the throttled period ratio from 0 to 1, fault and I/O rates, event deltas and pressure stall fractions. Each group carries `read_start_monotonic_ns` and `read_end_monotonic_ns`: `CLOCK_MONOTONIC` of the host boot directly before its first and directly after its last counter read, present whenever a counter section is requested. Rates use only the group's own windows: the interval runs between the midpoints of the group's two windows, and because each counter was read at an unknown instant inside its window, the interval is off by at most half the sum of the two window lengths (`ElapsedError`). A value exists only when both samples come from the same broker instance, host, boot and cgroup namespace, hold the same object ID and read window, both statuses are `OK`, the counter did not decrease, the interval is positive and no longer than three cadences (at least five seconds), and the error bound is at most 10% of the interval. Each group is judged alone, so a collection that a busy host spreads over a large part of the interval still gives every quickly read group its rate, and one slowly read group loses only its own. The batch capture window is not used for rates; the time of the whole collection no longer bounds any error. The first sample, a replaced group, a reset and a gap produce no value. Unchanged counters over a valid interval are a known zero.
+
+### Bounds and cost
+
+A collection reads at most `max_groups` groups (4096), one million directory entries, 64 KiB per file, 256 `io.stat` rows per group and 64 MiB in total. Reaching the group or entry bound leaves `enumeration_complete=false` and keeps unseen earlier records in a watch. The limitation `roots not fully read` names every root whose subtree was cut. Groups are visited in byte order of their names, so with a broad root such as `lxc` and a large depth one guest's many groups can push sibling guests out; select one root for each guest (for example `lxc/101` or `qemu.slice/100.scope`) with a depth of at most 1. A file, row or byte bound marks the affected fields `FAILED` and the batch partial. The collection honors the request deadline between groups. A group with every field costs about 25 small kernel files. Reading `memory.stat`, `cpu.stat` and `io.stat` flushes kernel statistics, so sample large trees less often.
+
+## Selected Linux process namespaces and descriptors
+
+Linux `ProcessDetail.namespaces` adds, for the verified lifetime only: `nested_pids` from `/proc/PID/status` `NSpid` (the broker's PID namespace first, the innermost last), one entry for each of the `cgroup`, `ipc`, `mnt`, `net`, `pid`, `time`, `user` and `uts` namespaces with its nsfs inode from `/proc/PID/ns`, and the `uid_map` and `gid_map` ranges, whose outside IDs are in the broker's user namespace. Namespace links need ptrace read access and are `PERMISSION_DENIED` without it; a namespace type the kernel lacks is `UNSUPPORTED`. An empty map with `OK` is a user namespace whose map is not written yet. Denied and failed namespace reads mark the detail partial; unsupported types do not.
+
+Linux `ProcessFile` rows in the `FILES` inventory section add `device_major`/`device_minor` for block and character devices and `filesystem_device_major`/`filesystem_device_minor` for every inode the broker stats through the descriptor itself, never through the observed path. `anon_inode_type` names anonymous inodes such as `eventfd` or `kvm-vm`, and `tun_interface` is the interface from the fdinfo `iff` line of an attached TUN or TAP descriptor. The capability declarations are `process.namespaces` and `process.fd-devices`.

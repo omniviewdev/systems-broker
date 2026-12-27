@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/processicon"
 	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/internal/serviceprocesses"
@@ -174,6 +175,9 @@ func validateRequestSelectors(q *v1.Request) error {
 	}
 	if !validFilter(q.GetFilter()) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid filter")
+	}
+	if q.GetFilter().GetResourceGroups() != nil && q.GetProbe() != linuxcgroup.Probe {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "resource group selection is only for %s", linuxcgroup.Probe)
 	}
 	if !validProcessRef(q.GetAction().GetProcess()) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "invalid process identity")
@@ -403,7 +407,8 @@ func validRequestLimits(q *v1.Request) bool {
 func validFilter(filter *v1.Filter) bool {
 	return filter.GetPort() <= maxFilterPort && validText(filter.GetAddress(), maxFilterAddressBytes) &&
 		validText(filter.GetProtocol(), maxFilterProtocolBytes) &&
-		validText(filter.GetState(), maxFilterStateBytes) && validText(filter.GetNamespace(), maxNamespaceBytes)
+		validText(filter.GetState(), maxFilterStateBytes) && validText(filter.GetNamespace(), maxNamespaceBytes) &&
+		(filter.GetResourceGroups() == nil || linuxcgroup.ValidSelection(filter.GetResourceGroups()))
 }
 
 func validProcessRef(ref *v1.ProcessRef) bool {

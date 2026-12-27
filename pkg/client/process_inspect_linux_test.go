@@ -307,6 +307,7 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	if !linuxDetailIsComplete(batch, err, ready) {
 		t.Fatalf("native Linux detail unavailable or invalid: %v, %v", batch, err)
 	}
+	checkLinuxNamespaces(t, batch.GetProcessDetail().GetNamespaces(), ready.PID)
 
 	const (
 		files   = v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES
@@ -391,6 +392,15 @@ func checkLinuxFixtureFiles(t *testing.T, inventory *v1.ProcessInventory, ready 
 		file.GetFlags()&unix.O_APPEND == 0 || file.GetAccessMode() != v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_WRITE {
 		t.Fatalf("file lost native flags/position: %v", file)
 	}
+	var stat unix.Stat_t
+	if err := unix.Stat(ready.File, &stat); err != nil {
+		t.Fatal(err)
+	}
+	if file.FilesystemDeviceMajor == nil || file.GetFilesystemDeviceMajor() != unix.Major(stat.Dev) ||
+		file.GetFilesystemDeviceMinor() != unix.Minor(stat.Dev) || file.DeviceMajor != nil ||
+		file.AnonInodeType != nil {
+		t.Fatalf("regular file lost its filesystem device: %v", file)
+	}
 	pathOnly := found[ready.OpenPathFD]
 	if pathOnly.GetPath() != ready.File || pathOnly.GetFlags()&unix.O_PATH == 0 || pathOnly.Offset != nil ||
 		pathOnly.GetAccessMode() != v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_UNSPECIFIED {
@@ -399,6 +409,24 @@ func checkLinuxFixtureFiles(t *testing.T, inventory *v1.ProcessInventory, ready 
 	socket := found[ready.UnixFD]
 	if socket.GetKind() != "unix-socket" || socket.GetPath() != ready.Unix {
 		t.Fatalf("Unix socket did not retain its native name: %v", socket)
+	}
+}
+
+func checkLinuxNamespaces(t *testing.T, namespaces *v1.ProcessNamespaceDetail, pid uint32) {
+	t.Helper()
+	if len(namespaces.GetNestedPids()) == 0 || namespaces.GetNestedPids()[0] != pid ||
+		namespaces.GetUidMapStatus() != v1.Code_OK || len(namespaces.GetUidMap()) == 0 {
+		t.Fatalf("namespace detail: %v", namespaces)
+	}
+	for _, namespace := range namespaces.GetNamespaces() {
+		link, err := os.Readlink("/proc/" + strconv.FormatUint(uint64(pid), 10) + "/ns/" + namespace.GetType())
+		if err != nil {
+			continue // The kernel lacks this namespace type.
+		}
+		if namespace.GetStatus() != v1.Code_OK ||
+			link != namespace.GetType()+":["+strconv.FormatUint(namespace.GetInode(), 10)+"]" {
+			t.Fatalf("%s namespace: %v, native %q", namespace.GetType(), namespace, link)
+		}
 	}
 }
 
