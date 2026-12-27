@@ -496,8 +496,13 @@ policy that loads later or loads again and again, goes above it. The budget is
 shared fairly:
 
 - Commands are charged to the policy name, not to its load handle. The charge
-  of an unloaded policy stays in the total until its minute is over, so
-  unloading and loading again gains nothing.
+  of an unloaded policy stays in the total until its minute is over. A policy
+  that loads takes over the charges of every policy that was loaded before it
+  and left within the last minute, so unloading and loading again, also under
+  a new name, behaves as one policy: after an edit and reload the policy waits
+  at most one minute for commands it already used, and the limitation text
+  names rules unloaded within the last minute. Older policies keep their
+  share.
 - The share of a policy is 30 divided by the number of loaded policies that
   read sockets. A policy below its share gets a command while the total is
   below the cap. A policy above its share gets one only if enough room stays
@@ -518,7 +523,10 @@ shared fairly:
   its requests in the order they come, not a rotation: the load reply warns
   that the budget is too small, and some requests report `command_budget`
   until policies are unloaded or rates are lowered. The count of policies
-  includes every loaded policy that reads sockets, whatever socket it reads.
+  includes every loaded policy that reads sockets, whatever socket it reads,
+  because the engine does not match a policy's globs against a socket at that
+  place. Policies loaded later lower the share of those loaded earlier; the
+  list result does not show the present share.
 
 A request runs at most once per effective interval: the largest of
 `interval.min`, 5 s and its `refresh.every`. Per-lifetime requests count as

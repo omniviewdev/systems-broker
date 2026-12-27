@@ -391,3 +391,53 @@ func TestFifteenPoliciesStayWithinTheCap(t *testing.T) {
 	}
 	osd.requireSlidingCap(t)
 }
+
+// renamedLoads runs the hostile policy under a new name each time: load,
+// collect, unload. It returns the next counter.
+func renamedLoads(t *testing.T, engine *Engine, registry *testRegistry, dir string, counter, times int) int {
+	t.Helper()
+	for range times {
+		name := fmt.Sprintf("renamed%d", counter)
+		counter++
+		reply, err := engine.Handle(t.Context(), &pb.CollectionPolicyRequest{
+			Action: &pb.CollectionPolicyRequest_Load{Load: namedHostile(t, dir, name)},
+		})
+		if err != nil || reply.Result.GetHandle() == "" {
+			t.Fatalf("load %s: %v %v", name, reply, err)
+		}
+		listLimitations(t, registry, "policy."+name+".hostile")
+		unloadPolicy(t, engine, reply.Result.GetHandle())
+	}
+	return counter
+}
+
+// TestRenamedLoadsBehaveAsOnePolicy loads greedy policies under a new name
+// each time beside the example, which was loaded first. Their charges are
+// taken over by the next one, so they never take the example's share, and the
+// example keeps getting records in every cycle. The two cases are two renamed
+// loads per minute and four per 5 s.
+func TestRenamedLoadsBehaveAsOnePolicy(t *testing.T) {
+	t.Parallel()
+	for name, perCycle := range map[string]int{"two per minute": 0, "four per 5 s": 4} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, osd, clock := newFakeSocket(t)
+			engine, registry := newBudgetEngine(t, dir)
+			engine.exchanges.now = clock.Now
+			loadDocument(t, engine, exampleDocument(t, dir))
+			example := registry.probeIDs("policy.ceph-osd.")
+			counter := 0
+			for cycle := range 60 {
+				switch {
+				case perCycle != 0:
+					counter = renamedLoads(t, engine, registry, dir, counter, perCycle)
+				case cycle%6 == 0:
+					counter = renamedLoads(t, engine, registry, dir, counter, 1)
+				}
+				requireListed(t, registry, example, cycle)
+				clock.advance(5 * time.Second)
+			}
+			osd.requireSlidingCap(t)
+		})
+	}
+}

@@ -218,7 +218,7 @@ func (e *Engine) budgetTooSmall(compiled *policy.Policy) (policy.Diagnostic, boo
 		Pointer: "/spec/sources", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_COMMAND_BUDGET,
 		Message: fmt.Sprintf("this policy needs about %.1f commands per minute per socket, but with %d policies "+
 			"using sockets each gets %.1f of the %d the socket allows; some requests will report command_budget. "+
-			"Unload a policy or lower the rate", need, loaded, share, policy.MaxSocketCommandsPerMinute),
+			"Unload a policy or lower the rate; policies loaded later lower the share further", need, loaded, share, policy.MaxSocketCommandsPerMinute),
 	}, true
 }
 

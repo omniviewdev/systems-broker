@@ -152,8 +152,16 @@ type exchangeCache struct {
 	flights map[exchangeKey]*flight
 	paths   map[string]chan struct{}
 	recent  map[string][]command // socket exchanges in the last minute
-	members map[string]bool      // loaded policies that use a socket, by name
+	members map[string]int       // loaded policies that use a socket, by name, with their load order
+	left    map[string]ghost
+	loads   int
 	now     func() time.Time
+}
+
+// ghost is a policy unloaded within the last minute, whose charges still count.
+type ghost struct {
+	order int
+	at    time.Time
 }
 
 // command is one socket exchange charged to the policy that started it.
@@ -165,8 +173,15 @@ type command struct {
 
 func newExchangeCache(ctx context.Context, memory *policy.Memory) *exchangeCache {
 	return &exchangeCache{
-		ctx: ctx, memory: memory, entries: map[exchangeKey]*cacheEntry{}, flights: map[exchangeKey]*flight{},
-		paths: map[string]chan struct{}{}, recent: map[string][]command{}, members: map[string]bool{}, now: time.Now,
+		ctx:     ctx,
+		memory:  memory,
+		entries: map[exchangeKey]*cacheEntry{},
+		flights: map[exchangeKey]*flight{},
+		paths:   map[string]chan struct{}{},
+		recent:  map[string][]command{},
+		members: map[string]int{},
+		left:    map[string]ghost{},
+		now:     time.Now,
 	}
 }
 
@@ -274,14 +289,23 @@ func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
 // until their minute is over.
 func (c *exchangeCache) join(name string) {
 	c.mu.Lock()
-	c.members[name] = true
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	c.loads++
+	if gone, ok := c.left[name]; ok {
+		delete(c.left, name)
+		c.members[name] = gone.order // a reload under the same name is the same policy
+		return
+	}
+	c.members[name] = c.loads
 }
 
 func (c *exchangeCache) leave(name string) {
 	c.mu.Lock()
-	delete(c.members, name)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	if order, ok := c.members[name]; ok {
+		delete(c.members, name)
+		c.left[name] = ghost{order: order, at: c.now()}
+	}
 }
 
 // memberCount returns the loaded policies that use sockets.
@@ -328,18 +352,20 @@ func (c *exchangeCache) admitLocked(key exchangeKey, owner string, now time.Time
 			requests[charged.request]++
 		}
 	}
+	c.dropExpiredGhosts(now)
+	used := func(name string) int { return c.usedBy(name, byOwner) }
 	members := len(c.members)
-	if !c.members[owner] {
+	if _, loaded := c.members[owner]; !loaded {
 		members++
 	}
 	share := max(1, policy.MaxSocketCommandsPerMinute/members)
 	unusedByOthers := 0
 	for name := range c.members {
 		if name != owner {
-			unusedByOthers += max(0, share-byOwner[name])
+			unusedByOthers += max(0, share-used(name))
 		}
 	}
-	ownCount := byOwner[owner]
+	ownCount := used(owner)
 	perRequest := max(1, share/len(requests))
 	count := requests[key.request]
 	reserved, leastUsed := 0, count
@@ -360,6 +386,32 @@ func (c *exchangeCache) admitLocked(key exchangeKey, owner string, now time.Time
 	}
 	c.recent[key.path] = append(recent, command{at: now, owner: owner, request: key.request})
 	return true
+}
+
+func (c *exchangeCache) dropExpiredGhosts(now time.Time) {
+	for name, gone := range c.left {
+		if now.Sub(gone.at) >= time.Minute {
+			delete(c.left, name)
+		}
+	}
+}
+
+// usedBy counts the charges of a policy in the last minute. A policy takes
+// over the charges of every policy that was loaded before it and has left
+// within the last minute, so a chain of renamed loads behaves as one policy
+// and older policies keep their share.
+func (c *exchangeCache) usedBy(name string, byOwner map[string]int) int {
+	order, loaded := c.members[name]
+	if !loaded {
+		order = c.loads + 1
+	}
+	charged := byOwner[name]
+	for gone, left := range c.left {
+		if left.order < order {
+			charged += byOwner[gone]
+		}
+	}
+	return charged
 }
 
 func (c *exchangeCache) sweepLocked(now time.Time) {

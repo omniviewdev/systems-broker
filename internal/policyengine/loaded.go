@@ -264,7 +264,9 @@ func limitationTexts(limitations []*pb.Limitation) []string {
 		builder.WriteString("policy: " + strings.ToLower(strings.TrimPrefix(limitation.GetCode().String(),
 			"LIMITATION_CODE_")))
 		if limitation.GetCode() == pb.LimitationCode_LIMITATION_CODE_COMMAND_BUDGET {
-			builder.WriteString(" (the command budget of this socket is used up by the rules of this session)")
+			builder.WriteString(
+				" (the command budget of this socket is used up by the rules of this session, including rules unloaded within the last minute)",
+			)
 		}
 		if request := limitation.GetRequest(); request != "" {
 			builder.WriteString(" request=" + request)

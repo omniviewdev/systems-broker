@@ -263,6 +263,54 @@ func TestUnloadedPolicyKeepsItsCharge(t *testing.T) {
 	}
 }
 
+// TestEditAndReloadWaitsAtMostAMinute reloads one policy, with its own name or
+// a new one, after it used the whole budget: it waits for the minute to pass,
+// and a renamed copy takes over the charges instead of getting a fresh share.
+func TestEditAndReloadWaitsAtMostAMinute(t *testing.T) {
+	t.Parallel()
+	for _, reloaded := range []string{"edit", "renamed"} {
+		t.Run(reloaded, func(t *testing.T) {
+			t.Parallel()
+			cache, clock := newClockedCache(t)
+			cache.join("edit")
+			for index := range policy.MaxSocketCommandsPerMinute {
+				cache.admit(socketKey(strconv.Itoa(index)), "edit")
+			}
+			cache.leave("edit")
+			clock.advance(10 * time.Second)
+			cache.join(reloaded)
+			if cache.admit(socketKey("again"), reloaded) {
+				t.Fatal("the reloaded policy got a fresh share within the minute")
+			}
+			clock.advance(time.Minute)
+			if !cache.admit(socketKey("again"), reloaded) {
+				t.Fatal("the reloaded policy still waited after the minute")
+			}
+		})
+	}
+}
+
+// TestOlderPolicyKeepsItsShareFromRenamedLoads lets renamed loads use their
+// share, one after the other: an older policy still gets its own.
+func TestOlderPolicyKeepsItsShareFromRenamedLoads(t *testing.T) {
+	t.Parallel()
+	cache, _ := newClockedCache(t)
+	cache.join("honest")
+	for round := range 10 {
+		name := "renamed" + strconv.Itoa(round)
+		cache.join(name)
+		for index := range policy.MaxSocketCommandsPerMinute {
+			cache.admit(socketKey(strconv.Itoa(round*100+index)), name)
+		}
+		cache.leave(name)
+	}
+	for index := range policy.MaxSocketCommandsPerMinute / 2 {
+		if !cache.admit(socketKey("honest"+strconv.Itoa(index)), "honest") {
+			t.Fatalf("the honest policy was refused its share at command %d", index)
+		}
+	}
+}
+
 // TestRequestsOfOnePolicyTakeTurns lets a lone policy send 15 variants of one
 // command: each gets an equal part, a request seen for the first time is
 // admitted while the policy has room, and the cap holds.
