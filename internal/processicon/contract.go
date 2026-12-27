@@ -13,23 +13,27 @@ import (
 )
 
 const (
-	Probe                    = "processes.icons"
-	Field                    = "icon_key"
-	KeySize                  = 64
-	MaxKeys                  = 8
-	MaxDimension             = 32
-	MaxPNGBytes              = 16 << 10
-	MaxBatchBytes            = 64 << 10
-	MaxRequestBytes          = 768
-	MaxResponseBytes         = MaxBatchBytes + 1024
-	RequestField             = 21
-	BatchField               = 20
-	batchInstanceField       = 6
-	pngSignature             = "\x89PNG\r\n\x1a\n"
-	pngChunkOverhead         = 12
-	pngHeaderSize            = 13
-	pngRGB             byte = 2
-	pngRGBA            byte = 6
+	Probe                      = "processes.icons"
+	Field                      = "icon_key"
+	KeySize                    = 64
+	MaxKeys                    = 8
+	MaxDimension               = 32
+	MaxPNGBytes                = 16 << 10
+	MaxBatchBytes              = 64 << 10
+	MaxRequestBytes            = 768
+	MaxResponseBytes           = MaxBatchBytes + 1024
+	RequestField               = 21
+	BatchField                 = 20
+	batchInstanceField         = 6
+	requestProbeField          = 1
+	requestOperationField      = 2
+	requestTimeoutField        = 12
+	pngSignatureBytes          = 8
+	pngSignature               = "\x89PNG\r\n\x1a\n"
+	pngChunkOverhead           = 12
+	pngHeaderSize              = 13
+	pngRGB                byte = 2
+	pngRGBA               byte = 6
 )
 
 func Requested(q *v1.Request) bool {
@@ -65,7 +69,7 @@ func ValidRequest(q *v1.Request, size int) bool {
 	return size <= MaxRequestBytes && q.GetProbe() == Probe &&
 		q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS && icons != nil &&
 		ValidKeys(icons.GetKeys()) && len(icons.ProtoReflect().GetUnknown()) == 0 &&
-		onlyFields(q.ProtoReflect(), 1, 2, 12, RequestField)
+		onlyFields(q.ProtoReflect(), requestProbeField, requestOperationField, requestTimeoutField, RequestField)
 }
 
 // ValidResult permits an ordered subset of the exact requested keys, never
@@ -114,14 +118,14 @@ func ValidPNG(png []byte) bool {
 	var header, data bool
 	for len(png) >= pngChunkOverhead {
 		size := binary.BigEndian.Uint32(png[:4])
-		if size > uint32(len(png)-pngChunkOverhead) {
+		if int64(size) > int64(len(png)-pngChunkOverhead) {
 			return false
 		}
-		end := 8 + int(size)
+		end := pngSignatureBytes + int(size)
 		if crc32.ChecksumIEEE(png[4:end]) != binary.BigEndian.Uint32(png[end:end+4]) {
 			return false
 		}
-		chunk := png[8:end]
+		chunk := png[pngSignatureBytes:end]
 		switch string(png[4:8]) {
 		case "IHDR":
 			if header || size != pngHeaderSize || !validPNGHeader(chunk) {

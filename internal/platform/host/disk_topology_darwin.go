@@ -99,7 +99,10 @@ func collectDiskDetails(ctx context.Context, b *v1.Batch) error {
 		return err
 	}
 	for _, disk := range roots {
-		b.Records = append(b.GetRecords(), &v1.Record{Id: disk.GetName(), Value: &v1.Record_DiskDetails{DiskDetails: disk}})
+		b.Records = append(
+			b.GetRecords(),
+			&v1.Record{Id: disk.GetName(), Value: &v1.Record_DiskDetails{DiskDetails: disk}},
+		)
 	}
 	sortRecords(b)
 	return ctx.Err()
@@ -192,7 +195,8 @@ func (i *diskTopology) physicalDisk(media uint32, m *v1.Metadata) (uint64, *v1.D
 		defer i.cfRelease(protocol)
 	}
 	locationHint := i.characteristic(protocol, "Physical Interconnect Location")
-	if locationHint == "File" || locationHint == "RAM" || i.characteristic(protocol, "Physical Interconnect") == "Virtual Interface" {
+	if locationHint == "File" || locationHint == "RAM" ||
+		i.characteristic(protocol, "Physical Interconnect") == "Virtual Interface" {
 		return 0, nil
 	}
 	location, physical := physicalDiskLocation(locationHint)
@@ -263,7 +267,8 @@ func (i *diskTopology) diskStringProperty(media uint32, property string) string 
 
 func (i *diskTopology) diskString(value uintptr) string {
 	var buf [32]byte
-	if value == 0 || i.cfType(value) != i.stringType || !i.stringCopy(value, &buf[0], int64(len(buf)), cfStringEncodingUTF8) {
+	if value == 0 || i.cfType(value) != i.stringType ||
+		!i.stringCopy(value, &buf[0], int64(len(buf)), cfStringEncodingUTF8) {
 		return ""
 	}
 	return unix.ByteSliceToString(buf[:])
@@ -318,7 +323,12 @@ func (i *diskTopology) onlyParent(entry uint32) uint32 {
 // diskRoot follows IOStorage provider links, not BSD name prefixes. An APFS
 // snapshot can reach a volume, a container and its physical store this way.
 // Whole is not a stopping condition: a synthesized container is whole too.
-func (i *diskTopology) diskRoot(ctx context.Context, entry uint32, roots map[uint64]*v1.DiskDetails, hops int) *v1.DiskDetails {
+func (i *diskTopology) diskRoot(
+	ctx context.Context,
+	entry uint32,
+	roots map[uint64]*v1.DiskDetails,
+	hops int,
+) *v1.DiskDetails {
 	if hops >= maxDiskProviderHops || ctx.Err() != nil {
 		return nil
 	}
@@ -336,7 +346,11 @@ func (i *diskTopology) diskRoot(ctx context.Context, entry uint32, roots map[uin
 	return i.diskRoot(ctx, parent, roots, hops+1)
 }
 
-func (i *diskTopology) mountDisk(ctx context.Context, mount diskMount, roots map[uint64]*v1.DiskDetails) *v1.DiskDetails {
+func (i *diskTopology) mountDisk(
+	ctx context.Context,
+	mount diskMount,
+	roots map[uint64]*v1.DiskDetails,
+) *v1.DiskDetails {
 	match := i.matchBSD(0, 0, mount.source)
 	if match == 0 {
 		return nil
@@ -395,7 +409,12 @@ func (i *diskTopology) attachMounts(ctx context.Context, roots map[uint64]*v1.Di
 	})
 }
 
-func appendDiskVolumes(ctx context.Context, mounts []diskMount, m *v1.Metadata, resolve func(diskMount) *v1.DiskDetails) error {
+func appendDiskVolumes(
+	ctx context.Context,
+	mounts []diskMount,
+	m *v1.Metadata,
+	resolve func(diskMount) *v1.DiskDetails,
+) error {
 	var emitted int
 	for _, mount := range mounts {
 		if err := ctx.Err(); err != nil {
@@ -508,7 +527,10 @@ func validDiskBSDName(name string, slicesOK bool) bool {
 
 func validDiskMountPath(path string) bool {
 	return len(path) > 0 && len(path) <= maxDiskMountBytes && path[0] == '/' && utf8.ValidString(path) &&
-		!strings.ContainsFunc(path, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) })
+		!strings.ContainsFunc(
+			path,
+			func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) },
+		)
 }
 
 func cachedDiskVolume(mount diskMount) *v1.DiskVolume {

@@ -19,6 +19,14 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+// Descriptor vocabulary shared by the built-in probes.
+const (
+	domainProcess = "process"
+	modeUnary     = "unary"
+	osDarwin      = "darwin"
+	osLinux       = "linux"
+)
+
 const builtinProbeVersion = "1"
 
 type capabilityProbe struct {
@@ -161,7 +169,7 @@ func processControlCapability(allowed bool) *v1.Capability {
 		Descriptor_: &v1.Descriptor{
 			Id:          processControlID,
 			Version:     builtinProbeVersion,
-			Domain:      "process",
+			Domain:      domainProcess,
 			Description: "Typed process signals under explicit server policy",
 			Operations:  []v1.Operation{v1.Operation_EXECUTE},
 		},

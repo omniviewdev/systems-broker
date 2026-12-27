@@ -138,7 +138,8 @@ func TestNativeObservationProjection(t *testing.T) {
 	nextProcess := nativeProjectionFrame[nativeProcessFrame](t, life, process, observation.Process)
 	nextDisk := nativeProjectionFrame[nativeIOFrame](t, life, disk, observation.Disk)
 	nextNetwork := nativeProjectionFrame[nativeIOFrame](t, life, network, observation.Network)
-	if nextHost.Host.CPUPercent == nil || len(nextHost.Host.Cores) == 0 || nextHost.Host.Cores[0].CPUPercent == nil || nextProcess.Host.CPUPercent == nil ||
+	if nextHost.Host.CPUPercent == nil || len(nextHost.Host.Cores) == 0 || nextHost.Host.Cores[0].CPUPercent == nil ||
+		nextProcess.Host.CPUPercent == nil ||
 		!slices.ContainsFunc(nextProcess.Rows, func(row nativeProcessRow) bool {
 			return row.PID == pid && row.ID == firstProcess.Rows[index].ID && row.CPUPercent != nil
 		}) {
@@ -198,7 +199,12 @@ type nativeIODevice struct {
 	}
 }
 
-func nativeProjectionFrame[T any](t *testing.T, ctx context.Context, sampler *observation.Sampler, demand observation.Demand) T {
+func nativeProjectionFrame[T any](
+	t *testing.T,
+	ctx context.Context,
+	sampler *observation.Sampler,
+	demand observation.Demand,
+) T {
 	t.Helper()
 	data, err := sampler.Sample(ctx, demand, 1000)
 	var frame T
@@ -208,7 +214,14 @@ func nativeProjectionFrame[T any](t *testing.T, ctx context.Context, sampler *ob
 	return frame
 }
 
-func checkNativeSelection(t *testing.T, ctx context.Context, s *observation.Sampler, epoch, rowID string, file *os.File, port int) {
+func checkNativeSelection(
+	t *testing.T,
+	ctx context.Context,
+	s *observation.Sampler,
+	epoch, rowID string,
+	file *os.File,
+	port int,
+) {
 	t.Helper()
 	type request struct {
 		Epoch   string `json:"epoch"`
@@ -301,8 +314,13 @@ func checkNativeIORates(t *testing.T, before, after nativeIOFrame, rawBefore, ra
 		a, okA := lookup(rawBefore, d.Name)
 		b, okB := lookup(rawAfter, d.Name)
 		if !okA || !okB || b[0] < a[0] || b[1] < a[1] ||
-			!slices.ContainsFunc(before.Devices, func(prior nativeIODevice) bool { return prior.ID == d.ID && prior.Name == d.Name }) ||
-			*d.FirstBytesPerSecond != float64(b[0]-a[0])/elapsed || *d.SecondBytesPerSecond != float64(b[1]-a[1])/elapsed {
+			!slices.ContainsFunc(
+				before.Devices,
+				func(prior nativeIODevice) bool { return prior.ID == d.ID && prior.Name == d.Name },
+			) ||
+			*d.FirstBytesPerSecond != float64(
+				b[0]-a[0],
+			)/elapsed || *d.SecondBytesPerSecond != float64(b[1]-a[1])/elapsed {
 			t.Fatal("native traffic did not match verified device lifetimes and byte deltas")
 		}
 		if after.Demand == observation.Disk {

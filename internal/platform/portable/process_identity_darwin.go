@@ -12,7 +12,7 @@ import (
 
 const (
 	darwinCommLimit               = len(unix.ExternProc{}.P_comm) - 1 // XNU's MAXCOMLEN excludes its terminator.
-	darwinPIDUniqueIdentifierInfo = 17                              // PROC_PIDUNIQIDENTIFIERINFO.
+	darwinPIDUniqueIdentifierInfo = 17                                // PROC_PIDUNIQIDENTIFIERINFO.
 	maxDarwinExecutableIdentities = 4096
 )
 

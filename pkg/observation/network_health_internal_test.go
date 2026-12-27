@@ -8,7 +8,9 @@ import (
 
 func TestNetworkHealthKeepsOnlyNativeValues(t *testing.T) {
 	t.Parallel()
-	_, missing := readNetworkHealth(&v1.Interface{Up: true, LinkState: new("up"), LinkSpeedBitsPerSecond: new(uint64(1000))})
+	_, missing := readNetworkHealth(
+		&v1.Interface{Up: true, LinkState: new("up"), LinkSpeedBitsPerSecond: new(uint64(1000))},
+	)
 	if missing != nil {
 		t.Fatalf("link metadata from the counters probe entered the frame: %+v", missing)
 	}

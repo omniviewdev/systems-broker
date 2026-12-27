@@ -130,8 +130,17 @@ func TestDarwinProcessInventoryConnections(t *testing.T) {
 		Connections: []*v1.ProcessConnection{
 			{Fd: 5, Family: "ipv4", Protocol: "tcp", LocalAddress: proto.String("127.0.0.1"),
 				LocalPort: proto.Uint32(8443), State: proto.String("LISTEN")},
-			{Fd: 6, Family: "ipv6", Protocol: "udp", LocalAddress: proto.String("2001:db8::1"),
-				LocalPort: proto.Uint32(5353), RemoteAddress: proto.String("2001:db8::2"), RemotePort: proto.Uint32(53)},
+			{
+				Fd:           6,
+				Family:       "ipv6",
+				Protocol:     "udp",
+				LocalAddress: proto.String("2001:db8::1"),
+				LocalPort: proto.Uint32(
+					5353,
+				),
+				RemoteAddress: proto.String("2001:db8::2"),
+				RemotePort:    proto.Uint32(53),
+			},
 			{Fd: 10, Family: "ipv6", Protocol: "tcp"},
 		},
 	}
@@ -307,13 +316,18 @@ func TestNativeDarwinProcessFileConnections(t *testing.T) {
 		t.Fatalf("owned file metadata mismatch: %v", row)
 	}
 	connections := nativeInventorySection(t, ref, inventoryConnectionSection).GetConnections()
-	connectionIndex := slices.IndexFunc(connections, func(row *v1.ProcessConnection) bool { return row.GetFd() == listenerFD })
+	connectionIndex := slices.IndexFunc(
+		connections,
+		func(row *v1.ProcessConnection) bool { return row.GetFd() == listenerFD },
+	)
 	if connectionIndex < 0 {
 		t.Fatal("owned listener missing from selected process inventory")
 	}
 	connection := connections[connectionIndex]
 	if connection.GetFamily() != "ipv4" || connection.GetProtocol() != "tcp" ||
-		connection.GetLocalAddress() != address.Addr().String() || connection.GetLocalPort() != uint32(address.Port()) ||
+		connection.GetLocalAddress() != address.Addr().
+			String() ||
+		connection.GetLocalPort() != uint32(address.Port()) ||
 		connection.GetState() != "LISTEN" || connection.RemoteAddress != nil || connection.RemotePort != nil {
 		t.Fatalf("owned TCP listener metadata mismatch: %v", connection)
 	}

@@ -118,12 +118,12 @@ func TestDiskStatsUses512ByteSectors(t *testing.T) {
 		}
 		if d.GetTimingSource() != v1.DiskTimingSource_DISK_TIMING_SOURCE_LINUX_DISKSTATS ||
 			d.GetReadTimeNs() != 3_000_000 || d.GetWriteTimeNs() != 4_000_000 ||
-			d.InFlight == nil || *d.InFlight != 0 {
+			d.InFlight == nil || d.GetInFlight() != 0 {
 			t.Fatalf("wrong disk timing conversion: %v", d)
 		}
 	}
 	d, err := parseDiskStats("8 0 sda 10 1 100 0 20 2 200 0 7 55 60")
-	if err != nil || d.GetInFlight() != 7 || d.ReadTimeNs == nil || *d.ReadTimeNs != 0 {
+	if err != nil || d.GetInFlight() != 7 || d.ReadTimeNs == nil || d.GetReadTimeNs() != 0 {
 		t.Fatalf("lost native in-flight gauge or zero read time: %v, %v", d, err)
 	}
 }
@@ -140,7 +140,11 @@ func TestDiskStatsRejectsInvalidCounters(t *testing.T) {
 func TestNativeMemoryCountersSeparateStallsAndSwap(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	s := bufio.NewScanner(strings.NewReader("some avg10=0.10 avg60=0.04 avg300=0.01 total=1500\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"))
+	s := bufio.NewScanner(
+		strings.NewReader(
+			"some avg10=0.10 avg60=0.04 avg300=0.01 total=1500\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+		),
+	)
 	some, full := scanMemoryPair(ctx, s, "some", "full", psiTotal)
 	if some == nil || *some != 1500 || full == nil || *full != 0 {
 		t.Fatal("PSI must preserve cumulative stall microseconds, including zero")

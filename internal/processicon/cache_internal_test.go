@@ -52,7 +52,8 @@ func TestIconsRequireCurrentImageAndAppMembership(t *testing.T) {
 			}, func(Image) bool { return verified })
 	}
 	key := resolve(10, 90, 501)
-	if !ValidKey(key) || !bytes.Equal(store.Asset(now, key), png) || resolve(10, 90, 501) != key || pathReads != 1 || appReads != 2 {
+	if !ValidKey(key) || !bytes.Equal(store.Asset(now, key), png) || resolve(10, 90, 501) != key || pathReads != 1 ||
+		appReads != 2 {
 		t.Fatal("a verified current image did not reuse its cached source art")
 	}
 	registered = false
@@ -92,7 +93,13 @@ func TestIconStoreKeepsBoundedLiveAssets(t *testing.T) {
 	scan := FromContext(WithScan(t.Context(), store, now))
 	var first string
 	for i := range maxApps {
-		key := scan.saveIcon(uint32(i+1), lifetime{}, Image{UniqueID: uint64(i + 1)}, "/observed/app", testPNG(t, uint8(i), 1))
+		key := scan.saveIcon(
+			uint32(i+1),
+			lifetime{},
+			Image{UniqueID: uint64(i + 1)},
+			"/observed/app",
+			testPNG(t, uint8(i), 1),
+		)
 		if i == 0 {
 			first = key
 		}
@@ -175,7 +182,15 @@ func TestActiveIconSurvivesColdChurnAndLeaseRenewal(t *testing.T) {
 	registered = false
 	now := start.Add(300 * time.Second)
 	scan := FromContext(WithScan(t.Context(), store, now))
-	if scan.Resolve(pid, 501, func() []int32 { return nil }, func() Image { return generation }, path, lookup, verify) != "" ||
+	if scan.Resolve(
+		pid,
+		501,
+		func() []int32 { return nil },
+		func() Image { return generation },
+		path,
+		lookup,
+		verify,
+	) != "" ||
 		store.Asset(now, key) != nil {
 		t.Fatal("an unregistered app retained its artwork without an exec")
 	}
@@ -186,8 +201,17 @@ func TestActiveIconSurvivesColdChurnAndLeaseRenewal(t *testing.T) {
 	registered = true
 	now = now.Add(2 * time.Second)
 	scan = FromContext(WithScan(t.Context(), store, now))
-	if got := scan.Resolve(pid, 501, func() []int32 { return nil }, func() Image { return generation }, path, lookup, verify); got != key ||
-		renders != 2 || !bytes.Equal(store.Asset(now, got), png) {
+	if got := scan.Resolve(
+		pid,
+		501,
+		func() []int32 { return nil },
+		func() Image { return generation },
+		path,
+		lookup,
+		verify,
+	); got != key ||
+		renders != 2 ||
+		!bytes.Equal(store.Asset(now, got), png) {
 		t.Fatal("an app returning after invalidation did not fetch fresh artwork")
 	}
 	scan.Finish()
@@ -195,8 +219,17 @@ func TestActiveIconSurvivesColdChurnAndLeaseRenewal(t *testing.T) {
 	png = testPNG(t, 77, MaxDimension)
 	now = now.Add(2 * time.Second)
 	scan = FromContext(WithScan(t.Context(), store, now))
-	if got := scan.Resolve(pid, 501, func() []int32 { return nil }, func() Image { return generation }, path, lookup, verify); got == "" ||
-		got == key || renders != 3 || !bytes.Equal(store.Asset(now, got), png) || store.Asset(now, key) != nil {
+	if got := scan.Resolve(
+		pid,
+		501,
+		func() []int32 { return nil },
+		func() Image { return generation },
+		path,
+		lookup,
+		verify,
+	); got == "" ||
+		got == key || renders != 3 || !bytes.Equal(store.Asset(now, got), png) ||
+		store.Asset(now, key) != nil {
 		t.Fatal("same-path exec did not replace the old pixels")
 	}
 }
@@ -212,6 +245,7 @@ func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
 	png := testPNG(t, 4, 1)
 	for _, mode := range []string{"full hints", "stale hints"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			hints := func() []int32 {
 				if mode == "full hints" {
 					return pids
@@ -219,7 +253,7 @@ func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
 				return nil
 			}
 			store := NewStore()
-			for cut := range (count+maxSpareLookups-1)/maxSpareLookups {
+			for cut := range (count + maxSpareLookups - 1) / maxSpareLookups {
 				now := time.Unix(int64(cut+1)*10, 0)
 				scan := FromContext(WithScan(t.Context(), store, now))
 				for _, pid := range pids {
@@ -230,7 +264,11 @@ func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
 				for offset := range pids {
 					// Reverse and rotate the table order every cut.
 					pid := uint32(pids[(2*count+cut-offset)%count])
-					got := scan.Resolve(ref(pid, uint64(pid)), 501, hints, func() Image { return Image{UniqueID: uint64(pid)} },
+					got := scan.Resolve(
+						ref(pid, uint64(pid)),
+						501,
+						hints,
+						func() Image { return Image{UniqueID: uint64(pid)} },
 						func(Image) string { return "/observed/application" },
 						func(string, []byte) ([]byte, bool) {
 							lookups++
@@ -238,7 +276,9 @@ func TestColdDiscoveryReachesAppsOutsideFirstCandidates(t *testing.T) {
 								return png, true
 							}
 							return nil, false
-						}, func(Image) bool { return true })
+						},
+						func(Image) bool { return true },
+					)
 					if pid == target {
 						key = got
 					}

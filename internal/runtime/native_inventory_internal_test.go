@@ -46,13 +46,13 @@ func TestNativeInventoryBackpressureDoesNotHoldCollectionWorkers(t *testing.T) {
 		defer close(release)
 		for range collectionWorkers {
 			go func() {
-				err := r.Handle(t.Context(), q, func(*v1.Batch) error {
+				handleErr := r.Handle(t.Context(), q, func(*v1.Batch) error {
 					blocked <- struct{}{}
 					<-release
 					return nil
 				})
-				if err != nil {
-					t.Error(err)
+				if handleErr != nil {
+					t.Error(handleErr)
 				}
 			}()
 		}

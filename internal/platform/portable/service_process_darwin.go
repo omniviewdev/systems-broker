@@ -17,7 +17,11 @@ import (
 
 // DarwinServiceMain verifies the same native lifetime on both sides of the
 // selected launchd job lookups and metrics. confirm must resolve the exact job.
-func DarwinServiceMain(ctx context.Context, pid uint32, confirm func() error) (*v1.ServiceProcessMember, uint64, error) {
+func DarwinServiceMain(
+	ctx context.Context,
+	pid uint32,
+	confirm func() error,
+) (*v1.ServiceProcessMember, uint64, error) {
 	api, err := loadDarwin()
 	if err != nil {
 		return nil, 0, extension.Status(v1.Code_UNSUPPORTED, "native Darwin process identity unavailable")
@@ -29,7 +33,12 @@ func DarwinServiceMain(ctx context.Context, pid uint32, confirm func() error) (*
 	return api.readServiceMain(ctx, identity, int32(pid), confirm)
 }
 
-func (api *darwinAPI) readServiceMain(ctx context.Context, identity nativeIdentity, pid int32, confirm func() error) (*v1.ServiceProcessMember, uint64, error) {
+func (api *darwinAPI) readServiceMain(
+	ctx context.Context,
+	identity nativeIdentity,
+	pid int32,
+	confirm func() error,
+) (*v1.ServiceProcessMember, uint64, error) {
 	info, err := api.processInfo(ctx, pid)
 	if err != nil {
 		return nil, 0, darwinFailure("service process lifetime", err)
@@ -62,10 +71,16 @@ func (api *darwinAPI) readServiceMain(ctx context.Context, identity nativeIdenti
 	}
 	ref := processRef(identity, uint32(pid), token)
 	member := &v1.ServiceProcessMember{
-		Ref: ref, RowId: resourceid.Process(ref),
-		Name: strings.ToValidUTF8(unix.ByteSliceToString(info.Proc.P_comm[:]), "\uFFFD"), ResidentBytes: process.RssBytes,
+		Ref:   ref,
+		RowId: resourceid.Process(ref),
+		Name: strings.ToValidUTF8(
+			unix.ByteSliceToString(info.Proc.P_comm[:]),
+			"\uFFFD",
+		),
+		ResidentBytes: process.RssBytes,
 	}
-	if user, system := process.GetCpuUserNs(), process.GetCpuSystemNs(); process.CpuUserNs != nil && process.CpuSystemNs != nil &&
+	if user, system := process.GetCpuUserNs(), process.GetCpuSystemNs(); process.CpuUserNs != nil &&
+		process.CpuSystemNs != nil &&
 		user <= math.MaxUint64-system {
 		member.CpuTimeNs = new(user + system)
 	}

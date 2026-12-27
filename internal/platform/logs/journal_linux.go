@@ -20,6 +20,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+// fixedJournalSources counts the all-journal and kernel sources listed before any unit.
+const fixedJournalSources = 2
+
 const (
 	journalTool    = "/usr/bin/journalctl"
 	journalID      = nativelog.JournalID
@@ -107,19 +110,10 @@ func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 		}
 		kernel.Status, kernel.Reason = v1.CapabilityStatus_FAILED, "Kernel journal visibility could not be assessed."
 		if status, ok := errors.AsType[*extension.Error](err); ok {
-			switch status.Code {
-			case v1.Code_PERMISSION_DENIED:
-				kernel.Status, kernel.Reason = v1.CapabilityStatus_CAP_PERMISSION_DENIED, "Native access to the kernel journal was denied."
-			case v1.Code_NOT_FOUND:
-				kernel.Status, kernel.Reason = v1.CapabilityStatus_CAP_NOT_ASSESSED, "No readable kernel entries were found for the current boot."
-			case v1.Code_DEADLINE_EXCEEDED, v1.Code_RESOURCE_EXHAUSTED:
-				kernel.Status, kernel.Reason = v1.CapabilityStatus_RESOURCE_LIMIT, "Kernel journal visibility check reached its work limit."
-			case v1.Code_UNSUPPORTED:
-				kernel.Status, kernel.Reason = v1.CapabilityStatus_CAP_API_MISSING, "The kernel journal is unavailable."
-			}
+			kernel.Status, kernel.Reason = kernelJournalFailure(status.Code, kernel.GetStatus(), kernel.GetReason())
 		}
 	}
-	sources := make([]*v1.LogSource, 0, len(units)+2)
+	sources := make([]*v1.LogSource, 0, len(units)+fixedJournalSources)
 	sources = append(sources, journalSource(""), kernel)
 	names := make([]string, 0, len(units))
 	for unit := range units {
@@ -140,8 +134,12 @@ func journalSource(unit string) *v1.LogSource {
 		}
 	}
 	return &v1.LogSource{
-		Id: journalID, Label: "System journal", Kind: v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL,
-		Status: v1.CapabilityStatus_AVAILABLE, Reason: journalVisible, InitialTailEntries: nativelog.MaxInitialTailEntries,
+		Id:                 journalID,
+		Label:              "System journal",
+		Kind:               v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL,
+		Status:             v1.CapabilityStatus_AVAILABLE,
+		Reason:             journalVisible,
+		InitialTailEntries: nativelog.MaxInitialTailEntries,
 	}
 }
 
@@ -150,8 +148,12 @@ func journalSource(unit string) *v1.LogSource {
 func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v1.LogHistoryResult, error) {
 	unit := request.GetSystemdUnit()
 	source := journalSource(unit)
-	args := append(journalArgs(nativelog.HistoryEntries(request)+1, journalFields),
-		"--reverse", "--since="+journalTime(request.GetStartUnixNano()), "--until="+journalTime(request.GetEndUnixNano()))
+	args := append(
+		journalArgs(nativelog.HistoryEntries(request)+1, journalFields),
+		"--reverse",
+		"--since="+journalTime(request.GetStartUnixNano()),
+		"--until="+journalTime(request.GetEndUnixNano()),
+	)
 	result, diagnostic, err := readNativeHistory(ctx, journalTool, journalSelector(source.GetId(), unit, args),
 		request, source, budget, func(line []byte) (*v1.LogEntry, error) {
 			return decodeJournal(line, source.GetId(), unit)
@@ -163,17 +165,34 @@ func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "no local journal files were found")
 	}
 	if len(result.GetEntries()) == 0 && !result.GetTruncated() {
-		if err := verifyJournalStore(ctx); err != nil {
-			return nil, err
+		if verifyJournalStoreErr := verifyJournalStore(ctx); verifyJournalStoreErr != nil {
+			return nil, verifyJournalStoreErr
 		}
 	}
-	slices.Reverse(result.Entries)
+	slices.Reverse(result.GetEntries())
 	return result, nil
 }
 
 func journalTime(nanos int64) string {
 	const second, microsecond = int64(time.Second), int64(time.Microsecond)
 	return fmt.Sprintf("@%d.%06d", nanos/second, nanos%second/microsecond)
+}
+
+// kernelJournalFailure refines the kernel journal's status and reason from the native error code.
+func kernelJournalFailure(code v1.Code, status v1.CapabilityStatus, reason string) (v1.CapabilityStatus, string) {
+	if code == v1.Code_PERMISSION_DENIED {
+		return v1.CapabilityStatus_CAP_PERMISSION_DENIED, "Native access to the kernel journal was denied."
+	}
+	if code == v1.Code_NOT_FOUND {
+		return v1.CapabilityStatus_CAP_NOT_ASSESSED, "No readable kernel entries were found for the current boot."
+	}
+	if code == v1.Code_DEADLINE_EXCEEDED || code == v1.Code_RESOURCE_EXHAUSTED {
+		return v1.CapabilityStatus_RESOURCE_LIMIT, "Kernel journal visibility check reached its work limit."
+	}
+	if code == v1.Code_UNSUPPORTED {
+		return v1.CapabilityStatus_CAP_API_MISSING, "The kernel journal is unavailable."
+	}
+	return status, reason
 }
 
 func verifyJournal(ctx context.Context, source, unit string) error {
@@ -217,13 +236,21 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 	if err != nil {
 		return err
 	}
-	if err := verifyJournal(ctx, source, unit); err != nil {
-		return err
+	if verifyJournalErr := verifyJournal(ctx, source, unit); verifyJournalErr != nil {
+		return verifyJournalErr
 	}
 	args := append(journalArgs(int(initialTail), journalFields), "--follow", "--quiet")
-	return streamNative(ctx, journalTool, journalSelector(source, unit, args), source, initialTail, func(line []byte) (*v1.LogEntry, error) {
-		return decodeJournal(line, source, unit)
-	}, emit)
+	return streamNative(
+		ctx,
+		journalTool,
+		journalSelector(source, unit, args),
+		source,
+		initialTail,
+		func(line []byte) (*v1.LogEntry, error) {
+			return decodeJournal(line, source, unit)
+		},
+		emit,
+	)
 }
 
 func journalInitialTail(source string, mode v1.LogStartMode) (uint32, error) {
@@ -266,6 +293,7 @@ func (t *journalText) UnmarshalJSON(data []byte) error {
 
 type journalMessage struct {
 	journalText
+
 	present bool
 }
 
@@ -275,7 +303,7 @@ func (m *journalMessage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	var octets []byte
-	if json.Unmarshal(data, &octets) != nil || !journalOctetsAreText(octets) {
+	if decoded := json.Unmarshal(data, &octets) == nil; !decoded || !journalOctetsAreText(octets) {
 		return nil
 	}
 	m.journalText = journalText{value: string(octets)}
@@ -305,7 +333,7 @@ type journalRecord struct {
 	Timestamp string         `json:"__REALTIME_TIMESTAMP"`
 }
 
-func (event journalRecord) inScope(source, unit string) bool {
+func (event *journalRecord) inScope(source, unit string) bool {
 	switch source {
 	case journalID:
 		return true
@@ -325,13 +353,23 @@ func decodeJournal(line []byte, source, unit string) (*v1.LogEntry, error) {
 		return nil, extension.Status(v1.Code_DATA_GAP, "native journal record did not match the selected source")
 	}
 	var timestamp int64
-	if micros, err := strconv.ParseInt(event.Timestamp, 10, 64); err == nil && micros > 0 && micros <= math.MaxInt64/int64(time.Microsecond) {
+	if micros, parseIntErr := strconv.ParseInt(
+		event.Timestamp,
+		10,
+		64,
+	); parseIntErr == nil && micros > 0 &&
+		micros <= math.MaxInt64/int64(time.Microsecond) {
 		timestamp = micros * int64(time.Microsecond)
 	}
 	return limitEntry(&v1.LogEntry{
-		TimestampUnixNano: timestamp, RawLevel: event.Priority.value, Severity: journalSeverity(event.Priority.value),
-		Message: event.Message.value, MessageOmitted: !event.Message.present || event.Message.nonText, Identifier: event.Ident.value, Unit: event.Unit,
-		Truncated: event.Message.overLimit || event.Priority.overLimit || event.Ident.overLimit,
+		TimestampUnixNano: timestamp,
+		RawLevel:          event.Priority.value,
+		Severity:          journalSeverity(event.Priority.value),
+		Message:           event.Message.value,
+		MessageOmitted:    !event.Message.present || event.Message.nonText,
+		Identifier:        event.Ident.value,
+		Unit:              event.Unit,
+		Truncated:         event.Message.overLimit || event.Priority.overLimit || event.Ident.overLimit,
 	}), nil
 }
 

@@ -1,3 +1,5 @@
+//go:build linux
+
 package logs
 
 import (
@@ -7,6 +9,7 @@ import (
 )
 
 func TestJournalServiceRequiresTrustedUnit(t *testing.T) {
+	t.Parallel()
 	const unit = "worker@data.service"
 	entry, err := decodeJournal([]byte(`{
 		"_SYSTEMD_UNIT":"worker@data.service", "MESSAGE":"ready", "PRIORITY":"4",
@@ -23,24 +26,37 @@ func TestJournalServiceRequiresTrustedUnit(t *testing.T) {
 		`{"UNIT":"worker@data.service", "MESSAGE":"pretends to be worker"}`,
 		`{"_SYSTEMD_UNIT":"worker@database.service", "MESSAGE":"different instance"}`,
 	} {
-		_, err := decodeJournal([]byte(line), unitPrefix+unit, unit)
-		requireCode(t, err, v1.Code_DATA_GAP)
+		_, decodeJournalErr := decodeJournal([]byte(line), unitPrefix+unit, unit)
+		requireCode(t, decodeJournalErr, v1.Code_DATA_GAP)
 	}
 }
 
 func TestJournalBinaryAndInvalidTime(t *testing.T) {
-	entry, err := decodeJournal([]byte(`{"_TRANSPORT":"kernel", "MESSAGE":[0,255,42], "PRIORITY":"0", "__REALTIME_TIMESTAMP":"9223372036854775807"}`), kernelID, "")
+	t.Parallel()
+	entry, err := decodeJournal(
+		[]byte(
+			`{"_TRANSPORT":"kernel", "MESSAGE":[0,255,42], "PRIORITY":"0", "__REALTIME_TIMESTAMP":"9223372036854775807"}`,
+		),
+		kernelID,
+		"",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !entry.GetMessageOmitted() || entry.GetMessage() != "" || entry.GetTimestampUnixNano() != 0 || entry.GetSeverity() != v1.LogSeverity_LOG_SEVERITY_EMERGENCY {
+	if !entry.GetMessageOmitted() || entry.GetMessage() != "" || entry.GetTimestampUnixNano() != 0 ||
+		entry.GetSeverity() != v1.LogSeverity_LOG_SEVERITY_EMERGENCY {
 		t.Fatalf("binary journal event misrepresented: %v", entry)
 	}
-	_, err = decodeJournal([]byte(`{"_TRANSPORT":"syslog", "SYSLOG_IDENTIFIER":"kernel", "MESSAGE":"imposter"}`), kernelID, "")
+	_, err = decodeJournal(
+		[]byte(`{"_TRANSPORT":"syslog", "SYSLOG_IDENTIFIER":"kernel", "MESSAGE":"imposter"}`),
+		kernelID,
+		"",
+	)
 	requireCode(t, err, v1.Code_DATA_GAP)
 }
 
 func TestJournalRejectsNonLiteralScope(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"unit:*.service", "unit:/foo.service", "unit:foo.timer", "unit:foo.service + _TRANSPORT=kernel"} {
 		err := Subscribe(t.Context(), &v1.LogSubscribeRequest{SourceId: name}, nil)
 		requireCode(t, err, v1.Code_INVALID_ARGUMENT)
@@ -48,17 +64,24 @@ func TestJournalRejectsNonLiteralScope(t *testing.T) {
 }
 
 func TestJournalOmitsNativeOversizedMessage(t *testing.T) {
+	t.Parallel()
 	entry, err := decodeJournal([]byte(`{"MESSAGE":null,"SYSLOG_IDENTIFIER":"service"}`), journalID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !entry.GetTruncated() || !entry.GetMessageOmitted() || entry.GetMessage() != "" || entry.GetIdentifier() != "service" {
+	if !entry.GetTruncated() || !entry.GetMessageOmitted() || entry.GetMessage() != "" ||
+		entry.GetIdentifier() != "service" {
 		t.Fatalf("incorrect native omission: %v", entry)
 	}
 }
 
 func TestJournalTextOctetsPreserveANSIMultiline(t *testing.T) {
-	entry, err := decodeJournal([]byte(`{"MESSAGE":[27,91,51,49,109,82,69,68,27,91,48,109,10,116,97,105,108]}`), journalID, "")
+	t.Parallel()
+	entry, err := decodeJournal(
+		[]byte(`{"MESSAGE":[27,91,51,49,109,82,69,68,27,91,48,109,10,116,97,105,108]}`),
+		journalID,
+		"",
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +98,13 @@ func TestJournalTextOctetsPreserveANSIMultiline(t *testing.T) {
 }
 
 func TestRecentContextCannotWidenJournalScope(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"kernel", "unit:worker.service"} {
-		err := Subscribe(t.Context(), &v1.LogSubscribeRequest{SourceId: source, StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW}, nil)
+		err := Subscribe(
+			t.Context(),
+			&v1.LogSubscribeRequest{SourceId: source, StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW},
+			nil,
+		)
 		requireCode(t, err, v1.Code_UNSUPPORTED)
 	}
 }

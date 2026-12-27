@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	ioDetailsRefresh      = 15 * time.Second
+	ioDetailsRefresh = 15 * time.Second
+	// A detail cut stays usable for two refresh periods before it must be fetched again.
+	ioDetailsLifetime     = 2 * ioDetailsRefresh
+	maxIORows             = 1000
 	ioDetailsTimeout      = 3 * time.Second
 	maxIOVolumesPerDevice = 8
 	maxIOVolumes          = 512 // Even worst-case escaping of every path fits maxFrameBytes.
@@ -55,8 +58,8 @@ type ioDetailCut struct {
 
 func (s *ioSampler) detailIDs() map[ioKey]string {
 	ids := make(map[ioKey]string, len(s.devices))
-	for _, device := range s.devices {
-		ids[device.key] = device.id
+	for i := range s.devices {
+		ids[s.devices[i].key] = s.devices[i].id
 	}
 	return ids
 }
@@ -74,7 +77,7 @@ func (e *ioEnrichment) discard(sequence int64) OperationCapability {
 func (s *ioSampler) clearDetails(snapshot *CapabilitySnapshot, sequence int64) {
 	if s.details != nil {
 		if evidence := s.details.discard(sequence); evidence.ID != "" && snapshot != nil {
-			s.owner.updateCapability(snapshot, evidence)
+			s.owner.updateCapability(snapshot, &evidence)
 		}
 	}
 }
@@ -122,19 +125,26 @@ func (e *ioEnrichment) add(ctx context.Context, s *ioSampler, f *ioFrame, now ti
 	}
 	e.next = now.Add(ioDetailsRefresh)
 	ids := s.detailIDs()
-	cut := ioDetailCut{source: s.source, fence: e.fence, expires: now.Add(2 * ioDetailsRefresh)}
+	cut := ioDetailCut{source: s.source, fence: e.fence, expires: now.Add(ioDetailsLifetime)}
 	client, demand, after := s.client, s.demand, s.clock.end
 	done := make(chan ioDetailCut, 1)
 	e.pending = done
 	e.workers.Go(func() {
-		result := readIODetails(ctx, client, demand, cut.source, ids, after)
+		result := readIODetails(ctx, client, demand, &cut.source, ids, after)
 		result.source, result.fence, result.expires = cut.source, cut.fence, cut.expires
 		done <- result
 	})
 	return evidence
 }
 
-func readIODetails(ctx context.Context, c ioMetricsClient, demand Demand, route hostSource, ids map[ioKey]string, after uint64) ioDetailCut {
+func readIODetails(
+	ctx context.Context,
+	c ioMetricsClient,
+	demand Demand,
+	route *hostSource,
+	ids map[ioKey]string,
+	after uint64,
+) ioDetailCut {
 	_, operation := ioOperations(demand)
 	ctx, cancel := context.WithTimeout(ctx, ioDetailsTimeout)
 	defer cancel()
@@ -159,7 +169,11 @@ func readIODetails(ctx context.Context, c ioMetricsClient, demand Demand, route 
 	return ioDetailCut{byID: byID, evidence: capabilityOutcome(operation.id, partial, err)}
 }
 
-func projectIODetails(records []*v1.Record, demand Demand, ids map[ioKey]string) (map[string]*ioDeviceDetails, bool, error) {
+func projectIODetails(
+	records []*v1.Record,
+	demand Demand,
+	ids map[ioKey]string,
+) (map[string]*ioDeviceDetails, bool, error) {
 	var out map[string]*ioDeviceDetails
 	var partial bool
 	remaining := maxIOVolumes
@@ -205,12 +219,14 @@ func projectDiskDetails(disk *v1.DiskDetails, remaining int) *ioDeviceDetails {
 			out.Location = "internal"
 		case v1.DiskLocation_DISK_LOCATION_EXTERNAL:
 			out.Location = "external"
+		case v1.DiskLocation_DISK_LOCATION_UNSPECIFIED:
 		}
 		switch disk.GetMedium() {
 		case v1.DiskMedium_DISK_MEDIUM_SSD:
 			out.Medium = "ssd"
 		case v1.DiskMedium_DISK_MEDIUM_HDD:
 			out.Medium = "hdd"
+		case v1.DiskMedium_DISK_MEDIUM_UNSPECIFIED:
 		}
 	}
 	limit := min(remaining, maxIOVolumesPerDevice)
@@ -242,7 +258,10 @@ func duplicateIOMount(volumes []ioVolume, mount string) bool {
 
 func validIOMount(mount string) bool {
 	return len(mount) <= maxIOMountBytes && strings.HasPrefix(mount, "/") && utf8.ValidString(mount) &&
-		strings.IndexFunc(mount, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) }) < 0
+		strings.IndexFunc(
+			mount,
+			func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) },
+		) < 0
 }
 
 func safeIOCapacity(bytes *uint64) *uint64 {
@@ -264,7 +283,7 @@ func ioInterfaceKind(kind v1.InterfaceKind) string {
 		return "bridge"
 	case v1.InterfaceKind_INTERFACE_KIND_TUNNEL:
 		return "tunnel"
-	default:
-		return ""
+	case v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED:
 	}
+	return ""
 }

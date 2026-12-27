@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+const (
+	bitsPerMegabit     = 1_000_000
+	linkAttributeBytes = 16 // Longest sysfs ifindex or speed attribute read.
+)
+
 type linkSpeedSource interface {
 	GetName() string
 	GetIndex() uint32
@@ -33,11 +38,11 @@ func linuxLinkSpeed(root string, link linkSpeedSource) *uint64 {
 	if !ok || mbps == 0 || mbps == 1<<32-1 {
 		return nil
 	}
-	return new(mbps * 1_000_000)
+	return new(mbps * bitsPerMegabit)
 }
 
 func linuxNetworkAttribute(path string) (uint64, bool) {
-	data, err := readSmallFile(path, 16)
+	data, err := readSmallFile(path, linkAttributeBytes)
 	if err != nil {
 		return 0, false
 	}

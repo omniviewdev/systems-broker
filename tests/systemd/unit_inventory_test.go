@@ -39,8 +39,11 @@ func assertUnitInventory(t *testing.T, ctx context.Context, bus *dbus.Conn, brok
 		selected.GetDetails().MainPid == nil || selected.GetDetails().GetMainPid() != 0 {
 		t.Fatalf("native oneshot details: %v", selected)
 	}
-	if selected := call(timer); selected.GetKind() != "timer" || !slices.Contains(selected.GetDetails().GetTriggers(), oneshot) ||
-		selected.GetDetails().GetNextElapseMonotonicUs() == 0 || selected.GetDetails().GetNextElapseEstimatedRealtimeUs() == 0 {
+	if selected := call(
+		timer,
+	); selected.GetKind() != "timer" || !slices.Contains(selected.GetDetails().GetTriggers(), oneshot) ||
+		selected.GetDetails().GetNextElapseMonotonicUs() == 0 ||
+		selected.GetDetails().GetNextElapseEstimatedRealtimeUs() == 0 {
 		t.Fatalf("native timer details: %v", selected)
 	}
 
@@ -106,10 +109,16 @@ func startInventoryFixtures(t *testing.T, ctx context.Context, bus *dbus.Conn, o
 		{Name: oneshot, Properties: []property{
 			{Name: "Type", Value: dbus.MakeVariant("oneshot")},
 			{Name: "RemainAfterExit", Value: dbus.MakeVariant(true)},
-			{Name: "ExecStart", Value: dbus.MakeVariant([]execCommand{{Path: "/bin/true", Arguments: []string{"/bin/true"}}})},
+			{
+				Name:  "ExecStart",
+				Value: dbus.MakeVariant([]execCommand{{Path: "/bin/true", Arguments: []string{"/bin/true"}}}),
+			},
 		}},
 		{Name: timer, Properties: []property{
-			{Name: "TimersMonotonic", Value: dbus.MakeVariant([]monotonicTimer{{Base: "OnActiveSec", Micros: 600_000_000}})},
+			{
+				Name:  "TimersMonotonic",
+				Value: dbus.MakeVariant([]monotonicTimer{{Base: "OnActiveSec", Micros: 600_000_000}}),
+			},
 		}},
 	}
 	t.Cleanup(func() { cleanupUnits(t, bus, []string{oneshot, timer}, nil) })

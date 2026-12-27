@@ -18,7 +18,7 @@ func storeNativeObjectForTest(t *testing.T, path string) homebrewexec.FileIdenti
 	}
 
 	return homebrewexec.FileIdentity{
-		Known: true, Device: uint64(stamp.Dev), Inode: stamp.Ino, UID: stamp.Uid,
-		GID: stamp.Gid, Mode: uint32(stamp.Mode),
+		Known: true, Device: stamp.Dev, Inode: stamp.Ino, UID: stamp.Uid,
+		GID: stamp.Gid, Mode: stamp.Mode,
 	}
 }

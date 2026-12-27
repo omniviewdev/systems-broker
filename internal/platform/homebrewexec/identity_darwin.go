@@ -828,3 +828,26 @@ func unmodeledProfileObject() error {
 		"Homebrew profile contains an unmodeled path, link, or native object",
 	)
 }
+
+// requiredSource recognizes native_v1 entry paths without claiming their contents are supported.
+// Only the complete reviewed core fingerprint establishes command/control compatibility.
+func requiredSource(path string) uint8 {
+	switch path {
+	case "bin/brew":
+		return profileSourceLauncher
+	case "Library/Homebrew/brew.sh":
+		return profileSourceEnvironment
+	case "Library/Homebrew/utils/ruby.sh":
+		return profileSourceRuby
+	case "Library/Homebrew/utils/git.sh":
+		return profileSourceGit
+	case "Library/Homebrew/cmd/info.rb":
+		return profileSourceInfo
+	case "Library/Homebrew/cmd/outdated.rb":
+		return profileSourceOutdated
+	case "Library/Homebrew/cmd/upgrade.rb":
+		return profileSourceUpgrade
+	default:
+		return 0
+	}
+}

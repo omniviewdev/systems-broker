@@ -47,9 +47,9 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 		if len(b.GetRecords()) == devicedetails.MaxDevices {
 			return errRecordLimit
 		}
-		link, err := decodeInterfaceDetails(body)
-		if err != nil {
-			return err
+		link, decodeInterfaceDetailsErr := decodeInterfaceDetails(body)
+		if decodeInterfaceDetailsErr != nil {
+			return decodeInterfaceDetailsErr
 		}
 		if link.GetKind() == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED {
 			c.issues.add("some link kinds are not verified by native link attributes")

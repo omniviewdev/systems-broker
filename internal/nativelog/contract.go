@@ -2,6 +2,7 @@
 package nativelog
 
 import (
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -36,17 +37,24 @@ const (
 	MaxEntriesPerSecond   = 1000
 	MaxBytesPerSecond     = 1 << 20
 
-	requestField      = 25
-	BatchSourcesField = 25
-	BatchLogField     = 26
-	BatchHistoryField = 27
+	requestField = 25
+	// Envelope fields of Request and Batch that a log message may carry besides its payload.
+	requestProbeField     = 1
+	requestOperationField = 2
+	requestTimeoutField   = 12
+	batchInstanceField    = 6
+	BatchSourcesField     = 25
+	BatchLogField         = 26
+	BatchHistoryField     = 27
 
 	JournalID  = "journal"
 	UnifiedID  = "unified"
 	UnitPrefix = "unit:"
 )
 
+// Limits reports the log limits. The batch size is broker policy, so an oversize value is capped.
 func Limits(batchBytes int) *v1.LogLimits {
+	batchBytes = min(max(batchBytes, 0), math.MaxUint32)
 	return &v1.LogLimits{
 		MaxSources: MaxSources, MaxSubscriptions: MaxSubscriptions,
 		MaxBatchBytes: uint32(batchBytes), MaxBatchEntries: MaxBatchEntries, MaxMessageBytes: MaxMessageBytes,
@@ -64,7 +72,7 @@ func Lease(request *v1.LogSubscribeRequest) time.Duration {
 
 func ValidRequest(request *v1.Request, size int) bool {
 	if request.GetProbe() != Probe || request.GetOperation() != v1.Operation_OPERATION_LOGS ||
-		size > MaxRequestBytes || !knownEnvelope(request.ProtoReflect(), requestField, 1, 2, 12) {
+		size > MaxRequestBytes || !knownEnvelope(request.ProtoReflect(), requestField, requestProbeField, requestOperationField, requestTimeoutField) {
 		return false
 	}
 	logs := request.GetLogs()
@@ -85,7 +93,7 @@ func ValidRequest(request *v1.Request, size int) bool {
 
 func ValidSubscribe(request *v1.LogSubscribeRequest) bool {
 	return request != nil && len(request.ProtoReflect().GetUnknown()) == 0 &&
-		validLabel(request.GetSourceId(), MaxSourceIDBytes) && Lease(request) <= MaxLease &&
+		validSourceID(request.GetSourceId()) && Lease(request) <= MaxLease &&
 		request.GetStartMode() >= v1.LogStartMode_LOG_START_MODE_UNSPECIFIED &&
 		request.GetStartMode() <= v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW
 }
@@ -126,7 +134,11 @@ func hasOpaqueField(raw []byte, first, last protowire.Number) bool {
 	return false
 }
 
-func knownEnvelope(message protoreflect.Message, payload protoreflect.FieldNumber, fields ...protoreflect.FieldNumber) bool {
+func knownEnvelope(
+	message protoreflect.Message,
+	payload protoreflect.FieldNumber,
+	fields ...protoreflect.FieldNumber,
+) bool {
 	if len(message.GetUnknown()) != 0 {
 		return false
 	}
@@ -146,8 +158,14 @@ func knownEnvelope(message protoreflect.Message, payload protoreflect.FieldNumbe
 	return valid
 }
 
-func validLabel(s string, maxBytes int) bool {
-	return validText(s, maxBytes) && strings.IndexFunc(s, unicode.IsControl) == -1
+// validLabel accepts bounded text without control characters.
+func validLabel(s string) bool {
+	return validText(s, MaxFieldBytes) && strings.IndexFunc(s, unicode.IsControl) == -1
+}
+
+// validSourceID accepts a bounded source ID without control characters.
+func validSourceID(s string) bool {
+	return validLabel(s) && len(s) <= MaxSourceIDBytes
 }
 
 func validText(s string, maxBytes int) bool { return len(s) <= maxBytes && utf8.ValidString(s) }
@@ -171,10 +189,10 @@ func ValidSources(result *v1.LogSourcesResult) bool {
 
 func validSource(source *v1.LogSource) bool {
 	if source == nil || len(source.ProtoReflect().GetUnknown()) != 0 ||
-		source.GetId() == "" || !validLabel(source.GetId(), MaxSourceIDBytes) ||
-		source.GetLabel() == "" || !validLabel(source.GetLabel(), MaxFieldBytes) ||
-		!validLabel(source.GetNativeName(), MaxFieldBytes) ||
-		!validLabel(source.GetReason(), MaxFieldBytes) || !validLabel(source.GetRemediation(), MaxFieldBytes) ||
+		source.GetId() == "" || !validSourceID(source.GetId()) ||
+		source.GetLabel() == "" || !validLabel(source.GetLabel()) ||
+		!validLabel(source.GetNativeName()) ||
+		!validLabel(source.GetReason()) || !validLabel(source.GetRemediation()) ||
 		source.GetStatus() < v1.CapabilityStatus_AVAILABLE || source.GetStatus() > v1.CapabilityStatus_CAP_API_MISSING {
 		return false
 	}
@@ -189,14 +207,14 @@ func validSource(source *v1.LogSource) bool {
 		return true
 	case v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT, v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM:
 		return source.GetNativeName() != ""
-	default:
-		return false
+	case v1.LogSourceKind_LOG_SOURCE_KIND_UNSPECIFIED:
 	}
+	return false
 }
 
 func ValidDiscoveryResponse(batch *v1.Batch, size int) bool {
 	result := batch.GetLogSources()
-	return size <= MaxDiscoveryBytes && knownEnvelope(batch.ProtoReflect(), BatchSourcesField, 6) &&
+	return size <= MaxDiscoveryBytes && knownEnvelope(batch.ProtoReflect(), BatchSourcesField, batchInstanceField) &&
 		validLimits(result.GetLimits()) && len(result.GetSources()) <= int(result.GetLimits().GetMaxSources()) &&
 		ValidSources(result)
 }
@@ -217,7 +235,7 @@ func validLimits(limits *v1.LogLimits) bool {
 }
 
 func ValidHistoryResponse(batch *v1.Batch, size int, request *v1.LogHistoryRequest) bool {
-	if size > MaxHistoryBytes || !knownEnvelope(batch.ProtoReflect(), BatchHistoryField, 6) {
+	if size > MaxHistoryBytes || !knownEnvelope(batch.ProtoReflect(), BatchHistoryField, batchInstanceField) {
 		return false
 	}
 	result := batch.GetLogHistory()
@@ -231,8 +249,8 @@ func ValidHistoryResponse(batch *v1.Batch, size int, request *v1.LogHistoryReque
 		return false
 	}
 	if unit == "" {
-		if !(source.GetId() == JournalID && source.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL ||
-			source.GetId() == UnifiedID && source.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED) {
+		if (source.GetId() != JournalID || source.GetKind() != v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL) &&
+			(source.GetId() != UnifiedID || source.GetKind() != v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED) {
 			return false
 		}
 	} else if source.GetId() != UnitPrefix+unit || source.GetKind() != v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT {
@@ -258,7 +276,7 @@ type Stream struct {
 
 func (s *Stream) Accept(batch *v1.LogBatch) bool {
 	if batch == nil || len(batch.ProtoReflect().GetUnknown()) != 0 ||
-		batch.GetSourceId() == "" || !validLabel(batch.GetSourceId(), MaxSourceIDBytes) ||
+		batch.GetSourceId() == "" || !validSourceID(batch.GetSourceId()) ||
 		s.SourceID != "" && batch.GetSourceId() != s.SourceID || batch.GetStarted() == s.started {
 		return false
 	}
@@ -286,7 +304,8 @@ func (s *Stream) Accept(batch *v1.LogBatch) bool {
 }
 
 func (s *Stream) AcceptResponse(batch *v1.Batch, size int) bool {
-	return size <= MaxBatchBytes && knownEnvelope(batch.ProtoReflect(), BatchLogField, 6) && s.Accept(batch.GetLogs())
+	return size <= MaxBatchBytes && knownEnvelope(batch.ProtoReflect(), BatchLogField, batchInstanceField) &&
+		s.Accept(batch.GetLogs())
 }
 
 func validEntry(entry *v1.LogEntry) bool {

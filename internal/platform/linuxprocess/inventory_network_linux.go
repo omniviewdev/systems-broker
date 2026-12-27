@@ -19,7 +19,17 @@ import (
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork"
+	"github.com/omniviewdev/systems-broker/internal/processinventory"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
+)
+
+// Columns of a /proc/net socket table row and its hex width per byte.
+const (
+	procNetLocalColumn = 1
+	procNetPeerColumn  = 2
+	procNetStateColumn = 3
+	procNetInodeColumn = 9
+	hexDigitsPerByte   = 2
 )
 
 const (
@@ -28,13 +38,27 @@ const (
 	unixNameTime        = 150 * time.Millisecond
 )
 
-var socketTables = [...]struct {
+// socketTableCount sizes per-protocol arrays; the protocol values are small consecutive integers.
+const socketTableCount = int(socketUnix) + 1
+
+type socketTable struct {
 	name, family, transport string
-}{
-	socketTCP4: {"net/tcp", "ipv4", "tcp"},
-	socketTCP6: {"net/tcp6", "ipv6", "tcp"},
-	socketUDP4: {"net/udp", "ipv4", "udp"},
-	socketUDP6: {"net/udp6", "ipv6", "udp"},
+}
+
+// socketTableFor names the /proc/net table that lists sockets of an internet protocol.
+func socketTableFor(protocol socketProtocol) socketTable {
+	switch protocol {
+	case socketTCP4:
+		return socketTable{"net/tcp", "ipv4", "tcp"}
+	case socketTCP6:
+		return socketTable{"net/tcp6", "ipv6", "tcp"}
+	case socketUDP4:
+		return socketTable{"net/udp", "ipv4", "udp"}
+	case socketUDP6:
+		return socketTable{"net/udp6", "ipv6", "udp"}
+	case socketOther, socketUnix:
+	}
+	return socketTable{}
 }
 
 type socketObservation struct {
@@ -54,7 +78,7 @@ func (s *scan) inventoryConnections(
 	}
 	// Procfs exposes socket tables for this task's network namespace. Join
 	// only the selected process's observed descriptor inodes, never all PIDs.
-	var tables [len(socketTables)]map[uint64]socketObservation
+	var tables [socketTableCount]map[uint64]socketObservation
 	for _, socket := range sockets {
 		if tables[socket.protocol] == nil {
 			tables[socket.protocol] = make(map[uint64]socketObservation)
@@ -68,16 +92,16 @@ func (s *scan) inventoryConnections(
 		if len(wanted) == 0 {
 			continue
 		}
-		err := readSocketTable(s.ctx, target, socketProtocol(protocol), wanted, reader, &remaining)
+		readSocketTableErr := readSocketTable(s.ctx, target, socketProtocol(protocol), wanted, reader, &remaining)
 		switch {
-		case err == nil:
+		case readSocketTableErr == nil:
 			readTable = true
-		case errors.Is(err, errLimit):
+		case errors.Is(readSocketTableErr, errLimit):
 			readTable, result.Truncated = true, true
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(readSocketTableErr, fs.ErrNotExist):
 			// A protocol table can be absent when the native facility is disabled.
 		default:
-			return nativeError(s.ctx, err, "read selected network namespace socket table")
+			return nativeError(s.ctx, readSocketTableErr, "read selected network namespace socket table")
 		}
 	}
 	if !readTable {
@@ -85,8 +109,8 @@ func (s *scan) inventoryConnections(
 	}
 	result.Connections = make([]*v1.ProcessConnection, 0, len(sockets))
 	for _, socket := range sockets {
-		if err := s.ctx.Err(); err != nil {
-			return err
+		if errErr := s.ctx.Err(); errErr != nil {
+			return errErr
 		}
 		observation := tables[socket.protocol][socket.inode]
 		if !observation.local.IsValid() || !s.sameSocket(dir, socket, check) {
@@ -95,7 +119,7 @@ func (s *scan) inventoryConnections(
 			result.Skipped++
 			continue
 		}
-		table := socketTables[socket.protocol]
+		table := socketTableFor(socket.protocol)
 		row := &v1.ProcessConnection{Fd: socket.number.id, Family: table.family, Protocol: table.transport,
 			LocalAddress: new(observation.local.Addr().String()), LocalPort: new(uint32(observation.local.Port())),
 			State: new(linuxnetwork.SocketState(table.transport, observation.state))}
@@ -109,7 +133,10 @@ func (s *scan) inventoryConnections(
 	if err != nil || current != namespace {
 		// A namespace change invalidates every join but does not end the
 		// selected process lifetime.
-		result.Skipped += uint32(len(result.Connections))
+		// Rows are capped at processinventory.MaxRows, so the count always fits.
+		if skipped := len(result.GetConnections()); skipped <= processinventory.MaxRows {
+			result.Skipped += uint32(skipped)
+		}
 		result.Connections = nil
 	}
 	return nil
@@ -142,7 +169,7 @@ func readSocketTable(
 	if *remaining <= 0 {
 		return errLimit
 	}
-	file, err := target.OpenFile(socketTables[protocol].name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	file, err := target.OpenFile(socketTableFor(protocol).name, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
@@ -159,31 +186,31 @@ func readSocketTable(
 	}
 	left := len(wanted)
 	for left != 0 {
-		if err := ctx.Err(); err != nil {
-			return err
+		if errErr := ctx.Err(); errErr != nil {
+			return errErr
 		}
-		line, err := reader.ReadSlice('\n')
-		if err != nil {
+		line, readSliceErr := reader.ReadSlice('\n')
+		if readSliceErr != nil {
 			switch {
-			case errors.Is(err, bufio.ErrBufferFull), bounded.N == 0:
+			case errors.Is(readSliceErr, bufio.ErrBufferFull), bounded.N == 0:
 				return errLimit
-			case errors.Is(err, io.EOF) && len(line) == 0:
+			case errors.Is(readSliceErr, io.EOF) && len(line) == 0:
 				return nil
 			default:
-				return err
+				return readSliceErr
 			}
 		}
-		inode, fields, err := socketTableFields(line)
-		if err != nil {
-			return err
+		inode, fields, readSliceErr := socketTableFields(line)
+		if readSliceErr != nil {
+			return readSliceErr
 		}
 		previous, ok := wanted[inode]
 		if !ok || previous.local.IsValid() {
 			continue
 		}
-		observation, err := decodeSocketObservation(fields, protocol == socketTCP6 || protocol == socketUDP6)
-		if err != nil {
-			return err
+		observation, readSliceErr := decodeSocketObservation(fields, protocol == socketTCP6 || protocol == socketUDP6)
+		if readSliceErr != nil {
+			return readSliceErr
 		}
 		wanted[inode] = observation
 		left--
@@ -198,9 +225,9 @@ func socketTableFields(line []byte) (uint64, [3][]byte, error) {
 	index := 0
 	for field := range bytes.FieldsSeq(line) {
 		switch index {
-		case 1, 2, 3:
-			out[index-1] = field
-		case 9:
+		case procNetLocalColumn, procNetPeerColumn, procNetStateColumn:
+			out[index-procNetLocalColumn] = field
+		case procNetInodeColumn:
 			inode, err := decimal(field)
 			return inode, out, err
 		}
@@ -231,7 +258,7 @@ func decodeProcEndpoint(raw []byte, ipv6 bool) (netip.AddrPort, error) {
 	if ipv6 {
 		size = 16
 	}
-	hexSize := size * 2
+	hexSize := size * hexDigitsPerByte
 	if len(raw) != hexSize+5 || raw[hexSize] != ':' {
 		return netip.AddrPort{}, errMalformed
 	}

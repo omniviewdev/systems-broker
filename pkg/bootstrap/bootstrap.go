@@ -107,11 +107,11 @@ type ExecOptions struct {
 	RemoteDirs []string
 	// OwnerID is required. Use a stable, non-secret ID scoped to the owner,
 	// target, and OS identity. It isolates stale-session reconciliation.
-	OwnerID            string
-	DisableReconcile   bool
-	StaleLimit         int
-	BootstrapTimeout   time.Duration
-	CleanupTimeout     time.Duration
+	OwnerID          string
+	DisableReconcile bool
+	StaleLimit       int
+	BootstrapTimeout time.Duration
+	CleanupTimeout   time.Duration
 	// MaxSessionDuration caps a healthy session too. Zero uses the broker default.
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
@@ -561,7 +561,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
-		ProcessDetail: options.AllowProcessDetail,
+		ProcessDetail:    options.AllowProcessDetail,
 		ProcessInventory: options.AllowProcessInventory,
 		ProcessIcons:     options.AllowProcessIcons,
 		ServiceProcesses: options.AllowServiceProcesses,
@@ -711,7 +711,12 @@ func openArtifact(ctx context.Context, directory string, artifact *Artifact) (*o
 	return file, nil
 }
 
-func discover(ctx context.Context, transport ExecTransport, stderr *boundedBuffer, expectedOS string) (Platform, error) {
+func discover(
+	ctx context.Context,
+	transport ExecTransport,
+	stderr *boundedBuffer,
+	expectedOS string,
+) (Platform, error) {
 	probe := func(argv []string) (Platform, error) {
 		output, err := runCommandInput(ctx, transport, argv, nil, stderr)
 		if err != nil {

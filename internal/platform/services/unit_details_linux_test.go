@@ -26,7 +26,8 @@ func (f *serviceExitFixture) read(_ string, name string) (any, error) {
 	case "ExecMainExitTimestamp":
 		return uint64(1700000000000000), nil
 	}
-	return nil, nil
+	var absent any // The fixture models a property the unit does not export.
+	return absent, nil
 }
 
 func TestSelectedExitEvidenceDoesNotCrossRestart(t *testing.T) {

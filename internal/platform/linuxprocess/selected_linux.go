@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"strconv"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -25,7 +24,9 @@ const (
 	selectedIOBytes   = 4096
 )
 
-var selectedProbe = sync.OnceValue(func() *probe { return newProbe("/", true) })
+// selectedProbe reads the live /proc for one verified process lifetime. Selected reads hold no
+// shared state, so each call gets its own probe.
+func selectedProbe() *probe { return newProbe("/", true) }
 
 // ReadDetail observes native counters and executable for one verified lifetime.
 func ReadDetail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDetail, error) {
@@ -45,7 +46,7 @@ func (p *probe) detail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDeta
 		}
 		detail.ExecutableStatus = selectedFieldStatus(err)
 
-		s.detailStat(detail, stat)
+		s.detailStat(detail, &stat)
 		data, err := s.read(target, "io", selectedIOBytes)
 		if err == nil {
 			var read, written uint64
@@ -66,14 +67,15 @@ func (p *probe) detail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDeta
 	return detail, nil
 }
 
-func (s *scan) detailStat(detail *v1.ProcessDetail, stat processStat) {
-	if s.p.page == 0 {
+func (s *scan) detailStat(detail *v1.ProcessDetail, stat *processStat) {
+	switch {
+	case s.p.page == 0:
 		detail.VirtualStatus = v1.Code_UNSUPPORTED
-	} else if stat.rssPages > math.MaxUint64/s.p.page {
+	case stat.rssPages > math.MaxUint64/s.p.page:
 		detail.VirtualStatus = v1.Code_INTERNAL
-	} else {
-		rss := stat.rssPages * s.p.page
-		detail.VirtualBytes, detail.RssBytes = &stat.virtual, &rss
+	default:
+		rss, virtual := stat.rssPages*s.p.page, stat.virtual
+		detail.VirtualBytes, detail.RssBytes = &virtual, &rss
 		if stat.minorFaults <= math.MaxUint64-stat.majorFaults {
 			faults := stat.minorFaults + stat.majorFaults
 			detail.PageFaults = &faults
@@ -126,14 +128,14 @@ func (p *probe) withSelected(
 	defer root.Close()
 	defer proc.Close()
 	if p.live {
-		mount, err := proc.Open(".")
-		if err != nil {
-			return nativeError(ctx, err, "open process inspection source")
+		mount, openErr := proc.Open(".")
+		if openErr != nil {
+			return nativeError(ctx, openErr, "open process inspection source")
 		}
-		err = selectedProcFilesystem(int(mount.Fd()))
+		openErr = selectedProcFilesystem(int(mount.Fd()))
 		_ = mount.Close()
-		if err != nil {
-			return nativeError(ctx, err, "verify process inspection source")
+		if openErr != nil {
+			return nativeError(ctx, openErr, "verify process inspection source")
 		}
 	}
 
@@ -142,8 +144,12 @@ func (p *probe) withSelected(
 	if err != nil {
 		return nativeError(ctx, err, "verify process inspection source")
 	}
-	if identity.host != ref.GetHostId() || identity.boot != ref.GetBootId() || identity.namespace != ref.GetNamespace() {
-		return extension.Status(v1.Code_STALE_IDENTITY, "process reference does not match the collecting host, boot or PID namespace")
+	if identity.host != ref.GetHostId() || identity.boot != ref.GetBootId() ||
+		identity.namespace != ref.GetNamespace() {
+		return extension.Status(
+			v1.Code_STALE_IDENTITY,
+			"process reference does not match the collecting host, boot or PID namespace",
+		)
 	}
 
 	// A procfs directory descriptor keeps the native PID object, even after its
@@ -158,8 +164,8 @@ func (p *probe) withSelected(
 		return err
 	}
 	readErr := read(s, root, proc, target, first)
-	if err := ctx.Err(); err != nil {
-		return err
+	if errErr := ctx.Err(); errErr != nil {
+		return errErr
 	}
 	// Reserve the final stat independently from the optional-read byte ceiling.
 	s.remaining = maxStatBytes

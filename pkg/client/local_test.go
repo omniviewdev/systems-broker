@@ -61,7 +61,7 @@ func serveLocalPolicyTestProcess() int {
 	if path := os.Getenv(localLogCleanupFileEnv); authority.logs && path != "" {
 		// Native readers can still be reaping when the transport finishes.
 		time.Sleep(20 * time.Millisecond)
-		if err := os.WriteFile(path, []byte("reaped"), 0o600); err != nil {
+		if writeFileErr := os.WriteFile(path, []byte("reaped"), 0o600); writeFileErr != nil {
 			return 1
 		}
 	}
@@ -229,18 +229,18 @@ func TestNativeLogLocalCloseWaitsForBrokerCleanup(t *testing.T) {
 			t.Setenv(localLogCleanupFileEnv, path)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			sdk, err := client.Local(ctx, executable, &client.LocalOptions{AllowLogs: true})
-			if err != nil {
-				t.Fatal(err)
+			sdk, localErr := client.Local(ctx, executable, &client.LocalOptions{AllowLogs: true})
+			if localErr != nil {
+				t.Fatal(localErr)
 			}
 			if name == "cancel" {
 				cancel()
 			}
-			if err := sdk.Close(); err != nil {
-				t.Fatal(err)
+			if closeErr := sdk.Close(); closeErr != nil {
+				t.Fatal(closeErr)
 			}
-			if data, err := os.ReadFile(path); err != nil || string(data) != "reaped" {
-				t.Fatalf("client returned before local broker cleanup: %q, %v", data, err)
+			if data, readFileErr := os.ReadFile(path); readFileErr != nil || string(data) != "reaped" {
+				t.Fatalf("client returned before local broker cleanup: %q, %v", data, readFileErr)
 			}
 		})
 	}

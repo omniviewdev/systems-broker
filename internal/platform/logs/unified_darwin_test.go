@@ -23,8 +23,10 @@ func TestUnifiedScopedStreamRejectsOtherSubsystems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.GetMessage() != "private <private>" || entry.GetSubsystem() != "com.omniview.proof" || entry.GetIdentifier() != "logger" ||
-		entry.GetSeverity() != v1.LogSeverity_LOG_SEVERITY_CRITICAL || entry.GetTimestampUnixNano() != 1739982000000123000 {
+	if entry.GetMessage() != "private <private>" || entry.GetSubsystem() != "com.omniview.proof" ||
+		entry.GetIdentifier() != "logger" ||
+		entry.GetSeverity() != v1.LogSeverity_LOG_SEVERITY_CRITICAL ||
+		entry.GetTimestampUnixNano() != 1739982000000123000 {
 		t.Fatalf("incorrect unified projection: %v", entry)
 	}
 	_, err = decodeUnified([]byte(line), "com.omniview.Proof")
@@ -50,7 +52,11 @@ func TestUnifiedRejectsPredicateText(t *testing.T) {
 }
 
 func TestUnifiedRejectsRecentContextBeforeStarting(t *testing.T) {
-	err := Subscribe(t.Context(), &v1.LogSubscribeRequest{StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW}, nil)
+	err := Subscribe(
+		t.Context(),
+		&v1.LogSubscribeRequest{StartMode: v1.LogStartMode_LOG_START_MODE_RECENT_THEN_FOLLOW},
+		nil,
+	)
 	requireCode(t, err, v1.Code_UNSUPPORTED)
 }
 
@@ -86,7 +92,8 @@ func TestNativeUnifiedHistoryBeforeReader(t *testing.T) {
 		}
 		for _, entry := range result.GetEntries() {
 			if entry.GetMessage() == marker && entry.GetSubsystem() == "com.omniview.systems-broker-test" {
-				if entry.GetTimestampUnixNano() < request.GetStartUnixNano() || entry.GetTimestampUnixNano() > request.GetEndUnixNano() {
+				if entry.GetTimestampUnixNano() < request.GetStartUnixNano() ||
+					entry.GetTimestampUnixNano() > request.GetEndUnixNano() {
 					t.Fatalf("saved event is outside the requested history window: %v", entry)
 				}
 				return

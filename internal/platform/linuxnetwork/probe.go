@@ -89,9 +89,13 @@ func (p *probe) Collect(ctx context.Context, req *v1.Request) (*v1.Batch, error)
 	if err != nil {
 		return nil, err
 	}
-	filter.countersOnly = p.kind == kindInterfaces && slices.Contains(req.GetFields(), devicedetails.NetworkCountersField)
+	filter.countersOnly = p.kind == kindInterfaces &&
+		slices.Contains(req.GetFields(), devicedetails.NetworkCountersField)
 	if filter.countersOnly && (filter.address.IsValid() || filter.prefix.IsValid()) {
-		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "interface counter-only reads do not support address filters")
+		return nil, extension.Status(
+			v1.Code_INVALID_ARGUMENT,
+			"interface counter-only reads do not support address filters",
+		)
 	}
 	return p.collect(ctx, req, &filter)
 }

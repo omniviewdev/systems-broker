@@ -31,10 +31,10 @@ const (
 
 type interfaceCounters struct {
 	rxBytes, txBytes, rxPackets, txPackets, rxErrors, txErrors uint64
-	rxDrops, txDrops                                         uint64
-	hasDrops                                                 bool
-	linkState                                                *string
-	linkSpeedBits                                            *uint64
+	rxDrops, txDrops                                           uint64
+	hasDrops                                                   bool
+	linkState                                                  *string
+	linkSpeedBits                                              *uint64
 }
 
 func collectInterfaces(

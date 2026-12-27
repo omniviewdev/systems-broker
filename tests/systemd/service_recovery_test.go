@@ -102,11 +102,15 @@ func assertFailedServiceRecovery(t *testing.T, ctx context.Context, bus *dbus.Co
 	}
 	started, err := follow.Recv(ctx)
 	_ = follow.Close()
-	if err != nil || !started.GetStarted() || started.GetSourceId() != history.GetSource().GetId() || started.GetInitialTailEntries() != 0 {
+	if err != nil || !started.GetStarted() || started.GetSourceId() != history.GetSource().GetId() ||
+		started.GetInitialTailEntries() != 0 {
 		t.Fatalf("history follow did not open a separate live reader: %v, %v", started, err)
 	}
 
-	inspection, err := broker.ServiceInspect(ctx, &v1.ServiceControlInspectRequest{Manager: "systemd", Scope: "system", Unit: unit})
+	inspection, err := broker.ServiceInspect(
+		ctx,
+		&v1.ServiceControlInspectRequest{Manager: "systemd", Scope: "system", Unit: unit},
+	)
 	if err != nil || inspection.GetExecMainStatus() != 23 || inspection.GetStateChangeRealtimeUs() == 0 ||
 		len(inspection.GetAllowedActions()) != 1 || inspection.GetAllowedActions()[0] != restart {
 		t.Fatalf("fresh exact restart inspection lost exit evidence or grant: %v, %v", inspection, err)
@@ -145,13 +149,23 @@ func assertFailedServiceRecovery(t *testing.T, ctx context.Context, bus *dbus.Co
 		after.GetInvocationId() == failed.GetAfter().GetInvocationId() {
 		t.Fatalf("restart did not verify the replacement activation and process: %v", observed)
 	}
-	process, err := broker.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: after.GetMainProcessRowId()})
-	if err != nil || len(process.GetRecords()) != 1 || process.GetRecords()[0].GetProcess().GetRef().GetPid() != native.MainPID {
+	process, err := broker.Call(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_GET, Id: after.GetMainProcessRowId()},
+	)
+	if err != nil || len(process.GetRecords()) != 1 ||
+		process.GetRecords()[0].GetProcess().GetRef().GetPid() != native.MainPID {
 		t.Fatalf("replacement lifetime did not resolve in process inventory: %v, %v", process, err)
 	}
 }
 
-func startFailureFixture(t *testing.T, ctx context.Context, bus *dbus.Conn, name, ready, marker string, refs map[string]bool) {
+func startFailureFixture(
+	t *testing.T,
+	ctx context.Context,
+	bus *dbus.Conn,
+	name, ready, marker string,
+	refs map[string]bool,
+) {
 	t.Helper()
 	const script = `if [ -e "$1" ]; then exec /bin/sleep 300; fi; printf '%s\n' "$2" "$2-last" >&2; exit 23`
 	properties := []property{
@@ -162,7 +176,15 @@ func startFailureFixture(t *testing.T, ctx context.Context, bus *dbus.Conn, name
 		}})},
 	}
 	manager := bus.Object(managerDestination, managerPath)
-	if err := manager.CallWithContext(ctx, managerInterface+".StartTransientUnit", 0, name, "fail", properties, []auxiliaryUnit{}).Err; err != nil {
+	if err := manager.CallWithContext(
+		ctx,
+		managerInterface+".StartTransientUnit",
+		0,
+		name,
+		"fail",
+		properties,
+		[]auxiliaryUnit{},
+	).Err; err != nil {
 		t.Fatalf("start disposable unit %s: %v", name, err)
 	}
 	if err := manager.CallWithContext(ctx, managerInterface+".RefUnit", 0, name).Err; err != nil {

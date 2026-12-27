@@ -12,10 +12,14 @@ import (
 
 func TestServiceProcessesRejectsRecreatedSystemdIdentity(t *testing.T) {
 	t.Parallel()
-	before := systemdMembershipUnit{object: "/org/freedesktop/systemd1/unit/selected_2eservice", group: "/system.slice/selected.service",
-		id: 20, invocation: [16]byte{1}}
+	before := systemdMembershipUnit{
+		object:     "/org/freedesktop/systemd1/unit/selected_2eservice",
+		group:      "/system.slice/selected.service",
+		id:         20,
+		invocation: [16]byte{1},
+	}
 	for _, test := range []struct {
-		name string
+		name   string
 		change func(*systemdMembershipUnit) error
 	}{
 		{"restarted with same cgroup", func(after *systemdMembershipUnit) error { after.invocation[0]++; return nil }},
@@ -28,13 +32,17 @@ func TestServiceProcessesRejectsRecreatedSystemdIdentity(t *testing.T) {
 			t.Parallel()
 			after := before
 			var managerErr error
-			err := verifySystemdMembership(func() (systemdMembershipUnit, error) { return after, nil }, func(observed systemdMembershipUnit) error {
-				if before != observed {
-					t.Fatal("read an unqualified cgroup")
-				}
-				managerErr = test.change(&after)
-				return nil
-			}, func() error { return managerErr })
+			err := verifySystemdMembership(
+				func() (systemdMembershipUnit, error) { return after, nil },
+				func(observed systemdMembershipUnit) error {
+					if before != observed {
+						t.Fatal("read an unqualified cgroup")
+					}
+					managerErr = test.change(&after)
+					return nil
+				},
+				func() error { return managerErr },
+			)
 			if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_STALE_IDENTITY {
 				t.Fatalf("membership accepted changed native identity: %v", err)
 			}

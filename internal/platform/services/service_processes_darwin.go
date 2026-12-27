@@ -27,7 +27,7 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	}
 	defer native.close()
 	api := &native.api
-	if api.copyJob == nil {
+	if api.CopyJob == nil {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "selected launchd job lookup is unavailable")
 	}
 	var domain uintptr
@@ -38,10 +38,13 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 		}
 	}
 	if domain == 0 {
-		return nil, extension.Status(v1.Code_UNSUPPORTED, "launchd membership is available only in the system or caller's user domain")
+		return nil, extension.Status(
+			v1.Code_UNSUPPORTED,
+			"launchd membership is available only in the system or caller's user domain",
+		)
 	}
 	name := req.GetName()
-	label := api.createString(0, name, launchdUTF8Encoding)
+	label := api.CreateString(0, name, launchdUTF8Encoding)
 	if label == 0 {
 		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "cannot allocate selected launchd job label")
 	}
@@ -54,7 +57,12 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	if err != nil {
 		return nil, err
 	}
-	out := &v1.ServiceProcessesSnapshot{Manager: req.GetManager(), Scope: req.GetScope(), Name: name, Source: serviceprocesses.LaunchdMain}
+	out := &v1.ServiceProcessesSnapshot{
+		Manager: req.GetManager(),
+		Scope:   req.GetScope(),
+		Name:    name,
+		Source:  serviceprocesses.LaunchdMain,
+	}
 	confirm := func() error { return confirmLaunchdMain(before, readJob) }
 	if before.pid == 0 {
 		if out.SampledMonotonicNs, err = serviceprocesses.SampleClock(); err != nil {
@@ -82,7 +90,7 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 }
 
 type launchdMainPID struct {
-	pid uint32
+	pid   uint32
 	known bool
 }
 
@@ -90,22 +98,33 @@ func confirmLaunchdMain(before launchdMainPID, readJob func() (launchdMainPID, e
 	now, err := readJob()
 	if err != nil {
 		if native, ok := errors.AsType[*extension.Error](err); ok && native.Code == v1.Code_NOT_FOUND {
-			return extension.Status(v1.Code_STALE_IDENTITY, "selected launchd job disappeared during membership observation")
+			return extension.Status(
+				v1.Code_STALE_IDENTITY,
+				"selected launchd job disappeared during membership observation",
+			)
 		}
 		return err
 	}
 	if now != before {
-		return extension.Status(v1.Code_STALE_IDENTITY, "selected launchd main PID changed during membership observation")
+		return extension.Status(
+			v1.Code_STALE_IDENTITY,
+			"selected launchd main PID changed during membership observation",
+		)
 	}
 	return nil
 }
 
-func (api *launchdAPI) mainPID(ctx context.Context, domain, label uintptr, name string, buffer []byte) (launchdMainPID, error) {
+func (api *launchdAPI) mainPID(
+	ctx context.Context,
+	domain, label uintptr,
+	name string,
+	buffer []byte,
+) (launchdMainPID, error) {
 	var out launchdMainPID
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	job := api.copyJob(domain, label)
+	job := api.CopyJob(domain, label)
 	if job == 0 {
 		return out, extension.Status(v1.Code_NOT_FOUND, "selected launchd job is absent or not visible in this domain")
 	}

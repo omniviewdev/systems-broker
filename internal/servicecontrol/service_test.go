@@ -126,7 +126,14 @@ func TestWideGrantAllowsExactServiceRestartButNotOtherActionsOrKinds(t *testing.
 	broker := newService(t, grants)
 	grants[0].AllSystemServices = false
 	// Exercise admission without reaching any native manager.
-	assertNoResult(t.Context(), t, broker, executeRequest("new@blue.service", restart), 2047, v1.Code_RESOURCE_EXHAUSTED)
+	assertNoResult(
+		t.Context(),
+		t,
+		broker,
+		executeRequest("new@blue.service", restart),
+		2047,
+		v1.Code_RESOURCE_EXHAUSTED,
+	)
 	assertNoResult(t.Context(), t, broker, executeRequest("worker.timer", restart), 2047, v1.Code_POLICY_DENIED)
 	assertNoResult(t.Context(), t, broker, executeRequest("new@.service", restart), 2047, v1.Code_INVALID_ARGUMENT)
 	for _, action := range []v1.ServiceControlAction{

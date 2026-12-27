@@ -37,7 +37,10 @@ func readCPUTopology(ctx context.Context, ids []uint32) *v1.CPUTopology {
 			}
 			logicalSum += uint64(l)
 			physicalSum += uint64(p)
-			t.PerformanceLevels = append(t.PerformanceLevels, &v1.CPUPerformanceLevel{Name: name, LogicalCpus: &l, PhysicalCores: &p})
+			t.PerformanceLevels = append(
+				t.PerformanceLevels,
+				&v1.CPUPerformanceLevel{Name: name, LogicalCpus: &l, PhysicalCores: &p},
+			)
 		}
 		if len(t.PerformanceLevels) != int(count) || logicalSum != uint64(logical) ||
 			t.PhysicalCores != nil && physicalSum != uint64(t.GetPhysicalCores()) {

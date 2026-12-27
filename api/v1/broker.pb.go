@@ -1260,7 +1260,11 @@ type Error struct {
 	// code is the machine-readable failure classification.
 	Code Code `protobuf:"varint,1,opt,name=code,proto3,enum=broker.v1.Code" json:"code,omitempty"`
 	// message describes the failure without exposing secrets.
-	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// reason is an optional stable, machine-readable refinement of code, such as
+	// "unknown_probe". Receivers must treat an absent or unrecognized reason as no
+	// refinement and rely on code alone; it is never human-readable text.
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1305,6 +1309,13 @@ func (x *Error) GetCode() Code {
 func (x *Error) GetMessage() string {
 	if x != nil {
 		return x.Message
+	}
+	return ""
+}
+
+func (x *Error) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -7964,10 +7975,11 @@ var File_api_proto_broker_v1_broker_proto protoreflect.FileDescriptor
 
 const file_api_proto_broker_v1_broker_proto_rawDesc = "" +
 	"\n" +
-	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"F\n" +
+	" api/proto/broker/v1/broker.proto\x12\tbroker.v1\x1a\x1abroker/v1/filesystem.proto\x1a\"broker/v1/filesystem_observe.proto\x1a\"broker/v1/package_management.proto\x1a\x18broker/v1/packages.proto\x1a\x1fbroker/v1/service_control.proto\x1a\x1dbroker/v1/service_units.proto\"^\n" +
 	"\x05Error\x12#\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x0f.broker.v1.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xb5\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xb5\x01\n" +
 	"\x05Hello\x12\x1f\n" +
 	"\vmin_version\x18\x01 \x01(\rR\n" +
 	"minVersion\x12\x1f\n" +

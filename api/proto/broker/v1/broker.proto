@@ -72,6 +72,10 @@ message Error {
   Code code = 1;
   // message describes the failure without exposing secrets.
   string message = 2;
+  // reason is an optional stable, machine-readable refinement of code, such as
+  // "unknown_probe". Receivers must treat an absent or unrecognized reason as no
+  // refinement and rely on code alone; it is never human-readable text.
+  string reason = 3;
 }
 
 // Hello advertises the client's supported wire versions and receive limits.

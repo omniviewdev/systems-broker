@@ -45,7 +45,8 @@ func TestNativeSelectedServiceProcesses(t *testing.T) {
 		source = v1.ServiceProcessSource_SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN
 	} else {
 		unit, lookupErr := broker.Call(ctx, &v1.Request{Probe: "service-units", Operation: v1.Operation_GET, Id: name})
-		if lookupErr != nil || len(unit.GetRecords()) != 1 || unit.GetRecords()[0].GetServiceUnit().GetManagerGeneration() == "" {
+		if lookupErr != nil || len(unit.GetRecords()) != 1 ||
+			unit.GetRecords()[0].GetServiceUnit().GetManagerGeneration() == "" {
 			t.Fatalf("could not pin selected unit generation: %v, %v", unit, lookupErr)
 		}
 		req.ManagerGeneration = unit.GetRecords()[0].GetServiceUnit().GetManagerGeneration()
@@ -54,7 +55,11 @@ func TestNativeSelectedServiceProcesses(t *testing.T) {
 		if wrong.ManagerGeneration == req.GetManagerGeneration() {
 			wrong.ManagerGeneration = "1" + req.GetManagerGeneration()[1:]
 		}
-		if stale, staleErr := broker.ServiceProcesses(ctx, wrong); stale != nil || !serviceProcessesErrorCode(staleErr, v1.Code_STALE_IDENTITY) {
+		if stale, staleErr := broker.ServiceProcesses(
+			ctx,
+			wrong,
+		); stale != nil ||
+			!serviceProcessesErrorCode(staleErr, v1.Code_STALE_IDENTITY) {
 			t.Fatalf("stale manager generation disclosed membership: %v, %v", stale, staleErr)
 		}
 	}
@@ -78,18 +83,27 @@ func TestNativeSelectedServiceProcesses(t *testing.T) {
 		if group.CpuTimeNs == nil || group.MemoryCurrentBytes == nil || group.GetMemoryCurrentBytes() == 0 {
 			t.Fatalf("cgroup counters unavailable: %v", group)
 		}
-		t.Logf("group=%s cpu_ns=%d charged_bytes=%d", group.GetGeneration(), group.GetCpuTimeNs(), group.GetMemoryCurrentBytes())
+		t.Logf(
+			"group=%s cpu_ns=%d charged_bytes=%d",
+			group.GetGeneration(),
+			group.GetCpuTimeNs(),
+			group.GetMemoryCurrentBytes(),
+		)
 	}
 	for _, member := range out.GetProcesses() {
 		ref := member.GetRef()
-		if !slices.Contains(want, ref.GetPid()) || member.CpuTimeNs == nil || member.ResidentBytes == nil || member.GetResidentBytes() == 0 {
+		if !slices.Contains(want, ref.GetPid()) || member.CpuTimeNs == nil || member.ResidentBytes == nil ||
+			member.GetResidentBytes() == 0 {
 			t.Fatalf("unrelated lifetime or absent counters: %v", member)
 		}
 		if ref.GetPid() != want[0] && member.GetParent().GetPid() != want[0] {
 			t.Fatalf("worker has no verified selected parent: %v", member)
 		}
 		// The ordinary process stream must mint the very same row and lifetime.
-		cut, listErr := broker.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: ref.GetPid()}})
+		cut, listErr := broker.Call(
+			ctx,
+			&v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: ref.GetPid()}},
+		)
 		if listErr != nil || len(cut.GetRecords()) != 1 || cut.GetRecords()[0].GetId() != member.GetRowId() ||
 			!proto.Equal(cut.GetRecords()[0].GetProcess().GetRef(), ref) {
 			t.Fatalf("inspector did not recognize member %s: %v, %v", member.GetRowId(), cut, listErr)
@@ -102,15 +116,24 @@ func TestNativeSelectedServiceProcesses(t *testing.T) {
 			member.GetParent().GetPid(), member.GetName(), member.GetCpuTimeNs(), member.GetResidentBytes())
 	}
 	if decoy := os.Getenv("BROKER_TEST_SERVICE_PROCESSES_DECOY"); decoy != "" {
-		other, otherErr := broker.ServiceProcesses(ctx, &v1.ServiceProcessesRequest{Manager: req.GetManager(), Scope: req.GetScope(), Name: decoy,
-			ManagerGeneration: req.GetManagerGeneration()})
-		if otherErr != nil || len(other.GetProcesses()) != 1 || slices.Contains(want, other.GetProcesses()[0].GetRef().GetPid()) ||
+		other, otherErr := broker.ServiceProcesses(
+			ctx,
+			&v1.ServiceProcessesRequest{Manager: req.GetManager(), Scope: req.GetScope(), Name: decoy,
+				ManagerGeneration: req.GetManagerGeneration()},
+		)
+		if otherErr != nil || len(other.GetProcesses()) != 1 ||
+			slices.Contains(want, other.GetProcesses()[0].GetRef().GetPid()) ||
 			other.GetCgroup().GetGeneration() == out.GetCgroup().GetGeneration() {
 			t.Fatalf("adjacent service was not kept separate: %v, %v", other, otherErr)
 		}
 		t.Logf("decoy group=%s pid=%d", other.GetCgroup().GetGeneration(), other.GetProcesses()[0].GetRef().GetPid())
 	}
-	t.Logf("source=%s sampled_monotonic_ns=%d manager_generation=%q", out.GetSource(), out.GetSampledMonotonicNs(), out.GetManagerGeneration())
+	t.Logf(
+		"source=%s sampled_monotonic_ns=%d manager_generation=%q",
+		out.GetSource(),
+		out.GetSampledMonotonicNs(),
+		out.GetManagerGeneration(),
+	)
 }
 
 func serviceProcessesErrorCode(err error, code v1.Code) bool {

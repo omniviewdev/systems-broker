@@ -44,10 +44,12 @@ func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.Proces
 		return false
 	}
 	detail := batch.GetProcessDetail()
-	if !proto.Equal(detail.GetRef(), ref) || batch.GetMetadata().GetPartial() != processinventory.DetailPartial(detail) {
+	if !proto.Equal(detail.GetRef(), ref) ||
+		batch.GetMetadata().GetPartial() != processinventory.DetailPartial(detail) {
 		return false
 	}
-	if path := detail.GetExecutable(); detail.Executable != nil && (path == "" || len(path) > processDetailExecutableMaxBytes) {
+	if path := detail.GetExecutable(); detail.Executable != nil &&
+		(path == "" || len(path) > processDetailExecutableMaxBytes) {
 		return false
 	}
 	virtual := detail.VirtualBytes != nil
@@ -62,7 +64,8 @@ func validProcessDetailResponse(batch *v1.Batch, instance string, ref *v1.Proces
 		return false
 	}
 	if processinventory.IsLinuxNamespace(ref.GetNamespace()) {
-		return !footprint && !extraUsage && validLinuxMemoryDetail(detail) && processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
+		return !footprint && !extraUsage && validLinuxMemoryDetail(detail) &&
+			processDetailPresence(detail.GetVirtualStatus(), virtual, rss) &&
 			processDetailPresence(ioStatus, read, write)
 	}
 	return detail.SmapsStatus == nil && detail.PssBytes == nil && detail.PrivateResidentBytes == nil &&
@@ -85,7 +88,7 @@ func validLinuxMemoryDetail(detail *v1.ProcessDetail) bool {
 	return validCgroupVersion(memory) && validCgroupVersion(cpu) &&
 		(memory != "" || group.GetMemoryCurrentStatus() != v1.Code_OK && group.GetMemoryMaxStatus() != v1.Code_OK) &&
 		(cpu != "" || group.GetCpuStatus() != v1.Code_OK) &&
-		!(maximum && group.GetMemoryUnlimited()) && !(quota && group.GetCpuUnlimited()) &&
+		(!maximum || !group.GetMemoryUnlimited()) && (!quota || !group.GetCpuUnlimited()) &&
 		(!quota || group.GetCpuQuotaUs() > 0) && (group.CpuPeriodUs == nil || group.GetCpuPeriodUs() > 0) &&
 		processDetailPresence(group.GetMemoryCurrentStatus(), group.MemoryCurrentBytes != nil) &&
 		processDetailPresence(group.GetMemoryMaxStatus(), maximum || group.GetMemoryUnlimited()) &&
@@ -116,15 +119,14 @@ func validProcessObservationEnvelope(batch *v1.Batch, instance string, ref *v1.P
 }
 
 func processDetailPresence(code v1.Code, present ...bool) bool {
-	switch code {
-	case v1.Code_OK, v1.Code_PERMISSION_DENIED, v1.Code_UNSUPPORTED, v1.Code_INTERNAL:
-		for _, field := range present {
-			if field != (code == v1.Code_OK) {
-				return false
-			}
-		}
-		return true
-	default:
+	if code != v1.Code_OK && code != v1.Code_PERMISSION_DENIED && code != v1.Code_UNSUPPORTED &&
+		code != v1.Code_INTERNAL {
 		return false
 	}
+	for _, field := range present {
+		if field != (code == v1.Code_OK) {
+			return false
+		}
+	}
+	return true
 }

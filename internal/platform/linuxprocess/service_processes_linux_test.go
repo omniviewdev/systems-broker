@@ -19,7 +19,7 @@ func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
 	t.Parallel()
 	const group = "/system.slice/selected.service/worker"
 	for _, run := range []struct {
-		name string
+		name   string
 		change func(*testing.T, string)
 	}{
 		{"PID moved", func(t *testing.T, root string) {
@@ -33,7 +33,7 @@ func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
 			if err := os.Remove(filepath.Join(old, "stat")); err != nil {
 				t.Fatal(err)
 			}
-			fixtureProcess(t, root, 42, 0, 421)
+			fixtureProcess(t, root, 42, 421)
 			fixtureWrite(t, root, "proc/42/cgroup", "0::/system.slice/unrelated.service\n")
 		}},
 	} {
@@ -56,20 +56,24 @@ func TestServiceCgroupProcessRejectsMigrationAndReuse(t *testing.T) {
 			}
 			changed := false
 			p.readFile = func(ctx context.Context, target *os.Root, name string, limit int, buffer []byte) ([]byte, error) {
-				data, err := readNative(ctx, target, name, limit, buffer)
-				if err == nil && name == "cgroup" && !changed {
+				data, readNativeErr := readNative(ctx, target, name, limit, buffer)
+				if readNativeErr == nil && name == "cgroup" && !changed {
 					changed = true
 					run.change(t, root)
 				}
-				return data, err
+				return data, readNativeErr
 			}
 			var partial v1.ServiceProcessesSnapshot
 			members = newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{}, candidates, &partial)
 			if len(members) != 0 || !partial.GetPartial() {
 				t.Fatalf("stale membership published: %v, %v", members, partial.GetLimitations())
 			}
-			if member, err := newScan(t.Context(), p).serviceMember(proc, identity, serviceCgroupRoot{}, 42, candidates[42], candidates); member != nil || !errors.Is(err, errChanged) {
-				t.Fatalf("accepted a PID already outside the enumerated group: %v, %v", member, err)
+			if member, serviceMemberErr := newScan(
+				t.Context(),
+				p,
+			).serviceMember(proc, identity, serviceCgroupRoot{}, 42, candidates[42], candidates); member != nil ||
+				!errors.Is(serviceMemberErr, errChanged) {
+				t.Fatalf("accepted a PID already outside the enumerated group: %v, %v", member, serviceMemberErr)
 			}
 		})
 	}
@@ -98,9 +102,14 @@ func TestServiceCgroupWalkDoesNotReadSiblingsAndBoundsDescendants(t *testing.T) 
 		return out
 	}
 	observed := walk()
-	if !observed.incomplete || observed.limited || len(observed.candidates) != 2 || observed.candidates[45].path != "/selected" ||
+	if !observed.incomplete || observed.limited || len(observed.candidates) != 2 ||
+		observed.candidates[45].path != "/selected" ||
 		observed.candidates[46].path != "/selected/child" {
-		t.Fatalf("wrong subtree or unreadable descendant hidden: %v, incomplete=%t", observed.candidates, observed.incomplete)
+		t.Fatalf(
+			"wrong subtree or unreadable descendant hidden: %v, incomplete=%t",
+			observed.candidates,
+			observed.incomplete,
+		)
 	}
 	var pids strings.Builder
 	for pid := range serviceprocesses.MaxMembers + 5 {
@@ -108,7 +117,11 @@ func TestServiceCgroupWalkDoesNotReadSiblingsAndBoundsDescendants(t *testing.T) 
 	}
 	fixtureWrite(t, root, "selected/child/cgroup.procs", pids.String())
 	if bounded := walk(); !bounded.limited || len(bounded.candidates) != serviceprocesses.MaxMembers {
-		t.Fatalf("descendant did not share the aggregate row bound: %d, limited=%t", len(bounded.candidates), bounded.limited)
+		t.Fatalf(
+			"descendant did not share the aggregate row bound: %d, limited=%t",
+			len(bounded.candidates),
+			bounded.limited,
+		)
 	}
 }
 
@@ -139,7 +152,10 @@ func TestServiceCgroupThreadedDomainVerifiesLeaderBelowPinnedRoot(t *testing.T) 
 	}
 	var out v1.ServiceProcessesSnapshot
 	identity := facts{host: fixtureHost, boot: fixtureBoot, namespace: fixtureNamespace}
-	members := newScan(t.Context(), p).serviceMembers(proc, identity, serviceCgroupRoot{group, "/selected"}, walker.candidates, &out)
+	members := newScan(
+		t.Context(),
+		p,
+	).serviceMembers(proc, identity, serviceCgroupRoot{group, "/selected"}, walker.candidates, &out)
 	if len(members) != 1 || members[0].GetRef().GetPid() != 42 || !out.GetPartial() {
 		t.Fatalf("threaded leader omitted or out-of-tree candidate accepted: %v", members)
 	}

@@ -195,7 +195,7 @@ func runRealSSHDeployment(t *testing.T, options *bootstrap.Options, mode string)
 	}
 	t.Cleanup(func() { _ = broker.Close() })
 	if connection.Platform.OS == "linux" {
-		verifyLinuxHostMemory(t, ctx, broker)
+		verifyLinuxHostMemory(ctx, t, broker)
 	}
 	switch mode {
 	case "context-cancel":
@@ -239,7 +239,7 @@ func waitIntegrationBroker(t *testing.T, connection *bootstrap.Connection) error
 	}
 }
 
-func verifyLinuxHostMemory(t *testing.T, ctx context.Context, broker *client.Client) uint64 {
+func verifyLinuxHostMemory(ctx context.Context, t *testing.T, broker *client.Client) uint64 {
 	t.Helper()
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -247,7 +247,8 @@ func verifyLinuxHostMemory(t *testing.T, ctx context.Context, broker *client.Cli
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(batch.GetRecords()) != 1 || batch.GetInstanceId() != broker.InstanceID() || batch.GetMetadata().GetBootId() == "" {
+	if len(batch.GetRecords()) != 1 || batch.GetInstanceId() != broker.InstanceID() ||
+		batch.GetMetadata().GetBootId() == "" {
 		t.Fatal("no source-identified host metrics record")
 	}
 	host := batch.GetRecords()[0].GetHost()
@@ -278,19 +279,19 @@ func assertRealSSHClean(t *testing.T, options *bootstrap.Options, platform strin
 	defer observer.Close()
 	command := realSSHInspectionCommand(options, platform)
 	for {
-		session, err := observer.NewSession()
-		if err != nil {
-			t.Fatal(err)
+		session, newSessionErr := observer.NewSession()
+		if newSessionErr != nil {
+			t.Fatal(newSessionErr)
 		}
 		session.Stdout, session.Stderr = io.Discard, io.Discard
-		err = session.Run(command)
+		newSessionErr = session.Run(command)
 		_ = session.Close()
-		if err == nil {
+		if newSessionErr == nil {
 			return
 		}
-		exit, ok := errors.AsType[*ssh.ExitError](err)
+		exit, ok := errors.AsType[*ssh.ExitError](newSessionErr)
 		if !waitForExpiry || !ok || exit.ExitStatus() != 1 {
-			t.Fatalf("cleanup inspection failed or owned deployment directory remains: %v", err)
+			t.Fatalf("cleanup inspection failed or owned deployment directory remains: %v", newSessionErr)
 		}
 		select {
 		case <-ctx.Done():

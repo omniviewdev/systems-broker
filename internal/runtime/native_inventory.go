@@ -15,7 +15,10 @@ func (r *Runtime) handleNativeInventory(
 	ctx context.Context, q *v1.Request, source extension.NativeInventoryProbe, emit func(*v1.Batch) error,
 ) error {
 	if resumeRequest(q) {
-		return extension.Status(v1.Code_RESYNC_REQUIRED, "native inventory requires a fresh watch; replay is unavailable")
+		return extension.Status(
+			v1.Code_RESYNC_REQUIRED,
+			"native inventory requires a fresh watch; replay is unavailable",
+		)
 	}
 	if q.GetIntervalMs() != 0 || len(q.GetFields()) != 0 || q.GetFilter() != nil || q.GetAction() != nil ||
 		q.GetRequireFresh() || len(q.ProtoReflect().GetUnknown()) != 0 {
@@ -29,22 +32,11 @@ func (r *Runtime) handleNativeInventory(
 	if budget == 0 || budget > maxBatchBytes {
 		budget = maxBatchBytes
 	}
-	switch q.GetOperation() {
-	case v1.Operation_LIST:
-		if q.GetId() != "" {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory LIST does not accept an ID")
-		}
-	case v1.Operation_GET:
-		if q.GetId() == "" || q.GetCursor() != "" || q.GetLimit() != 0 {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory GET requires exactly one ID")
-		}
-	case v1.Operation_WATCH:
-		if q.GetId() != "" || q.GetCursor() != "" || q.GetLimit() != 0 {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory WATCH requires a complete cut")
-		}
+	if err := checkNativeInventoryRequest(q); err != nil {
+		return err
+	}
+	if q.GetOperation() == v1.Operation_WATCH {
 		return r.watchNativeInventory(ctx, source, budget, emit)
-	default:
-		return extension.Status(v1.Code_UNSUPPORTED, "native inventory supports only LIST, GET, and WATCH")
 	}
 
 	bounded, cancelCollection := context.WithTimeout(ctx, r.opts.CollectionTimeout)
@@ -53,7 +45,9 @@ func (r *Runtime) handleNativeInventory(
 	batch, err := r.collectNativeInventory(bounded, q, source)
 	r.collections.Add(1)
 	end := time.Now()
-	r.duration.Add(uint64(end.Sub(start)))
+	if elapsed := end.Sub(start); elapsed > 0 {
+		r.duration.Add(uint64(elapsed))
+	}
 	if err == nil {
 		err = bounded.Err()
 	}
@@ -148,16 +142,16 @@ func (r *Runtime) watchNativeInventory(
 			if out.GetKind() != v1.EventKind_SNAPSHOT {
 				return extension.Status(v1.Code_INTERNAL, "native inventory omitted its initial snapshot")
 			}
-			if len(records) > maxSnapshotRecords || proto.Size(batch) > min(maxNativeSnapshotBytes, r.opts.MaxSnapshotBytes) {
+			if len(records) > maxSnapshotRecords ||
+				proto.Size(batch) > min(maxNativeSnapshotBytes, r.opts.MaxSnapshotBytes) {
 				return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native inventory cut exceeds snapshot budget")
 			}
 			sequence++
 			out.Records = records
 			return sendSnapshotWithin(&snapshot{batch: out, sequence: sequence}, budget, emit)
 		}
-		switch out.GetKind() {
-		case v1.EventKind_CREATE, v1.EventKind_UPDATE, v1.EventKind_DELETE:
-		default:
+		if kind := out.GetKind(); kind != v1.EventKind_CREATE && kind != v1.EventKind_UPDATE &&
+			kind != v1.EventKind_DELETE {
 			return extension.Status(v1.Code_DATA_GAP, "native inventory stream lost continuity")
 		}
 		for len(records) != 0 {
@@ -182,4 +176,22 @@ func (r *Runtime) watchNativeInventory(
 		return err
 	}
 	return extension.Status(v1.Code_DATA_GAP, "native inventory source ended; request a fresh cut")
+}
+
+// checkNativeInventoryRequest validates the operation shape before any native work starts.
+func checkNativeInventoryRequest(q *v1.Request) error {
+	operation := q.GetOperation()
+	if operation == v1.Operation_LIST && q.GetId() != "" {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory LIST does not accept an ID")
+	}
+	if operation == v1.Operation_GET && (q.GetId() == "" || q.GetCursor() != "" || q.GetLimit() != 0) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory GET requires exactly one ID")
+	}
+	if operation == v1.Operation_WATCH && (q.GetId() != "" || q.GetCursor() != "" || q.GetLimit() != 0) {
+		return extension.Status(v1.Code_INVALID_ARGUMENT, "native inventory WATCH requires a complete cut")
+	}
+	if operation != v1.Operation_LIST && operation != v1.Operation_GET && operation != v1.Operation_WATCH {
+		return extension.Status(v1.Code_UNSUPPORTED, "native inventory supports only LIST, GET, and WATCH")
+	}
+	return nil
 }

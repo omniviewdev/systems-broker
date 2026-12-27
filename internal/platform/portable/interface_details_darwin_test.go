@@ -68,7 +68,8 @@ func TestDarwinNativeInterfaceDetails(t *testing.T) {
 			t.Fatal("native classification emitted data outside the projected link contract")
 		}
 		classified[d.GetName()] = d.GetKind()
-		if d.GetIndex() == uint32(loopback.Index) && (d.GetName() != loopback.Name || d.GetKind() != v1.InterfaceKind_INTERFACE_KIND_LOOPBACK) {
+		if d.GetIndex() == uint32(loopback.Index) &&
+			(d.GetName() != loopback.Name || d.GetKind() != v1.InterfaceKind_INTERFACE_KIND_LOOPBACK) {
 			t.Fatal("native loopback did not match the routing interface identity")
 		}
 	}

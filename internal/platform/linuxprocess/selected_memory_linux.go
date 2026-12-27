@@ -18,8 +18,29 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+// cgroupMaxValue is the cgroup v2 spelling of "no limit".
+const cgroupMaxValue = "max"
+
+const (
+	smapsRollupLimit = 16 << 10
+	mountinfoLimit   = 512 << 10
+	bytesPerKiB      = 1024
+	bits32           = 32
+	cpuMaxFields     = 2 // cpu.max holds a quota and a period.
+	// mountinfo lines carry six fixed fields before the optional-field separator.
+	mountinfoFixedFields = 6
+
+	// smaps_rollup fields, as bits of the set that was seen.
+	smapsPss            uint8 = 1
+	smapsPrivateClean   uint8 = 2
+	smapsPrivateDirty   uint8 = 4
+	smapsPrivateHugetlb uint8 = 8
+	// Pss and both private counters are required; huge-page memory is optional.
+	smapsRequired = smapsPss | smapsPrivateClean | smapsPrivateDirty
+)
+
 func (s *scan) detailSmaps(target *os.Root, detail *v1.ProcessDetail) {
-	data, err := s.read(target, "smaps_rollup", 16<<10)
+	data, err := s.read(target, "smaps_rollup", smapsRollupLimit)
 	if err == nil {
 		var pss, private uint64
 		pss, private, err = parseSmapsRollup(data)
@@ -30,8 +51,9 @@ func (s *scan) detailSmaps(target *os.Root, detail *v1.ProcessDetail) {
 	detail.SmapsStatus = new(selectedFieldStatus(err))
 }
 
-func parseSmapsRollup(data []byte) (pss, private uint64, err error) {
+func parseSmapsRollup(data []byte) (uint64, uint64, error) {
 	var seen uint8
+	var pss, private uint64
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 		key, raw, ok := bytes.Cut(line, []byte{':'})
 		if !ok {
@@ -40,13 +62,13 @@ func parseSmapsRollup(data []byte) (pss, private uint64, err error) {
 		var flag uint8
 		switch string(key) {
 		case "Pss":
-			flag = 1
+			flag = smapsPss
 		case "Private_Clean":
-			flag = 2
+			flag = smapsPrivateClean
 		case "Private_Dirty":
-			flag = 4
+			flag = smapsPrivateDirty
 		case "Private_Hugetlb":
-			flag = 8
+			flag = smapsPrivateHugetlb
 		default:
 			continue
 		}
@@ -55,12 +77,12 @@ func parseSmapsRollup(data []byte) (pss, private uint64, err error) {
 			return 0, 0, errMalformed
 		}
 		kb, parseErr := strconv.ParseUint(string(bytes.TrimSpace(value)), 10, 64)
-		if parseErr != nil || kb > math.MaxUint64/1024 {
+		if parseErr != nil || kb > math.MaxUint64/bytesPerKiB {
 			return 0, 0, errMalformed
 		}
 		seen |= flag
-		n := kb * 1024
-		if flag == 1 {
+		n := kb * bytesPerKiB
+		if flag == smapsPss {
 			pss = n
 		} else {
 			if n > math.MaxUint64-private {
@@ -69,7 +91,7 @@ func parseSmapsRollup(data []byte) (pss, private uint64, err error) {
 			private += n
 		}
 	}
-	if seen&7 != 7 {
+	if seen&smapsRequired != smapsRequired {
 		return 0, 0, errMalformed
 	}
 	return pss, private, nil
@@ -150,8 +172,8 @@ func findCgroupMount(mountinfo []byte, member cgroupMembership, controller strin
 		fsType, rest, _ := strings.Cut(string(post), " ")
 		magic := int64(unix.CGROUP2_SUPER_MAGIC)
 		if member.version == "v1" {
-			_, options, ok := strings.Cut(rest, " ")
-			if fsType != "cgroup" || !ok || !strings.Contains(","+options+",", ","+controller+",") {
+			_, options, found := strings.Cut(rest, " ")
+			if fsType != "cgroup" || !found || !strings.Contains(","+options+",", ","+controller+",") {
 				continue
 			}
 			magic = unix.CGROUP_SUPER_MAGIC
@@ -159,7 +181,7 @@ func findCgroupMount(mountinfo []byte, member cgroupMembership, controller strin
 			continue
 		}
 		fields := bytes.Fields(pre)
-		if len(fields) < 6 {
+		if len(fields) < mountinfoFixedFields {
 			return cgroupMount{}, errMalformed
 		}
 		root := unescapeMountPath(string(fields[3]))
@@ -168,9 +190,9 @@ func findCgroupMount(mountinfo []byte, member cgroupMembership, controller strin
 		}
 		relative := "."
 		if root != member.path {
-			var ok bool
-			relative, ok = strings.CutPrefix(member.path, strings.TrimSuffix(root, "/")+"/")
-			if !ok {
+			var found bool
+			relative, found = strings.CutPrefix(member.path, strings.TrimSuffix(root, "/")+"/")
+			if !found {
 				continue
 			}
 		}
@@ -197,9 +219,12 @@ func findCgroupMount(mountinfo []byte, member cgroupMembership, controller strin
 	return result, nil
 }
 
-var mountPathEscapes = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-
-func unescapeMountPath(value string) string { return mountPathEscapes.Replace(value) }
+func unescapeMountPath(value string) string {
+	if !strings.Contains(value, `\`) {
+		return value
+	}
+	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(value)
+}
 
 func verifyCgroupFile(file *os.File, mount cgroupMount) error {
 	var stat unix.Stat_t
@@ -210,7 +235,7 @@ func verifyCgroupFile(file *os.File, mount cgroupMount) error {
 	if err := unix.Fstatfs(int(file.Fd()), &fsStat); err != nil {
 		return err
 	}
-	if uint64(stat.Dev) != mount.device || int64(fsStat.Type) != mount.magic {
+	if stat.Dev != mount.device || fsStat.Type != mount.magic {
 		return errMalformed
 	}
 	// Reject same-device bind mounts of another group when mount IDs exist.
@@ -232,14 +257,14 @@ func (s *scan) withCgroup(root *os.Root, mount cgroupMount, read func(*os.Root))
 	}
 	defer base.Close()
 	if s.p.live {
-		file, err := base.Open(".")
-		if err != nil {
-			return err
+		file, openErr := base.Open(".")
+		if openErr != nil {
+			return openErr
 		}
-		err = verifyCgroupFile(file, mount)
+		openErr = verifyCgroupFile(file, mount)
 		_ = file.Close()
-		if err != nil {
-			return err
+		if openErr != nil {
+			return openErr
 		}
 	}
 	group, err := base.OpenRoot(mount.relative)
@@ -268,8 +293,8 @@ func (s *scan) readCgroup(group *os.Root, mount cgroupMount, name string) (strin
 		return "", err
 	}
 	defer file.Close()
-	if err := verifyCgroupFile(file, mount); err != nil {
-		return "", err
+	if verifyCgroupFileErr := verifyCgroupFile(file, mount); verifyCgroupFileErr != nil {
+		return "", verifyCgroupFileErr
 	}
 	data, err := readNativeFile(s.ctx, file, min(limit, s.remaining), s.buffer)
 	if cap(data) > cap(s.buffer) {
@@ -290,7 +315,7 @@ func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail
 	if err != nil {
 		return unavailableCgroup(err)
 	}
-	data, err = s.read(proc, "self/mountinfo", 512<<10)
+	data, err = s.read(proc, "self/mountinfo", mountinfoLimit)
 	if err != nil {
 		return unavailableCgroup(err)
 	}
@@ -311,18 +336,20 @@ func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail
 	var mounts [len(controllers)]cgroupMount
 	var pending [len(controllers)]bool
 	var mountErrors [len(controllers)]error
-	unified := -1
+	var unifiedMount cgroupMount
+	var unifiedErr error
+	haveUnified := false
 	for i, ctl := range controllers {
-		if ctl.member.version == "v2" && unified >= 0 {
-			mounts[i], mountErrors[i] = mounts[unified], mountErrors[unified]
+		if ctl.member.version == "v2" && haveUnified {
+			mounts[i], mountErrors[i] = unifiedMount, unifiedErr
 		} else {
 			mounts[i], mountErrors[i] = findCgroupMount(data, ctl.member, ctl.name)
 			if ctl.member.version == "v2" {
-				unified = i
+				unifiedMount, unifiedErr, haveUnified = mounts[i], mountErrors[i], true
 			}
 		}
-		if err := mountErrors[i]; err != nil {
-			ctl.missing(selectedFieldStatus(err))
+		if innerErr := mountErrors[i]; innerErr != nil {
+			ctl.missing(selectedFieldStatus(innerErr))
 		} else {
 			pending[i] = true
 		}
@@ -331,7 +358,7 @@ func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail
 		if !pending[i] {
 			continue
 		}
-		err := s.withCgroup(root, mount, func(group *os.Root) {
+		withCgroupErr := s.withCgroup(root, mount, func(group *os.Root) {
 			for j := i; j < len(controllers); j++ {
 				if pending[j] && mounts[j] == mount {
 					controllers[j].read(out, group, mount)
@@ -339,10 +366,10 @@ func (s *scan) detailCgroup(root, proc, target *os.Root) *v1.ProcessCgroupDetail
 				}
 			}
 		})
-		if err != nil {
+		if withCgroupErr != nil {
 			for j := i; j < len(controllers); j++ {
 				if pending[j] && mounts[j] == mount {
-					controllers[j].missing(selectedFieldStatus(err))
+					controllers[j].missing(selectedFieldStatus(withCgroupErr))
 					pending[j] = false
 				}
 			}
@@ -368,7 +395,7 @@ func unavailableCgroup(err error) *v1.ProcessCgroupDetail {
 
 func (s *scan) cgroupMemory(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) {
 	current, maxName := "memory.current", "memory.max"
-	if out.MemoryVersion == "v1" {
+	if out.GetMemoryVersion() == "v1" {
 		current, maxName = "memory.usage_in_bytes", "memory.limit_in_bytes"
 	}
 	value, err := s.readCgroup(group, mount, current)
@@ -382,35 +409,17 @@ func (s *scan) cgroupMemory(out *v1.ProcessCgroupDetail, group *os.Root, mount c
 	out.MemoryCurrentStatus = selectedFieldStatus(err)
 	value, err = s.readCgroup(group, mount, maxName)
 	if err == nil {
-		var n uint64
-		if out.MemoryVersion == "v2" && value == "max" {
-			out.MemoryUnlimited = true
-		} else {
-			n, err = parseCgroupCounter(value)
-			if err == nil {
-				page := uint64(os.Getpagesize())
-				// v1 exports the page-counter sentinel as a page-aligned byte count.
-				unlimited := uint64(math.MaxInt64) / page * page
-				if strconv.IntSize == 32 {
-					unlimited = uint64(math.MaxInt32) * page
-				}
-				if out.MemoryVersion == "v1" && n == unlimited {
-					out.MemoryUnlimited = true
-				} else {
-					out.MemoryMaxBytes = &n
-				}
-			}
-		}
+		err = applyMemoryMax(out, value)
 	}
 	out.MemoryMaxStatus = selectedFieldStatus(err)
 	name := "memory.events.local"
-	if out.MemoryVersion == "v1" {
+	if out.GetMemoryVersion() == "v1" {
 		name = "memory.failcnt"
 	}
 	raw, err := s.readCgroup(group, mount, name)
 	if err == nil {
-		if out.MemoryVersion == "v2" {
-			raw, err = cgroupStatField(raw, "max")
+		if out.GetMemoryVersion() == "v2" {
+			raw, err = cgroupStatField(raw, cgroupMaxValue)
 		}
 		if err == nil {
 			var n uint64
@@ -429,8 +438,8 @@ func (s *scan) cgroupMemory(out *v1.ProcessCgroupDetail, group *os.Root, mount c
 func (s *scan) cgroupCPU(out *v1.ProcessCgroupDetail, group *os.Root, mount cgroupMount) {
 	var quota, period string
 	var err error
-	unlimited := "max"
-	if out.CpuVersion == "v1" {
+	unlimited := cgroupMaxValue
+	if out.GetCpuVersion() == "v1" {
 		unlimited = "-1"
 		quota, err = s.readCgroup(group, mount, "cpu.cfs_quota_us")
 		if err == nil {
@@ -441,7 +450,7 @@ func (s *scan) cgroupCPU(out *v1.ProcessCgroupDetail, group *os.Root, mount cgro
 		raw, err = s.readCgroup(group, mount, "cpu.max")
 		if err == nil {
 			fields := strings.Fields(raw)
-			if len(fields) != 2 {
+			if len(fields) != cpuMaxFields {
 				err = errMalformed
 			} else {
 				quota, period = fields[0], fields[1]
@@ -502,7 +511,7 @@ func (s *scan) cgroupTasks(out *v1.ProcessCgroupDetail, group *os.Root, mount cg
 	out.TasksCurrentStatus = selectedFieldStatus(err)
 	value, err = s.readCgroup(group, mount, "pids.max")
 	if err == nil {
-		if value == "max" {
+		if value == cgroupMaxValue {
 			out.TasksUnlimited = true
 		} else {
 			var n uint64
@@ -522,16 +531,16 @@ func (s *scan) cgroupIdentity(group *os.Root, mount cgroupMount) (string, error)
 	}
 	defer file.Close()
 	if s.p.live {
-		if err := verifyCgroupFile(file, mount); err != nil {
-			return "", err
+		if verifyCgroupFileErr := verifyCgroupFile(file, mount); verifyCgroupFileErr != nil {
+			return "", verifyCgroupFileErr
 		}
 	}
 	var stat unix.Stat_t
-	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
-		return "", err
+	if fstatErr := unix.Fstat(int(file.Fd()), &stat); fstatErr != nil {
+		return "", fstatErr
 	}
 	// Kernfs inode identity includes a generation on 64-bit kernels.
-	return fmt.Sprintf("%x:%x:%x", mount.id, uint64(stat.Dev), stat.Ino), nil
+	return fmt.Sprintf("%x:%x:%x", mount.id, stat.Dev, stat.Ino), nil
 }
 
 func cgroupStatField(raw, key string) (string, error) {
@@ -565,4 +574,32 @@ func parseCgroupCounter(value string) (uint64, error) {
 		return 0, errMalformed
 	}
 	return n, nil
+}
+
+// applyMemoryMax records a cgroup memory limit, or that the group is unlimited.
+func applyMemoryMax(out *v1.ProcessCgroupDetail, value string) error {
+	if out.GetMemoryVersion() == "v2" && value == cgroupMaxValue {
+		out.MemoryUnlimited = true
+		return nil
+	}
+	n, err := parseCgroupCounter(value)
+	if err != nil {
+		return err
+	}
+	pageSize := os.Getpagesize()
+	if pageSize <= 0 {
+		return errMalformed
+	}
+	page := uint64(pageSize)
+	// v1 exports the page-counter sentinel as a page-aligned byte count.
+	unlimited := uint64(math.MaxInt64) / page * page
+	if strconv.IntSize == bits32 {
+		unlimited = uint64(math.MaxInt32) * page
+	}
+	if out.GetMemoryVersion() == "v1" && n == unlimited {
+		out.MemoryUnlimited = true
+		return nil
+	}
+	out.MemoryMaxBytes = &n
+	return nil
 }

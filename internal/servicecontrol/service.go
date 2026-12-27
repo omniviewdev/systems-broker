@@ -265,6 +265,9 @@ func fitResult(result *v1.ServiceControlResult, budget int) {
 		case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING,
 			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN:
 			execution.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE
+		case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED,
+			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT,
+			v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
 		}
 		execution.Limitations = append(
 			execution.GetLimitations(),

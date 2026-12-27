@@ -52,7 +52,9 @@ func TestProcessInventoryCannotEnterTelemetry(t *testing.T) {
 	t.Parallel()
 	engine := runtimeTestNew(t, nil)
 	source := &group{request: &v1.Request{Probe: processesProbeID}}
-	typed := &v1.Batch{ProcessInventory: &v1.ProcessInventory{Files: []*v1.ProcessFile{{Path: new("/private/open-file")}}}}
+	typed := &v1.Batch{
+		ProcessInventory: &v1.ProcessInventory{Files: []*v1.ProcessFile{{Path: new("/private/open-file")}}},
+	}
 	raw, err := proto.Marshal(typed.GetProcessInventory())
 	if err != nil {
 		t.Fatal(err)
@@ -77,11 +79,16 @@ func TestProcessInventoryFrameLimitRetainsNativePrefix(t *testing.T) {
 		{Fd: 2, Path: new(strings.Repeat("b", 10))},
 		{Fd: 3, Path: new(strings.Repeat("c", 10))},
 	}
-	batch := &v1.Batch{Metadata: &v1.Metadata{Source: processinventory.SourceForNamespace("host")},
-		ProcessInventory: &v1.ProcessInventory{Section: v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES, Files: files}}
+	batch := &v1.Batch{
+		Metadata: &v1.Metadata{Source: processinventory.SourceForNamespace("host")},
+		ProcessInventory: &v1.ProcessInventory{
+			Section: v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES,
+			Files:   files,
+		},
+	}
 	want := proto.CloneOf(batch)
 	want.Metadata.Partial, want.ProcessInventory.Truncated = true, true
-	want.ProcessInventory.Files = want.ProcessInventory.Files[:1]
+	want.ProcessInventory.Files = want.GetProcessInventory().GetFiles()[:1]
 	budget := proto.Size(want)
 	if !fitProcessInventory(batch, budget) || !proto.Equal(batch, want) || proto.Size(batch) != budget {
 		t.Fatal("frame ceiling did not retain the largest valid native prefix")

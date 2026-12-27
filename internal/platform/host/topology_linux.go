@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -48,12 +49,13 @@ func onlineMatches(raw string, ids []uint32) bool {
 		if count > uint64(len(ids)) {
 			return false
 		}
-		for i, id := range ids[:int(count)] {
-			if id != first+uint32(i) {
+		// count <= len(ids) was checked above, so every index below is in range.
+		for i := range count {
+			if uint64(ids[i]) != uint64(first)+i {
 				return false
 			}
 		}
-		ids = ids[int(count):]
+		ids = ids[count:]
 		return true
 	}) && len(ids) == 0
 }
@@ -64,7 +66,11 @@ func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTop
 	if err != nil || !onlineMatches(before, ids) {
 		return nil
 	}
-	t := &v1.CPUTopology{LogicalCpus: new(uint32(len(ids))), Lanes: make([]*v1.CPUTopologyLane, 0, len(ids))}
+	logical := len(ids)
+	if logical > math.MaxInt32 {
+		return nil
+	}
+	t := &v1.CPUTopology{LogicalCpus: new(uint32(logical)), Lanes: make([]*v1.CPUTopologyLane, 0, len(ids))}
 	cores := make(map[string]struct{}, len(ids))
 	maskComplete := true
 	for _, index := range ids {
@@ -73,12 +79,12 @@ func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTop
 		}
 		dir := filepath.Join(root, "cpu"+strconv.FormatUint(uint64(index), 10), "topology")
 		readID := func(name string) *int32 {
-			raw, err := readSmall(filepath.Join(dir, name))
-			if err != nil {
+			raw, readSmallErr := readSmall(filepath.Join(dir, name))
+			if readSmallErr != nil {
 				return nil
 			}
-			id, err := strconv.ParseInt(raw, 10, 32)
-			if err != nil || id < 0 {
+			id, readSmallErr := strconv.ParseInt(raw, 10, 32)
+			if readSmallErr != nil || id < 0 {
 				return nil
 			}
 			return new(int32(id))
@@ -90,12 +96,12 @@ func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTop
 		if lane.PackageId != nil || lane.DieId != nil || lane.ClusterId != nil || lane.CoreId != nil {
 			t.Lanes = append(t.Lanes, lane)
 		}
-		mask, err := readSmall(filepath.Join(dir, "core_cpus_list"))
-		if err != nil {
-			mask, err = readSmall(filepath.Join(dir, "thread_siblings_list"))
+		mask, readSmallErr := readSmall(filepath.Join(dir, "core_cpus_list"))
+		if readSmallErr != nil {
+			mask, readSmallErr = readSmall(filepath.Join(dir, "thread_siblings_list"))
 		}
 		contains := false
-		if err != nil || !walkCPUList(mask, func(first, last uint32) bool {
+		if readSmallErr != nil || !walkCPUList(mask, func(first, last uint32) bool {
 			contains = contains || first <= index && index <= last
 			return true
 		}) || !contains {
@@ -105,11 +111,13 @@ func linuxCPUTopology(ctx context.Context, root string, ids []uint32) *v1.CPUTop
 		}
 	}
 	// If the online set changed during the scan, no lane mapping is proven.
-	if after, err := readSmall(online); err != nil || before != after {
+	if after, readSmallErr := readSmall(online); readSmallErr != nil || before != after {
 		return nil
 	}
 	if maskComplete {
-		t.PhysicalCores = new(uint32(len(cores)))
+		t.PhysicalCores = new(
+			uint32(min(len(cores), logical)),
+		) // Every core owns a lane, so the count is at most logical.
 	}
 	return t
 }

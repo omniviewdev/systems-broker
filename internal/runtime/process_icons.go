@@ -17,7 +17,11 @@ func hasProcessIconsBatch(batch *v1.Batch) bool {
 		opaqueDomainField(batch.ProtoReflect().GetUnknown(), processicon.BatchField))
 }
 
-func (r *Runtime) handleProcessIcons(ctx context.Context, request *v1.ProcessIconsRequest, emit func(*v1.Batch) error) error {
+func (r *Runtime) handleProcessIcons(
+	ctx context.Context,
+	request *v1.ProcessIconsRequest,
+	emit func(*v1.Batch) error,
+) error {
 	budget := processicon.MaxResponseBytes
 	if transport := extension.ResponseBudget(ctx); transport > 0 {
 		budget = min(budget, transport)
@@ -36,9 +40,9 @@ func (r *Runtime) handleProcessIcons(ctx context.Context, request *v1.ProcessIco
 		}
 		result.Icons = append(result.Icons, &v1.ProcessIcon{Key: key, Png: png})
 		if proto.Size(batch) > budget {
-			last := len(result.Icons) - 1
+			last := len(result.GetIcons()) - 1
 			result.Icons[last] = nil
-			result.Icons = result.Icons[:last]
+			result.Icons = result.GetIcons()[:last]
 			continue
 		}
 		total += len(png)
@@ -52,9 +56,9 @@ func (r *Runtime) handleProcessIcons(ctx context.Context, request *v1.ProcessIco
 func processIconsCapability(allowed bool) *v1.Capability {
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
-			Id: processicon.Probe, Version: builtinProbeVersion, Domain: "process", Mode: "unary",
+			Id: processicon.Probe, Version: builtinProbeVersion, Domain: domainProcess, Mode: modeUnary,
 			Description: "Bounded native application artwork keyed by an observed process watch",
-			Operations:  []v1.Operation{v1.Operation_OPERATION_PROCESS_ICONS}, Platforms: []string{"darwin"},
+			Operations:  []v1.Operation{v1.Operation_OPERATION_PROCESS_ICONS}, Platforms: []string{osDarwin},
 			Sensitivity: "native application art; no executable or icon paths",
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
@@ -63,7 +67,7 @@ func processIconsCapability(allowed bool) *v1.Capability {
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" {
+		if goruntime.GOOS == osDarwin {
 			capability.Status = v1.CapabilityStatus_AVAILABLE
 			capability.Reason = "Native image and user identity are still checked"
 		} else {

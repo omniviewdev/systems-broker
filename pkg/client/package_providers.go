@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -33,8 +32,7 @@ const (
 func (c *Client) PackageProviders(ctx context.Context) (*v1.Batch, error) {
 	batch, err := c.Call(ctx, &v1.Request{Probe: packageProvidersProbeID, Operation: v1.Operation_LIST})
 	if err != nil {
-		var status *Error
-		if errors.As(err, &status) && status.Code == v1.Code_NOT_FOUND && status.Message == "unknown probe" {
+		if IsUnknownProbe(err) {
 			return nil, &Error{Code: v1.Code_UNSUPPORTED, Message: "broker does not support package provider discovery"}
 		}
 		return nil, err

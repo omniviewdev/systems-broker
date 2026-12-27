@@ -98,13 +98,14 @@ func (p *probe) Descriptor() *v1.Descriptor {
 		DefaultEnabled: true,
 		Fallback:       "none; inaccessible native data is reported as partial or unsupported",
 	}
-	if p.id == processProbe {
+	switch p.id {
+	case processProbe:
 		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
 			Id: "process.list", Operation: v1.Operation_WATCH,
 			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
 			Coverage: v1.CapabilityCoverage_CAPABILITY_COVERAGE_NATIVE_VISIBLE,
 		}}
-	} else if p.id == interfaceProbe {
+	case interfaceProbe:
 		d.OperationCapabilities = []*v1.OperationCapabilityDeclaration{{
 			Id: "network.io", Operation: v1.Operation_LIST,
 			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,

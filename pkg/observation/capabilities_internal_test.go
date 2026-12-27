@@ -36,11 +36,11 @@ func capabilityTestConnection(t *testing.T, handler protocol.Handler) *client.Cl
 	return c
 }
 
-func testCapabilityDeclaration(req *v1.Request, status v1.CapabilityStatus, emit func(*v1.Batch) error) error {
+func testCapabilityDeclaration(req *v1.Request, emit func(*v1.Batch) error) error {
 	id := req.GetId()
 	return emit(&v1.Batch{InstanceId: ioTestInstance, Kind: v1.EventKind_SNAPSHOT_START,
 		Records: []*v1.Record{{Id: id, Value: &v1.Record_Capability{Capability: &v1.Capability{
-			Descriptor_: &v1.Descriptor{Id: id}, Status: status,
+			Descriptor_: &v1.Descriptor{Id: id}, Status: v1.CapabilityStatus_CAP_NOT_ASSESSED,
 		}}}}})
 }
 
@@ -51,8 +51,8 @@ func readCapabilityTestSnapshot(t *testing.T, sampler *Sampler, demand Demand, r
 		t.Fatal(err)
 	}
 	var snapshot CapabilitySnapshot
-	if err := json.Unmarshal(data, &snapshot); err != nil {
-		t.Fatal(err)
+	if unmarshalErr := json.Unmarshal(data, &snapshot); unmarshalErr != nil {
+		t.Fatal(unmarshalErr)
 	}
 	return snapshot
 }
@@ -63,7 +63,7 @@ func TestCapabilityDiskFailureRecoveryAndConnectionEpoch(t *testing.T) {
 	handler := func(_ context.Context, q *v1.Request, emit func(*v1.Batch) error) error {
 		if q.GetCapabilityDeclaration() && q.GetProbe() == "capabilities" && q.GetId() == diskIOProbe {
 			declarations.Add(1)
-			return testCapabilityDeclaration(q, v1.CapabilityStatus_CAP_NOT_ASSESSED, emit)
+			return testCapabilityDeclaration(q, emit)
 		}
 		if q.GetProbe() != diskIOProbe {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "unrequested probe %s", q.GetProbe())
@@ -110,15 +110,22 @@ func TestCapabilityDiskFailureRecoveryAndConnectionEpoch(t *testing.T) {
 		frame.Capabilities.Entries[0].Coverage != CapabilityCoverageNativeVisible {
 		t.Fatalf("normal disk read did not recover on same stream: %s (%v)", data, err)
 	}
-	requireIOGap(t, frame.Devices[0])
+	requireIOGap(t, &frame.Devices[0])
 	stable := readCapabilityTestSnapshot(t, m, Disk, true)
 	if stable.Revision != frame.Capabilities.Revision || stable.Epoch != initial.Epoch || fresh.Load() != 2 {
 		t.Fatalf("unchanged recheck advanced evidence: %+v", stable)
 	}
 	otherSampler := readCapabilityTestSnapshot(t, New(t.Context(), c, Options{}), Disk, false)
-	reconnected := readCapabilityTestSnapshot(t, New(t.Context(), capabilityTestConnection(t, handler), Options{}), Disk, false)
-	if otherSampler.Epoch != initial.Epoch || otherSampler.Revision <= stable.Revision || reconnected.Epoch == initial.Epoch ||
-		reconnected.Revision != 1 || reconnected.Entries[0].Availability != CapabilityUnknown {
+	reconnected := readCapabilityTestSnapshot(
+		t,
+		New(t.Context(), capabilityTestConnection(t, handler), Options{}),
+		Disk,
+		false,
+	)
+	if otherSampler.Epoch != initial.Epoch || otherSampler.Revision <= stable.Revision ||
+		reconnected.Epoch == initial.Epoch ||
+		reconnected.Revision != 1 ||
+		reconnected.Entries[0].Availability != CapabilityUnknown {
 		t.Fatal("capability epoch followed the sampler or survived a reconnect")
 	}
 }
@@ -132,7 +139,7 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 		if q.GetId() == processinventory.Probe {
 			fileDeclarations.Add(1)
 		}
-		return testCapabilityDeclaration(q, v1.CapabilityStatus_CAP_NOT_ASSESSED, emit)
+		return testCapabilityDeclaration(q, emit)
 	}
 	c := capabilityTestConnection(t, handler)
 	ungranted := readCapabilityTestSnapshot(t, New(t.Context(), c, Options{ProcessListOnly: true}), Process, false)
@@ -141,34 +148,48 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 	}
 	m := New(t.Context(), c, Options{ProcessInventory: true, ProcessListOnly: true})
 	initial := readCapabilityTestSnapshot(t, m, Process, false)
-	if len(initial.Entries) != 4 || initial.Entries[1].Availability != CapabilityUnknown || fileDeclarations.Load() != 1 {
+	if len(initial.Entries) != 4 || initial.Entries[1].Availability != CapabilityUnknown ||
+		fileDeclarations.Load() != 1 {
 		t.Fatalf("inventory declarations must share one request and not claim target visibility: %+v", initial)
 	}
 	calls := 0
 	advance := false
 	changeFiles := false
-	m.selection.accept(inventoryClientFunc{inventory: func(_ context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
-		calls++
-		if ref.GetPid() == 37 {
-			return nil, &client.Error{Code: v1.Code_PERMISSION_DENIED}
-		}
-		if advance {
-			m.updateCapability(m.processCapabilities, capabilityOutcome(CapabilityProcessList, true, nil))
-		}
-		if changeFiles {
-			m.updateCapability(m.processCapabilities, capability(CapabilityProcessFiles, CapabilityUnavailable, CapabilityPolicyDenied))
-		}
-		batch := testNativeThreadInventory(ref)
-		batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section}
-		return batch, nil
-	}}, testSelectionSource, []row{
-		{ID: "first", PID: 37, birth: testSelectionBirth},
-		{ID: "second", PID: 38, birth: testSelectionBirth},
-	})
+	m.selection.accept(
+		inventoryClientFunc{
+			inventory: func(_ context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
+				calls++
+				if ref.GetPid() == 37 {
+					return nil, &client.Error{Code: v1.Code_PERMISSION_DENIED}
+				}
+				if advance {
+					advanced := capabilityOutcome(CapabilityProcessList, true, nil)
+					m.updateCapability(m.processCapabilities, &advanced)
+				}
+				if changeFiles {
+					denied := capability(CapabilityProcessFiles, CapabilityUnavailable, CapabilityPolicyDenied)
+					m.updateCapability(m.processCapabilities, &denied)
+				}
+				batch := testNativeThreadInventory(ref)
+				batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section}
+				return batch, nil
+			},
+		},
+		testSelectionSource(),
+		[]row{
+			{ID: "first", PID: 37, birth: testSelectionBirth},
+			{ID: "second", PID: 38, birth: testSelectionBirth},
+		},
+	)
 	read := func(row string, revision uint64) processInventoryReply {
 		t.Helper()
-		request := fmt.Appendf(nil, `{"epoch":"instance","rowId":%q,"section":"files","capabilityEpoch":%q,"capabilityRevision":%d}`,
-			row, initial.Epoch, revision)
+		request := fmt.Appendf(
+			nil,
+			`{"epoch":"instance","rowId":%q,"section":"files","capabilityEpoch":%q,"capabilityRevision":%d}`,
+			row,
+			initial.Epoch,
+			revision,
+		)
 		data, err := m.ProcessInventory(t.Context(), request)
 		var out processInventoryReply
 		if err != nil || json.Unmarshal(data, &out) != nil || out.Capability == nil || out.RowID != row {
@@ -176,18 +197,32 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 		}
 		return out
 	}
-	if out := read("first", initial.Revision); out.State != "denied" || out.Capability.Reason != CapabilityPermissionDenied ||
-		out.Capability.Scope != CapabilitySelectedProcess || out.Sample != nil {
+	if out := read(
+		"first",
+		initial.Revision,
+	); out.State != "denied" || out.Capability.Reason != CapabilityPermissionDenied ||
+		out.Capability.Scope != CapabilitySelectedProcess ||
+		out.Sample != nil {
 		t.Fatalf("denial not isolated to selected row: %+v", out)
 	}
-	if out := read("second", initial.Revision); out.State != "available" || out.Capability.Availability != CapabilityAvailable ||
-		out.Sample == nil || len(out.Sample.Rows.([]any)) != 0 {
+	if out := read(
+		"second",
+		initial.Revision,
+	); out.State != "available" || out.Capability.Availability != CapabilityAvailable ||
+		out.Sample == nil ||
+		len(out.Sample.Rows.([]any)) != 0 {
 		t.Fatalf("successful empty inventory was not available: %+v", out)
 	}
 	if out := read("first", initial.Revision+1); out.Capability.Reason != CapabilityStaleSelection || calls != 2 {
 		t.Fatal("stale condition reached native read")
 	}
-	if stable := readCapabilityTestSnapshot(t, m, Process, false); stable.Revision != initial.Revision || stable.Entries[1] != initial.Entries[1] {
+	if stable := readCapabilityTestSnapshot(
+		t,
+		m,
+		Process,
+		false,
+	); stable.Revision != initial.Revision ||
+		stable.Entries[1] != initial.Entries[1] {
 		t.Fatal("selected capability outcome poisoned the stream declaration")
 	}
 	advance = true
@@ -195,7 +230,11 @@ func TestCapabilityFilesResultsStaySelectedAndEmptyIsAvailable(t *testing.T) {
 		t.Fatal("unrelated evidence change discarded selected Files")
 	}
 	changeFiles = true
-	if out := read("second", initial.Revision); out.Capability.Reason != CapabilityStaleSelection || out.Sample != nil || calls != 4 {
+	if out := read(
+		"second",
+		initial.Revision,
+	); out.Capability.Reason != CapabilityStaleSelection || out.Sample != nil ||
+		calls != 4 {
 		t.Fatal("inflight result crossed its own operation revision")
 	}
 }
@@ -205,7 +244,7 @@ func TestCapabilityProcessReadRecoversWithoutHostOrOldRows(t *testing.T) {
 	var fresh atomic.Int32
 	handler := func(_ context.Context, q *v1.Request, emit func(*v1.Batch) error) error {
 		if q.GetCapabilityDeclaration() {
-			return testCapabilityDeclaration(q, v1.CapabilityStatus_CAP_NOT_ASSESSED, emit)
+			return testCapabilityDeclaration(q, emit)
 		}
 		if q.GetProbe() != "processes" || q.GetOperation() != v1.Operation_WATCH {
 			return extension.Status(v1.Code_INVALID_ARGUMENT, "unrequested capability probe %q", q.GetProbe())
@@ -251,11 +290,18 @@ func TestCapabilityProcessReadRecoversWithoutHostOrOldRows(t *testing.T) {
 	}
 	denied.Store(true)
 	refusedRecheck := readCapabilityTestSnapshot(t, m, Process, true)
-	if refusedRecheck.Revision <= first.Capabilities.Revision || refusedRecheck.Entries[0].Reason != CapabilityPermissionDenied {
+	if refusedRecheck.Revision <= first.Capabilities.Revision ||
+		refusedRecheck.Entries[0].Reason != CapabilityPermissionDenied {
 		t.Fatalf("recheck did not publish the refusal: %+v", refusedRecheck)
 	}
-	request := fmt.Appendf(nil, `{"epoch":%q,"rowId":%q,"section":"files","capabilityEpoch":%q,"capabilityRevision":%d}`,
-		first.Epoch, first.Rows[0].ID, refusedRecheck.Epoch, refusedRecheck.Entries[1].Revision)
+	request := fmt.Appendf(
+		nil,
+		`{"epoch":%q,"rowId":%q,"section":"files","capabilityEpoch":%q,"capabilityRevision":%d}`,
+		first.Epoch,
+		first.Rows[0].ID,
+		refusedRecheck.Epoch,
+		refusedRecheck.Entries[1].Revision,
+	)
 	data, err := m.ProcessInventory(t.Context(), request)
 	var inventory processInventoryReply
 	if err != nil || json.Unmarshal(data, &inventory) != nil || inventory.Capability == nil ||
@@ -263,7 +309,8 @@ func TestCapabilityProcessReadRecoversWithoutHostOrOldRows(t *testing.T) {
 		t.Fatalf("previous row remained eligible under the refusal revision: %s (%v)", data, err)
 	}
 	refusal := read()
-	if refusal.Rows == nil || len(refusal.Rows) != 0 || refusal.Capabilities.Entries[0].Reason != CapabilityPermissionDenied ||
+	if refusal.Rows == nil || len(refusal.Rows) != 0 ||
+		refusal.Capabilities.Entries[0].Reason != CapabilityPermissionDenied ||
 		refusal.Capabilities.Revision <= first.Capabilities.Revision {
 		t.Fatalf("refusal leaked a previous observation or lacked new evidence: %+v", refusal)
 	}
@@ -274,7 +321,9 @@ func TestCapabilityProcessReadRecoversWithoutHostOrOldRows(t *testing.T) {
 	rechecked := readCapabilityTestSnapshot(t, m, Process, true)
 	recovered := read()
 	if rechecked.Revision <= refusal.Capabilities.Revision || fresh.Load() != 2 ||
-		len(recovered.Rows) != 1 || recovered.Sequence != 3 || recovered.Capabilities.Epoch != first.Capabilities.Epoch ||
+		len(
+			recovered.Rows,
+		) != 1 || recovered.Sequence != 3 || recovered.Capabilities.Epoch != first.Capabilities.Epoch ||
 		recovered.Capabilities.Revision != rechecked.Revision {
 		t.Fatalf("process recheck or recovery changed the stream identity: %+v", recovered)
 	}

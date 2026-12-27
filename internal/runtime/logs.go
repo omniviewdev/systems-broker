@@ -70,7 +70,10 @@ func (r *Runtime) handleLogs(ctx context.Context, request *v1.LogRequest, emit f
 		}
 		batch.LogHistory = result
 		if size := proto.Size(batch); size > budget || !nativelog.ValidHistoryResponse(batch, size, history) {
-			return extension.Status(v1.Code_INTERNAL, "native log history returned an invalid scope, time window, or batch")
+			return extension.Status(
+				v1.Code_INTERNAL,
+				"native log history returned an invalid scope, time window, or batch",
+			)
 		}
 		return emit(batch)
 	}
@@ -80,8 +83,8 @@ func (r *Runtime) handleLogs(ctx context.Context, request *v1.LogRequest, emit f
 		if err != nil {
 			return err
 		}
-		if err := readCtx.Err(); err != nil {
-			return err
+		if errErr := readCtx.Err(); errErr != nil {
+			return errErr
 		}
 		return emitLogSources(r.instance, sources, budget, emit)
 	}
@@ -231,9 +234,13 @@ func (p *logPublisher) close() {
 
 func logCapability(allowed bool, batchBytes int) *v1.Capability {
 	capability := &v1.Capability{Descriptor_: &v1.Descriptor{
-		Id: nativelog.Probe, Version: builtinProbeVersion, Domain: "logs",
+		Id:          nativelog.Probe,
+		Version:     builtinProbeVersion,
+		Domain:      "logs",
 		Description: "Discover native log sources, read a bounded history window, or follow a source live",
-		Mode: "live", Operations: []v1.Operation{v1.Operation_OPERATION_LOGS}, Platforms: []string{"darwin", "linux"},
+		Mode:        "live",
+		Operations:  []v1.Operation{v1.Operation_OPERATION_LOGS},
+		Platforms:   []string{osDarwin, osLinux},
 		Sensitivity: "Untrusted native log messages may contain secrets",
 	}}
 	if !allowed {
@@ -243,9 +250,9 @@ func logCapability(allowed bool, batchBytes int) *v1.Capability {
 		return capability
 	}
 	switch goruntime.GOOS {
-	case "linux":
+	case osLinux:
 		capability.Source = "journald"
-	case "darwin":
+	case osDarwin:
 		capability.Source = "unified-log"
 	default:
 		capability.Status = v1.CapabilityStatus_UNSUPPORTED_OS

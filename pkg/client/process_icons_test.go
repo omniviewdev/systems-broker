@@ -43,7 +43,8 @@ func TestProcessIconsClientRejectsUnboundOrMixedReplies(t *testing.T) {
 			})
 			icons, err := sdk.ProcessIcons(ctx, []string{a, b})
 			if test.mutate == nil {
-				if err != nil || len(icons) != 1 || icons[0].GetKey() != b || !bytes.Equal(icons[0].GetPng(), good.Bytes()) {
+				if err != nil || len(icons) != 1 || icons[0].GetKey() != b ||
+					!bytes.Equal(icons[0].GetPng(), good.Bytes()) {
 					t.Fatal("ordered, verified icon subset was lost")
 				}
 			} else if err == nil || len(icons) != 0 {

@@ -64,16 +64,16 @@ func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit 
 	var link, check [maxLinkBytes + 1]byte
 	var denied int
 	for _, number := range numbers {
-		if err := s.ctx.Err(); err != nil {
-			return err
+		if errErr := s.ctx.Err(); errErr != nil {
+			return errErr
 		}
-		value, err := s.readFDLink(dirFD, number.name, link[:])
-		if err != nil {
-			if errors.Is(err, errLimit) {
+		value, readFDLinkErr := s.readFDLink(dirFD, number.name, link[:])
+		if readFDLinkErr != nil {
+			if errors.Is(readFDLinkErr, errLimit) {
 				result.Truncated = true
 				break
 			}
-			if errors.Is(err, fs.ErrPermission) {
+			if errors.Is(readFDLinkErr, fs.ErrPermission) {
 				denied++
 			}
 			result.Skipped++
@@ -81,11 +81,11 @@ func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit 
 		}
 		socket := selectedSocket{number: number}
 		if bytes.HasPrefix(value, []byte("socket:[")) {
-			socket.inode, err = procObjectInode(value, "socket")
-			if err == nil {
-				socket.protocol, err = fdSocketProtocol(dirFD, number.name)
+			socket.inode, readFDLinkErr = procObjectInode(value, "socket")
+			if readFDLinkErr == nil {
+				socket.protocol, readFDLinkErr = fdSocketProtocol(dirFD, number.name)
 			}
-			if err != nil {
+			if readFDLinkErr != nil {
 				result.Skipped++
 				continue
 			}
@@ -93,7 +93,7 @@ func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit 
 		if files == socket.protocol.internet() {
 			continue
 		}
-		if len(result.Files) == limit || !files && len(sockets) == limit {
+		if len(result.GetFiles()) == limit || !files && len(sockets) == limit {
 			result.Truncated = true
 			break
 		}
@@ -101,12 +101,12 @@ func (s *scan) inventoryFDs(target *os.Root, result *v1.ProcessInventory, limit 
 			sockets = append(sockets, socket)
 			continue
 		}
-		row, err := s.inventoryFile(target, dirFD, number, value, check[:], socket)
-		if errors.Is(err, errLimit) {
+		row, readFDLinkErr := s.inventoryFile(target, dirFD, number, value, check[:], socket)
+		if errors.Is(readFDLinkErr, errLimit) {
 			result.Truncated = true
 			break
 		}
-		if err != nil {
+		if readFDLinkErr != nil {
 			result.Skipped++
 			continue
 		}
@@ -200,9 +200,14 @@ func (s *scan) inventoryFile(
 	if info.inode != 0 && inode != 0 && info.inode != inode {
 		return nil, errChanged
 	}
-	if current, err := s.readFDLink(dir, number.name, check); err != nil || !bytes.Equal(current, link) {
-		if err != nil {
-			return nil, err
+	if current, readFDLinkErr := s.readFDLink(
+		dir,
+		number.name,
+		check,
+	); readFDLinkErr != nil ||
+		!bytes.Equal(current, link) {
+		if readFDLinkErr != nil {
+			return nil, readFDLinkErr
 		}
 		return nil, errChanged
 	}
@@ -216,7 +221,12 @@ func (s *scan) inventoryFile(
 	return row, nil
 }
 
-func fdKind(dir int, name string, link []byte, socket selectedSocket) (kind string, inode uint64, offset bool, err error) {
+func fdKind(
+	dir int,
+	name string,
+	link []byte,
+	socket selectedSocket,
+) (string, uint64, bool, error) {
 	if socket.inode != 0 {
 		if socket.protocol == socketUnix {
 			return "unix-socket", socket.inode, false, nil
@@ -224,8 +234,8 @@ func fdKind(dir int, name string, link []byte, socket selectedSocket) (kind stri
 		return "socket", socket.inode, false, nil
 	}
 	if bytes.HasPrefix(link, []byte("pipe:[")) {
-		inode, err = procObjectInode(link, "pipe")
-		return "pipe", inode, false, err
+		inode, inodeErr := procObjectInode(link, "pipe")
+		return "pipe", inode, false, inodeErr
 	}
 	if bytes.HasPrefix(link, []byte("anon_inode:")) {
 		return "anon-inode", 0, false, nil
@@ -233,8 +243,8 @@ func fdKind(dir int, name string, link []byte, socket selectedSocket) (kind stri
 	// stat follows this trusted procfs magic link to the existing descriptor's
 	// inode. It never resolves the observed pathname or opens the underlying file.
 	var stat unix.Stat_t
-	if err = unix.Fstatat(dir, name, &stat, 0); err != nil {
-		return "", 0, false, err
+	if statErr := unix.Fstatat(dir, name, &stat, 0); statErr != nil {
+		return "", 0, false, statErr
 	}
 	switch stat.Mode & unix.S_IFMT {
 	case unix.S_IFREG:

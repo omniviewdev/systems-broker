@@ -37,7 +37,10 @@ func (c *Client) ProcessIcons(ctx context.Context, keys []string) ([]*v1.Process
 		return nil, classifyResponseError(err)
 	}
 	if batch.GetInstanceId() != c.InstanceID() {
-		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "process icons came from a different broker instance"}
+		return nil, &Error{
+			Code:    v1.Code_INCOMPATIBLE_VERSION,
+			Message: "process icons came from a different broker instance",
+		}
 	}
 	return batch.GetProcessIcons().GetIcons(), nil
 }

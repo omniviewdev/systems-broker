@@ -8,6 +8,7 @@ import (
 )
 
 func TestCPUPressureFramePresence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		os      string
 		present bool
@@ -16,6 +17,7 @@ func TestCPUPressureFramePresence(t *testing.T) {
 		{"darwin", false},
 	} {
 		t.Run(tc.os, func(t *testing.T) {
+			t.Parallel()
 			var s hostSampler
 			cut := hostMetricsCut(1)
 			host := cut.GetRecords()[0].GetHost()
@@ -30,11 +32,12 @@ func TestCPUPressureFramePresence(t *testing.T) {
 				t.Fatal(err)
 			}
 			var decoded map[string]json.RawMessage
-			if err := json.Unmarshal(data, &decoded); err != nil {
-				t.Fatal(err)
+			if unmarshalErr := json.Unmarshal(data, &decoded); unmarshalErr != nil {
+				t.Fatal(unmarshalErr)
 			}
 			value, present := decoded["cpuPressure"]
-			if present != tc.present || present && string(value) != `{"some":{"avg10":0,"avg60":0,"avg300":0,"totalUs":0}}` {
+			if present != tc.present ||
+				present && string(value) != `{"some":{"avg10":0,"avg60":0,"avg300":0,"totalUs":0}}` {
 				t.Fatalf("wrong host pressure presence or shape: %s", data)
 			}
 

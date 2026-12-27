@@ -43,6 +43,7 @@ func TestProcessDetailPolicyAndRequestScope(t *testing.T) {
 		"action":     func(q *v1.Request) { q.Action = &v1.Action{Process: ref, Signal: 2} },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			invalid := proto.CloneOf(request)
 			mutate(invalid)
 			err := engine.Handle(t.Context(), invalid, func(*v1.Batch) error {
@@ -58,6 +59,7 @@ func TestProcessDetailPolicyAndRequestScope(t *testing.T) {
 }
 
 func TestProcessDetailDeclarationsAreGrantFilteredAndUnassessed(t *testing.T) {
+	t.Parallel()
 	for _, allowed := range []bool{false, true} {
 		processes := newRuntimeTestProbe(processesProbeID)
 		engine := runtimeTestNew(t, &Options{AllowProcessDetail: allowed}, processes)
@@ -93,7 +95,7 @@ func TestProcessDetailCannotEnterTelemetry(t *testing.T) {
 	t.Parallel()
 	engine := runtimeTestNew(t, nil)
 	source := &group{request: &v1.Request{Probe: processesProbeID}}
-	detail := &v1.Batch{ProcessDetail: &v1.ProcessDetail{Executable: proto.String("/private/detail")}}
+	detail := &v1.Batch{ProcessDetail: &v1.ProcessDetail{Executable: new("/private/detail")}}
 	raw, err := proto.Marshal(detail.GetProcessDetail())
 	if err != nil {
 		t.Fatal(err)

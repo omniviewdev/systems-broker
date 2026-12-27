@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	goruntime "runtime"
 	"testing"
 	"time"
@@ -15,21 +16,29 @@ import (
 func TestServiceProcessesRequiresIndependentGrantAndExactUnaryScope(t *testing.T) {
 	t.Parallel()
 	processes := newRuntimeTestProbe(processesProbeID)
-	engine := runtimeTestNew(t, &Options{AllowProcessControl: true, AllowProcessDetail: true, AllowProcessInventory: true}, processes)
+	engine := runtimeTestNew(
+		t,
+		&Options{AllowProcessControl: true, AllowProcessDetail: true, AllowProcessInventory: true},
+		processes,
+	)
 	request := &v1.Request{Probe: serviceprocesses.Probe, Operation: v1.Operation_OPERATION_SERVICE_PROCESSES,
 		ServiceProcesses: &v1.ServiceProcessesRequest{Manager: "systemd", Scope: "system", Name: "selected.service"}}
-	unexpected := func(*v1.Batch) error { t.Error("denied or invalid request emitted data"); return nil }
+	unexpected := func(*v1.Batch) error {
+		t.Error("denied or invalid request emitted data")
+		return errors.New("denied or invalid request emitted data")
+	}
 	runtimeTestCode(t, engine.Handle(t.Context(), request, unexpected), v1.Code_POLICY_DENIED)
 	for name, alter := range map[string]func(*v1.Request){
-		"watch": func(q *v1.Request) { q.Operation = v1.Operation_WATCH },
-		"history": func(q *v1.Request) { q.Operation = v1.Operation_HISTORY },
-		"generic process probe": func(q *v1.Request) { q.Probe = processesProbeID },
-		"native unit pattern": func(q *v1.Request) { q.ServiceProcesses.Name = "*.service" },
-		"wrong unit type": func(q *v1.Request) { q.ServiceProcesses.Name = "selected.timer" },
+		"watch":                   func(q *v1.Request) { q.Operation = v1.Operation_WATCH },
+		"history":                 func(q *v1.Request) { q.Operation = v1.Operation_HISTORY },
+		"generic process probe":   func(q *v1.Request) { q.Probe = processesProbeID },
+		"native unit pattern":     func(q *v1.Request) { q.ServiceProcesses.Name = "*.service" },
+		"wrong unit type":         func(q *v1.Request) { q.ServiceProcesses.Name = "selected.timer" },
 		"unscoped process filter": func(q *v1.Request) { q.Filter = &v1.Filter{Pid: 1} },
-		"mixed read": func(q *v1.Request) { q.ProcessDetail = &v1.ProcessDetailRequest{} },
+		"mixed read":              func(q *v1.Request) { q.ProcessDetail = &v1.ProcessDetailRequest{} },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			bad := proto.CloneOf(request)
 			alter(bad)
 			runtimeTestCode(t, engine.Handle(t.Context(), bad, unexpected), v1.Code_INVALID_ARGUMENT)
@@ -44,7 +53,10 @@ func TestServiceProcessesDeclarationAndTelemetryIsolation(t *testing.T) {
 	t.Parallel()
 	engine := runtimeTestNew(t, &Options{AllowServiceProcesses: true})
 	batch := runtimeTestUnary(t, runtimeTestStart(t, engine, &v1.Request{
-		Probe: capabilitiesProbeID, Operation: v1.Operation_GET, Id: serviceprocesses.Probe, CapabilityDeclaration: true,
+		Probe:                 capabilitiesProbeID,
+		Operation:             v1.Operation_GET,
+		Id:                    serviceprocesses.Probe,
+		CapabilityDeclaration: true,
 	}))
 	want := v1.CapabilityStatus_UNSUPPORTED_OS
 	if goruntime.GOOS == "linux" || goruntime.GOOS == "darwin" {

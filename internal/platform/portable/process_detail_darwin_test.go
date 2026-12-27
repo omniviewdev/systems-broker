@@ -103,7 +103,10 @@ func (f *darwinDetailFixture) sysctl(
 ) func(*int32, uint32, unsafe.Pointer, *uintptr, unsafe.Pointer, uintptr) int32 {
 	t.Helper()
 	return func(mib *int32, count uint32, buffer unsafe.Pointer, size *uintptr, _ unsafe.Pointer, _ uintptr) int32 {
-		if !slices.Equal(unsafe.Slice(mib, count), []int32{unix.CTL_KERN, darwinKernProc, darwinKernProcPID, detailFixturePID}) {
+		if !slices.Equal(
+			unsafe.Slice(mib, count),
+			[]int32{unix.CTL_KERN, darwinKernProc, darwinKernProcPID, detailFixturePID},
+		) {
 			t.Fatalf("detail performed a non-selected sysctl: %v", unsafe.Slice(mib, count))
 		}
 		f.calls = append(f.calls, "identity")
@@ -158,10 +161,21 @@ func TestDarwinProcessDetailAvailability(t *testing.T) {
 	t.Parallel()
 	identity, ref := detailFixtureRef()
 	good := &v1.ProcessDetail{
-		Ref: ref, Executable: proto.String(detailFixturePath), VirtualBytes: proto.Uint64(4096),
-		CpuUserNs: proto.Uint64(1_000_000), CpuSystemNs: proto.Uint64(0), RssBytes: proto.Uint64(1024),
-		PhysicalFootprintBytes: proto.Uint64(2048), DiskReadBytes: proto.Uint64(0), DiskWriteBytes: proto.Uint64(99),
-		PageFaults: proto.Uint64(71), PageIns: proto.Uint64(14), IdleWakeups: proto.Uint64(3), InterruptWakeups: proto.Uint64(0),
+		Ref:                    ref,
+		Executable:             proto.String(detailFixturePath),
+		VirtualBytes:           proto.Uint64(4096),
+		CpuUserNs:              proto.Uint64(1_000_000),
+		CpuSystemNs:            proto.Uint64(0),
+		RssBytes:               proto.Uint64(1024),
+		PhysicalFootprintBytes: proto.Uint64(2048),
+		DiskReadBytes:          proto.Uint64(0),
+		DiskWriteBytes:         proto.Uint64(99),
+		PageFaults: proto.Uint64(
+			71,
+		),
+		PageIns:          proto.Uint64(14),
+		IdleWakeups:      proto.Uint64(3),
+		InterruptWakeups: proto.Uint64(0),
 	}
 	for _, test := range []struct {
 		name    string
@@ -201,7 +215,10 @@ func TestDarwinProcessDetailAvailability(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			fixture := test.fixture
-			fixture.identityReads = []detailIdentityRead{{seconds: detailFixtureSeconds}, {seconds: detailFixtureSeconds}}
+			fixture.identityReads = []detailIdentityRead{
+				{seconds: detailFixtureSeconds},
+				{seconds: detailFixtureSeconds},
+			}
 			detail, err := fixture.api(t).readProcessDetail(t.Context(), identity, ref)
 			if err != nil || !proto.Equal(detail, test.want) {
 				t.Fatalf("detail = %v, %v; want %v", detail, err, test.want)
@@ -412,21 +429,26 @@ func TestDarwinProcessThreadsBoundedSelection(t *testing.T) {
 			}
 			var calls []uint64
 			var fixture darwinDetailFixture
-			api := fixture.withThreadReads(t, limit, list, func(threadID uint64, buffer unsafe.Pointer) (int32, unix.Errno) {
-				calls = append(calls, threadID)
-				writeDetailThread(buffer, 3, "native worker")
-				switch threadID {
-				case id + 1:
-					return 0, unix.ESRCH
-				case id + 2:
-					return 0, unix.EPERM
-				case id + 3:
-					return detailThreadInfoBytes - 1, 0
-				case id + 4:
-					writeDetailThread(buffer, 99, "\xff")
-				}
-				return detailThreadInfoBytes, 0
-			})
+			api := fixture.withThreadReads(
+				t,
+				limit,
+				list,
+				func(threadID uint64, buffer unsafe.Pointer) (int32, unix.Errno) {
+					calls = append(calls, threadID)
+					writeDetailThread(buffer, 3, "native worker")
+					switch threadID {
+					case id + 1:
+						return 0, unix.ESRCH
+					case id + 2:
+						return 0, unix.EPERM
+					case id + 3:
+						return detailThreadInfoBytes - 1, 0
+					case id + 4:
+						writeDetailThread(buffer, 99, "\xff")
+					}
+					return detailThreadInfoBytes, 0
+				},
+			)
 			rows, truncated, skipped, err := api.processThreads(t.Context(), detailFixturePID, limit)
 			if err != nil || truncated != overCap || skipped != 3 {
 				t.Fatalf("bounded thread result: truncated=%v skipped=%d err=%v", truncated, skipped, err)
@@ -474,7 +496,14 @@ func TestDarwinProcessThreadsRejectsFailedList(t *testing.T) {
 			rows, truncated, skipped, err := api.processThreads(t.Context(), detailFixturePID, 1)
 			status, typed := errors.AsType[*extension.Error](err)
 			if rows != nil || truncated || skipped != 0 || !typed || status.Code != test.status {
-				t.Fatalf("failed thread list = %v/%v/%d, %v; want no data and %s", rows, truncated, skipped, err, test.status)
+				t.Fatalf(
+					"failed thread list = %v/%v/%d, %v; want no data and %s",
+					rows,
+					truncated,
+					skipped,
+					err,
+					test.status,
+				)
 			}
 		})
 	}
@@ -525,7 +554,11 @@ func TestNativeDarwinProcessThreads(t *testing.T) {
 	observed := float64(row.GetCpuUserNs() + row.GetCpuSystemNs())
 	reference := float64(sample.cpu.Nano())
 	if reference <= 0 || math.Abs(observed-reference) > reference/4+float64(2*time.Millisecond) {
-		t.Fatalf("thread CPU units differ from CLOCK_THREAD_CPUTIME_ID: detail=%.0fns native=%.0fns", observed, reference)
+		t.Fatalf(
+			"thread CPU units differ from CLOCK_THREAD_CPUTIME_ID: detail=%.0fns native=%.0fns",
+			observed,
+			reference,
+		)
 	}
 }
 

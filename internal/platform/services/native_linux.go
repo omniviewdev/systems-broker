@@ -164,7 +164,7 @@ func appendUnitRecords(batch *v1.Batch, selected []*unitEntry, results []details
 			MainPid:     detail.pid,
 			Requires:    detail.requires,
 			Wants:       detail.wants,
-			Manager:     "systemd",
+			Manager:     managerSystemd,
 			Scope:       "system",
 		}))
 	}
@@ -222,7 +222,7 @@ func readDetails(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) det
 	} else if result.pid, err = mainPID(value); err != nil {
 		result.failed = true
 	}
-	for _, property := range []string{"Requires", "Wants"} {
+	for _, property := range []string{propertyRequires, "Wants"} {
 		value, err := read("org.freedesktop.systemd1.Unit", property)
 		if err != nil {
 			result.failed = true
@@ -234,7 +234,7 @@ func readDetails(ctx context.Context, conn *dbus.Conn, path dbus.ObjectPath) det
 			continue
 		}
 		result.limited = result.limited || limited
-		if property == "Requires" {
+		if property == propertyRequires {
 			result.requires = values
 		} else {
 			result.wants = values

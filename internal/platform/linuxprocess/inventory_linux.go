@@ -96,15 +96,15 @@ func (s *scan) inventoryThreads(target *os.Root, result *v1.ProcessInventory, li
 	result.Truncated = truncated
 	result.Threads = make([]*v1.ProcessThread, 0, len(ids))
 	for _, id := range ids {
-		if err := s.ctx.Err(); err != nil {
-			return err
+		if errErr := s.ctx.Err(); errErr != nil {
+			return errErr
 		}
-		row, err := s.inventoryThread(task, id)
+		row, inventoryThreadErr := s.inventoryThread(task, id)
 		switch {
-		case errors.Is(err, errLimit):
+		case errors.Is(inventoryThreadErr, errLimit):
 			result.Truncated = true
 			return nil
-		case err != nil:
+		case inventoryThreadErr != nil:
 			result.Skipped++
 		default:
 			result.Threads = append(result.Threads, row)
@@ -138,7 +138,12 @@ func (s *scan) inventoryThread(task *os.Root, id procNumber) (*v1.ProcessThread,
 	if err != nil {
 		return nil, err
 	}
-	row := &v1.ProcessThread{ThreadId: uint64(id.id), CpuUserNs: &user, CpuSystemNs: &system, CurrentPriority: &last.priority}
+	row := &v1.ProcessThread{
+		ThreadId:        uint64(id.id),
+		CpuUserNs:       &user,
+		CpuSystemNs:     &system,
+		CurrentPriority: &last.priority,
+	}
 	if last.name != "" {
 		row.Name = &last.name
 	}

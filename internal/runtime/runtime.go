@@ -38,16 +38,16 @@ type Options struct {
 	AllowProcessIcons     bool
 	AllowServiceProcesses bool
 	// AllowLogs permits discovery and live message content under existing native permissions.
-	AllowLogs             bool
-	FilesystemRoots       []filesystempolicy.RootGrant
-	ServiceGrants         []servicepolicy.Grant
-	PackageManagement     packagepolicy.Policy
-	MaxGroups             int
-	MaxSubscriptions      int
-	MaxSnapshotBytes      int
-	MinInterval           time.Duration
-	CollectionTimeout     time.Duration
-	History               history.Limits
+	AllowLogs         bool
+	FilesystemRoots   []filesystempolicy.RootGrant
+	ServiceGrants     []servicepolicy.Grant
+	PackageManagement packagepolicy.Policy
+	MaxGroups         int
+	MaxSubscriptions  int
+	MaxSnapshotBytes  int
+	MinInterval       time.Duration
+	CollectionTimeout time.Duration
+	History           history.Limits
 }
 
 // A published snapshot and its records remain immutable until all readers finish.
@@ -176,7 +176,7 @@ func New(parent context.Context, options *Options, probes ...extension.Probe) (*
 		r.logSubscriptions = make(chan struct{}, nativelog.MaxSubscriptions)
 		r.logHistoryReaders = make(chan struct{}, maxLogHistoryReaders)
 	}
-	if owned.AllowProcessIcons && goruntime.GOOS == "darwin" {
+	if owned.AllowProcessIcons && goruntime.GOOS == osDarwin {
 		r.processIcons = processicon.NewStore()
 	}
 	if err := r.register(probes); err != nil {
@@ -401,7 +401,9 @@ func (r *Runtime) lookup(id string) (extension.Probe, error) {
 	}
 	probe := r.probes[id]
 	if probe == nil {
-		return nil, extension.Status(v1.Code_NOT_FOUND, "unknown probe")
+		return nil, &extension.Error{
+			Code: v1.Code_NOT_FOUND, Message: "unknown probe", Reason: extension.ReasonUnknownProbe,
+		}
 	}
 
 	return probe, nil
@@ -556,7 +558,7 @@ func SafeError(err error) *v1.Error {
 		return nil
 	}
 	if status, ok := errors.AsType[*extension.Error](err); ok {
-		return &v1.Error{Code: status.Code, Message: status.Message}
+		return &v1.Error{Code: status.Code, Message: status.Message, Reason: status.Reason}
 	}
 	if errors.Is(err, context.Canceled) {
 		return &v1.Error{Code: v1.Code_CANCELLED, Message: "operation cancelled"}

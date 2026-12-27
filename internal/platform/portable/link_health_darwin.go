@@ -21,10 +21,10 @@ const (
 // net/if.h packs the 64-bit ifmediareq at four-byte alignment. Leave the
 // media-list pointer null: the status and active media need no list.
 type darwinMediaRequest struct {
-	name                         [unix.IFNAMSIZ]byte
+	name                          [unix.IFNAMSIZ]byte
 	current, mask, status, active uint32
-	count                        int32
-	list                         [8]byte
+	count                         int32
+	list                          [8]byte
 }
 
 func darwinLinkHealth(fd int, header *unix.IfMsghdr2, link []byte) (*string, *uint64) {

@@ -556,7 +556,7 @@ func (s *scan) processAt(
 		return nil, sample, err
 	}
 	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
-	id := resourceid.Process(value.Ref)
+	id := resourceid.Process(value.GetRef())
 	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
 }
 

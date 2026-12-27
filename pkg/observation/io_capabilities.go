@@ -2,7 +2,7 @@ package observation
 
 import (
 	"context"
-	"slices"
+	"sort"
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -19,9 +19,16 @@ type ioOperation struct {
 	id    CapabilityID
 }
 
-func ioOperations(demand Demand) (base, details ioOperation) {
+// ioOperations returns the counter operation and its device-details operation for demand.
+func ioOperations(demand Demand) (ioOperation, ioOperation) {
 	if demand == Network {
-		return ioOperation{networkIOProbe, CapabilityNetworkIO}, ioOperation{devicedetails.NetworkProbe, CapabilityNetworkMetadata}
+		return ioOperation{
+			networkIOProbe,
+			CapabilityNetworkIO,
+		}, ioOperation{
+			devicedetails.NetworkProbe,
+			CapabilityNetworkMetadata,
+		}
 	}
 	return ioOperation{diskIOProbe, CapabilityDiskIO}, ioOperation{devicedetails.DiskProbe, CapabilityDiskMetadata}
 }
@@ -66,7 +73,7 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 	batch, err := s.broker.Call(ctx, base.counterRequest(true))
 	var frame ioFrame
 	if err == nil {
-		frame, err = read.project(s.broker.InstanceID(), batch, 1000)
+		frame, err = read.project(s.broker.InstanceID(), batch, maxIORows)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -74,7 +81,8 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 	if err != nil && !recoverableObservationError(err) {
 		return err
 	}
-	s.updateCapability(snapshot, capabilityOutcome(base.id, frame.counterPartial, err))
+	counters := capabilityOutcome(base.id, frame.counterPartial, err)
+	s.updateCapability(snapshot, &counters)
 	if active != nil {
 		active.retainRecheckedDevices(&read, snapshot)
 	}
@@ -82,8 +90,10 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 		// No device lifetime remains to bind details to. Preserve independent
 		// non-availability evidence, such as policy denial.
 		for _, entry := range snapshot.Entries {
-			if entry.ID == details.id && (entry.Availability == CapabilityAvailable || entry.Availability == CapabilityDegraded) {
-				s.updateCapability(snapshot, capability(details.id, CapabilityUnknown, CapabilityNotAssessed))
+			if entry.ID == details.id &&
+				(entry.Availability == CapabilityAvailable || entry.Availability == CapabilityDegraded) {
+				unassessed := capability(details.id, CapabilityUnknown, CapabilityNotAssessed)
+				s.updateCapability(snapshot, &unassessed)
 				break
 			}
 		}
@@ -107,20 +117,20 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 		}
 	}
 	now := time.Now()
-	cut := readIODetails(ctx, s.broker, demand, read.source, read.detailIDs(), read.clock.end)
+	cut := readIODetails(ctx, s.broker, demand, &read.source, read.detailIDs(), read.clock.end)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	s.refreshIOMetadata(snapshot, cut.evidence)
+	s.refreshIOMetadata(snapshot, &cut.evidence)
 	if enrichment != nil {
 		// Recheck can assess newly observed devices, but it cannot attach
 		// their payload to a lifetime before the next sampled credit.
-		for _, row := range read.devices {
-			if _, kept := slices.BinarySearchFunc(active.devices, row.key, compareIOPointKey); !kept {
-				delete(cut.byID, row.id)
+		for i := range read.devices {
+			if _, kept := searchIOPoints(active.devices, read.devices[i].key); !kept {
+				delete(cut.byID, read.devices[i].id)
 			}
 		}
-		cut.source, cut.fence, cut.expires = read.source, enrichment.fence, now.Add(2*ioDetailsRefresh)
+		cut.source, cut.fence, cut.expires = read.source, enrichment.fence, now.Add(ioDetailsLifetime)
 		enrichment.cached, enrichment.next = cut, now.Add(ioDetailsRefresh)
 	}
 	return nil
@@ -128,30 +138,36 @@ func (s *Sampler) recheckIOCapabilities(ctx context.Context, demand Demand, snap
 
 // A fresh explicit read supersedes old detail payload even if its verdict did
 // not change. Normal credits still advance only when evidence changes.
-func (s *Sampler) refreshIOMetadata(snapshot *CapabilitySnapshot, evidence OperationCapability) {
-	for i, old := range snapshot.Entries {
-		if old.ID == evidence.ID {
-			evidence.Revision = s.broker.NextObservationRevision()
-			snapshot.Entries[i], snapshot.Revision = evidence, evidence.Revision
+func (s *Sampler) refreshIOMetadata(snapshot *CapabilitySnapshot, evidence *OperationCapability) {
+	for i := range snapshot.Entries {
+		if snapshot.Entries[i].ID == evidence.ID {
+			refreshed := *evidence
+			refreshed.Revision = s.broker.NextObservationRevision()
+			snapshot.Entries[i], snapshot.Revision = refreshed, refreshed.Revision
 			return
 		}
 	}
 }
 
-func compareIOPointKey(point ioPoint, key ioKey) int { return point.key.compare(key) }
+// searchIOPoints finds key in points, which are ordered by key.
+func searchIOPoints(points []ioPoint, key ioKey) (int, bool) {
+	i := sort.Search(len(points), func(i int) bool { return points[i].key.compare(key) >= 0 })
+	return i, i < len(points) && points[i].key.compare(key) == 0
+}
 
 func (s *ioSampler) retainRecheckedDevices(read *ioSampler, snapshot *CapabilitySnapshot) {
 	prior := s.devices
 	s.devices = prior[:0]
 	if read.usable {
 		checked := read.devices
-		for _, old := range prior {
-			for len(checked) > 0 && compareIOPointKey(checked[0], old.key) < 0 {
+		for i := range prior {
+			old := &prior[i]
+			for len(checked) > 0 && checked[0].key.compare(old.key) < 0 {
 				checked = checked[1:]
 			}
 			if len(checked) > 0 && checked[0].key == old.key && checked[0].id == old.id {
 				old.known = old.known && checked[0].known
-				s.devices = append(s.devices, old)
+				s.devices = append(s.devices, *old)
 			}
 		}
 	}

@@ -14,6 +14,8 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+const bytesPerKiB = 1024 // /proc/meminfo reports kibibytes.
+
 const (
 	memoryTotal = iota
 	memoryAvailable
@@ -24,7 +26,13 @@ const (
 const maxMeminfoBytes = 64 << 10
 
 func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
-	h.MemorySomeStallUs, h.MemoryFullStallUs = readMemoryCounters(ctx, "/proc/pressure/memory", "some", "full", psiTotal)
+	h.MemorySomeStallUs, h.MemoryFullStallUs = readMemoryCounters(
+		ctx,
+		"/proc/pressure/memory",
+		"some",
+		"full",
+		psiTotal,
+	)
 	h.SwapInBytes, h.SwapOutBytes = readMemoryCounters(ctx, "/proc/vmstat", "pswpin", "pswpout", swapPages)
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {
@@ -83,7 +91,7 @@ func scanMemoryCounters(ctx context.Context, s *bufio.Scanner) ([4]uint64, uint8
 			continue
 		}
 		kb, err := strconv.ParseUint(fields[0], 10, 64)
-		size, ok := multiply(kb, 1024)
+		size, ok := multiply(kb, bytesPerKiB)
 		if err == nil && ok {
 			values[index] = size
 			valid |= bit
@@ -93,7 +101,11 @@ func scanMemoryCounters(ctx context.Context, s *bufio.Scanner) ([4]uint64, uint8
 }
 
 // Each counter remains optional independently, even if its peer is unavailable.
-func readMemoryCounters(ctx context.Context, path, first, second string, parse func(string) *uint64) (*uint64, *uint64) {
+func readMemoryCounters(
+	ctx context.Context,
+	path, first, second string,
+	parse func(string) *uint64,
+) (*uint64, *uint64) {
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -111,7 +123,12 @@ func readMemoryCounters(ctx context.Context, path, first, second string, parse f
 	return in, out
 }
 
-func scanMemoryPair(ctx context.Context, s *bufio.Scanner, first, second string, parse func(string) *uint64) (*uint64, *uint64) {
+func scanMemoryPair(
+	ctx context.Context,
+	s *bufio.Scanner,
+	first, second string,
+	parse func(string) *uint64,
+) (*uint64, *uint64) {
 	var values [2]*uint64
 	var seen [2]bool
 	for s.Scan() && ctx.Err() == nil {
@@ -157,7 +174,11 @@ func swapPages(raw string) *uint64 {
 	if err != nil {
 		return nil
 	}
-	bytes, ok := multiply(pages, uint64(os.Getpagesize()))
+	pageSize := os.Getpagesize()
+	if pageSize <= 0 {
+		return nil
+	}
+	bytes, ok := multiply(pages, uint64(pageSize))
 	if !ok {
 		return nil
 	}

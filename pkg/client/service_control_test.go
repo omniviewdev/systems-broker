@@ -269,20 +269,23 @@ func TestServiceControlRejectsRecoveryWithoutMatchingNativeObservation(t *testin
 	for _, mode := range []string{"missing", "old state", "different manager"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			sdk, ctx := malformedPeerClient(t, func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
-				execution := serviceControlTestExecution()
-				execution.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING
-				switch mode {
-				case "missing":
-					execution.After = nil
-				case "different manager":
-					execution.After.Reference.ManagerGeneration = ":1.99"
-					execution.After.ActiveState, execution.After.SubState = new("active"), new("running")
-				}
-				return emit(&v1.Batch{ServiceControl: &v1.ServiceControlResult{
-					Result: &v1.ServiceControlResult_Execute{Execute: execution},
-				}})
-			})
+			sdk, ctx := malformedPeerClient(
+				t,
+				func(_ context.Context, _ *v1.Request, emit func(*v1.Batch) error) error {
+					execution := serviceControlTestExecution()
+					execution.Recovery = v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_RUNNING
+					switch mode {
+					case "missing":
+						execution.After = nil
+					case "different manager":
+						execution.After.Reference.ManagerGeneration = ":1.99"
+						execution.After.ActiveState, execution.After.SubState = new("active"), new("running")
+					}
+					return emit(&v1.Batch{ServiceControl: &v1.ServiceControlResult{
+						Result: &v1.ServiceControlResult_Execute{Execute: execution},
+					}})
+				},
+			)
 			result, err := sdk.ServiceExecute(ctx, serviceControlTestExecuteRequest())
 			requireServiceControlRejection(t, mode, result != nil, err)
 		})

@@ -15,7 +15,7 @@ func hostMetricsCut(second int, cpus ...*v1.CPU) *v1.Batch {
 	const aggregate = math.MaxUint32
 	count := 0
 	for _, cpu := range cpus {
-		if cpu.Index != aggregate {
+		if cpu.GetIndex() != aggregate {
 			count++
 		}
 	}
@@ -23,16 +23,27 @@ func hostMetricsCut(second int, cpus ...*v1.CPU) *v1.Batch {
 	h := &v1.Host{Os: "darwin", MonotonicNs: uint64(stamp), LogicalCpus: uint32(count), Cpus: cpus,
 		MemoryTotalBytes: 64 << 30, Load1: new(float64(0)), Load5: new(3.5), Load15: new(4.5)}
 	return &v1.Batch{
-		InstanceId: "instance", SourceGeneration: "generation", SyncState: v1.SyncState_PARTIAL,
-		CollectionStartUnixNano: stamp.Nanoseconds(), CollectionEndUnixNano: (stamp + time.Millisecond).Nanoseconds(),
-		CollectionStartMonotonicNs: uint64(stamp), CollectionEndMonotonicNs: uint64(stamp + time.Millisecond),
-		Metadata: &v1.Metadata{HostId: "private-machine", BootId: "private-boot", Namespace: "host", ObservedUnixNano: stamp.Nanoseconds(),
-			EnumerationComplete: new(true), Partial: true},
+		InstanceId:                 "instance",
+		SourceGeneration:           "generation",
+		SyncState:                  v1.SyncState_PARTIAL,
+		CollectionStartUnixNano:    stamp.Nanoseconds(),
+		CollectionEndUnixNano:      (stamp + time.Millisecond).Nanoseconds(),
+		CollectionStartMonotonicNs: uint64(stamp),
+		CollectionEndMonotonicNs:   uint64(stamp + time.Millisecond),
+		Metadata: &v1.Metadata{
+			HostId:              "private-machine",
+			BootId:              "private-boot",
+			Namespace:           "host",
+			ObservedUnixNano:    stamp.Nanoseconds(),
+			EnumerationComplete: new(true),
+			Partial:             true,
+		},
 		Records: []*v1.Record{{Id: "host", Value: &v1.Record_Host{Host: h}}},
 	}
 }
 
 func TestHostSparseCoreContinuity(t *testing.T) {
+	t.Parallel()
 	const offset = 1 << 54
 	cpu := func(index uint32, user, idle uint64) *v1.CPU {
 		return &v1.CPU{Index: index, UserNs: offset + user, IdleNs: offset + idle}
@@ -40,17 +51,20 @@ func TestHostSparseCoreContinuity(t *testing.T) {
 	var s hostSampler
 	first, err := s.project("instance", hostMetricsCut(1,
 		cpu(8192, 40, 90), cpu(math.MaxUint32, 400, 900), cpu(2, 10, 90), cpu(17, 5, 10), cpu(91, 7, 20)), 1000)
-	if err != nil || first.Partial || first.Host.CPUPercent != nil || !slices.EqualFunc(first.Host.Cores, []uint32{2, 17, 91, 8192}, func(c coreSample, i uint32) bool {
-		return c.Index == i && c.CPUPercent == nil
-	}) {
+	if err != nil || first.Partial || first.Host.CPUPercent != nil ||
+		!slices.EqualFunc(first.Host.Cores, []uint32{2, 17, 91, 8192}, func(c coreSample, i uint32) bool {
+			return c.Index == i && c.CPUPercent == nil
+		}) {
 		t.Fatal("first host cut did not publish sorted, warming logical lanes")
 	}
 	cut := hostMetricsCut(2, cpu(8192, 1, 94), cpu(math.MaxUint32, 401, 903), cpu(33, 3, 10), cpu(2, 10, 91))
 	cut.GetRecords()[0].GetHost().LogicalCpus++ // One lane's counters were omitted, not the whole CPU sample.
 	second, err := s.project("instance", cut, 1000)
-	if err != nil || !second.Partial || second.Truncated || second.Host.CPUPercent == nil || *second.Host.CPUPercent != 25 ||
+	if err != nil || !second.Partial || second.Truncated || second.Host.CPUPercent == nil ||
+		*second.Host.CPUPercent != 25 ||
 		!slices.EqualFunc(second.Host.Cores, []uint32{2, 33, 8192}, func(c coreSample, index uint32) bool {
-			return c.Index == index && ((index == 2 && c.CPUPercent != nil && *c.CPUPercent == 0) || (index != 2 && c.CPUPercent == nil))
+			return c.Index == index &&
+				((index == 2 && c.CPUPercent != nil && *c.CPUPercent == 0) || (index != 2 && c.CPUPercent == nil))
 		}) {
 		t.Fatal("only uninterrupted lanes may contribute, even when lanes reorder, disappear, or reset")
 	}
@@ -65,6 +79,7 @@ func TestHostSparseCoreContinuity(t *testing.T) {
 }
 
 func TestHostCoreClockGaps(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		second int
@@ -75,15 +90,20 @@ func TestHostCoreClockGaps(t *testing.T) {
 		{"skewed", 2, 400 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			var s hostSampler
 			cut := func(second int, idle uint64) *v1.Batch {
-				return hostMetricsCut(second, &v1.CPU{Index: 2, IdleNs: idle}, &v1.CPU{Index: math.MaxUint32, IdleNs: idle})
+				return hostMetricsCut(
+					second,
+					&v1.CPU{Index: 2, IdleNs: idle},
+					&v1.CPU{Index: math.MaxUint32, IdleNs: idle},
+				)
 			}
 			if _, err := s.project("instance", cut(1, 100), 1000); err != nil {
 				t.Fatal(err)
 			}
 			gap := cut(tc.second, 200)
-			gap.CollectionEndMonotonicNs = gap.CollectionStartMonotonicNs + uint64(tc.skew)
+			gap.CollectionEndMonotonicNs = gap.GetCollectionStartMonotonicNs() + uint64(tc.skew)
 			f, err := s.project("instance", gap, 1000)
 			if err != nil || f.Host.CPUPercent != nil || f.Host.Cores[0].CPUPercent != nil {
 				t.Fatal("discontinuous clock produced a CPU measurement")
@@ -98,6 +118,7 @@ func TestHostCoreClockGaps(t *testing.T) {
 }
 
 func TestHostProjectsTopologyByNativeLaneID(t *testing.T) {
+	t.Parallel()
 	cut := hostMetricsCut(1, &v1.CPU{Index: 91}, &v1.CPU{Index: 17}, &v1.CPU{Index: math.MaxUint32})
 	host := cut.GetRecords()[0].GetHost()
 	host.CpuTopology = &v1.CPUTopology{LogicalCpus: new(uint32(2)), PhysicalCores: new(uint32(1)),
@@ -119,10 +140,12 @@ func TestHostProjectsTopologyByNativeLaneID(t *testing.T) {
 }
 
 func TestHostLoadAverages(t *testing.T) {
+	t.Parallel()
 	cut := hostMetricsCut(1, &v1.CPU{Index: 0}, &v1.CPU{Index: math.MaxUint32})
 	var s hostSampler
 	f, err := s.project("instance", cut, 1000)
-	if err != nil || f.Partial || f.Host.Load5 == nil || *f.Host.Load5 != 3.5 || f.Host.Load15 == nil || *f.Host.Load15 != 4.5 {
+	if err != nil || f.Partial || f.Host.Load5 == nil || *f.Host.Load5 != 3.5 || f.Host.Load15 == nil ||
+		*f.Host.Load15 != 4.5 {
 		t.Fatalf("native load windows not preserved: %+v, %v", f.Host, err)
 	}
 	h := cut.GetRecords()[0].GetHost()
@@ -142,8 +165,10 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 	var s hostSampler
 	f, err := s.project("instance", hostMetricsCut(1, cpus...), 2000)
 	b, marshalErr := json.Marshal(f)
-	if err != nil || marshalErr != nil || len(b) > maxFrameBytes || !f.Partial || !f.Truncated || len(f.Host.Cores) != maxHostCores ||
-		f.Host.LogicalCPUs == nil || *f.Host.LogicalCPUs != maxHostCores+1 {
+	if err != nil || marshalErr != nil || len(b) > maxFrameBytes || !f.Partial || !f.Truncated ||
+		len(f.Host.Cores) != maxHostCores ||
+		f.Host.LogicalCPUs == nil ||
+		*f.Host.LogicalCPUs != maxHostCores+1 {
 		t.Fatal("core cap did not preserve bounded lanes and reported logical capacity")
 	}
 	for i, c := range f.Host.Cores {
@@ -151,8 +176,12 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 			t.Fatal("core cap used index as count or kept unstable lane order")
 		}
 	}
-	if f.Host.MemoryAvailableBytes == nil || *f.Host.MemoryAvailableBytes != 0 || f.Host.Load1 == nil || *f.Host.Load1 != 0 ||
-		f.Host.SwapFreeBytes == nil || *f.Host.SwapFreeBytes != 0 || f.Host.SwapTotalBytes == nil || *f.Host.SwapTotalBytes != 0 {
+	if f.Host.MemoryAvailableBytes == nil || *f.Host.MemoryAvailableBytes != 0 || f.Host.Load1 == nil ||
+		*f.Host.Load1 != 0 ||
+		f.Host.SwapFreeBytes == nil ||
+		*f.Host.SwapFreeBytes != 0 ||
+		f.Host.SwapTotalBytes == nil ||
+		*f.Host.SwapTotalBytes != 0 {
 		t.Fatal("native measured zeros became unavailable")
 	}
 
@@ -168,22 +197,25 @@ func TestHostBoundsAndScalarPresence(t *testing.T) {
 		{name: "unsafe integer", total: maxSafeInt + 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var sampler hostSampler
 			cut := hostMetricsCut(2)
 			if tc.limitation != "" {
 				cut.Metadata.Limitations = append(cut.Metadata.Limitations, tc.limitation)
 			}
 			host := cut.GetRecords()[0].GetHost()
 			host.SwapTotalBytes, host.SwapFreeBytes = tc.total, tc.free
-			f, err := s.project("instance", cut, 2000)
-			if err != nil {
-				t.Fatal(err)
+			innerF, projectErr := sampler.project("instance", cut, 2000)
+			if projectErr != nil {
+				t.Fatal(projectErr)
 			}
-			b, err := json.Marshal(f)
+			innerB, projectErr := json.Marshal(innerF)
 			var wire struct {
-				Host map[string]json.RawMessage
-				Rows json.RawMessage
+				Host map[string]json.RawMessage `json:"host"`
+				Rows json.RawMessage            `json:"rows"`
 			}
-			if err != nil || json.Unmarshal(b, &wire) != nil || string(wire.Rows) != "[]" || string(wire.Host["cores"]) != "[]" {
+			if projectErr != nil || json.Unmarshal(innerB, &wire) != nil || string(wire.Rows) != "[]" ||
+				string(wire.Host["cores"]) != "[]" {
 				t.Fatal("host-only observation did not encode empty arrays")
 			}
 			if tc.known {
@@ -215,7 +247,12 @@ func TestHostMemoryRatesKeepIndependentContinuity(t *testing.T) {
 	}
 	require := func(host hostMetrics, some, full, in, out *float64) {
 		t.Helper()
-		got := [4]*float64{host.MemorySomeStallPercent, host.MemoryFullStallPercent, host.SwapInBytesPerSecond, host.SwapOutBytesPerSecond}
+		got := [4]*float64{
+			host.MemorySomeStallPercent,
+			host.MemoryFullStallPercent,
+			host.SwapInBytesPerSecond,
+			host.SwapOutBytesPerSecond,
+		}
 		for i, want := range [4]*float64{some, full, in, out} {
 			if (got[i] == nil) != (want == nil) || want != nil && *got[i] != *want {
 				t.Fatalf("field %d: got %v, want %v", i, got[i], want)
@@ -224,11 +261,29 @@ func TestHostMemoryRatesKeepIndependentContinuity(t *testing.T) {
 	}
 	const large = uint64(1 << 54)
 	require(project(1, new(uint64(0)), new(uint64(0)), new(large), new(large)), nil, nil, nil, nil)
-	require(project(2, new(uint64(250_000)), new(uint64(100_000)), new(large), new(large+3)), new(25.0), new(10.0), new(0.0), new(3.0))
+	require(
+		project(2, new(uint64(250_000)), new(uint64(100_000)), new(large), new(large+3)),
+		new(25.0),
+		new(10.0),
+		new(0.0),
+		new(3.0),
+	)
 	require(project(3, nil, new(uint64(100_000)), new(uint64(4)), new(large+6)), nil, new(0.0), nil, new(3.0))
-	require(project(4, new(uint64(300_000)), new(uint64(100_000)), new(uint64(8)), new(large+6)), nil, new(0.0), new(4.0), new(0.0))
+	require(
+		project(4, new(uint64(300_000)), new(uint64(100_000)), new(uint64(8)), new(large+6)),
+		nil,
+		new(0.0),
+		new(4.0),
+		new(0.0),
+	)
 	require(project(6, new(uint64(310_000)), new(uint64(100_000)), new(uint64(12)), new(large+9)), nil, nil, nil, nil)
-	require(project(7, new(uint64(310_000)), new(uint64(100_000)), new(uint64(12)), new(large+9)), new(0.0), new(0.0), new(0.0), new(0.0))
+	require(
+		project(7, new(uint64(310_000)), new(uint64(100_000)), new(uint64(12)), new(large+9)),
+		new(0.0),
+		new(0.0),
+		new(0.0),
+		new(0.0),
+	)
 }
 
 func TestHostDarwinPressureIsAGauge(t *testing.T) {
@@ -256,6 +311,7 @@ func TestHostDarwinPressureIsAGauge(t *testing.T) {
 }
 
 func TestHostObservationFencesTarget(t *testing.T) {
+	t.Parallel()
 	var s hostSampler
 	if _, err := s.project("instance", hostMetricsCut(1), 1000); err != nil {
 		t.Fatal(err)
@@ -272,9 +328,10 @@ func TestHostObservationFencesTarget(t *testing.T) {
 		{"lost data", func(b *v1.Batch) { b.Lost++ }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			cut := hostMetricsCut(2)
 			tc.change(cut)
-			if _, err := s.project(cut.InstanceId, cut, 1000); !errors.Is(err, errCut) {
+			if _, err := s.project(cut.GetInstanceId(), cut, 1000); !errors.Is(err, errCut) {
 				t.Fatal("discontinuous host source entered the observation")
 			}
 		})
@@ -297,7 +354,8 @@ func TestHostCapabilitiesKeepBaseIndependent(t *testing.T) {
 		for _, entry := range hostCapabilities(batch, nil) {
 			if entry.ID == id {
 				if entry.Availability != availability || entry.Reason != reason ||
-					(availability == CapabilityAvailable || availability == CapabilityDegraded) && entry.Coverage != CapabilityCoverageHost {
+					(availability == CapabilityAvailable || availability == CapabilityDegraded) &&
+						entry.Coverage != CapabilityCoverageHost {
 					t.Fatalf("%s: unexpected native evidence: %+v", id, entry)
 				}
 				return
@@ -332,7 +390,7 @@ func TestHostRecheckLossWarmsOnlyAffectedRates(t *testing.T) {
 		h := batch.GetRecords()[0].GetHost()
 		h.Os = "linux"
 		if !recheck {
-			h.Cpus = append(h.Cpus, &v1.CPU{Index: math.MaxUint32, IdleNs: lane.IdleNs})
+			h.Cpus = append(h.Cpus, &v1.CPU{Index: math.MaxUint32, IdleNs: lane.GetIdleNs()})
 			h.MemorySomeStallUs, h.SwapInBytes = new(uint64(second*1000)), new(uint64(second*8))
 		}
 		h.MemoryFullStallUs, h.SwapOutBytes = new(uint64(second*500)), new(uint64(second*16))

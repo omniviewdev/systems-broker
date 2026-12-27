@@ -17,6 +17,16 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+// Linux IF_OPER_* operational states from if.h.
+const (
+	ifOperNotPresent     = 1
+	ifOperDown           = 2
+	ifOperLowerLayerDown = 3
+	ifOperTesting        = 4
+	ifOperDormant        = 5
+	ifOperUp             = 6
+)
+
 const (
 	familyIPv4       = 2
 	familyIPv6       = 10
@@ -315,17 +325,17 @@ func decodeLinkStats(out *v1.Interface, stats []byte, width int) {
 func decodeLinkState(state byte) *string {
 	// Values are Linux IF_OPER_* in if.h, not administrative IFF_UP.
 	switch state {
-	case 1:
+	case ifOperNotPresent:
 		return new("notPresent")
-	case 2:
+	case ifOperDown:
 		return new("down")
-	case 3:
+	case ifOperLowerLayerDown:
 		return new("lowerLayerDown")
-	case 4:
+	case ifOperTesting:
 		return new("testing")
-	case 5:
+	case ifOperDormant:
 		return new("dormant")
-	case 6:
+	case ifOperUp:
 		return new("up")
 	default:
 		return nil

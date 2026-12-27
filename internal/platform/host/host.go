@@ -262,31 +262,6 @@ func collectMetrics(ctx context.Context, b *v1.Batch) error {
 	return nil
 }
 
-func appendCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata, times []cpu.TimesStat, perCPU bool) error {
-	for i := range times {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		index := uint32(AggregateCPUIndex)
-		if perCPU {
-			h.LogicalCpus++
-			var indexErr error
-			index, indexErr = cpuIndex(times[i].CPU)
-			if indexErr != nil {
-				limitation(m, "unrecognized native CPU index")
-				continue
-			}
-		}
-		converted, valid := convertCPU(index, &times[i])
-		if !valid {
-			limitation(m, "invalid or overflowing CPU counter omitted")
-			continue
-		}
-		h.Cpus = append(h.GetCpus(), converted)
-	}
-	return nil
-}
-
 func cpuIndex(name string) (uint32, error) {
 	name = strings.TrimPrefix(name, "cpu")
 	n, err := strconv.ParseUint(name, 10, 32)

@@ -27,6 +27,7 @@ func TestRealExecDeployment(t *testing.T) {
 	artifactDir, manifest := realExecArtifact(t)
 	for _, mode := range []string{"normal-close", "context-cancel", "disconnect"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			transport := new(processExecTransport)
@@ -45,7 +46,8 @@ func TestRealExecDeployment(t *testing.T) {
 			if err = unix.Sysinfo(&system); err != nil {
 				t.Fatal(err)
 			}
-			if got, want := verifyLinuxHostMemory(t, ctx, broker), uint64(system.Totalram)*uint64(system.Unit); got != want {
+			got, want := verifyLinuxHostMemory(ctx, t, broker), system.Totalram*uint64(system.Unit)
+			if got != want {
 				t.Fatalf("broker memory total %d does not match target sysinfo %d", got, want)
 			}
 			switch mode {
@@ -84,31 +86,57 @@ func TestRealExecRejectsUnsafeDeployment(t *testing.T) {
 		name, stage, diagnostic string
 		configure               func(*bootstrap.ExecOptions, *processExecTransport)
 	}{
-		{"mutated signature", "", "signed manifest was modified", func(o *bootstrap.ExecOptions, _ *processExecTransport) {
-			o.Manifest.Artifacts = slices.Clone(o.Manifest.Artifacts)
-			o.Manifest.Artifacts[0].Version += "-changed"
-			o.Open = func(context.Context) (bootstrap.ExecTransport, error) {
-				return nil, errors.New("unverified manifest reached owner exec")
-			}
-		}},
-		{"wrong architecture", "discovery", "does not match expected OS or architecture", func(o *bootstrap.ExecOptions, _ *processExecTransport) {
-			o.ExpectedArch = "amd64"
-			if runtime.GOARCH == "amd64" {
-				o.ExpectedArch = "arm64"
-			}
-		}},
-		{"artifact budget", "artifact", "artifact exceeds MaxArtifactBytes", func(o *bootstrap.ExecOptions, _ *processExecTransport) {
-			o.MaxArtifactBytes = 1
-		}},
-		{"no writable directory", "prepare", "no trusted writable executable deployment directory", func(o *bootstrap.ExecOptions, _ *processExecTransport) {
-			o.RemoteDirs = []string{filepath.Join(o.RemoteDirs[0], "absent")}
-		}},
-		{"corrupt upload", "remote integrity", "remote artifact size or SHA256 mismatch", func(_ *bootstrap.ExecOptions, transport *processExecTransport) {
-			transport.corrupt = true
-		}},
+		{
+			"mutated signature",
+			"",
+			"signed manifest was modified",
+			func(o *bootstrap.ExecOptions, _ *processExecTransport) {
+				o.Manifest.Artifacts = slices.Clone(o.Manifest.Artifacts)
+				o.Manifest.Artifacts[0].Version += "-changed"
+				o.Open = func(context.Context) (bootstrap.ExecTransport, error) {
+					return nil, errors.New("unverified manifest reached owner exec")
+				}
+			},
+		},
+		{
+			"wrong architecture",
+			"discovery",
+			"does not match expected OS or architecture",
+			func(o *bootstrap.ExecOptions, _ *processExecTransport) {
+				o.ExpectedArch = "amd64"
+				if runtime.GOARCH == "amd64" {
+					o.ExpectedArch = "arm64"
+				}
+			},
+		},
+		{
+			"artifact budget",
+			"artifact",
+			"artifact exceeds MaxArtifactBytes",
+			func(o *bootstrap.ExecOptions, _ *processExecTransport) {
+				o.MaxArtifactBytes = 1
+			},
+		},
+		{
+			"no writable directory",
+			"prepare",
+			"no trusted writable executable deployment directory",
+			func(o *bootstrap.ExecOptions, _ *processExecTransport) {
+				o.RemoteDirs = []string{filepath.Join(o.RemoteDirs[0], "absent")}
+			},
+		},
+		{
+			"corrupt upload",
+			"remote integrity",
+			"remote artifact size or SHA256 mismatch",
+			func(_ *bootstrap.ExecOptions, transport *processExecTransport) {
+				transport.corrupt = true
+			},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			transport := new(processExecTransport)
 			options := realExecOptions(t, transport, artifactDir, manifest)
 			base := options.RemoteDirs[0]
@@ -149,14 +177,19 @@ func realExecArtifact(t *testing.T) (string, bootstrap.Manifest) {
 	return dir, manifest
 }
 
-func realExecOptions(t *testing.T, transport *processExecTransport, dir string, manifest bootstrap.Manifest) *bootstrap.ExecOptions {
+func realExecOptions(
+	t *testing.T,
+	transport *processExecTransport,
+	dir string,
+	manifest bootstrap.Manifest,
+) *bootstrap.ExecOptions {
 	t.Helper()
 	base := t.TempDir()
 	if err := os.Chmod(base, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return &bootstrap.ExecOptions{
-		Open: func(context.Context) (bootstrap.ExecTransport, error) { return transport, nil },
+		Open:    func(context.Context) (bootstrap.ExecTransport, error) { return transport, nil },
 		OwnerID: "native-exec-test", Manifest: manifest, ArtifactDir: dir,
 		RequireSignature: true, ExpectedOS: "linux", ExpectedArch: runtime.GOARCH,
 		RemoteDirs: []string{base}, DisableReconcile: true,
@@ -184,7 +217,11 @@ type processExecTransport struct {
 	corrupt  bool
 }
 
-func (transport *processExecTransport) Start(ctx context.Context, argv []string, stderr io.Writer) (bootstrap.ExecSession, error) {
+func (transport *processExecTransport) Start(
+	ctx context.Context,
+	argv []string,
+	stderr io.Writer,
+) (bootstrap.ExecSession, error) {
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -248,7 +285,7 @@ type processExecSession struct {
 }
 
 func (session *processExecSession) Stdin() io.WriteCloser { return session.stdin }
-func (session *processExecSession) Stdout() io.Reader    { return session.stdout }
+func (session *processExecSession) Stdout() io.Reader     { return session.stdout }
 func (session *processExecSession) Wait() error {
 	<-session.done
 	return session.exitErr
@@ -269,6 +306,7 @@ func (session *processExecSession) Close() error {
 
 type corruptUpload struct {
 	io.WriteCloser
+
 	written bool
 }
 

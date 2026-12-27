@@ -31,7 +31,8 @@ func TestProcessIconAssetsDeduplicateAndResendAfterEviction(t *testing.T) {
 		return icons, nil
 	})
 	assets := delivery.fetch(t.Context(), read, rows)
-	if len(requests) != 1 || !slices.Equal(requests[0], []string{a, b}) || len(assets) != 2 || assets[0].Key != a || assets[1].Key != b {
+	if len(requests) != 1 || !slices.Equal(requests[0], []string{a, b}) || len(assets) != 2 || assets[0].Key != a ||
+		assets[1].Key != b {
 		t.Fatal("shared row art did not produce one asset per distinct key")
 	}
 	wire, err := json.Marshal(assets[0])
@@ -54,7 +55,7 @@ func TestProcessIconAssetsDeduplicateAndResendAfterEviction(t *testing.T) {
 	for i := range 3 * iconDeliveryLimit {
 		churn := fmt.Sprintf("%064x", i)
 		delivery.sent([]iconAsset{{Key: churn}}, []row{{IconKey: a}, {IconKey: churn}})
-		if assets := delivery.fetch(t.Context(), read, rows[:1]); len(assets) != 0 {
+		if innerAssets := delivery.fetch(t.Context(), read, rows[:1]); len(innerAssets) != 0 {
 			t.Fatal("unrelated icon churn forced a live row to fetch again")
 		}
 	}

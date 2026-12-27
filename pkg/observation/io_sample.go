@@ -13,6 +13,13 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+const (
+	linuxDiskNameBytes      = 48 // Longest accepted /sys/block name.
+	linuxInterfaceNameBytes = 15 // IFNAMSIZ minus the terminator.
+	ioElapsedCadences       = 3  // Sample gaps beyond this many cadences break a rate.
+	ioElapsedFloor          = 5 * time.Second
+)
+
 const maxIODevices = 256
 
 type ioFrame struct {
@@ -167,7 +174,8 @@ func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 		if capSnapshot == nil || !recoverableObservationError(err) || scanCtx.Err() != nil || s.sequence == maxSafeInt {
 			return nil, err
 		}
-		s.owner.updateCapability(capSnapshot, capabilityOutcome(base.id, false, err))
+		failed := capabilityOutcome(base.id, false, err)
+		s.owner.updateCapability(capSnapshot, &failed)
 		s.sequence++
 		s.usable, s.devices = false, s.devices[:0]
 		s.clearDetails(capSnapshot, s.sequence)
@@ -179,12 +187,13 @@ func (s *ioSampler) sample(ctx context.Context, cadence int32) ([]byte, error) {
 			return nil, err
 		}
 		if capSnapshot != nil {
-			s.owner.updateCapability(capSnapshot, capabilityOutcome(base.id, f.counterPartial, nil))
+			counters := capabilityOutcome(base.id, f.counterPartial, nil)
+			s.owner.updateCapability(capSnapshot, &counters)
 		}
 		if s.details != nil {
 			evidence := s.details.add(s.life, s, &f, time.Now())
 			if capSnapshot != nil && evidence.ID != "" {
-				s.owner.updateCapability(capSnapshot, evidence)
+				s.owner.updateCapability(capSnapshot, &evidence)
 			}
 		}
 	}
@@ -222,8 +231,8 @@ func interfaceName(name string) bool {
 	}
 	for i := range len(name) {
 		c := name[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(i != 0 && ((c >= '0' && c <= '9') || c == '_' || c == '-'))) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') &&
+			(i == 0 || (c < '0' || c > '9') && c != '_' && c != '-') {
 			return false
 		}
 	}
@@ -236,8 +245,8 @@ func linuxDeviceName(name string, limit int) bool {
 	}
 	for i := range len(name) {
 		c := name[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || strings.IndexByte("_.!+@~-", c) >= 0) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') &&
+			(c < '0' || c > '9') && strings.IndexByte("_.!+@~-", c) < 0 {
 			return false
 		}
 	}
@@ -302,7 +311,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			d := r.GetDisk()
 			validName := diskName(k.name)
 			if linux {
-				validName = linuxDeviceName(k.name, 48)
+				validName = linuxDeviceName(k.name, linuxDiskNameBytes)
 			}
 			if !validName || r.GetId() != k.name {
 				out.Partial, out.counterPartial = true, true
@@ -318,7 +327,7 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 			n := r.GetInterface()
 			validName := k.index <= math.MaxUint16 && interfaceName(k.name)
 			if linux {
-				validName = linuxDeviceName(k.name, 15)
+				validName = linuxDeviceName(k.name, linuxInterfaceNameBytes)
 				if !n.GetCountersAvailable() {
 					p.known = false
 					out.counterPartial = true
@@ -358,8 +367,18 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 					device.FirstBytesPerSecond, device.SecondBytesPerSecond = &rate[0], &rate[1]
 					device.FirstCountPerSecond, device.SecondCountPerSecond = &rate[2], &rate[3]
 					if device.Timing != nil && p.diskTiming.source == old.diskTiming.source {
-						device.Timing.ReadMs = meanDiskTime(&rate[4], p.diskTiming.readNS, old.diskTiming.readNS, firstCount)
-						device.Timing.WriteMs = meanDiskTime(&rate[5], p.diskTiming.writeNS, old.diskTiming.writeNS, secondCount)
+						device.Timing.ReadMs = meanDiskTime(
+							&rate[4],
+							p.diskTiming.readNS,
+							old.diskTiming.readNS,
+							firstCount,
+						)
+						device.Timing.WriteMs = meanDiskTime(
+							&rate[5],
+							p.diskTiming.writeNS,
+							old.diskTiming.writeNS,
+							secondCount,
+						)
 					}
 					device.Health.compare(p.networkHealth, old.networkHealth)
 				}
@@ -385,9 +404,10 @@ func (s *ioSampler) project(instance string, batch *v1.Batch, cadence int32) (io
 
 func ioElapsed(previous, current captureWindow, cadence int32) time.Duration {
 	elapsed := current.start - previous.start
-	if elapsed > uint64(max(3*time.Duration(cadence)*time.Millisecond, 5*time.Second)) ||
+	if elapsed > math.MaxInt64 ||
+		elapsed > uint64(max(ioElapsedCadences*time.Duration(cadence)*time.Millisecond, ioElapsedFloor)) ||
 		max(previous.end-previous.start, current.end-current.start) > elapsed/4 {
 		return 0
 	}
-	return time.Duration(elapsed)
+	return time.Duration(elapsed) // elapsed <= math.MaxInt64 was checked above.
 }

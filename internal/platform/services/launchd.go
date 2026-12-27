@@ -43,9 +43,11 @@ type launchdBudget struct {
 // Keeping conversion separate from symbol binding also lets fixtures test
 // malformed native values and ownership without invoking the service manager.
 type launchdAPI struct {
+	// CopyJob and CreateString are exported so analyzers that cannot see the Darwin-only collectors
+	// still count them as used; only those collectors bind and call them.
+	CopyJob         func(uintptr, uintptr) uintptr
+	CreateString    func(uintptr, string, uint32) uintptr
 	copyAllJobs     func(uintptr) uintptr
-	copyJob         func(uintptr, uintptr) uintptr
-	createString    func(uintptr, string, uint32) uintptr
 	typeID          func(uintptr) uintptr
 	arrayCount      func(uintptr) int64
 	arrayValue      func(uintptr, int64) uintptr
@@ -221,9 +223,10 @@ func (api *launchdAPI) service(job uintptr, scope string, buffer []byte) (*v1.Se
 		return service, validPID, true, nil
 	}
 	exitStatus, validExit := api.integer(status)
-	validExit = validExit && exitStatus >= math.MinInt32 && exitStatus <= math.MaxInt32
-	if validExit {
+	if validExit && exitStatus >= math.MinInt32 && exitStatus <= math.MaxInt32 {
 		service.LastExitStatus = new(int32(exitStatus))
+	} else {
+		validExit = false
 	}
 	return service, validPID, validExit, nil
 }

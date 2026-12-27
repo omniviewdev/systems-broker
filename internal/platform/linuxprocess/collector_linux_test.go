@@ -45,10 +45,10 @@ func fixtureLink(t testing.TB, root, path, target string) {
 	}
 }
 
-func fixtureProcess(t testing.TB, root string, pid, parent uint32, start uint64) {
+func fixtureProcess(t testing.TB, root string, pid uint32, start uint64) {
 	t.Helper()
 	prefix := "proc/" + strconv.FormatUint(uint64(pid), 10) + "/"
-	fixtureWrite(t, root, prefix+"stat", statFixture(pid, parent, "worker (poll))(", start, 151, 29, 5))
+	fixtureWrite(t, root, prefix+"stat", statFixture(pid, 0, "worker (poll))(", start, 151, 29, 5))
 	fixtureWrite(t, root, prefix+"status", "Name:\tworker\nUid:\t1000\t1001\t1002\t1003\nGid:\t20\t21\t22\t23\n")
 }
 
@@ -62,7 +62,7 @@ func fixtureProbe(t testing.TB, pids ...uint32) (*probe, string) {
 	fixtureWrite(t, root, "proc/self/mountinfo", "31 22 0:28 / /proc rw,nosuid,nodev,noexec - proc proc rw\n")
 	fixtureLink(t, root, "proc/self/ns/pid", fixtureNamespace)
 	for _, pid := range pids {
-		fixtureProcess(t, root, pid, 0, uint64(pid)*10)
+		fixtureProcess(t, root, pid, uint64(pid)*10)
 	}
 	p := NewAt(root).(*probe)
 	// Fixture units are explicit and independent of the test runner's page size.
@@ -540,7 +540,7 @@ func TestConfirmAbsentRequiresKnownVisibilityForMissingPID(t *testing.T) {
 				fixtureWrite(t, root, "proc/self/mountinfo", test.mountinfo)
 			}
 			requireUnknownAbsence(t, p, before.GetRecords())
-			fixtureProcess(t, root, 42, 0, 999)
+			fixtureProcess(t, root, 42, 999)
 			requireSingleAbsenceProof(t, p, before.GetRecords()[0])
 		})
 	}
@@ -700,7 +700,12 @@ func TestCollectCPUUsesMonotonicOneCoreDelta(t *testing.T) {
 		t.Fatal("CPU delta crossed a stale sampling gap")
 	}
 	when = when.Add(time.Second)
-	if p := processRecord(t, mustCollect(t, p, "cpu_cores"), 42).GetProcess(); p.CpuCores == nil || p.GetCpuCores() != 0 {
+	if p := processRecord(
+		t,
+		mustCollect(t, p, "cpu_cores"),
+		42,
+	).GetProcess(); p.CpuCores == nil ||
+		p.GetCpuCores() != 0 {
 		t.Fatal("measured idle process CPU not preserved")
 	}
 	if err := os.RemoveAll(filepath.Join(root, "proc/42")); err != nil {

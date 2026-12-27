@@ -21,6 +21,8 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+const nanosecondsPerMillisecond = 1_000_000
+
 const (
 	maxNativeBytes         = 16 << 20
 	maxSmallBytes          = 4096
@@ -354,9 +356,9 @@ func statLinuxMount(mi *mountInfo) (unix.Statfs_t, error) {
 
 func statBlockBytes(stat *unix.Statfs_t) int64 {
 	if stat.Frsize != 0 {
-		return int64(stat.Frsize)
+		return stat.Frsize
 	}
-	return int64(stat.Bsize)
+	return stat.Bsize
 }
 
 func collectFilesystemUsage(mi *mountInfo, fs *v1.Filesystem, m *v1.Metadata) {
@@ -415,8 +417,8 @@ func parseDiskStats(line string) (*v1.Disk, error) {
 	if !okRead || !okWrite {
 		return nil, errors.New("disk sector byte conversion overflow")
 	}
-	readNS, okRead := multiply(values[5], 1_000_000) // Linux reports whole milliseconds.
-	writeNS, okWrite := multiply(values[6], 1_000_000)
+	readNS, okRead := multiply(values[5], nanosecondsPerMillisecond) // Linux reports whole milliseconds.
+	writeNS, okWrite := multiply(values[6], nanosecondsPerMillisecond)
 	if !okRead || !okWrite {
 		return nil, errors.New("disk time conversion overflow")
 	}

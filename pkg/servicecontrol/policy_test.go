@@ -93,7 +93,9 @@ func TestPolicyRequiresExplicitRestartOnlyWideGrant(t *testing.T) {
 		func(g *servicecontrol.Grant) { g.Manager = "launchd" },
 		func(g *servicecontrol.Grant) { g.Units = []string{"ssh.service"} },
 		func(g *servicecontrol.Grant) { g.Actions = policyActions() },
-		func(g *servicecontrol.Grant) { g.Actions = []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START} },
+		func(g *servicecontrol.Grant) {
+			g.Actions = []v1.ServiceControlAction{v1.ServiceControlAction_SERVICE_CONTROL_ACTION_START}
+		},
 	} {
 		invalid := wide
 		mutate(&invalid)
@@ -102,8 +104,11 @@ func TestPolicyRequiresExplicitRestartOnlyWideGrant(t *testing.T) {
 	for _, selector := range []string{`"AllSystemServices":false`, `"allSystemServices":null`,
 		`"allSystemServices":true,"allSystemServices":false`} {
 		document := `{"grants":[{"manager":"systemd","scope":"system","units":["ssh.service"],"actions":[3],` + selector + `}]}`
-		if grants, err := servicecontrol.DecodePolicy(encodePolicyDocument(document)); !errors.Is(err, os.ErrInvalid) || grants != nil {
-			t.Fatalf("accepted ambiguous wide selector: %s, %v", selector, err)
+		if grants, decodePolicyErr := servicecontrol.DecodePolicy(
+			encodePolicyDocument(document),
+		); !errors.Is(decodePolicyErr, os.ErrInvalid) ||
+			grants != nil {
+			t.Fatalf("accepted ambiguous wide selector: %s, %v", selector, decodePolicyErr)
 		}
 	}
 }

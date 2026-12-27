@@ -16,6 +16,15 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+// Argument counts of the systemd manager and D-Bus property signals, and hex digit values.
+const (
+	unitNewRemovedArgs    = 2
+	jobRemovedArgs        = 4
+	propertiesChangedArgs = 3
+	hexNibbleBits         = 4
+	hexLetterBase         = 10
+)
+
 const (
 	unitSignalQueue   = 256
 	unitChangeBatch   = 64
@@ -74,13 +83,13 @@ func (s *unitSignals) DeliverSignal(_, _ string, signal *dbus.Signal) {
 		s.fail(v1.Code_RESYNC_REQUIRED, "systemd manager reloaded; request a fresh cut")
 		return
 	case unitManagerInterface + ".UnitNew", unitManagerInterface + ".UnitRemoved":
-		if len(signal.Body) != 2 {
+		if len(signal.Body) != unitNewRemovedArgs {
 			s.malformed()
 			return
 		}
 		name, _ = signal.Body[0].(string)
 	case unitManagerInterface + ".JobRemoved":
-		if len(signal.Body) != 4 {
+		if len(signal.Body) != jobRemovedArgs {
 			s.malformed()
 			return
 		}
@@ -123,7 +132,7 @@ func (s *unitSignals) malformed() {
 }
 
 func relevantUnitProperties(body []any) (bool, bool) {
-	if len(body) != 3 {
+	if len(body) != propertiesChangedArgs {
 		return false, false
 	}
 	iface, ifaceOK := body[0].(string)
@@ -149,7 +158,14 @@ func observedUnitProperty(iface, name string) bool {
 	switch iface {
 	case unitInterface:
 		switch name {
-		case "Description", "LoadState", "ActiveState", "SubState", "Requires", "Wants", "Triggers", "InvocationID":
+		case "Description",
+			"LoadState",
+			"ActiveState",
+			"SubState",
+			propertyRequires,
+			"Wants",
+			"Triggers",
+			"InvocationID":
 			return true
 		}
 	case serviceInterface:
@@ -186,7 +202,7 @@ func inventoryNameFromPath(path dbus.ObjectPath) string {
 			if !highOK || !lowOK {
 				return ""
 			}
-			c = high<<4 | low
+			c = high<<hexNibbleBits | low
 			i += 2
 		}
 		decoded.WriteByte(c)
@@ -199,16 +215,23 @@ func unitHexDigit(c byte) (byte, bool) {
 	case c >= '0' && c <= '9':
 		return c - '0', true
 	case c >= 'a' && c <= 'f':
-		return c - 'a' + 10, true
+		return c - 'a' + hexLetterBase, true
 	default:
 		return 0, false
 	}
 }
 
 func subscribeUnitManager(ctx context.Context, conn *dbus.Conn, signals *unitSignals) (*unitManager, error) {
-	if err := conn.AddMatchSignalContext(ctx,
-		dbus.WithMatchSender(busInterface), dbus.WithMatchObjectPath(busObjectPath), dbus.WithMatchInterface(busInterface),
-		dbus.WithMatchMember("NameOwnerChanged"), dbus.WithMatchArg(0, systemdDestination)); err != nil {
+	if err := conn.AddMatchSignalContext(
+		ctx,
+		dbus.WithMatchSender(
+			busInterface,
+		),
+		dbus.WithMatchObjectPath(busObjectPath),
+		dbus.WithMatchInterface(busInterface),
+		dbus.WithMatchMember("NameOwnerChanged"),
+		dbus.WithMatchArg(0, systemdDestination),
+	); err != nil {
 		return nil, busError(ctx, err, "subscribe systemd manager lifetime")
 	}
 	manager, err := bindUnitManager(ctx, conn)
@@ -220,8 +243,13 @@ func subscribeUnitManager(ctx context.Context, conn *dbus.Conn, signals *unitSig
 		dbus.WithMatchObjectPath(systemdManagerPath), dbus.WithMatchInterface(unitManagerInterface)); err != nil {
 		return nil, busError(ctx, err, "subscribe systemd manager changes")
 	}
-	if err = conn.AddMatchSignalContext(ctx, dbus.WithMatchSender(manager.owner), dbus.WithMatchPathNamespace(unitObjectTree),
-		dbus.WithMatchInterface(busInterface+".Properties"), dbus.WithMatchMember("PropertiesChanged")); err != nil {
+	if err = conn.AddMatchSignalContext(
+		ctx,
+		dbus.WithMatchSender(manager.owner),
+		dbus.WithMatchPathNamespace(unitObjectTree),
+		dbus.WithMatchInterface(busInterface+".Properties"),
+		dbus.WithMatchMember("PropertiesChanged"),
+	); err != nil {
 		return nil, busError(ctx, err, "subscribe systemd unit properties")
 	}
 	// The private connection owns the match rules and systemd subscription.
@@ -253,7 +281,7 @@ func (*unitInventory) WatchInventory(ctx context.Context, emit func(*v1.Batch) e
 		signals.fail(v1.Code_DATA_GAP, "system bus disconnected; request a fresh cut")
 	})
 	defer stop()
-	batch, cut, err := manager.list(setup, inventoryPatterns)
+	batch, cut, err := manager.list(setup, inventoryPatterns())
 	if err == nil {
 		err = manager.verify(setup)
 	}
@@ -280,7 +308,11 @@ func (*unitInventory) WatchInventory(ctx context.Context, emit func(*v1.Batch) e
 }
 
 func (m *unitManager) watchChanges(
-	ctx context.Context, signals *unitSignals, cut dbus.Sequence, members map[string]struct{}, emit func(*v1.Batch) error,
+	ctx context.Context,
+	signals *unitSignals,
+	cut dbus.Sequence,
+	members map[string]struct{},
+	emit func(*v1.Batch) error,
 ) error {
 	var revision uint64
 	dirty := make(map[string]struct{}, unitChangeBatch)
@@ -319,7 +351,11 @@ func (m *unitManager) watchChanges(
 }
 
 func (m *unitManager) refreshChanges(
-	ctx context.Context, signals *unitSignals, members, dirty map[string]struct{}, revision uint64, emit func(*v1.Batch) error,
+	ctx context.Context,
+	signals *unitSignals,
+	members, dirty map[string]struct{},
+	revision uint64,
+	emit func(*v1.Batch) error,
 ) error {
 	var names [unitChangeBatch]string
 	patterns := names[:0]
@@ -333,7 +369,10 @@ func (m *unitManager) refreshChanges(
 		return loss
 	}
 	if err != nil {
-		return extension.Status(v1.Code_DATA_GAP, "native systemd invalidations could not be reconciled; request a fresh cut")
+		return extension.Status(
+			v1.Code_DATA_GAP,
+			"native systemd invalidations could not be reconciled; request a fresh cut",
+		)
 	}
 	var creates, updates, deletes []*v1.Record
 	for _, record := range batch.GetRecords() {
@@ -375,8 +414,11 @@ func (m *unitManager) refreshChanges(
 			return err
 		}
 		if err = emit(&v1.Batch{
-			Kind: changes.kind, Records: changes.records, Metadata: batch.GetMetadata(),
-			CollectionStartUnixNano: batch.GetCollectionStartUnixNano(), CollectionEndUnixNano: batch.GetCollectionEndUnixNano(),
+			Kind:                    changes.kind,
+			Records:                 changes.records,
+			Metadata:                batch.GetMetadata(),
+			CollectionStartUnixNano: batch.GetCollectionStartUnixNano(),
+			CollectionEndUnixNano:   batch.GetCollectionEndUnixNano(),
 		}); err != nil {
 			return err
 		}

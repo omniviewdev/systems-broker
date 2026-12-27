@@ -22,6 +22,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+// errNotUnixSocket reports a system bus dial that did not yield a Unix-domain connection.
+var errNotUnixSocket = errors.New("system bus connection is not a Unix-domain socket")
+
 const (
 	busHeaderBytes = 16
 	busAlignment   = 8
@@ -146,7 +149,12 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peer
 		return nil, busError(setup, err, "connect local system bus")
 	}
 	if peer != nil {
-		peer.pid, peer.err = SystemdBusPeerPID(socket.(*net.UnixConn))
+		unixSocket, isUnix := socket.(*net.UnixConn)
+		if !isUnix {
+			_ = socket.Close()
+			return nil, busError(setup, errNotUnixSocket, "connect local system bus")
+		}
+		peer.pid, peer.err = SystemdBusPeerPID(unixSocket)
 	}
 	stop := context.AfterFunc(setup, func() { _ = socket.Close() })
 	defer stop()
@@ -173,8 +181,8 @@ func openServiceBus(ctx, setup context.Context, signals dbus.SignalHandler, peer
 		if !stop() {
 			return nil, closeBusOnError(setup, conn, setup.Err(), "register local system bus client")
 		}
-		if err := socket.SetDeadline(time.Time{}); err != nil {
-			return nil, closeBusOnError(setup, conn, err, "clear system bus setup deadline")
+		if setDeadlineErr := socket.SetDeadline(time.Time{}); setDeadlineErr != nil {
+			return nil, closeBusOnError(setup, conn, setDeadlineErr, "clear system bus setup deadline")
 		}
 	}
 	return conn, nil

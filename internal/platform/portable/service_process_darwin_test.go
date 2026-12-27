@@ -15,10 +15,10 @@ func TestDarwinServiceMembershipBracketsJobWithProcessLifetime(t *testing.T) {
 	t.Parallel()
 	identity, _ := detailFixtureRef()
 	for _, test := range []struct {
-		name string
-		after detailIdentityRead
+		name       string
+		after      detailIdentityRead
 		jobChanged bool
-		calls []string
+		calls      []string
 	}{
 		{"same PID reused", detailIdentityRead{seconds: detailFixtureSeconds + 1}, false,
 			[]string{"identity", "launchd", "clock", "virtual", "launchd", "identity"}},
@@ -27,7 +27,9 @@ func TestDarwinServiceMembershipBracketsJobWithProcessLifetime(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			fixture := darwinDetailFixture{identityReads: []detailIdentityRead{{seconds: detailFixtureSeconds}, test.after}}
+			fixture := darwinDetailFixture{
+				identityReads: []detailIdentityRead{{seconds: detailFixtureSeconds}, test.after},
+			}
 			lookups := 0
 			row, stamp, err := fixture.api(t).readServiceMain(t.Context(), identity, detailFixturePID, func() error {
 				fixture.calls = append(fixture.calls, "launchd")
@@ -37,9 +39,18 @@ func TestDarwinServiceMembershipBracketsJobWithProcessLifetime(t *testing.T) {
 				}
 				return nil
 			})
-			if status, ok := errors.AsType[*extension.Error](err); row != nil || stamp != 0 || !ok || status.Code != v1.Code_STALE_IDENTITY ||
+			if status, ok := errors.AsType[*extension.Error](
+				err,
+			); row != nil || stamp != 0 || !ok ||
+				status.Code != v1.Code_STALE_IDENTITY ||
 				!slices.Equal(fixture.calls, test.calls) {
-				t.Fatalf("unverified launchd lifetime escaped: row=%v sample=%d err=%v calls=%v", row, stamp, err, fixture.calls)
+				t.Fatalf(
+					"unverified launchd lifetime escaped: row=%v sample=%d err=%v calls=%v",
+					row,
+					stamp,
+					err,
+					fixture.calls,
+				)
 			}
 		})
 	}

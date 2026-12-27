@@ -274,7 +274,7 @@ func linuxDataFilesystem(kind uint32) bool {
 func nativeMetadataFromStat(stat *unix.Stat_t) *v1.FilesystemMetadata {
 	mode := stat.Mode & unixPermissionBits
 	uid, gid := stat.Uid, stat.Gid
-	links := uint64(stat.Nlink)
+	links := widenUnsigned(stat.Nlink)
 	identity := make([]byte, linuxIdentityBytes)
 	binary.BigEndian.PutUint64(identity, stat.Dev)
 	binary.BigEndian.PutUint64(identity[linuxIdentityInode:], stat.Ino)
@@ -294,3 +294,6 @@ func nativeMetadataFromStat(stat *unix.Stat_t) *v1.FilesystemMetadata {
 
 	return metadata
 }
+
+// widenUnsigned makes the link-count width independent of the target architecture.
+func widenUnsigned[T ~uint32 | ~uint64](value T) uint64 { return uint64(value) }

@@ -18,19 +18,15 @@ const (
 	maxThreadName     = 256
 )
 
-var processFileAccessModes = [...]string{
-	v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_ONLY:  "read-only",
-	v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_WRITE_ONLY: "write-only",
-	v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_WRITE: "read-write",
-}
-
 type processInventoryRequest struct {
 	processSelectionRequest
+
 	Section string `json:"section"`
 }
 
 type processInventoryReply struct {
 	processInventoryRequest
+
 	State      string                  `json:"state"`
 	Sample     *processInventorySample `json:"sample,omitempty"`
 	Capability *OperationCapability    `json:"capability,omitempty"`
@@ -99,13 +95,13 @@ func selectedOperation(section v1.ProcessInventorySection) CapabilityID {
 		return CapabilityProcessConnections
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
 		return CapabilityProcessThreads
-	default:
-		return CapabilityProcessOverview
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED:
 	}
+	return CapabilityProcessOverview
 }
 
 func projectProcessInventory(
-	batch *v1.Batch, from hostSource, key lifetime, section v1.ProcessInventorySection,
+	batch *v1.Batch, from *hostSource, key lifetime, section v1.ProcessInventorySection,
 ) *processInventorySample {
 	inventory := batch.GetProcessInventory()
 	observed := selectedObservationTime(batch, inventory.GetRef(), from, key)
@@ -118,7 +114,10 @@ func projectProcessInventory(
 	}
 	out := &processInventorySample{
 		SampledAtMS: observed / int64(time.Millisecond),
-		Partial:     batch.GetMetadata().GetPartial(), Truncated: inventory.GetTruncated(), Skipped: inventory.GetSkipped(),
+		Partial: batch.GetMetadata().
+			GetPartial(),
+		Truncated: inventory.GetTruncated(),
+		Skipped:   inventory.GetSkipped(),
 	}
 	switch section {
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES:
@@ -147,15 +146,33 @@ func projectProcessInventory(
 		rows := make([]processConnectionRow, 0, len(connections))
 		for _, c := range connections {
 			if c == nil || c.GetFd() > math.MaxInt32 || !validInventoryText(c.GetFamily(), maxInventoryLabel) ||
-				!validInventoryText(c.GetProtocol(), maxInventoryLabel) || c.GetLocalPort() > math.MaxUint16 || c.GetRemotePort() > math.MaxUint16 {
+				!validInventoryText(
+					c.GetProtocol(),
+					maxInventoryLabel,
+				) || c.GetLocalPort() > math.MaxUint16 || c.GetRemotePort() > math.MaxUint16 {
 				return nil
 			}
-			local, remote := inventoryText(c.LocalAddress, maxInventoryPath), inventoryText(c.RemoteAddress, maxInventoryPath)
+			local, remote := inventoryText(
+				c.LocalAddress,
+				maxInventoryPath,
+			), inventoryText(
+				c.RemoteAddress,
+				maxInventoryPath,
+			)
 			state := inventoryText(c.State, maxInventoryLabel)
-			out.Partial = out.Partial || c.LocalAddress != nil && local == nil || c.RemoteAddress != nil && remote == nil ||
+			out.Partial = out.Partial || c.LocalAddress != nil && local == nil ||
+				c.RemoteAddress != nil && remote == nil ||
 				c.State != nil && state == nil
-			rows = append(rows, processConnectionRow{FD: c.GetFd(), Family: c.GetFamily(), Protocol: c.GetProtocol(),
-				LocalAddress: local, LocalPort: c.LocalPort, RemoteAddress: remote, RemotePort: c.RemotePort, State: state})
+			rows = append(rows, processConnectionRow{
+				FD:            c.GetFd(),
+				Family:        c.GetFamily(),
+				Protocol:      c.GetProtocol(),
+				LocalAddress:  local,
+				LocalPort:     c.LocalPort,
+				RemoteAddress: remote,
+				RemotePort:    c.RemotePort,
+				State:         state,
+			})
 		}
 		out.Rows = rows
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
@@ -168,13 +185,26 @@ func projectProcessInventory(
 				return nil
 			}
 			name, state := inventoryText(t.Name, maxThreadName), inventoryText(t.State, maxInventoryLabel)
-			user, system := safeCounter(t.CpuUserNs), safeCounter(t.CpuSystemNs)
+			user := safeCounter(optional(t.CpuUserNs != nil, t.GetCpuUserNs()))
+			system := safeCounter(optional(t.CpuSystemNs != nil, t.GetCpuSystemNs()))
 			out.Partial = out.Partial || t.Name != nil && name == nil || t.State != nil && state == nil ||
 				t.CpuUserNs != nil && user == nil || t.CpuSystemNs != nil && system == nil
-			rows = append(rows, processThreadRow{ThreadID: strconv.FormatUint(t.GetThreadId(), 10), Name: name, State: state,
-				CPUUserNS: user, CPUSystemNS: system, CurrentPriority: t.CurrentPriority, BasePriority: t.BasePriority})
+			rows = append(
+				rows,
+				processThreadRow{
+					ThreadID:        strconv.FormatUint(t.GetThreadId(), 10),
+					Name:            name,
+					State:           state,
+					CPUUserNS:       user,
+					CPUSystemNS:     system,
+					CurrentPriority: t.CurrentPriority,
+					BasePriority:    t.BasePriority,
+				},
+			)
 		}
 		out.Rows = rows
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED:
+		return nil
 	default:
 		return nil
 	}
@@ -193,8 +223,14 @@ func inventoryText(s *string, maxBytes int) *string {
 }
 
 func processFileAccessMode(mode v1.ProcessFileAccessMode) *string {
-	if mode <= v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_UNSPECIFIED || int(mode) >= len(processFileAccessModes) {
-		return nil
+	switch mode {
+	case v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_ONLY:
+		return new("read-only")
+	case v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_WRITE_ONLY:
+		return new("write-only")
+	case v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_READ_WRITE:
+		return new("read-write")
+	case v1.ProcessFileAccessMode_PROCESS_FILE_ACCESS_MODE_UNSPECIFIED:
 	}
-	return &processFileAccessModes[mode]
+	return nil
 }

@@ -31,7 +31,12 @@ func (s *Service) inspectNative(
 	return result, err
 }
 
-func (s *Service) inspectResolved(ctx context.Context, conn *dbus.Conn, busPeer uint32, owner string, path dbus.ObjectPath,
+func (s *Service) inspectResolved(
+	ctx context.Context,
+	conn *dbus.Conn,
+	busPeer uint32,
+	owner string,
+	path dbus.ObjectPath,
 	unit string,
 ) (*v1.ServiceControlInspectResult, services.SystemdState, error) {
 	read := systemdReader(ctx, conn, owner, path)
@@ -61,7 +66,12 @@ func (s *Service) inspectResolved(ctx context.Context, conn *dbus.Conn, busPeer 
 	return result, evidence.SystemdState, nil
 }
 
-func systemdReader(ctx context.Context, conn *dbus.Conn, owner string, path dbus.ObjectPath) func(string, string) (any, error) {
+func systemdReader(
+	ctx context.Context,
+	conn *dbus.Conn,
+	owner string,
+	path dbus.ObjectPath,
+) func(string, string) (any, error) {
 	return func(iface, name string) (any, error) {
 		return readProperty(ctx, conn, owner, path, iface, name)
 	}

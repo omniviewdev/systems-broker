@@ -35,19 +35,25 @@ const (
 )
 
 type linuxInspectConnection struct {
-	Fd                  uint32
-	Protocol, IP, State string
-	Port, Peer          uint32
+	Fd       uint32 `json:"fd"`
+	Protocol string `json:"protocol"`
+	IP       string `json:"ip"`
+	State    string `json:"state"`
+	Port     uint32 `json:"port"`
+	Peer     uint32 `json:"peer"`
 }
 
 type linuxInspectReady struct {
-	PID             uint32
-	Thread          uint64
-	Exe, File, Unix string
-	FileFD, UnixFD  uint32
-	OpenPathFD      uint32
-	WriteBytes      uint64
-	Connections     []linuxInspectConnection
+	PID         uint32                   `json:"pid"`
+	Thread      uint64                   `json:"thread"`
+	Exe         string                   `json:"exe"`
+	File        string                   `json:"file"`
+	Unix        string                   `json:"unix"`
+	FileFD      uint32                   `json:"fileFd"`
+	UnixFD      uint32                   `json:"unixFd"`
+	OpenPathFD  uint32                   `json:"openPathFd"`
+	WriteBytes  uint64                   `json:"writeBytes"`
+	Connections []linuxInspectConnection `json:"connections"`
 }
 
 // TestNativeLinuxSelectedCgroup uses an administrator-provisioned service with
@@ -70,21 +76,24 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 	defer sdk.Close()
 	read := func(path string) string {
 		t.Helper()
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
+		data, readFileErr := os.ReadFile(path)
+		if readFileErr != nil {
+			t.Fatal(readFileErr)
 		}
 		return strings.TrimSpace(string(data))
 	}
 	sample := func(pid uint32) *v1.ProcessDetail {
 		t.Helper()
-		list, err := sdk.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: pid}})
-		if err != nil || len(list.GetRecords()) != 1 {
-			t.Fatalf("get process %d: %v, %v", pid, list, err)
+		list, callErr := sdk.Call(
+			ctx,
+			&v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: pid}},
+		)
+		if callErr != nil || len(list.GetRecords()) != 1 {
+			t.Fatalf("get process %d: %v, %v", pid, list, callErr)
 		}
-		batch, err := sdk.ProcessDetail(ctx, list.GetRecords()[0].GetProcess().GetRef())
-		if err != nil {
-			t.Fatal(err)
+		batch, callErr := sdk.ProcessDetail(ctx, list.GetRecords()[0].GetProcess().GetRef())
+		if callErr != nil {
+			t.Fatal(callErr)
 		}
 		return batch.GetProcessDetail()
 	}
@@ -96,7 +105,10 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 	groupPath := "/sys/fs/cgroup/" + membership + "/"
 	const maxBytes = 48 << 20
 	const quota, period = 25_000, 100_000
-	if max := read(groupPath + "memory.max"); max != strconv.Itoa(maxBytes) || read(groupPath+"cpu.max") != "25000 100000" {
+	if memoryMax := read(
+		groupPath + "memory.max",
+	); memoryMax != strconv.Itoa(maxBytes) ||
+		read(groupPath+"cpu.max") != "25000 100000" {
 		t.Fatal("service must have 48 MiB MemoryMax and 25% CPUQuota at 100 ms")
 	}
 	current, err := strconv.ParseUint(read(groupPath+"memory.current"), 10, 64)
@@ -119,11 +131,27 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 	detail := sample(uint32(pid))
 	group := detail.GetCgroup()
 	delta := func(a, b uint64) uint64 { return max(a, b) - min(a, b) }
-	t.Logf("pid=%d kernel pss=%d private=%d current=%d max=%d cpu=%d/%d; broker pss=%d private=%d current=%d max=%d cpu=%d/%d",
-		pid, pss*1024, private*1024, current, maxBytes, quota, period, detail.GetPssBytes(), detail.GetPrivateResidentBytes(),
-		group.GetMemoryCurrentBytes(), group.GetMemoryMaxBytes(), group.GetCpuQuotaUs(), group.GetCpuPeriodUs())
+	t.Logf(
+		"pid=%d kernel pss=%d private=%d current=%d max=%d cpu=%d/%d; broker pss=%d private=%d current=%d max=%d cpu=%d/%d",
+		pid,
+		pss*1024,
+		private*1024,
+		current,
+		maxBytes,
+		quota,
+		period,
+		detail.GetPssBytes(),
+		detail.GetPrivateResidentBytes(),
+		group.GetMemoryCurrentBytes(),
+		group.GetMemoryMaxBytes(),
+		group.GetCpuQuotaUs(),
+		group.GetCpuPeriodUs(),
+	)
 	if pss == 0 || private == 0 || detail.GetPssBytes() == 0 || detail.GetPrivateResidentBytes() == 0 ||
-		delta(detail.GetPssBytes(), pss*1024) > 1<<20 || delta(detail.GetPrivateResidentBytes(), private*1024) > 1<<20 ||
+		delta(
+			detail.GetPssBytes(),
+			pss*1024,
+		) > 1<<20 || delta(detail.GetPrivateResidentBytes(), private*1024) > 1<<20 ||
 		delta(group.GetMemoryCurrentBytes(), current) > 1<<20 || group.GetMemoryMaxBytes() != maxBytes ||
 		group.GetCpuQuotaUs() != quota || group.GetCpuPeriodUs() != period ||
 		group.GetMemoryVersion() != "v2" || group.GetCpuVersion() != "v2" {
@@ -142,8 +170,11 @@ func TestNativeLinuxSelectedCgroup(t *testing.T) {
 		t.Fatal("expected kthreadd in the root cgroup")
 	}
 	rootGroup := sample(2).GetCgroup()
-	if rootGroup.GetMemoryCurrentStatus() != v1.Code_UNSUPPORTED || rootGroup.GetMemoryMaxStatus() != v1.Code_UNSUPPORTED ||
-		rootGroup.GetCpuStatus() != v1.Code_UNSUPPORTED || rootGroup.GetMemoryUnlimited() || rootGroup.GetCpuUnlimited() {
+	if rootGroup.GetMemoryCurrentStatus() != v1.Code_UNSUPPORTED ||
+		rootGroup.GetMemoryMaxStatus() != v1.Code_UNSUPPORTED ||
+		rootGroup.GetCpuStatus() != v1.Code_UNSUPPORTED ||
+		rootGroup.GetMemoryUnlimited() ||
+		rootGroup.GetCpuUnlimited() {
 		t.Fatalf("missing root controls produced cgroup metrics: %v", rootGroup)
 	}
 	t.Logf("pid=1 smaps=%s; root cgroup memory.current=%s memory.max=%s cpu.max=%s", init.GetSmapsStatus(),
@@ -174,8 +205,8 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.Start(); err != nil {
-		t.Fatal(err)
+	if startErr := fixture.Start(); startErr != nil {
+		t.Fatal(startErr)
 	}
 	t.Cleanup(func() {
 		if fixture.ProcessState == nil {
@@ -186,8 +217,8 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	})
 	var ready linuxInspectReady
 	decoder := json.NewDecoder(out)
-	if err := decoder.Decode(&ready); err != nil {
-		t.Fatal(err)
+	if decodeErr := decoder.Decode(&ready); decodeErr != nil {
+		t.Fatal(decodeErr)
 	}
 
 	sdk, err := client.Local(ctx, path, &client.LocalOptions{AllowProcessDetail: true, AllowProcessInventory: true})
@@ -195,7 +226,10 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sdk.Close()
-	list, err := sdk.Call(ctx, &v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: ready.PID}})
+	list, err := sdk.Call(
+		ctx,
+		&v1.Request{Probe: "processes", Operation: v1.Operation_LIST, Filter: &v1.Filter{Pid: ready.PID}},
+	)
 	if err != nil || len(list.GetRecords()) != 1 {
 		t.Fatalf("select fixture lifetime: %v, %v", list, err)
 	}
@@ -219,13 +253,14 @@ func TestNativeLinuxSelectedProcess(t *testing.T) {
 	)
 	inventory := func(section v1.ProcessInventorySection) *v1.ProcessInventory {
 		t.Helper()
-		batch, err := sdk.ProcessInventory(ctx, ref, section)
-		if err != nil || batch.GetMetadata().GetSource() != "linux/procfs" || batch.GetMetadata().GetPartial() {
-			t.Fatalf("native %s unavailable or incomplete: %v, %v", section, batch, err)
+		innerBatch, processInventoryErr := sdk.ProcessInventory(ctx, ref, section)
+		if processInventoryErr != nil || innerBatch.GetMetadata().GetSource() != "linux/procfs" ||
+			innerBatch.GetMetadata().GetPartial() {
+			t.Fatalf("native %s unavailable or incomplete: %v, %v", section, innerBatch, processInventoryErr)
 		}
-		return batch.GetProcessInventory()
+		return innerBatch.GetProcessInventory()
 	}
-	checkLinuxFixtureFiles(t, inventory(files), ready)
+	checkLinuxFixtureFiles(t, inventory(files), &ready)
 	checkLinuxFixtureSockets(t, inventory(sockets), ready.Connections)
 	var foundThread bool
 	for _, thread := range inventory(threads).GetThreads() {
@@ -289,7 +324,7 @@ func requireLinuxInspectStatus(t *testing.T, batch *v1.Batch, err error, code v1
 	}
 }
 
-func checkLinuxFixtureFiles(t *testing.T, inventory *v1.ProcessInventory, ready linuxInspectReady) {
+func checkLinuxFixtureFiles(t *testing.T, inventory *v1.ProcessInventory, ready *linuxInspectReady) {
 	t.Helper()
 	found := make(map[uint32]*v1.ProcessFile, len(inventory.GetFiles()))
 	for _, file := range inventory.GetFiles() {
@@ -341,11 +376,16 @@ func checkLinuxFixtureSockets(t *testing.T, inventory *v1.ProcessInventory, want
 }
 
 func TestLinuxInspectionFixture(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(linuxInspectFixture) != "1" {
 		t.Skip("native inspection child only")
 	}
 	dir := t.TempDir()
-	ready := linuxInspectReady{PID: uint32(os.Getpid()), File: filepath.Join(dir, "selected-data"), Unix: filepath.Join(dir, "selected.sock")}
+	ready := linuxInspectReady{
+		PID:  uint32(os.Getpid()),
+		File: filepath.Join(dir, "selected-data"),
+		Unix: filepath.Join(dir, "selected.sock"),
+	}
 	var err error
 	ready.Exe, err = os.Executable()
 	if err != nil {

@@ -25,7 +25,11 @@ func iconRequest(keys ...string) *v1.Request {
 func TestProcessIconsRequireIndependentGrantAndBoundedRequests(t *testing.T) {
 	t.Parallel()
 	probe := newRuntimeTestProbe(processesProbeID)
-	engine := runtimeTestNew(t, &Options{AllowProcessControl: true, AllowProcessDetail: true, AllowProcessInventory: true}, probe)
+	engine := runtimeTestNew(
+		t,
+		&Options{AllowProcessControl: true, AllowProcessDetail: true, AllowProcessInventory: true},
+		probe,
+	)
 	key := strings.Repeat("a", processicon.KeySize)
 	fetch := iconRequest(key)
 	watch := &v1.Request{Probe: processesProbeID, Operation: v1.Operation_WATCH, Fields: []string{processicon.Field}}
@@ -76,7 +80,7 @@ func TestProcessIconsFitNegotiatedBudgetWithoutResolvingUnknownKeys(t *testing.T
 	t.Parallel()
 	engine := &Runtime{ctx: t.Context(), instance: "target", processIcons: processicon.NewStore()}
 	scan := processicon.FromContext(processicon.WithScan(t.Context(), engine.processIcons, time.Now()))
-	seed := func(pid uint32, executable string, red uint8) (key string, pngBytes []byte) {
+	seed := func(pid uint32, executable string, red uint8) (string, []byte) {
 		img := image.NewNRGBA(image.Rect(0, 0, 16, 16))
 		img.SetNRGBA(1, 1, color.NRGBA{R: red, G: 24, A: 255})
 		var out bytes.Buffer
@@ -84,7 +88,7 @@ func TestProcessIconsFitNegotiatedBudgetWithoutResolvingUnknownKeys(t *testing.T
 			t.Fatal(err)
 		}
 		ref := &v1.ProcessRef{HostId: "target", BootId: "boot", Namespace: "host", Pid: pid, StartToken: 1}
-		key = scan.Resolve(ref, 501, func() []int32 { return []int32{31, 32} },
+		key := scan.Resolve(ref, 501, func() []int32 { return []int32{31, 32} },
 			func() processicon.Image { return processicon.Image{UniqueID: uint64(pid)} },
 			func(processicon.Image) string { return executable },
 			func(string, []byte) ([]byte, bool) { return out.Bytes(), true },
@@ -95,7 +99,10 @@ func TestProcessIconsFitNegotiatedBudgetWithoutResolvingUnknownKeys(t *testing.T
 	b, _ := seed(32, "/observed/second", 32)
 	missing := strings.Repeat("0", processicon.KeySize)
 	request := iconRequest(a, missing, b)
-	want := &v1.Batch{InstanceId: engine.instance, ProcessIcons: &v1.ProcessIconsResult{Icons: []*v1.ProcessIcon{{Key: a, Png: data}}}}
+	want := &v1.Batch{
+		InstanceId:   engine.instance,
+		ProcessIcons: &v1.ProcessIconsResult{Icons: []*v1.ProcessIcon{{Key: a, Png: data}}},
+	}
 	ctx := extension.WithResponseBudget(t.Context(), proto.Size(want))
 	if err := engine.handleProcessIcons(ctx, request.GetProcessIcons(), func(got *v1.Batch) error {
 		if !proto.Equal(got, want) {

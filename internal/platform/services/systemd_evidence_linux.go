@@ -27,6 +27,7 @@ type SystemdState struct {
 // SystemdEvidence is the whitelisted state of one already-resolved unit.
 type SystemdEvidence struct {
 	SystemdState
+
 	LoadState, Result, InvocationID                   *string
 	MainPID                                           *uint32
 	ExitCode, ExitStatus                              *int32
@@ -104,15 +105,15 @@ func (r systemdProperties) state(service bool, capture func()) SystemdState {
 	return out
 }
 
-func (r systemdProperties) exit() (code, status *int32, realtime *uint64) {
+func (r systemdProperties) exit() (*int32, *int32, *uint64) {
 	const stamp = "ExecMainExitTimestampMonotonic"
 	before := systemdProperty[uint64](r, serviceInterface, stamp)
 	if before == nil || *before == 0 || *before == math.MaxUint64 {
 		return nil, nil, nil
 	}
-	code = systemdProperty[int32](r, serviceInterface, "ExecMainCode")
-	status = systemdProperty[int32](r, serviceInterface, "ExecMainStatus")
-	realtime = r.realtime(serviceInterface, "ExecMainExitTimestamp")
+	code := systemdProperty[int32](r, serviceInterface, "ExecMainCode")
+	status := systemdProperty[int32](r, serviceInterface, "ExecMainStatus")
+	realtime := r.realtime(serviceInterface, "ExecMainExitTimestamp")
 	after := systemdProperty[uint64](r, serviceInterface, stamp)
 	if after == nil || *before != *after {
 		r.note("Native service exit changed during inspection")
@@ -124,7 +125,12 @@ func (r systemdProperties) exit() (code, status *int32, realtime *uint64) {
 	return code, status, realtime
 }
 
-func (r systemdProperties) mainProcess(ctx context.Context, conn *dbus.Conn, owner string, busPeer uint32) (*uint32, string) {
+func (r systemdProperties) mainProcess(
+	ctx context.Context,
+	conn *dbus.Conn,
+	owner string,
+	busPeer uint32,
+) (*uint32, string) {
 	pid := systemdProperty[uint32](r, serviceInterface, "MainPID")
 	if pid == nil || *pid == 0 {
 		return pid, ""
@@ -140,8 +146,10 @@ func (r systemdProperties) mainProcess(ctx context.Context, conn *dbus.Conn, own
 		bounded, cancel := context.WithTimeout(ctx, propertyTimeout)
 		defer cancel()
 		var managerPID uint32
-		if err := conn.BusObject().CallWithContext(bounded, busInterface+".GetConnectionUnixProcessID", dbus.FlagNoAutoStart, owner).
-			Store(&managerPID); err == nil && managerPID == 1 {
+		if err := conn.BusObject().
+			CallWithContext(bounded, busInterface+".GetConnectionUnixProcessID", dbus.FlagNoAutoStart, owner).
+			Store(&managerPID); err == nil &&
+			managerPID == 1 {
 			row = linuxprocess.ReadServiceMainRow(bounded, *group, *id, *pid, busPeer)
 		}
 	}

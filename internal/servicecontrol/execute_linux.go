@@ -51,7 +51,10 @@ func (s *Service) executeNative(
 			return nil, readErr
 		}
 		if load != "loaded" {
-			return nil, extension.Status(v1.Code_POLICY_DENIED, "wide restart requires a loaded canonical system service")
+			return nil, extension.Status(
+				v1.Code_POLICY_DENIED,
+				"wide restart requires a loaded canonical system service",
+			)
 		}
 	}
 	if err = verifyOwner(ctx, conn, owner); err != nil {

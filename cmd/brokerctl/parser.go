@@ -86,13 +86,16 @@ func parseInvocation(args []string) (invocation, error) {
 	connectionFlags(flags, &options, selected.target)
 	var fsCommand filesystemCommand
 	var processRef v1.ProcessRef
-	switch selected.operation {
-	case v1.Operation_OPERATION_FILESYSTEM:
+	filesystem := selected.operation == v1.Operation_OPERATION_FILESYSTEM
+	inventory := selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY
+	if filesystem {
 		fsCommand.action = selected.filesystemAction
 		filesystemFlags(flags, &options, &fsCommand)
-	case v1.Operation_OPERATION_PROCESS_INVENTORY:
+	}
+	if inventory {
 		processInventoryFlags(flags, &options, &processRef)
-	default:
+	}
+	if !filesystem && !inventory {
 		outputFlags(flags, &options)
 		queryFlags(flags, &selectors)
 	}
@@ -112,9 +115,9 @@ func parseInvocation(args []string) (invocation, error) {
 		return invocation{options: options, filesystem: &fsCommand}, nil
 	}
 	if selected.operation == v1.Operation_OPERATION_PROCESS_INVENTORY {
-		request, err := makeProcessInventoryRequest(selected, &options, &processRef)
-		if err != nil {
-			return invocation{}, err
+		request, makeProcessInventoryRequestErr := makeProcessInventoryRequest(selected, &options, &processRef)
+		if makeProcessInventoryRequestErr != nil {
+			return invocation{}, makeProcessInventoryRequestErr
 		}
 		return invocation{options: options, request: request}, nil
 	}

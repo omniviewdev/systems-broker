@@ -8,6 +8,7 @@ import (
 )
 
 func TestCPUTopologyCache(t *testing.T) {
+	t.Parallel()
 	var cache cpuTopologyCache
 	reads := 0
 	read := func(_ context.Context, ids []uint32) *v1.CPUTopology {
@@ -34,13 +35,21 @@ func TestCPUTopologyCache(t *testing.T) {
 	if cut(&cache, "boot", false, 17) != nil || reads != 1 {
 		t.Fatal("incomplete CPU cut replaced previously proven topology")
 	}
-	if got := cut(&cache, "boot", true, 17, 33); got == first || got.GetLanes()[0].GetIndex() != 17 || reads != 2 || first.GetLanes()[0].GetIndex() != 2 {
+	if got := cut(
+		&cache,
+		"boot",
+		true,
+		17,
+		33,
+	); got == first || got.GetLanes()[0].GetIndex() != 17 || reads != 2 ||
+		first.GetLanes()[0].GetIndex() != 2 {
 		t.Fatal("same-count hotplug reused or changed the previous published topology")
 	}
 	if cut(&cache, "new-boot", true, 17, 33) == nil || reads != 3 {
 		t.Fatal("topology was not rediscovered for the new boot")
 	}
-	if cut(&cache, "new-boot", true, 91) != nil || cut(&cache, "new-boot", true, 91) != nil || reads != 4 {
+	unavailable, repeated := cut(&cache, "new-boot", true, 91), cut(&cache, "new-boot", true, 91)
+	if unavailable != nil || repeated != nil || reads != 4 {
 		t.Fatal("unavailable topology was reread or labeled")
 	}
 	var reconnected cpuTopologyCache

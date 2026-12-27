@@ -14,9 +14,15 @@ import (
 )
 
 func TestNativeLogProcessGroupHelper(t *testing.T) {
+	t.Parallel()
 	switch os.Args[len(os.Args)-1] {
 	case "broker-group-leader":
-		follower := exec.Command(os.Args[0], "-test.run=^TestNativeLogProcessGroupHelper$", "--", "broker-group-follower")
+		follower := exec.Command(
+			os.Args[0],
+			"-test.run=^TestNativeLogProcessGroupHelper$",
+			"--",
+			"broker-group-follower",
+		)
 		follower.Stdout = os.Stdout
 		if err := follower.Run(); err != nil {
 			os.Exit(1)
@@ -55,11 +61,11 @@ func TestNativeLogLocalForceStopsOwnedDescendant(t *testing.T) {
 	reader := os.NewFile(uintptr(dup), "test follower stdout")
 	defer reader.Close()
 	var ready [5]byte
-	if _, err := io.ReadFull(out, ready[:]); err != nil || string(ready[:]) != "ready" {
-		t.Fatalf("native reader fixture did not start: %q, %v", ready, err)
+	if _, readFullErr := io.ReadFull(out, ready[:]); readFullErr != nil || string(ready[:]) != "ready" {
+		t.Fatalf("native reader fixture did not start: %q, %v", ready, readFullErr)
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := stream.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	// The retained pipe can report EOF only after the group follower also exits.
 	done := make(chan error, 1)
@@ -69,9 +75,9 @@ func TestNativeLogLocalForceStopsOwnedDescendant(t *testing.T) {
 		done <- readErr
 	}()
 	select {
-	case err := <-done:
-		if !errors.Is(err, io.EOF) {
-			t.Fatal(err)
+	case innerErr := <-done:
+		if !errors.Is(innerErr, io.EOF) {
+			t.Fatal(innerErr)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("closing the broker left its owned native reader alive")

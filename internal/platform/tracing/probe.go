@@ -323,9 +323,9 @@ func (p *probe) Run(ctx context.Context, req *v1.Request, emit func(*v1.Batch) e
 		return extension.Status(v1.Code_INTERNAL, "%s", capability.GetReason())
 	case v1.CapabilityStatus_AVAILABLE, v1.CapabilityStatus_DEGRADED:
 		return p.run(ctx, config, emit, p.openNative)
-	default:
-		return extension.Status(v1.Code_INTERNAL, "native tracing capability status is unknown")
+	case v1.CapabilityStatus_CAP_NOT_ASSESSED, v1.CapabilityStatus_CAP_API_MISSING:
 	}
+	return extension.Status(v1.Code_INTERNAL, "native tracing capability status is unknown")
 }
 
 func sourceError(stage string, err error) error {

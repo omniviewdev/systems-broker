@@ -19,12 +19,20 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+const propertyRequires = "Requires"
+
+const (
+	microsecondsPerSecond     = 1_000_000
+	nanosecondsPerMicrosecond = 1_000
+)
+
 const maxDetailRelationships = 128
 
 func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *v1.ServiceUnit, busPeer uint32) error {
 	var path dbus.ObjectPath
 	if err := m.conn.Object(m.owner, systemdManagerPath).
-		CallWithContext(ctx, unitManagerInterface+".GetUnit", dbus.FlagNoAutoStart, unit.GetName()).Store(&path); err != nil {
+		CallWithContext(ctx, unitManagerInterface+".GetUnit", dbus.FlagNoAutoStart, unit.GetName()).
+		Store(&path); err != nil {
 		return busError(ctx, err, "resolve selected systemd unit")
 	}
 	if !path.IsValid() || !strings.HasPrefix(string(path), unitObjectPrefix) {
@@ -32,9 +40,9 @@ func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *
 	}
 	reader := unitDetailReader{ctx: ctx, object: m.conn.Object(m.owner, path), details: &v1.ServiceUnitDetails{}}
 	details := reader.details
-	details.Requires = reader.relations("Requires")
+	details.Requires = reader.relations(propertyRequires)
 	details.Wants = reader.relations("Wants")
-	service := unit.GetKind() == "service"
+	service := unit.GetKind() == unitKindService
 	evidence := InspectSystemdEvidence(ctx, m.conn, m.owner, busPeer, service, reader.read)
 	if evidence.LoadState != nil {
 		unit.LoadState = *evidence.LoadState
@@ -49,7 +57,7 @@ func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *
 	details.ActiveEnterRealtimeUs = evidence.ActiveEnterRealtime
 	details.Limitations = append(details.Limitations, evidence.Limitations...)
 	switch unit.GetKind() {
-	case "service":
+	case unitKindService:
 		details.ServiceType = reader.text(serviceInterface, "Type")
 		details.MainPid, details.Result = evidence.MainPID, evidence.Result
 		details.ExecMainCode, details.ExecMainStatus = evidence.ExitCode, evidence.ExitStatus
@@ -62,7 +70,7 @@ func (m *unitManager) attachDetails(ctx context.Context, batch *v1.Batch, unit *
 		details.NextElapseMonotonicUs = reader.timerTime("NextElapseUSecMonotonic")
 		details.LastTriggerRealtimeUs = reader.timerTime("LastTriggerUSec")
 		if details.NextElapseMonotonicUs != nil {
-			details.NextElapseEstimatedRealtimeUs = estimateRealtime(*details.NextElapseMonotonicUs)
+			details.NextElapseEstimatedRealtimeUs = estimateRealtime(details.GetNextElapseMonotonicUs())
 		}
 	}
 	// A removed unit must not return the unrelated properties of a reused
@@ -100,7 +108,8 @@ func (r *unitDetailReader) read(iface, name string) (any, error) {
 	defer cancel()
 	var property dbus.Variant
 	// Never GetAll(Service): it also reads environment and exec configuration.
-	err := r.object.CallWithContext(ctx, busInterface+".Properties.Get", dbus.FlagNoAutoStart, iface, name).Store(&property)
+	err := r.object.CallWithContext(ctx, busInterface+".Properties.Get", dbus.FlagNoAutoStart, iface, name).
+		Store(&property)
 	if err != nil {
 		native := busError(ctx, err, "read selected systemd unit property")
 		if status, ok := errors.AsType[*extension.Error](native); ok && status.Code == v1.Code_RESOURCE_GONE {
@@ -173,10 +182,15 @@ func estimateRealtime(deadline uint64) *uint64 {
 		return nil
 	}
 	realtime := time.Now().UnixMicro()
-	monotonic := int64(clock.Sec)*1_000_000 + int64(clock.Nsec)/1_000
-	if realtime <= monotonic || deadline > math.MaxInt64-uint64(realtime-monotonic) {
+	monotonic := clock.Sec*microsecondsPerSecond + clock.Nsec/nanosecondsPerMicrosecond
+	delta := realtime - monotonic
+	if delta <= 0 {
 		return nil
 	}
-	projected := deadline + uint64(realtime-monotonic)
+	offset := uint64(delta)
+	if deadline > math.MaxInt64-offset {
+		return nil
+	}
+	projected := deadline + offset
 	return &projected
 }

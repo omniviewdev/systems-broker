@@ -17,7 +17,7 @@ func localBrokerCommand(ctx context.Context, path string, args []string, allowLo
 	}
 	// Wire shutdown owns cancellation. CommandContext would kill the broker
 	// before it could cancel readers and reap its native child processes.
-	cmd := exec.Command(path, args...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), path, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return cmd, func() error {
 		process := cmd.Process

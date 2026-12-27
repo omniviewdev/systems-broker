@@ -25,6 +25,15 @@ import (
 )
 
 const (
+	cgroupTypeLimit          = 32
+	cgroupDirectoryBatch     = 32
+	cgroupCPUStatLimit       = 4096
+	cgroupMemoryCurrentLimit = 32
+	// cpu.stat reports usage_usec in microseconds.
+	nanosecondsPerMicrosecond = 1000
+)
+
+const (
 	serviceCgroupDirectories = 128
 	serviceCgroupDepth       = 16
 	serviceCgroupEntries     = 4096
@@ -35,7 +44,14 @@ const (
 
 // ReadServiceCgroup observes only a manager-qualified cgroup v2 subtree and the
 // explicitly named procfs PIDs it contains. The caller revalidates the manager.
-func ReadServiceCgroup(ctx context.Context, out *v1.ServiceProcessesSnapshot, path string, id uint64, invocation string, busPeer uint32) error {
+func ReadServiceCgroup(
+	ctx context.Context,
+	out *v1.ServiceProcessesSnapshot,
+	path string,
+	id uint64,
+	invocation string,
+	busPeer uint32,
+) error {
 	p := selectedProbe()
 	root, proc, err := p.openRoots()
 	if err != nil {
@@ -157,7 +173,10 @@ func serviceProcessScan(ctx context.Context, p *probe, root, proc *os.Root, busP
 
 func (s *scan) openNativeServiceGroup(root, proc *os.Root, path string, id uint64) (cgroupMount, *os.File, error) {
 	if path == "/" || len(path) >= serviceCgroupPathBytes || !validCgroupPath(path) {
-		return cgroupMount{}, nil, extension.Status(v1.Code_STALE_IDENTITY, "systemd reported an invalid selected cgroup path")
+		return cgroupMount{}, nil, extension.Status(
+			v1.Code_STALE_IDENTITY,
+			"systemd reported an invalid selected cgroup path",
+		)
 	}
 	mountinfo, err := s.read(proc, "self/mountinfo", maxGlobalBytes)
 	if err != nil {
@@ -165,7 +184,10 @@ func (s *scan) openNativeServiceGroup(root, proc *os.Root, path string, id uint6
 	}
 	mount, err := findCgroupMount(mountinfo, cgroupMembership{path, "v2"}, "")
 	if errors.Is(err, os.ErrNotExist) {
-		return cgroupMount{}, nil, extension.Status(v1.Code_UNSUPPORTED, "selected systemd cgroup has no visible cgroup v2 mount")
+		return cgroupMount{}, nil, extension.Status(
+			v1.Code_UNSUPPORTED,
+			"selected systemd cgroup has no visible cgroup v2 mount",
+		)
 	}
 	if err != nil {
 		return cgroupMount{}, nil, nativeError(s.ctx, err, "read selected cgroup mount identity")
@@ -197,7 +219,7 @@ func openServiceGroup(root *os.Root, mount cgroupMount, id uint64) (*os.File, er
 		return nil, unix.EOPNOTSUPP
 	}
 	if mountID.Mnt_id != mount.id || unix.Mkdev(mountID.Dev_major, mountID.Dev_minor) != mount.device ||
-		int64(filesystem.Type) != mount.magic {
+		filesystem.Type != mount.magic {
 		return nil, errChanged
 	}
 	group, err := openCgroupAt(base, mount.relative, unix.O_DIRECTORY)
@@ -217,7 +239,7 @@ func openServiceGroup(root *os.Root, mount cgroupMount, id uint64) (*os.File, er
 
 func openCgroupAt(parent *os.File, name string, flags uint64) (*os.File, error) {
 	fd, err := unix.Openat2(int(parent.Fd()), name, &unix.OpenHow{
-		Flags: unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | flags,
+		Flags:   unix.O_RDONLY | unix.O_NONBLOCK | unix.O_CLOEXEC | flags,
 		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_XDEV | unix.RESOLVE_NO_SYMLINKS,
 	})
 	if err != nil {
@@ -237,16 +259,16 @@ type serviceCgroupLocation struct {
 }
 
 type cgroupPIDWalk struct {
-	ctx                           context.Context
-	candidates                    map[uint32]serviceCgroupLocation
+	ctx                            context.Context
+	candidates                     map[uint32]serviceCgroupLocation
 	entries, directories, pidLines int
-	limited, incomplete           bool
-	scratch                       [4096]byte
+	limited, incomplete            bool
+	scratch                        [4096]byte
 }
 
 func (w *cgroupPIDWalk) walk(group *os.File, path string, depth int) error {
 	w.directories++
-	kind, typeErr := readCgroupControlFile(w.ctx, group, "cgroup.type", 32, w.scratch[:])
+	kind, typeErr := readCgroupControlFile(w.ctx, group, "cgroup.type", cgroupTypeLimit, w.scratch[:])
 	threaded := typeErr == nil && bytes.Equal(bytes.TrimSpace(kind), []byte("domain threaded"))
 	if typeErr != nil {
 		w.incomplete = true
@@ -263,7 +285,7 @@ func (w *cgroupPIDWalk) walk(group *os.File, path string, depth int) error {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
-		entries, err := group.ReadDir(min(32, serviceCgroupEntries-w.entries+1))
+		entries, err := group.ReadDir(min(cgroupDirectoryBatch, serviceCgroupEntries-w.entries+1))
 		for _, entry := range entries {
 			w.entries++
 			if w.entries > serviceCgroupEntries {
@@ -311,8 +333,8 @@ func (w *cgroupPIDWalk) readPIDs(group *os.File, location serviceCgroupLocation)
 	lines := bufio.NewScanner(file)
 	lines.Buffer(w.scratch[:], len(w.scratch))
 	for lines.Scan() {
-		if err := w.ctx.Err(); err != nil {
-			return err
+		if errErr := w.ctx.Err(); errErr != nil {
+			return errErr
 		}
 		w.pidLines++
 		if w.pidLines > serviceCgroupPIDLines {
@@ -371,9 +393,13 @@ func (s *scan) serviceMembers(proc *os.Root, identity facts, root serviceCgroupR
 	})
 	for _, member := range members {
 		if parent := member.GetParent(); parent != nil {
-			i, found := slices.BinarySearchFunc(members, parent.GetPid(), func(row *v1.ServiceProcessMember, pid uint32) int {
-				return cmp.Compare(row.GetRef().GetPid(), pid)
-			})
+			i, found := slices.BinarySearchFunc(
+				members,
+				parent.GetPid(),
+				func(row *v1.ServiceProcessMember, pid uint32) int {
+					return cmp.Compare(row.GetRef().GetPid(), pid)
+				},
+			)
 			if found && proto.Equal(members[i].GetRef(), parent) {
 				member.Parent, member.ParentRowId = members[i].GetRef(), members[i].GetRowId()
 			} else {
@@ -384,7 +410,12 @@ func (s *scan) serviceMembers(proc *os.Root, identity facts, root serviceCgroupR
 	return members
 }
 
-func (s *scan) serviceMember(proc *os.Root, identity facts, root serviceCgroupRoot, pid uint32, location serviceCgroupLocation,
+func (s *scan) serviceMember(
+	proc *os.Root,
+	identity facts,
+	root serviceCgroupRoot,
+	pid uint32,
+	location serviceCgroupLocation,
 	candidates map[uint32]serviceCgroupLocation,
 ) (*v1.ServiceProcessMember, error) {
 	// A procfs directory fd pins the kernel PID object, not its numeric name.
@@ -405,7 +436,13 @@ func (s *scan) serviceMember(proc *os.Root, identity facts, root serviceCgroupRo
 	if err != nil {
 		return nil, err
 	}
-	ref := &v1.ProcessRef{HostId: identity.host, BootId: identity.boot, Namespace: identity.namespace, Pid: pid, StartToken: last.start}
+	ref := &v1.ProcessRef{
+		HostId:     identity.host,
+		BootId:     identity.boot,
+		Namespace:  identity.namespace,
+		Pid:        pid,
+		StartToken: last.start,
+	}
 	member := &v1.ServiceProcessMember{Ref: ref, RowId: resourceid.Process(ref), Name: last.name}
 	if last.parent == first.parent {
 		member.Parent = parent
@@ -443,7 +480,9 @@ func (s *scan) confirmServiceGroup(target *os.Root, root serviceCgroupRoot, loca
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 		if path, ok := bytes.CutPrefix(line, []byte("0::")); ok {
 			member := string(path)
-			if matched || member != location.path && (!location.allowDescendants || !root.containsDescendant(location.path, member)) {
+			if matched ||
+				member != location.path &&
+					(!location.allowDescendants || !root.containsDescendant(location.path, member)) {
 				return errChanged
 			}
 			matched = true
@@ -474,10 +513,16 @@ func (root serviceCgroupRoot) containsDescendant(base, member string) bool {
 }
 
 func (s *scan) serviceGroupTotals(group *os.File, out *v1.ServiceProcessesSnapshot) {
-	if raw, err := readCgroupControlFile(s.ctx, group, "cpu.stat", 4096, s.buffer); err == nil {
+	if raw, err := readCgroupControlFile(s.ctx, group, "cpu.stat", cgroupCPUStatLimit, s.buffer); err == nil {
 		out.Cgroup.CpuTimeNs = serviceCgroupCPU(raw)
 	}
-	if raw, err := readCgroupControlFile(s.ctx, group, "memory.current", 32, s.buffer); err == nil {
+	if raw, err := readCgroupControlFile(
+		s.ctx,
+		group,
+		"memory.current",
+		cgroupMemoryCurrentLimit,
+		s.buffer,
+	); err == nil {
 		if current, parseErr := decimal(bytes.TrimSpace(raw)); parseErr == nil {
 			out.Cgroup.MemoryCurrentBytes = &current
 		}
@@ -501,10 +546,10 @@ func serviceCgroupCPU(raw []byte) *uint64 {
 	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
 		if value, ok := bytes.CutPrefix(line, []byte("usage_usec ")); ok {
 			us, err := decimal(value)
-			if usage != nil || err != nil || us > math.MaxUint64/1000 {
+			if usage != nil || err != nil || us > math.MaxUint64/nanosecondsPerMicrosecond {
 				return nil
 			}
-			usage = new(us * 1000)
+			usage = new(us * nanosecondsPerMicrosecond)
 		}
 	}
 	return usage

@@ -267,7 +267,10 @@ func inventoryOperation(operation v1.Operation) bool {
 		return true
 	case v1.Operation_EXECUTE, v1.Operation_HISTORY,
 		v1.Operation_OPERATION_FILESYSTEM, v1.Operation_OPERATION_SERVICE_CONTROL,
-		v1.Operation_OPERATION_FILESYSTEM_OBSERVE, v1.Operation_OPERATION_PACKAGE_MANAGEMENT:
+		v1.Operation_OPERATION_FILESYSTEM_OBSERVE, v1.Operation_OPERATION_PACKAGE_MANAGEMENT,
+		v1.Operation_OPERATION_PROCESS_DETAIL, v1.Operation_OPERATION_PROCESS_INVENTORY,
+		v1.Operation_OPERATION_PROCESS_ICONS, v1.Operation_OPERATION_SERVICE_PROCESSES,
+		v1.Operation_OPERATION_LOGS:
 		return false
 	}
 	return false

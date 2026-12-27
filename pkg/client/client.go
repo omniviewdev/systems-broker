@@ -28,6 +28,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+// ErrCapabilityDeclarationUnsupported reports that the peer cannot declare operation capabilities.
+var ErrCapabilityDeclarationUnsupported = errors.New("peer does not declare operation capabilities")
+
 // Options controls wire resource limits and heartbeat policy.
 type Options = protocol.Options
 
@@ -144,10 +147,10 @@ func (c *Client) ObservationEpoch() string { return c.observationEpoch }
 func (c *Client) NextObservationRevision() uint64 { return c.observationRevision.Add(1) }
 
 // CapabilityDeclaration reads one operation declaration without collecting native evidence.
-// A nil declaration and nil error means the peer predates this query.
+// A peer that predates this query yields ErrCapabilityDeclarationUnsupported.
 func (c *Client) CapabilityDeclaration(ctx context.Context, id string) (*v1.Capability, error) {
 	if c.wire.CapabilityDeclarationVersion() != 1 {
-		return nil, nil
+		return nil, ErrCapabilityDeclarationUnsupported
 	}
 	b, err := c.Call(ctx, &v1.Request{Probe: "capabilities", Operation: v1.Operation_GET,
 		Id: id, CapabilityDeclaration: true})

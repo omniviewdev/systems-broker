@@ -43,7 +43,10 @@ func TestDeviceDetailsCancellationDoesNotFreeBusyNativeSlot(t *testing.T) {
 	}
 	other := Network(func(context.Context, *v1.Batch) error { return nil })
 	b, err := other.Collect(t.Context(), &v1.Request{})
-	if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_RESOURCE_EXHAUSTED || b != nil {
+	if status, ok := errors.AsType[*extension.Error](
+		err,
+	); !ok || status.Code != v1.Code_RESOURCE_EXHAUSTED ||
+		b != nil {
 		t.Fatal("repeat requests can accumulate workers while a canceled syscall is still running")
 	}
 }

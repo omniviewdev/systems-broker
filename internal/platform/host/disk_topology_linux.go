@@ -20,6 +20,8 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 )
 
+const diskDirectoryBatch = 32 // Entries read from a native block directory per call.
+
 const (
 	linuxBlockRoot         = "/sys/block"
 	linuxBlockNumbers      = "/sys/dev/block"
@@ -44,8 +46,8 @@ func collectDiskDetails(ctx context.Context, b *v1.Batch) error {
 	if err != nil || len(b.GetRecords()) == 0 {
 		return err
 	}
-	if err := topology.attachMounts(ctx, m); err != nil {
-		return err
+	if attachMountsErr := topology.attachMounts(ctx, m); attachMountsErr != nil {
+		return attachMountsErr
 	}
 	sortRecords(b)
 	return nil
@@ -63,10 +65,10 @@ func readLinuxBlockTopology(ctx context.Context, b *v1.Batch) (linuxBlockTopolog
 	topology.byPath = make(map[string]*v1.DiskDetails)
 	var entries int
 	for {
-		names, readErr := dir.Readdirnames(32)
+		names, readErr := dir.Readdirnames(diskDirectoryBatch)
 		for _, name := range names {
-			if err := ctx.Err(); err != nil {
-				return topology, err
+			if errErr := ctx.Err(); errErr != nil {
+				return topology, errErr
 			}
 			if entries == devicedetails.MaxDevices {
 				enumerationGap(m, "block topology reached its device limit")
@@ -158,7 +160,13 @@ func (t *linuxBlockTopology) mountDisk(number uint64) *v1.DiskDetails {
 	if disk := t.byNumber[number]; disk != nil {
 		return disk
 	}
-	name := strconv.FormatUint(uint64(unix.Major(number)), 10) + ":" + strconv.FormatUint(uint64(unix.Minor(number)), 10)
+	name := strconv.FormatUint(
+		uint64(unix.Major(number)),
+		10,
+	) + ":" + strconv.FormatUint(
+		uint64(unix.Minor(number)),
+		10,
+	)
 	path, ok := linuxBlockPath(filepath.Join(linuxBlockNumbers, name))
 	if !ok {
 		return nil
@@ -186,7 +194,7 @@ func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) e
 	if err != nil && ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || !mountMetadata.GetEnumerationComplete() {
+	if complete := err == nil && mountMetadata.GetEnumerationComplete(); !complete {
 		limitation(m, "disk mounts unavailable: complete mount table not visible")
 		return nil
 	}
@@ -200,8 +208,8 @@ func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) e
 	}
 	var count int
 	for at := range mounts {
-		if err := ctx.Err(); err != nil {
-			return err
+		if errErr := ctx.Err(); errErr != nil {
+			return errErr
 		}
 		mi := &mounts[at]
 		if !safeLocalFilesystem(mi.fs) || unix.Major(mi.deviceID) == 0 {
@@ -243,5 +251,8 @@ func (t *linuxBlockTopology) attachMounts(ctx context.Context, m *v1.Metadata) e
 
 func validLinuxDiskMount(path string) bool {
 	return len(path) > 0 && len(path) <= linuxDiskMountBytes && path[0] == '/' && utf8.ValidString(path) &&
-		!strings.ContainsFunc(path, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) })
+		!strings.ContainsFunc(
+			path,
+			func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) },
+		)
 }

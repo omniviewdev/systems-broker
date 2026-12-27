@@ -11,6 +11,9 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/client"
 )
 
+// recheckIntervalMs is the sampling interval of an explicit process-list capability recheck.
+const recheckIntervalMs = 1000
+
 // CapabilitySnapshot reports operation evidence, never authorization. A new
 // broker connection creates a new epoch; revisions are comparable within it.
 type CapabilitySnapshot struct {
@@ -70,8 +73,8 @@ const (
 	CapabilityCoverageHost          CapabilityCoverage = "host"
 )
 
-// Selected outcomes belong only to their row and process epoch.
-// Revisions identify operation evidence in a stream snapshot.
+// OperationCapability is one operation's availability evidence. Selected outcomes belong only to
+// their row and process epoch. Revisions identify operation evidence in a stream snapshot.
 type OperationCapability struct {
 	ID           CapabilityID           `json:"id"`
 	Availability CapabilityAvailability `json:"availability"`
@@ -102,36 +105,55 @@ func capabilityOutcome(id CapabilityID, partial bool, err error) OperationCapabi
 	}
 	reason := CapabilityFailed
 	if e, ok := errors.AsType[*client.Error](err); ok {
-		switch e.Code {
-		case v1.Code_UNSUPPORTED:
-			reason = CapabilityUnsupported
-		case v1.Code_POLICY_DENIED:
-			reason = CapabilityPolicyDenied
-		case v1.Code_PERMISSION_DENIED:
-			reason = CapabilityPermissionDenied
-		case v1.Code_RESOURCE_EXHAUSTED:
-			reason = CapabilityResourceLimit
-		case v1.Code_NOT_FOUND:
-			if selectedCapabilityIndex(id) < 0 {
-				reason = CapabilityAPIMissing
-			}
-		case v1.Code_STALE_IDENTITY, v1.Code_RESOURCE_GONE:
-			if selectedCapabilityIndex(id) >= 0 {
-				reason = CapabilityStaleSelection
-			}
-		}
+		reason = failureReason(id, e.Code)
 	}
 	return capability(id, CapabilityUnavailable, reason)
 }
 
-func declareCapabilities(ctx context.Context, broker *client.Client, probe string, ids ...CapabilityID) ([]OperationCapability, bool) {
+// failureReason maps a broker status to the capability reason for id.
+func failureReason(id CapabilityID, code v1.Code) CapabilityReason {
+	selected := selectedCapabilityIndex(id) >= 0
+	if code == v1.Code_UNSUPPORTED {
+		return CapabilityUnsupported
+	}
+	if code == v1.Code_POLICY_DENIED {
+		return CapabilityPolicyDenied
+	}
+	if code == v1.Code_PERMISSION_DENIED {
+		return CapabilityPermissionDenied
+	}
+	if code == v1.Code_RESOURCE_EXHAUSTED {
+		return CapabilityResourceLimit
+	}
+	if code == v1.Code_NOT_FOUND && !selected {
+		return CapabilityAPIMissing
+	}
+	if (code == v1.Code_STALE_IDENTITY || code == v1.Code_RESOURCE_GONE) && selected {
+		return CapabilityStaleSelection
+	}
+	return CapabilityFailed
+}
+
+func declareCapabilities(
+	ctx context.Context,
+	broker *client.Client,
+	probe string,
+	ids ...CapabilityID,
+) ([]OperationCapability, bool) {
 	d, err := broker.CapabilityDeclaration(ctx, probe)
+	if errors.Is(err, client.ErrCapabilityDeclarationUnsupported) {
+		// A legacy peer cannot establish native availability, but that is not a failure.
+		d, err = nil, nil
+	}
 	entries := make([]OperationCapability, 0, len(ids))
 	for _, id := range ids {
 		if id == CapabilityProcessGroupCounters &&
-			!slices.ContainsFunc(d.GetDescriptor_().GetOperationCapabilities(), func(op *v1.OperationCapabilityDeclaration) bool {
-				return op.GetId() == string(id)
-			}) {
+			!slices.ContainsFunc(
+				d.GetDescriptor_().GetOperationCapabilities(),
+				func(op *v1.OperationCapabilityDeclaration) bool {
+					return op.GetId() == string(id)
+				},
+			) {
 			continue
 		}
 		entry, _ := declaredCapability(id, d, err)
@@ -158,6 +180,7 @@ func declaredCapability(id CapabilityID, d *v1.Capability, err error) (Operation
 		return capability(id, CapabilityUnavailable, CapabilityResourceLimit), true
 	case v1.CapabilityStatus_FAILED:
 		return capability(id, CapabilityUnavailable, CapabilityFailed), true
+	case v1.CapabilityStatus_AVAILABLE, v1.CapabilityStatus_DEGRADED, v1.CapabilityStatus_CAP_NOT_ASSESSED:
 	}
 	// Declaration errors and legacy peers cannot establish native availability.
 	return capability(id, CapabilityUnknown, CapabilityNotAssessed), err == nil
@@ -176,7 +199,12 @@ func (s *Sampler) selectedDeclarations(ctx context.Context, yield func(Operation
 		appendProbe("process-detail", CapabilityProcessOverview, CapabilityProcessGroupCounters)
 	}
 	if s.options.ProcessInventory {
-		appendProbe(processinventory.Probe, CapabilityProcessFiles, CapabilityProcessConnections, CapabilityProcessThreads)
+		appendProbe(
+			processinventory.Probe,
+			CapabilityProcessFiles,
+			CapabilityProcessConnections,
+			CapabilityProcessThreads,
+		)
 	}
 }
 
@@ -191,8 +219,8 @@ func (s *Sampler) capabilitySnapshot(ctx context.Context, demand Demand) *Capabi
 		snapshot := s.newCapabilitySnapshot(entries)
 		if ctx.Err() == nil {
 			s.processCapabilities = snapshot
-			for _, entry := range snapshot.Entries {
-				s.storeOperationRevision(entry)
+			for i := range snapshot.Entries {
+				s.storeOperationRevision(&snapshot.Entries[i])
 			}
 		}
 		return snapshot
@@ -208,6 +236,8 @@ func (s *Sampler) capabilitySnapshot(ctx context.Context, demand Demand) *Capabi
 			s.hostCapabilities = snapshot
 		}
 		return snapshot
+	case Disk, Network:
+		return s.ioCapabilitySnapshot(ctx, demand)
 	default:
 		return s.ioCapabilitySnapshot(ctx, demand)
 	}
@@ -222,23 +252,13 @@ func (s *Sampler) newCapabilitySnapshot(entries []OperationCapability) *Capabili
 }
 
 func selectedCapabilityIndex(id CapabilityID) int {
-	switch id {
-	case CapabilityProcessOverview:
-		return 0
-	case CapabilityProcessGroupCounters:
-		return 1
-	case CapabilityProcessFiles:
-		return 2
-	case CapabilityProcessConnections:
-		return 3
-	case CapabilityProcessThreads:
-		return 4
-	default:
-		return -1
-	}
+	return slices.Index([]CapabilityID{
+		CapabilityProcessOverview, CapabilityProcessGroupCounters, CapabilityProcessFiles,
+		CapabilityProcessConnections, CapabilityProcessThreads,
+	}, id)
 }
 
-func (s *Sampler) storeOperationRevision(entry OperationCapability) {
+func (s *Sampler) storeOperationRevision(entry *OperationCapability) {
 	if i := selectedCapabilityIndex(entry.ID); i >= 0 {
 		s.selectedRevisions[i].Store(entry.Revision)
 	}
@@ -253,17 +273,19 @@ func (s *Sampler) operationRevision(id CapabilityID) uint64 {
 
 // The caller holds the capability gate. Encoding only uses the snapshot until
 // the caller releases the gate, so unchanged samples need no new allocation.
-func (s *Sampler) updateCapability(snapshot *CapabilitySnapshot, entry OperationCapability) {
-	for i, old := range snapshot.Entries {
+func (s *Sampler) updateCapability(snapshot *CapabilitySnapshot, entry *OperationCapability) {
+	for i := range snapshot.Entries {
+		old := &snapshot.Entries[i]
 		if old.ID != entry.ID {
 			continue
 		}
-		entry.Revision = old.Revision
-		if old != entry {
-			entry.Revision = s.broker.NextObservationRevision()
-			snapshot.Entries[i] = entry
-			snapshot.Revision = entry.Revision
-			s.storeOperationRevision(entry)
+		updated := *entry
+		updated.Revision = old.Revision
+		if *old != updated {
+			updated.Revision = s.broker.NextObservationRevision()
+			snapshot.Entries[i] = updated
+			snapshot.Revision = updated.Revision
+			s.storeOperationRevision(&updated)
 		}
 		return
 	}
@@ -308,50 +330,56 @@ func (s *Sampler) Capabilities(ctx context.Context, demand Demand, recheck bool)
 			if hadProcessSnapshot {
 				s.selectedDeclarations(ctx, func(entry OperationCapability) { entries = append(entries, entry) })
 			}
-			cut, err := processes(ctx, s.broker, 1000, false, true)
-			if err != nil && ctx.Err() == nil && !recoverableObservationError(err) {
-				return nil, err
+			cut, processesErr := processes(ctx, s.broker, recheckIntervalMs, false, true)
+			if processesErr != nil && ctx.Err() == nil && !recoverableObservationError(processesErr) {
+				return nil, processesErr
 			}
 			if ctx.Err() == nil {
-				if err != nil && s.selection != nil {
+				if processesErr != nil && s.selection != nil {
 					s.selection.clear()
 				}
-				s.updateCapability(snapshot, capabilityOutcome(CapabilityProcessList, cut.partial || cut.truncated, err))
-				for _, entry := range entries {
-					s.updateCapability(snapshot, entry)
+				listing := capabilityOutcome(CapabilityProcessList, cut.partial || cut.truncated, processesErr)
+				s.updateCapability(snapshot, &listing)
+				for i := range entries {
+					s.updateCapability(snapshot, &entries[i])
 				}
 			}
 		case Host:
 			sampler, sampling := s.collector.(*hostSampler)
-			batch, err := s.broker.Call(ctx, &v1.Request{Probe: "host.metrics", RequireFresh: true})
-			if err == nil {
+			batch, callErr := s.broker.Call(ctx, &v1.Request{Probe: "host.metrics", RequireFresh: true})
+			if callErr == nil {
 				route, host := observedHost(s.broker.InstanceID(), batch)
 				// Preserve the stream's source identity across explicit rechecks.
 				if host == nil || sampling && sampler.source != (hostSource{}) && sampler.source != route {
 					return nil, errCut
 				}
-			} else if ctx.Err() == nil && !recoverableObservationError(err) {
-				return nil, err
+			} else if ctx.Err() == nil && !recoverableObservationError(callErr) {
+				return nil, callErr
 			}
 			if ctx.Err() == nil {
 				if sampling {
-					if err != nil {
+					if callErr != nil {
 						batch = nil
 					}
 					sampler.invalidateRecheck(batch)
 				}
-				for _, entry := range hostCapabilities(batch, err) {
-					s.updateCapability(snapshot, entry)
+				host := hostCapabilities(batch, callErr)
+				for i := range host {
+					s.updateCapability(snapshot, &host[i])
 				}
 			}
 		case Disk, Network:
-			if err := s.recheckIOCapabilities(ctx, demand, snapshot); err != nil {
-				return nil, err
+			if recheckIOCapabilitiesErr := s.recheckIOCapabilities(
+				ctx,
+				demand,
+				snapshot,
+			); recheckIOCapabilitiesErr != nil {
+				return nil, recheckIOCapabilitiesErr
 			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if errErr := ctx.Err(); errErr != nil {
+		return nil, errErr
 	}
 	data, err := json.Marshal(snapshot)
 	if err == nil && demand == Process && s.selection != nil {
@@ -365,12 +393,8 @@ func recoverableObservationError(err error) bool {
 	if !ok {
 		return false
 	}
-	switch status.Code {
-	case v1.Code_UNSUPPORTED, v1.Code_POLICY_DENIED, v1.Code_PERMISSION_DENIED,
-		v1.Code_RESOURCE_EXHAUSTED, v1.Code_DEADLINE_EXCEEDED, v1.Code_INTERNAL, v1.Code_NOT_FOUND:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains([]v1.Code{
+		v1.Code_UNSUPPORTED, v1.Code_POLICY_DENIED, v1.Code_PERMISSION_DENIED,
+		v1.Code_RESOURCE_EXHAUSTED, v1.Code_DEADLINE_EXCEEDED, v1.Code_INTERNAL, v1.Code_NOT_FOUND,
+	}, status.Code)
 }
-

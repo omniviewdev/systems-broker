@@ -94,7 +94,10 @@ func (api *darwinAPI) interfaceCounters(ctx context.Context, includeMedia bool) 
 				rxDrops: header.Data.Iqdrops, txDrops: uint64(uint32(header.Snd_drops)), hasDrops: true,
 			}
 			if mediaFD >= 0 {
-				addresses, _ := darwinRouteAddresses(buffer[offset+int(unsafe.Sizeof(*header)):offset+size], header.Addrs)
+				addresses, _ := darwinRouteAddresses(
+					buffer[offset+int(unsafe.Sizeof(*header)):offset+size],
+					header.Addrs,
+				)
 				counters.linkState, counters.linkSpeedBits = darwinLinkHealth(mediaFD, header, addresses[unix.RTAX_IFP])
 			}
 			result[uint32(header.Index)] = counters

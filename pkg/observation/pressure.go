@@ -31,5 +31,10 @@ func projectPressureLine(input *v1.PressureLine) *pressureLine {
 			return nil
 		}
 	}
-	return &pressureLine{Avg10: input.GetAvg10(), Avg60: input.GetAvg60(), Avg300: input.GetAvg300(), TotalUs: input.GetTotalUs()}
+	return &pressureLine{
+		Avg10:   input.GetAvg10(),
+		Avg60:   input.GetAvg60(),
+		Avg300:  input.GetAvg300(),
+		TotalUs: input.GetTotalUs(),
+	}
 }

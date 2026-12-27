@@ -193,7 +193,10 @@ func validateRequestDomain(q *v1.Request) error {
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES {
 		if !serviceprocesses.ValidRequest(q, proto.Size(q)) {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "service processes require a dedicated request for one exact native service")
+			return extension.Status(
+				v1.Code_INVALID_ARGUMENT,
+				"service processes require a dedicated request for one exact native service",
+			)
 		}
 		return nil
 	}
@@ -203,7 +206,10 @@ func validateRequestDomain(q *v1.Request) error {
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_ICONS {
 		if !processicon.ValidRequest(q, proto.Size(q)) {
-			return extension.Status(v1.Code_INVALID_ARGUMENT, "process icons require distinct opaque keys in a dedicated unary request")
+			return extension.Status(
+				v1.Code_INVALID_ARGUMENT,
+				"process icons require distinct opaque keys in a dedicated unary request",
+			)
 		}
 		return nil
 	}
@@ -211,7 +217,8 @@ func validateRequestDomain(q *v1.Request) error {
 		opaqueDomainField(q.ProtoReflect().GetUnknown(), processicon.RequestField) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "process icons require their dedicated operation")
 	}
-	if processicon.Requested(q) && (q.GetProbe() != processesProbeID || q.GetOperation() != v1.Operation_WATCH || resumeRequest(q)) {
+	if processicon.Requested(q) &&
+		(q.GetProbe() != processesProbeID || q.GetOperation() != v1.Operation_WATCH || resumeRequest(q)) {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "icon keys require a fresh process watch")
 	}
 	if q.GetOperation() == v1.Operation_OPERATION_PROCESS_INVENTORY {

@@ -9,14 +9,18 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"google.golang.org/protobuf/proto"
+
+	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
 const ioTestInstance = "fixture-instance"
 
 func testDisk(name string, read, written uint64) *v1.Record {
-	return &v1.Record{Id: name, Value: &v1.Record_Disk{Disk: &v1.Disk{Name: name, ReadBytes: read, WriteBytes: written}}}
+	return &v1.Record{
+		Id:    name,
+		Value: &v1.Record_Disk{Disk: &v1.Disk{Name: name, ReadBytes: read, WriteBytes: written}},
+	}
 }
 
 func testInterface(index uint32, name string, rx, tx uint64) *v1.Record {
@@ -30,11 +34,23 @@ func testIOBatch(demand Demand, mono time.Duration, records ...*v1.Record) *v1.B
 	const wallOrigin = 1_700_000_000_000_000_000
 	wall := int64(mono) + wallOrigin
 	start := uint64(mono) + 1
-	b := &v1.Batch{Kind: v1.EventKind_SNAPSHOT_START, InstanceId: ioTestInstance, SourceGeneration: "private-generation",
-		SyncState: v1.SyncState_SYNCHRONIZED, CollectionStartUnixNano: wall, CollectionEndUnixNano: wall,
-		CollectionStartMonotonicNs: start, CollectionEndMonotonicNs: start + uint64(time.Millisecond),
-		Metadata: &v1.Metadata{HostId: "private-machine", BootId: "private-boot", Namespace: "host", ObservedUnixNano: wall},
-		Records:  records}
+	b := &v1.Batch{
+		Kind:                       v1.EventKind_SNAPSHOT_START,
+		InstanceId:                 ioTestInstance,
+		SourceGeneration:           "private-generation",
+		SyncState:                  v1.SyncState_SYNCHRONIZED,
+		CollectionStartUnixNano:    wall,
+		CollectionEndUnixNano:      wall,
+		CollectionStartMonotonicNs: start,
+		CollectionEndMonotonicNs:   start + uint64(time.Millisecond),
+		Metadata: &v1.Metadata{
+			HostId:           "private-machine",
+			BootId:           "private-boot",
+			Namespace:        "host",
+			ObservedUnixNano: wall,
+		},
+		Records: records,
+	}
 	if demand == Disk {
 		b.Metadata.EnumerationComplete = new(true)
 		b.Metadata.Partial = true
@@ -57,7 +73,7 @@ func requireIOFrame(t *testing.T, s *ioSampler, b *v1.Batch) ioFrame {
 	return f
 }
 
-func requireIOGap(t *testing.T, device ioDevice) {
+func requireIOGap(t *testing.T, device *ioDevice) {
 	t.Helper()
 	if device.FirstBytesPerSecond != nil || device.SecondBytesPerSecond != nil ||
 		device.FirstCountPerSecond != nil || device.SecondCountPerSecond != nil {
@@ -65,7 +81,7 @@ func requireIOGap(t *testing.T, device ioDevice) {
 	}
 }
 
-func requireIORate(t *testing.T, device ioDevice, first, second float64) {
+func requireIORate(t *testing.T, device *ioDevice, first, second float64) {
 	t.Helper()
 	if device.FirstBytesPerSecond == nil || *device.FirstBytesPerSecond != first ||
 		device.SecondBytesPerSecond == nil || *device.SecondBytesPerSecond != second {
@@ -103,7 +119,9 @@ func decodeTestIO(t *testing.T, data []byte) ioFrame {
 		}
 		if len(device) != 4+optional || device["id"] == nil || device["name"] == nil ||
 			device["firstBytesPerSecond"] == nil || device["secondBytesPerSecond"] == nil ||
-			len(f.Devices[i].ID) == 0 || len(f.Devices[i].ID) > 64 || len(f.Devices[i].Name) == 0 || len(f.Devices[i].Name) > 64 {
+			len(
+				f.Devices[i].ID,
+			) == 0 || len(f.Devices[i].ID) > 64 || len(f.Devices[i].Name) == 0 || len(f.Devices[i].Name) > 64 {
 			t.Fatal("invalid I/O device projection")
 		}
 	}
@@ -127,6 +145,7 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 		{Network, "network.interfaces", testInterface(2, "en0", 10, 15)},
 	} {
 		t.Run(string(tc.demand), func(t *testing.T) {
+			t.Parallel()
 			calls := 0
 			s := ioSampler{demand: tc.demand, client: ioFixtureClient(func(q *v1.Request) (*v1.Batch, error) {
 				calls++
@@ -148,7 +167,8 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 					t.Fatal(err)
 				}
 				f := decodeTestIO(t, data)
-				if f.Sequence != int64(i+1) || calls != i+1 || f.Demand != tc.demand || !f.Truncated || !f.Partial || len(f.Devices) != 1 {
+				if f.Sequence != int64(i+1) || calls != i+1 || f.Demand != tc.demand || !f.Truncated || !f.Partial ||
+					len(f.Devices) != 1 {
 					t.Fatal("one credit did not deliver one bounded I/O cut")
 				}
 				for _, private := range []string{"private-", "00:11:22:33:44:55", "192.0.2.15", "2001:db8::1"} {
@@ -162,9 +182,11 @@ func TestIOCreditCollectsOnlyDemand(t *testing.T) {
 }
 
 func TestIOCountRatesUseNativeDeltasAndFenceResets(t *testing.T) {
+	t.Parallel()
 	const base = 1 << 55
 	for _, demand := range []Demand{Disk, Network} {
 		t.Run(string(demand), func(t *testing.T) {
+			t.Parallel()
 			s := ioSampler{demand: demand}
 			record := func(first, second uint64) *v1.Record {
 				if demand == Disk {
@@ -177,14 +199,14 @@ func TestIOCountRatesUseNativeDeltasAndFenceResets(t *testing.T) {
 				return r
 			}
 			first := projectTestIO(t, &s, 0, record(base, base)).Devices[0]
-			requireIOGap(t, first)
+			requireIOGap(t, &first)
 			next := projectTestIO(t, &s, 2*time.Second, record(base+3, base)).Devices[0]
 			if next.ID != first.ID || next.FirstCountPerSecond == nil || *next.FirstCountPerSecond != 1.5 ||
 				next.SecondCountPerSecond == nil || *next.SecondCountPerSecond != 0 {
 				t.Fatalf("native count deltas not preserved: %+v", next)
 			}
 			reset := projectTestIO(t, &s, 3*time.Second, record(0, base)).Devices[0]
-			requireIOGap(t, reset)
+			requireIOGap(t, &reset)
 			if reset.ID == next.ID {
 				t.Fatal("count reset reused the prior device lifetime")
 			}
@@ -203,6 +225,7 @@ func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
 		{"disk0", "darwin:iokit", "darwinIOKit", v1.DiskTimingSource_DISK_TIMING_SOURCE_DARWIN_IOKIT, 300_000},
 	} {
 		t.Run(sys.projected, func(t *testing.T) {
+			t.Parallel()
 			s := ioSampler{demand: Disk}
 			project := func(at time.Duration, readTime, reads, writes, inFlight uint64) ioDevice {
 				r := testDisk(sys.name, base, base)
@@ -214,7 +237,8 @@ func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
 				return requireIOFrame(t, &s, b).Devices[0]
 			}
 			first := project(0, base, base, base, 0)
-			if first.Timing == nil || first.Timing.Source != sys.projected || first.Timing.ReadMs != nil || first.Timing.WriteMs != nil {
+			if first.Timing == nil || first.Timing.Source != sys.projected || first.Timing.ReadMs != nil ||
+				first.Timing.WriteMs != nil {
 				t.Fatalf("first cut has no timing interval: %+v", first.Timing)
 			}
 			active := project(time.Second, base+sys.readDelta, base+3, base+1, 7)
@@ -228,14 +252,15 @@ func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
 				t.Fatalf("idle cut invented a timing measurement: %+v", idle.Timing)
 			}
 			if sys.projected == "linuxDiskstats" {
-				if timing.InFlight == nil || *timing.InFlight != 7 || idle.Timing.InFlight == nil || *idle.Timing.InFlight != 0 {
+				if timing.InFlight == nil || *timing.InFlight != 7 || idle.Timing.InFlight == nil ||
+					*idle.Timing.InFlight != 0 {
 					t.Fatal("in-flight gauge became a counter or disappeared at zero")
 				}
 			} else if timing.InFlight != nil || idle.Timing.InFlight != nil {
 				t.Fatal("Darwin must not report an in-flight gauge")
 			}
 			reset := project(3*time.Second, 0, base+4, base+1, 0)
-			requireIOGap(t, reset)
+			requireIOGap(t, &reset)
 			if reset.ID == idle.ID || reset.Timing.ReadMs != nil || reset.Timing.WriteMs != nil {
 				t.Fatal("time counter reset reused an old device lifetime")
 			}
@@ -244,6 +269,7 @@ func TestDiskTimingKeepsIdleMissingAndFencesReset(t *testing.T) {
 }
 
 func TestIORatesTrackDiskLifetimes(t *testing.T) {
+	t.Parallel()
 	const base = 1 << 55
 	s := ioSampler{demand: Disk}
 	a := projectTestIO(t, &s, 0, testDisk("disk2", 10, 20), testDisk("disk0", base, base))
@@ -251,28 +277,29 @@ func TestIORatesTrackDiskLifetimes(t *testing.T) {
 		t.Fatal("device order depends on broker row order")
 	}
 	for _, d := range a.Devices {
-		requireIOGap(t, d)
+		requireIOGap(t, &d)
 	}
 	b := projectTestIO(t, &s, 2*time.Second, testDisk("disk0", base, base+3), testDisk("disk2", 11, 1))
-	requireIORate(t, b.Devices[0], 0, 1.5)
-	requireIOGap(t, b.Devices[1])
+	requireIORate(t, &b.Devices[0], 0, 1.5)
+	requireIOGap(t, &b.Devices[1])
 	if b.Devices[0].ID != a.Devices[0].ID || b.Devices[1].ID == a.Devices[1].ID {
 		t.Fatal("stable counters lost identity, or a reset reused the previous lifetime")
 	}
 	c := projectTestIO(t, &s, 3*time.Second, testDisk("disk2", 15, 2))
-	requireIORate(t, c.Devices[0], 4, 1)
+	requireIORate(t, &c.Devices[0], 4, 1)
 	d := projectTestIO(t, &s, 4*time.Second, testDisk("disk0", base+20, base+20))
-	requireIOGap(t, d.Devices[0])
+	requireIOGap(t, &d.Devices[0])
 	if d.Devices[0].ID == a.Devices[0].ID {
 		t.Fatal("reappearing BSD name reused an old device lifetime")
 	}
 }
 
 func TestIORatesTrackInterfaceLifetimes(t *testing.T) {
+	t.Parallel()
 	s := ioSampler{demand: Network}
 	a := projectTestIO(t, &s, 0, testInterface(2, "en0", 100, 200))
 	b := projectTestIO(t, &s, time.Second, testInterface(2, "en0", 120, 235))
-	requireIORate(t, b.Devices[0], 20, 35)
+	requireIORate(t, &b.Devices[0], 20, 35)
 	if a.Devices[0].ID != b.Devices[0].ID || b.Partial {
 		t.Fatal("synchronized Darwin interfaces did not keep their identity and coverage")
 	}
@@ -281,13 +308,15 @@ func TestIORatesTrackInterfaceLifetimes(t *testing.T) {
 		t.Fatal("a reused index or name entered the previous interface lifetime")
 	}
 	for _, d := range c.Devices {
-		requireIOGap(t, d)
+		requireIOGap(t, &d)
 	}
 }
 
 func TestIOPartialCutsCannotSupplyCounterBaselines(t *testing.T) {
+	t.Parallel()
 	for _, demand := range []Demand{Disk, Network} {
 		t.Run(string(demand), func(t *testing.T) {
+			t.Parallel()
 			s := ioSampler{demand: demand}
 			device := func(n uint64) *v1.Record {
 				if demand == Disk {
@@ -307,20 +336,21 @@ func TestIOPartialCutsCannotSupplyCounterBaselines(t *testing.T) {
 			if !f.Partial || f.Truncated || len(f.Devices) != 1 {
 				t.Fatal("partial visibility did not retain the device with unknown rates")
 			}
-			requireIOGap(t, f.Devices[0])
-			requireIOGap(t, projectTestIO(t, &s, 2*time.Second, device(600)).Devices[0])
-			requireIORate(t, projectTestIO(t, &s, 3*time.Second, device(600)).Devices[0], 0, 0)
+			requireIOGap(t, &f.Devices[0])
+			requireIOGap(t, &projectTestIO(t, &s, 2*time.Second, device(600)).Devices[0])
+			requireIORate(t, &projectTestIO(t, &s, 3*time.Second, device(600)).Devices[0], 0, 0)
 
 			empty := projectTestIO(t, &s, 4*time.Second)
 			if empty.Devices == nil || len(empty.Devices) != 0 || !empty.Partial {
 				t.Fatal("empty native cut was not an explicit no-data frame")
 			}
-			requireIOGap(t, projectTestIO(t, &s, 5*time.Second, device(650)).Devices[0])
+			requireIOGap(t, &projectTestIO(t, &s, 5*time.Second, device(650)).Devices[0])
 		})
 	}
 }
 
 func TestIOClockDiscontinuitiesBreakRates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		mono  time.Duration
@@ -330,14 +360,15 @@ func TestIOClockDiscontinuitiesBreakRates(t *testing.T) {
 		{"capture uncertainty", time.Second, 400 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s := ioSampler{demand: Network}
 			device := func(n uint64) *v1.Record { return testInterface(1, "lo0", n, n) }
 			first := projectTestIO(t, &s, 0, device(0))
 			cut := testIOBatch(Network, tc.mono, device(100))
-			cut.CollectionEndMonotonicNs = cut.CollectionStartMonotonicNs + uint64(tc.width)
-			requireIOGap(t, requireIOFrame(t, &s, cut).Devices[0])
+			cut.CollectionEndMonotonicNs = cut.GetCollectionStartMonotonicNs() + uint64(tc.width)
+			requireIOGap(t, &requireIOFrame(t, &s, cut).Devices[0])
 			next := projectTestIO(t, &s, tc.mono+2*time.Second, device(200))
-			requireIORate(t, next.Devices[0], 50, 50)
+			requireIORate(t, &next.Devices[0], 50, 50)
 			if next.Devices[0].ID != first.Devices[0].ID {
 				t.Fatal("a timing gap changed an otherwise stable identity")
 			}
@@ -346,32 +377,36 @@ func TestIOClockDiscontinuitiesBreakRates(t *testing.T) {
 }
 
 func TestIORatesUseBrokerMonotonicTimeDespiteWallStep(t *testing.T) {
+	t.Parallel()
 	s := ioSampler{demand: Network}
 	projectTestIO(t, &s, 0, testInterface(1, "lo0", 10, 20))
 	b := testIOBatch(Network, time.Second, testInterface(1, "lo0", 30, 50))
 	b.CollectionStartUnixNano -= int64(24 * time.Hour)
 	b.CollectionEndUnixNano -= int64(24 * time.Hour)
 	b.Metadata.ObservedUnixNano -= int64(24 * time.Hour)
-	requireIORate(t, requireIOFrame(t, &s, b).Devices[0], 20, 30)
+	requireIORate(t, &requireIOFrame(t, &s, b).Devices[0], 20, 30)
 }
 
 func TestIOStaleSnapshotDoesNotBecomeBaseline(t *testing.T) {
+	t.Parallel()
 	s := ioSampler{demand: Disk}
 	projectTestIO(t, &s, 0, testDisk("disk0", 10, 20))
 	stale := testIOBatch(Disk, 0, testDisk("disk0", 10, 20))
-	requireIOGap(t, requireIOFrame(t, &s, stale).Devices[0])
-	requireIOGap(t, projectTestIO(t, &s, 2*time.Second, testDisk("disk0", 30, 55)).Devices[0])
-	requireIORate(t, projectTestIO(t, &s, 3*time.Second, testDisk("disk0", 40, 60)).Devices[0], 10, 5)
+	requireIOGap(t, &requireIOFrame(t, &s, stale).Devices[0])
+	requireIOGap(t, &projectTestIO(t, &s, 2*time.Second, testDisk("disk0", 30, 55)).Devices[0])
+	requireIORate(t, &projectTestIO(t, &s, 3*time.Second, testDisk("disk0", 40, 60)).Devices[0], 10, 5)
 }
 
 func TestIOBoundsAndUnambiguousIdentities(t *testing.T) {
+	t.Parallel()
 	s := ioSampler{demand: Network}
 	var records []*v1.Record
 	for i := maxIODevices + 2; i > 0; i-- {
 		records = append(records, testInterface(uint32(i), "en"+strconv.Itoa(i), 50, 50))
 	}
 	f := projectTestIO(t, &s, 0, records...)
-	if !f.Truncated || !f.Partial || len(f.Devices) != maxIODevices || f.Devices[0].Name != "en1" || f.Devices[maxIODevices-1].Name != "en256" {
+	if !f.Truncated || !f.Partial || len(f.Devices) != maxIODevices || f.Devices[0].Name != "en1" ||
+		f.Devices[maxIODevices-1].Name != "en256" {
 		t.Fatal("I/O output cap selected an unstable or unbounded device page")
 	}
 	b := testIOBatch(Network, time.Second, testInterface(1, "en1", 100, 100), testInterface(1, "en2", 200, 200))
@@ -387,5 +422,5 @@ func TestIOBoundsAndUnambiguousIdentities(t *testing.T) {
 	if !f.Partial || len(f.Devices) != 1 || f.Devices[0].Name != "en1" {
 		t.Fatal("unsafe device name entered the bounded projection")
 	}
-	requireIORate(t, f.Devices[0], 50, 50)
+	requireIORate(t, &f.Devices[0], 50, 50)
 }

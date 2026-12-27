@@ -150,14 +150,15 @@ func TestDiskTopologyCachedCapacity(t *testing.T) {
 		{name: "zero block size", blocks: 8, available: 2},
 		{name: "undefined available", blockSize: 1, blocks: 8, available: math.MaxUint64, wantTotal: new(uint64(8))},
 		{name: "undefined total", blockSize: 1, blocks: math.MaxUint64, available: 2, wantAvl: new(uint64(2))},
-		{name: "overflowing total", blockSize: 2, blocks: math.MaxUint64 / 2 + 1, available: 2, wantAvl: new(uint64(4))},
+		{name: "overflowing total", blockSize: 2, blocks: math.MaxUint64/2 + 1, available: 2, wantAvl: new(uint64(4))},
 		{name: "inconsistent available", blockSize: 1, blocks: 8, available: 9, wantTotal: new(uint64(8))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			stat := &unix.Statfs_t{Bsize: tc.blockSize, Blocks: tc.blocks, Bavail: tc.available, Bfree: tc.blocks}
 			volume := cachedDiskVolume(diskMount{path: "/", stat: stat})
-			if !equalDiskCapacity(volume.AvailableBytes, tc.wantAvl) || !equalDiskCapacity(volume.TotalBytes, tc.wantTotal) {
+			if !equalDiskCapacity(volume.AvailableBytes, tc.wantAvl) ||
+				!equalDiskCapacity(volume.TotalBytes, tc.wantTotal) {
 				t.Fatal("capacity changed value or failed to preserve its presence")
 			}
 		})
@@ -243,13 +244,21 @@ func TestDiskTopologyNativeAPFS(t *testing.T) {
 				continue
 			}
 			roots++
-			if disk.GetLocation() == v1.DiskLocation_DISK_LOCATION_UNSPECIFIED || disk.GetMedium() == v1.DiskMedium_DISK_MEDIUM_UNSPECIFIED {
+			if disk.GetLocation() == v1.DiskLocation_DISK_LOCATION_UNSPECIFIED ||
+				disk.GetMedium() == v1.DiskMedium_DISK_MEDIUM_UNSPECIFIED {
 				t.Fatal("boot filesystem lacks native physical classification")
 			}
-			if volume.GetTotalBytes() != wantTotal || volume.AvailableBytes == nil || volume.GetAvailableBytes() > wantTotal {
+			if volume.GetTotalBytes() != wantTotal || volume.AvailableBytes == nil ||
+				volume.GetAvailableBytes() > wantTotal {
 				t.Fatal("boot filesystem capacity disagrees with the native reference")
 			}
-			t.Logf("verified APFS boot volume: location=%s medium=%s available=%d total=%d", disk.GetLocation(), disk.GetMedium(), volume.GetAvailableBytes(), volume.GetTotalBytes())
+			t.Logf(
+				"verified APFS boot volume: location=%s medium=%s available=%d total=%d",
+				disk.GetLocation(),
+				disk.GetMedium(),
+				volume.GetAvailableBytes(),
+				volume.GetTotalBytes(),
+			)
 		}
 	}
 	if roots != 1 {

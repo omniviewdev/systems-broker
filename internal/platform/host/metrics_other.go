@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 
+	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
@@ -49,4 +50,29 @@ func collectMemory(ctx context.Context, h *v1.Host, m *v1.Metadata) {
 	} else {
 		h.SwapTotalBytes, h.SwapFreeBytes = swap.Total, swap.Free
 	}
+}
+
+func appendCPUs(ctx context.Context, h *v1.Host, m *v1.Metadata, times []cpu.TimesStat, perCPU bool) error {
+	for i := range times {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		index := uint32(AggregateCPUIndex)
+		if perCPU {
+			h.LogicalCpus++
+			var indexErr error
+			index, indexErr = cpuIndex(times[i].CPU)
+			if indexErr != nil {
+				limitation(m, "unrecognized native CPU index")
+				continue
+			}
+		}
+		converted, valid := convertCPU(index, &times[i])
+		if !valid {
+			limitation(m, "invalid or overflowing CPU counter omitted")
+			continue
+		}
+		h.Cpus = append(h.GetCpus(), converted)
+	}
+	return nil
 }

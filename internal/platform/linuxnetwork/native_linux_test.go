@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -31,8 +32,8 @@ func TestInterfaceDetailsVerifyNativeLinkKind(t *testing.T) {
 	if err != nil || link.GetKind() != v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED {
 		t.Fatalf("Ethernet inferred from name or shared ARP type: %v %v", link, err)
 	}
-	bridge := append(unknown, testAttribute(unix.IFLA_LINKINFO,
-		testAttribute(unix.IFLA_INFO_KIND, []byte("bridge\x00")))...)
+	bridge := slices.Concat(unknown, testAttribute(unix.IFLA_LINKINFO,
+		testAttribute(unix.IFLA_INFO_KIND, []byte("bridge\x00"))))
 	link, err = decodeInterfaceDetails(bridge)
 	if err != nil || link.GetKind() != v1.InterfaceKind_INTERFACE_KIND_BRIDGE {
 		t.Fatalf("nested native bridge kind lost: %v %v", link, err)

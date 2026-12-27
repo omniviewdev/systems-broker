@@ -55,10 +55,13 @@ func execute(ctx context.Context, invocation *invocation, out io.Writer) error {
 	case invocation.filesystem != nil:
 		operationErr = consumeFilesystem(ctx, connection, invocation, out)
 	case operation == v1.Operation_OPERATION_PROCESS_INVENTORY:
-		batch, err := connection.ProcessInventory(ctx, invocation.request.GetProcessInventory().GetRef(),
-			invocation.request.GetProcessInventory().GetSection())
-		if err != nil {
-			operationErr = fmt.Errorf("read process inventory: %w", err)
+		batch, processInventoryErr := connection.ProcessInventory(
+			ctx,
+			invocation.request.GetProcessInventory().GetRef(),
+			invocation.request.GetProcessInventory().GetSection(),
+		)
+		if processInventoryErr != nil {
+			operationErr = fmt.Errorf("read process inventory: %w", processInventoryErr)
 		} else {
 			operationErr = printBatch(out, batch, true)
 		}

@@ -85,15 +85,15 @@ func (r *Runtime) handleProcessDetail(
 
 func processDetailCapability(allowed bool) *v1.Capability {
 	operations := []*v1.OperationCapabilityDeclaration{processDetailDeclaration("process.overview")}
-	if goruntime.GOOS == "linux" {
+	if goruntime.GOOS == osLinux {
 		operations = append(operations, processDetailDeclaration("process.group-counters"))
 	}
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
-			Id: processDetailID, Version: builtinProbeVersion, Domain: "process",
-			Description: "Native detail for one verified process lifetime", Mode: "unary",
-			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_DETAIL}, Platforms: []string{"darwin", "linux"},
-			Sensitivity: "native executable path and cumulative process measurements",
+			Id: processDetailID, Version: builtinProbeVersion, Domain: domainProcess,
+			Description: "Native detail for one verified process lifetime", Mode: modeUnary,
+			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_DETAIL}, Platforms: []string{osDarwin, osLinux},
+			Sensitivity:           "native executable path and cumulative process measurements",
 			OperationCapabilities: operations,
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
@@ -102,7 +102,7 @@ func processDetailCapability(allowed bool) *v1.Capability {
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" || goruntime.GOOS == "linux" {
+		if goruntime.GOOS == osDarwin || goruntime.GOOS == osLinux {
 			capability.Status = v1.CapabilityStatus_AVAILABLE
 			capability.Reason = "Native process identity and permissions are still checked"
 		} else {

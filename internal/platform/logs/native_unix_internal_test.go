@@ -13,10 +13,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/nativelog"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
-	"google.golang.org/protobuf/proto"
 )
 
 func requireCode(t *testing.T, err error, code v1.Code) {
@@ -27,6 +28,7 @@ func requireCode(t *testing.T, err error, code v1.Code) {
 }
 
 func TestNativeStreamDeliversBoundedPrefixBeforeLoss(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
 	message := strings.Repeat("a", nativelog.MaxMessageBytes)
@@ -47,7 +49,8 @@ func TestNativeStreamDeliversBoundedPrefixBeforeLoss(t *testing.T) {
 			started = true
 			return nil
 		}
-		if !started || len(batch.GetEntries()) == 0 || len(batch.GetEntries()) > nativelog.MaxBatchEntries || proto.Size(batch) > nativelog.MaxBatchBytes {
+		if !started || len(batch.GetEntries()) == 0 || len(batch.GetEntries()) > nativelog.MaxBatchEntries ||
+			proto.Size(batch) > nativelog.MaxBatchBytes {
 			return fmt.Errorf("invalid frame (%d bytes, %d entries)", proto.Size(batch), len(batch.GetEntries()))
 		}
 		for _, entry := range batch.GetEntries() {
@@ -65,6 +68,7 @@ func TestNativeStreamDeliversBoundedPrefixBeforeLoss(t *testing.T) {
 }
 
 func TestNativeStreamCancellationInterruptsIdleRead(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	started := make(chan struct{})
@@ -99,11 +103,17 @@ func TestNativeStreamCancellationInterruptsIdleRead(t *testing.T) {
 }
 
 func TestSampleCapsExaminationWhenNoSourceMatches(t *testing.T) {
+	t.Parallel()
 	seen := 0
-	if _, _, err := sampleNative(t.Context(), "/usr/bin/awk", []string{`BEGIN { for (i = 0; i < 1500; ++i) print i }`}, func([]byte) (bool, error) {
-		seen++
-		return false, nil
-	}); err != nil {
+	if _, _, err := sampleNative(
+		t.Context(),
+		"/usr/bin/awk",
+		[]string{`BEGIN { for (i = 0; i < 1500; ++i) print i }`},
+		func([]byte) (bool, error) {
+			seen++
+			return false, nil
+		},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if seen != maxSampleRows {
@@ -112,6 +122,7 @@ func TestSampleCapsExaminationWhenNoSourceMatches(t *testing.T) {
 }
 
 func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
+	t.Parallel()
 	source := &v1.LogSource{Id: "fixture"}
 	decode := func(line []byte) (*v1.LogEntry, error) {
 		stamp, err := strconv.ParseInt(strings.TrimSpace(string(line)), 10, 64)
@@ -127,6 +138,7 @@ func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
 		{name: "response bytes", entries: 10, budget: 640},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
+			t.Parallel()
 			request := &v1.LogHistoryRequest{StartUnixNano: 10, EndUnixNano: 20, MaxEntries: fixture.entries}
 			got, _, err := readNativeHistory(t.Context(), "/usr/bin/awk", args, request, source, fixture.budget, decode)
 			if err != nil || !got.GetTruncated() || len(got.GetEntries()) != 1 ||
@@ -136,13 +148,23 @@ func TestNativeHistoryRespectsTimeRowAndByteBounds(t *testing.T) {
 		})
 	}
 	request := &v1.LogHistoryRequest{StartUnixNano: 10, EndUnixNano: 12}
-	got, _, err := readNativeHistory(t.Context(), "/usr/bin/awk", args, request, source, nativelog.MaxHistoryBytes, decode)
-	if err != nil || got.GetTruncated() || len(got.GetEntries()) != 2 || got.GetEntries()[1].GetTimestampUnixNano() != 12 {
+	got, _, err := readNativeHistory(
+		t.Context(),
+		"/usr/bin/awk",
+		args,
+		request,
+		source,
+		nativelog.MaxHistoryBytes,
+		decode,
+	)
+	if err != nil || got.GetTruncated() || len(got.GetEntries()) != 2 ||
+		got.GetEntries()[1].GetTimestampUnixNano() != 12 {
 		t.Fatalf("history escaped its window or lost the inclusive end: %v, %v", got, err)
 	}
 }
 
 func TestNativeHistoryCancellationReapsIdleReaderWithoutPublishing(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	entered := make(chan struct{})
@@ -179,6 +201,7 @@ func TestNativeHistoryCancellationReapsIdleReaderWithoutPublishing(t *testing.T)
 }
 
 func TestEntryBoundsDoNotSplitUTF8(t *testing.T) {
+	t.Parallel()
 	prefix := strings.Repeat("a", nativelog.MaxMessageBytes-1)
 	entry := limitEntry(&v1.LogEntry{Message: prefix + "中", Identifier: strings.Repeat("é", nativelog.MaxFieldBytes)})
 	if !entry.GetTruncated() || entry.GetMessage() != prefix || len(entry.GetIdentifier()) != nativelog.MaxFieldBytes ||
@@ -204,15 +227,16 @@ func TestNativeLogSourceIntegration(t *testing.T) {
 		if source.GetId() == id {
 			selected = source
 		}
-		switch source.GetKind() {
-		case v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL, v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED:
+		if kind := source.GetKind(); kind == v1.LogSourceKind_LOG_SOURCE_KIND_JOURNAL ||
+			kind == v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED {
 			defaultSource = source
 		}
 		if source.GetKind() == v1.LogSourceKind_LOG_SOURCE_KIND_KERNEL {
 			t.Logf("kernel visibility: %v", source.GetStatus())
 		}
 	}
-	if !inventory.GetIncomplete() || selected == nil || selected.GetStatus() != v1.CapabilityStatus_AVAILABLE || selected.GetNativeName() == "" {
+	if !inventory.GetIncomplete() || selected == nil || selected.GetStatus() != v1.CapabilityStatus_AVAILABLE ||
+		selected.GetNativeName() == "" {
 		t.Fatalf("source %q was not available in the bounded sample", id)
 	}
 	if defaultSource == nil || defaultSource.GetStatus() != v1.CapabilityStatus_AVAILABLE {
@@ -225,9 +249,10 @@ func TestNativeLogSourceIntegration(t *testing.T) {
 		if source == "" {
 			expected = defaultSource
 		}
-		err := Subscribe(ctx, &v1.LogSubscribeRequest{SourceId: source}, func(batch *v1.LogBatch) error {
+		subscribeErr := Subscribe(ctx, &v1.LogSubscribeRequest{SourceId: source}, func(batch *v1.LogBatch) error {
 			if batch.GetStarted() {
-				if attached != "" || batch.GetSourceId() != expected.GetId() || batch.GetInitialTailEntries() != expected.GetInitialTailEntries() {
+				if attached != "" || batch.GetSourceId() != expected.GetId() ||
+					batch.GetInitialTailEntries() != expected.GetInitialTailEntries() {
 					return errors.New("unexpected source identity or initial tail at attachment")
 				}
 				attached = batch.GetSourceId()
@@ -254,8 +279,8 @@ func TestNativeLogSourceIntegration(t *testing.T) {
 			}
 			return witness
 		})
-		if !errors.Is(err, witness) {
-			t.Fatalf("subscription %q: %v", source, err)
+		if !errors.Is(subscribeErr, witness) {
+			t.Fatalf("subscription %q: %v", source, subscribeErr)
 		}
 	}
 }

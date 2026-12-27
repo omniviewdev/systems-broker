@@ -22,10 +22,16 @@ const (
 
 func validateProcessInventoryDomain(q *v1.Request) error {
 	inventory := q.GetProcessInventory()
-	if q.GetProbe() != processinventory.Probe || inventory == nil || !processinventory.ValidSection(inventory.GetSection()) ||
-		q.GetFilesystem() != nil || q.GetServiceControl() != nil || q.GetFilesystemObserve() != nil ||
-		q.GetPackageManagement() != nil || q.GetProcessDetail() != nil || hasTelemetrySelectors(q) ||
-		len(q.ProtoReflect().GetUnknown()) != 0 || len(inventory.ProtoReflect().GetUnknown()) != 0 {
+	if q.GetProbe() != processinventory.Probe || inventory == nil ||
+		!processinventory.ValidSection(inventory.GetSection()) ||
+		q.GetFilesystem() != nil ||
+		q.GetServiceControl() != nil ||
+		q.GetFilesystemObserve() != nil ||
+		q.GetPackageManagement() != nil ||
+		q.GetProcessDetail() != nil ||
+		hasTelemetrySelectors(q) ||
+		len(q.ProtoReflect().GetUnknown()) != 0 ||
+		len(inventory.ProtoReflect().GetUnknown()) != 0 {
 		return extension.Status(v1.Code_INVALID_ARGUMENT, "process inventory requires one dedicated unary section")
 	}
 	if !processinventory.ValidRef(inventory.GetRef()) {
@@ -82,8 +88,8 @@ func (r *Runtime) handleProcessInventory(
 	if !fitProcessInventory(batch, budget) {
 		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "process inventory envelope exceeds frame budget")
 	}
-	if err := readCtx.Err(); err != nil {
-		return err
+	if errErr := readCtx.Err(); errErr != nil {
+		return errErr
 	}
 	return emit(batch)
 }
@@ -94,9 +100,9 @@ func fitProcessInventory(batch *v1.Batch, budget int) bool {
 	if proto.Size(batch) <= budget {
 		return true
 	}
-	inventory := batch.ProcessInventory
+	inventory := batch.GetProcessInventory()
 	batch.Metadata.Partial, inventory.Truncated = true, true
-	files, connections, threads := inventory.Files, inventory.Connections, inventory.Threads
+	files, connections, threads := inventory.GetFiles(), inventory.GetConnections(), inventory.GetThreads()
 	inventory.Files, inventory.Connections, inventory.Threads = nil, nil, nil
 	body := proto.Size(inventory)
 	rest := proto.Size(batch) - protowire.SizeBytes(body)
@@ -111,6 +117,7 @@ func fitProcessInventory(batch *v1.Batch, budget int) bool {
 		inventory.Connections = inventoryPrefix(connections, body, room)
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
 		inventory.Threads = inventoryPrefix(threads, body, room)
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED:
 	}
 	return true
 }
@@ -129,14 +136,29 @@ func inventoryPrefix[T proto.Message](rows []T, body, room int) []T {
 func processInventoryCapability(allowed bool) *v1.Capability {
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
-			Id: processinventory.Probe, Version: builtinProbeVersion, Domain: "process",
-			Description: "Open files, connections or threads of one verified process lifetime", Mode: "unary",
-			Operations: []v1.Operation{v1.Operation_OPERATION_PROCESS_INVENTORY}, Platforms: []string{"darwin", "linux"},
+			Id:          processinventory.Probe,
+			Version:     builtinProbeVersion,
+			Domain:      domainProcess,
+			Description: "Open files, connections or threads of one verified process lifetime",
+			Mode:        modeUnary,
+			Operations: []v1.Operation{
+				v1.Operation_OPERATION_PROCESS_INVENTORY,
+			},
+			Platforms:   []string{osDarwin, osLinux},
 			Sensitivity: "open file paths, socket endpoints and native thread information",
 			OperationCapabilities: []*v1.OperationCapabilityDeclaration{
-				processInventoryDeclaration("process.files", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES),
-				processInventoryDeclaration("process.connections", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS),
-				processInventoryDeclaration("process.threads", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS),
+				processInventoryDeclaration(
+					"process.files",
+					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES,
+				),
+				processInventoryDeclaration(
+					"process.connections",
+					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS,
+				),
+				processInventoryDeclaration(
+					"process.threads",
+					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS,
+				),
 			},
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
@@ -145,7 +167,7 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" || goruntime.GOOS == "linux" {
+		if goruntime.GOOS == osDarwin || goruntime.GOOS == osLinux {
 			capability.Status = v1.CapabilityStatus_AVAILABLE
 			capability.Reason = "Native process identity and permissions are still checked"
 		} else {

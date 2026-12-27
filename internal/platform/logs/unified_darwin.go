@@ -47,7 +47,18 @@ func subsystemPredicate(subsystem string) string {
 }
 
 func unifiedSample(ctx context.Context, window, predicate string, visit func(unifiedHeader) bool) error {
-	args := []string{"show", "--last", window, "--style", "ndjson", "--color", "none", "--no-pager", "--predicate", predicate}
+	args := []string{
+		"show",
+		"--last",
+		window,
+		"--style",
+		"ndjson",
+		"--color",
+		"none",
+		"--no-pager",
+		"--predicate",
+		predicate,
+	}
 	_, _, err := sampleNative(ctx, unifiedTool, args, func(line []byte) (bool, error) {
 		event, err := parseRecord[unifiedHeader](line)
 		if err != nil {
@@ -82,8 +93,12 @@ func Discover(ctx context.Context) (*v1.LogSourcesResult, error) {
 	slices.Sort(names)
 	for _, subsystem := range names {
 		sources = append(sources, &v1.LogSource{
-			Id: subsystemPrefix + subsystem, NativeName: subsystem, Label: subsystem, Kind: v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM,
-			Status: v1.CapabilityStatus_AVAILABLE, Reason: unifiedVisible,
+			Id:         subsystemPrefix + subsystem,
+			NativeName: subsystem,
+			Label:      subsystem,
+			Kind:       v1.LogSourceKind_LOG_SOURCE_KIND_UNIFIED_SUBSYSTEM,
+			Status:     v1.CapabilityStatus_AVAILABLE,
+			Reason:     unifiedVisible,
 		})
 	}
 	return &v1.LogSourcesResult{Sources: sources, Incomplete: true}, nil
@@ -118,9 +133,16 @@ func History(ctx context.Context, request *v1.LogHistoryRequest, budget int) (*v
 	for _, width := range [...]time.Duration{2 * time.Second, 20 * time.Second, nativelog.MaxHistoryWindow} {
 		start := max(request.GetStartUnixNano(), request.GetEndUnixNano()-int64(width))
 		first := len(history.result.Entries)
-		_, err = history.read(work, unifiedTool, unifiedHistoryArgs(start, end), start, end, func(line []byte) (*v1.LogEntry, error) {
-			return decodeUnified(line, "")
-		})
+		_, err = history.read(
+			work,
+			unifiedTool,
+			unifiedHistoryArgs(start, end),
+			start,
+			end,
+			func(line []byte) (*v1.LogEntry, error) {
+				return decodeUnified(line, "")
+			},
+		)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -184,7 +206,10 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 		return err
 	}
 	if subsystem != "" && !matched {
-		return extension.Status(v1.Code_NOT_FOUND, "no readable event for this subsystem in the last two minutes; refresh log sources")
+		return extension.Status(
+			v1.Code_NOT_FOUND,
+			"no readable event for this subsystem in the last two minutes; refresh log sources",
+		)
 	}
 	lease := nativelog.Lease(request)
 	if deadline, ok := ctx.Deadline(); ok {
@@ -192,7 +217,19 @@ func Subscribe(ctx context.Context, request *v1.LogSubscribeRequest, emit func(*
 	}
 	// The utility enforces its own limit if the broker dies without closing it.
 	timeout := strconv.FormatInt(int64((max(lease, time.Second)+time.Second-1)/time.Second), 10)
-	args := []string{"stream", "--style", "ndjson", "--level", "default", "--type", "log", "--color", "none", "--timeout", timeout}
+	args := []string{
+		"stream",
+		"--style",
+		"ndjson",
+		"--level",
+		"default",
+		"--type",
+		"log",
+		"--color",
+		"none",
+		"--timeout",
+		timeout,
+	}
 	if subsystem != "" {
 		args = append(args, "--predicate", subsystemPredicate(subsystem))
 	}
@@ -236,13 +273,20 @@ func decodeUnified(line []byte, subsystem string) (*v1.LogEntry, error) {
 		return nil, extension.Status(v1.Code_DATA_GAP, "macOS reported loss in the unified log stream")
 	case "logEvent":
 		if subsystem != "" && event.Subsystem != subsystem {
-			return nil, extension.Status(v1.Code_DATA_GAP, "native unified log record did not match the selected subsystem")
+			return nil, extension.Status(
+				v1.Code_DATA_GAP,
+				"native unified log record did not match the selected subsystem",
+			)
 		}
 	default:
 		return nil, nil
 	}
 	var timestamp int64
-	if stamp, err := time.Parse("2006-01-02 15:04:05.999999999-0700", event.Timestamp); err == nil && stamp.After(time.Unix(0, 0)) && !stamp.After(time.Unix(0, math.MaxInt64)) {
+	if stamp, err := time.Parse(
+		"2006-01-02 15:04:05.999999999-0700",
+		event.Timestamp,
+	); err == nil && stamp.After(time.Unix(0, 0)) &&
+		!stamp.After(time.Unix(0, math.MaxInt64)) {
 		timestamp = stamp.UnixNano()
 	}
 	var identifier string
@@ -268,4 +312,9 @@ func unifiedSeverity(level string) v1.LogSeverity {
 	default:
 		return v1.LogSeverity_LOG_SEVERITY_UNSPECIFIED
 	}
+}
+
+func asciiNameChar(ch rune) bool {
+	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
+		ch == '.' || ch == '-' || ch == '_'
 }

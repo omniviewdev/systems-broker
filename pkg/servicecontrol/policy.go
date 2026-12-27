@@ -64,7 +64,10 @@ func ValidateGrants(grants []Grant) error {
 		if grant.AllSystemServices {
 			if len(grants) != 1 || len(grant.Units) != 0 || len(grant.Actions) != 1 ||
 				grant.Actions[0] != v1.ServiceControlAction_SERVICE_CONTROL_ACTION_RESTART {
-				return fmt.Errorf("servicecontrol: wide restart requires one exclusive service grant: %w", os.ErrInvalid)
+				return fmt.Errorf(
+					"servicecontrol: wide restart requires one exclusive service grant: %w",
+					os.ErrInvalid,
+				)
 			}
 			return nil
 		}

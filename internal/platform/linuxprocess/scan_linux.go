@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -21,7 +22,11 @@ import (
 var errProcPIDNamespace = errors.New("procfs PID values do not belong to the broker PID namespace")
 
 func (s *scan) verifyProcPID(proc *os.Root) error {
-	return s.verifyNamespacePID(proc, "self/status", uint32(os.Getpid()))
+	pid := os.Getpid()
+	if pid <= 0 || pid > math.MaxInt32 {
+		return errProcPIDNamespace
+	}
+	return s.verifyNamespacePID(proc, "self/status", uint32(pid))
 }
 
 func (s *scan) verifyNamespacePID(proc *os.Root, status string, expected uint32) error {

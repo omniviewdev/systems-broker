@@ -70,24 +70,24 @@ func TestLocalProcessDetailIndependentOfProcessControl(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			sdk, err := client.Local(t.Context(), executable, &client.LocalOptions{
+			sdk, localErr := client.Local(t.Context(), executable, &client.LocalOptions{
 				AllowProcessControl: !test.granted,
 				AllowProcessDetail:  test.granted,
 			})
-			if err != nil {
-				t.Fatal(err)
+			if localErr != nil {
+				t.Fatal(localErr)
 			}
 			t.Cleanup(func() { _ = sdk.Close() })
-			batch, err := sdk.ProcessDetail(t.Context(), ref)
+			batch, localErr := sdk.ProcessDetail(t.Context(), ref)
 			if test.granted {
-				if err != nil || !proto.Equal(batch.GetProcessDetail().GetRef(), ref) {
-					t.Fatalf("explicit grant did not authorize detail: %v, %v", batch, err)
+				if localErr != nil || !proto.Equal(batch.GetProcessDetail().GetRef(), ref) {
+					t.Fatalf("explicit grant did not authorize detail: %v, %v", batch, localErr)
 				}
 				return
 			}
-			status, ok := errors.AsType[*client.Error](err)
+			status, ok := errors.AsType[*client.Error](localErr)
 			if batch != nil || !ok || status.Code != v1.Code_POLICY_DENIED {
-				t.Fatalf("process control implicitly authorized detail: %v, %v", batch, err)
+				t.Fatalf("process control implicitly authorized detail: %v, %v", batch, localErr)
 			}
 		})
 	}

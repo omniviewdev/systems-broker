@@ -13,13 +13,14 @@ import (
 )
 
 func TestSelectedSmapsRollup(t *testing.T) {
+	t.Parallel()
 	const good = "Pss: 12 kB\nPrivate_Clean: 0 kB\nPrivate_Dirty: 4 kB\nPrivate_Hugetlb: 8 kB\nPss_Anon: 9 kB\n"
 	pss, private, err := parseSmapsRollup([]byte(good))
 	if err != nil || pss != 12<<10 || private != 12<<10 {
 		t.Fatalf("smaps_rollup: pss=%d private=%d err=%v", pss, private, err)
 	}
 	for _, bad := range []string{"Pss: 1 kB\nPrivate_Clean: 0 kB\n", good + "Pss: 0 kB\n", good + "Private_Hugetlb: 1 B\n"} {
-		if _, _, err := parseSmapsRollup([]byte(bad)); err == nil {
+		if _, _, parseSmapsRollupErr := parseSmapsRollup([]byte(bad)); parseSmapsRollupErr == nil {
 			t.Fatalf("accepted malformed smaps_rollup %q", bad)
 		}
 	}

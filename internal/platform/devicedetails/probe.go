@@ -66,7 +66,7 @@ func Descriptor(id string) *v1.Descriptor {
 		Platforms: []string{"darwin", "linux"}, Operations: []v1.Operation{v1.Operation_LIST},
 		Mode: "snapshot", Cost: "one bounded native snapshot; no polling or history",
 		Sensitivity: "native device names; disk details include verified local mount points",
-		Fallback: "none",
+		Fallback:    "none",
 		OperationCapabilities: []*v1.OperationCapabilityDeclaration{{
 			Id: capability, Operation: v1.Operation_LIST,
 			Scope:    v1.CapabilityEvidenceScope_CAPABILITY_EVIDENCE_SCOPE_STREAM,
@@ -99,7 +99,7 @@ func (p *probe) Collect(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
 		b := &v1.Batch{Metadata: &v1.Metadata{Source: p.id, EnumerationComplete: new(true)}}
 		err := p.collect(ctx, b)
 		b.Metadata.ObservedUnixNano = time.Now().UnixNano()
-		if b.Metadata.GetPartial() {
+		if b.GetMetadata().GetPartial() {
 			b.SyncState = v1.SyncState_PARTIAL
 		}
 		<-p.gate

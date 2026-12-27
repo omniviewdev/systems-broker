@@ -18,7 +18,7 @@ import (
 
 // ServiceProcesses reads the specified canonical unit's native cgroup only.
 func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1.ServiceProcessesSnapshot, error) {
-	if req.GetManager() != "systemd" {
+	if req.GetManager() != managerSystemd {
 		return nil, extension.Status(v1.Code_UNSUPPORTED, "Linux service processes require the systemd system manager")
 	}
 	var peer serviceBusPeer
@@ -40,11 +40,16 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	// The D-Bus peer's PID namespace is independently checked against procfs
 	// by the cgroup reader. Require the canonical system manager in that bus.
 	var pid uint32
-	if err = conn.BusObject().CallWithContext(ctx, busInterface+".GetConnectionUnixProcessID", dbus.FlagNoAutoStart, manager.owner).Store(&pid); err != nil {
+	if err = conn.BusObject().
+		CallWithContext(ctx, busInterface+".GetConnectionUnixProcessID", dbus.FlagNoAutoStart, manager.owner).
+		Store(&pid); err != nil {
 		return nil, busError(ctx, err, "identify selected systemd manager")
 	}
 	if pid != 1 {
-		return nil, extension.Status(v1.Code_UNSUPPORTED, "systemd service membership requires PID 1 in the system bus PID namespace")
+		return nil, extension.Status(
+			v1.Code_UNSUPPORTED,
+			"systemd service membership requires PID 1 in the system bus PID namespace",
+		)
 	}
 	out := &v1.ServiceProcessesSnapshot{
 		Manager: req.GetManager(), Scope: req.GetScope(), Name: req.GetName(),
@@ -53,7 +58,14 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 	err = verifySystemdMembership(
 		func() (systemdMembershipUnit, error) { return manager.readMembershipUnit(ctx, req.GetName()) },
 		func(unit systemdMembershipUnit) error {
-			return linuxprocess.ReadServiceCgroup(ctx, out, unit.group, unit.id, hex.EncodeToString(unit.invocation[:]), peer.pid)
+			return linuxprocess.ReadServiceCgroup(
+				ctx,
+				out,
+				unit.group,
+				unit.id,
+				hex.EncodeToString(unit.invocation[:]),
+				peer.pid,
+			)
 		},
 		func() error { return manager.verify(ctx) },
 	)
@@ -64,13 +76,17 @@ func ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1
 }
 
 type systemdMembershipUnit struct {
-	object dbus.ObjectPath
-	group string
-	id uint64
+	object     dbus.ObjectPath
+	group      string
+	id         uint64
 	invocation [16]byte
 }
 
-func verifySystemdMembership(readUnit func() (systemdMembershipUnit, error), readGroup func(systemdMembershipUnit) error, verifyManager func() error) error {
+func verifySystemdMembership(
+	readUnit func() (systemdMembershipUnit, error),
+	readGroup func(systemdMembershipUnit) error,
+	verifyManager func() error,
+) error {
 	before, err := readUnit()
 	if err != nil {
 		return err
@@ -83,7 +99,10 @@ func verifySystemdMembership(readUnit func() (systemdMembershipUnit, error), rea
 		return err
 	}
 	if before != after {
-		return extension.Status(v1.Code_STALE_IDENTITY, "selected systemd invocation or cgroup changed during membership observation")
+		return extension.Status(
+			v1.Code_STALE_IDENTITY,
+			"selected systemd invocation or cgroup changed during membership observation",
+		)
 	}
 	return verifyManager()
 }
@@ -91,7 +110,8 @@ func verifySystemdMembership(readUnit func() (systemdMembershipUnit, error), rea
 func (m *unitManager) readMembershipUnit(ctx context.Context, name string) (systemdMembershipUnit, error) {
 	var out systemdMembershipUnit
 	if err := m.conn.Object(m.owner, systemdManagerPath).
-		CallWithContext(ctx, unitManagerInterface+".GetUnit", dbus.FlagNoAutoStart, name).Store(&out.object); err != nil {
+		CallWithContext(ctx, unitManagerInterface+".GetUnit", dbus.FlagNoAutoStart, name).
+		Store(&out.object); err != nil {
 		return out, busError(ctx, err, "resolve selected systemd service")
 	}
 	if !out.object.IsValid() || !strings.HasPrefix(string(out.object), unitObjectPrefix) {
@@ -130,15 +150,27 @@ func membershipProperty[T any](ctx context.Context, object dbus.BusObject, iface
 	bounded, cancel := context.WithTimeout(ctx, propertyTimeout)
 	defer cancel()
 	var property dbus.Variant
-	if err := object.CallWithContext(bounded, busInterface+".Properties.Get", dbus.FlagNoAutoStart, iface, name).Store(&property); err != nil {
-		if remote, ok := errors.AsType[dbus.Error](err); ok && remote.Name == "org.freedesktop.DBus.Error.UnknownProperty" {
-			return zero, extension.Status(v1.Code_UNSUPPORTED, "systemd does not expose required service membership property %s", name)
+	if err := object.CallWithContext(bounded, busInterface+".Properties.Get", dbus.FlagNoAutoStart, iface, name).
+		Store(&property); err != nil {
+		if remote, ok := errors.AsType[dbus.Error](
+			err,
+		); ok &&
+			remote.Name == "org.freedesktop.DBus.Error.UnknownProperty" {
+			return zero, extension.Status(
+				v1.Code_UNSUPPORTED,
+				"systemd does not expose required service membership property %s",
+				name,
+			)
 		}
 		return zero, busError(bounded, err, "read selected systemd membership property")
 	}
 	value, ok := property.Value().(T)
 	if !ok {
-		return zero, extension.Status(v1.Code_DATA_GAP, "systemd returned an invalid service membership property %s", name)
+		return zero, extension.Status(
+			v1.Code_DATA_GAP,
+			"systemd returned an invalid service membership property %s",
+			name,
+		)
 	}
 	return value, nil
 }

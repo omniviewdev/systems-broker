@@ -211,12 +211,13 @@ func (t *sshTransport) Close() error {
 
 type sshSession struct {
 	*ssh.Session
+
 	stdin  io.WriteCloser
 	stdout io.Reader
 }
 
 func (s *sshSession) Stdin() io.WriteCloser { return s.stdin }
-func (s *sshSession) Stdout() io.Reader    { return s.stdout }
+func (s *sshSession) Stdout() io.Reader     { return s.stdout }
 
 func (s *sshSession) Terminate(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -229,14 +230,14 @@ func sshExecCommand(argv []string) (string, error) {
 	switch {
 	case len(argv) == 3 && argv[0] == "sh" && argv[1] == "-c":
 		return "sh -c " + shellQuote(argv[2]), nil
-	case len(argv) == 8 && slices.Equal(argv[:6], powershellPrefix[:]):
+	case len(argv) == 8 && slices.Equal(argv[:6], powershellPrefix()):
 		// Keep the exact Windows SSH command line for both cmd.exe and
 		// PowerShell server shells. Only the generated loader needs quotes.
 		switch argv[6] {
 		case "-EncodedCommand":
 			if argv[7] != "" && strings.IndexFunc(argv[7], func(c rune) bool {
-				return !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' ||
-					c == '+' || c == '/' || c == '=')
+				return (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') &&
+					c != '+' && c != '/' && c != '='
 			}) == -1 {
 				return strings.Join(argv, " "), nil
 			}

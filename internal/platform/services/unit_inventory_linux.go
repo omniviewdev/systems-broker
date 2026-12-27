@@ -16,6 +16,10 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
 )
 
+const unitKindService = "service"
+
+const managerSystemd = "systemd"
+
 const (
 	unitManagerInterface = "org.freedesktop.systemd1.Manager"
 	unitInterface        = "org.freedesktop.systemd1.Unit"
@@ -29,7 +33,8 @@ const (
 	busIDLength          = 32
 )
 
-var inventoryPatterns = []string{"*.service", "*.timer"}
+// inventoryPatterns lists the unit types the inventory enumerates.
+func inventoryPatterns() []string { return []string{"*.service", "*.timer"} }
 
 func checkUnitInventory(ctx context.Context, assess bool) (v1.CapabilityStatus, string) {
 	ctx, cancel := context.WithTimeout(ctx, collectionTimeout)
@@ -50,7 +55,7 @@ func checkUnitInventory(ctx context.Context, assess bool) (v1.CapabilityStatus, 
 	err := (&unitInventory{}).WatchInventory(extension.WithResponseAbort(ctx, nil), func(*v1.Batch) error {
 		return cut
 	})
-	if err != cut {
+	if !errors.Is(err, cut) {
 		return unitCapabilityFailure(err)
 	}
 	return v1.CapabilityStatus_AVAILABLE, "Loaded .service and .timer units in the system manager"
@@ -64,7 +69,8 @@ type unitManager struct {
 
 func unitManagerOwner(ctx context.Context, conn *dbus.Conn) (string, error) {
 	var owner string
-	if err := conn.BusObject().CallWithContext(ctx, busInterface+".GetNameOwner", dbus.FlagNoAutoStart, systemdDestination).
+	if err := conn.BusObject().
+		CallWithContext(ctx, busInterface+".GetNameOwner", dbus.FlagNoAutoStart, systemdDestination).
 		Store(&owner); err != nil {
 		return "", busError(ctx, err, "resolve systemd manager owner")
 	}
@@ -113,7 +119,7 @@ func (*unitInventory) Collect(ctx context.Context, q *v1.Request) (*v1.Batch, er
 	ctx, cancel := context.WithTimeout(ctx, collectionTimeout)
 	defer cancel()
 	id := q.GetId()
-	patterns := inventoryPatterns
+	patterns := inventoryPatterns()
 	if q.GetOperation() == v1.Operation_GET {
 		if !validInventoryName(id) {
 			return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "expected an exact .service or .timer unit name")
@@ -168,16 +174,26 @@ func (m *unitManager) list(ctx context.Context, patterns []string) (*v1.Batch, d
 		return nil, dbus.NoSequence, busError(ctx, err, "list native systemd units")
 	}
 	if len(units) > maxInventoryUnits {
-		return nil, dbus.NoSequence, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "systemd unit inventory exceeds record limit")
+		return nil, dbus.NoSequence, extension.Status(
+			v1.Code_RESOURCE_EXHAUSTED,
+			"systemd unit inventory exceeds record limit",
+		)
 	}
 	records := make([]*v1.Record, 0, len(units))
-	for _, entry := range units {
-		if !validInventoryName(entry.Name) || !validUnit(&entry) {
+	for i := range units {
+		entry := &units[i]
+		if !validInventoryName(entry.Name) || !validUnit(entry) {
 			return nil, dbus.NoSequence, extension.Status(v1.Code_TRANSPORT, "invalid native systemd unit summary")
 		}
 		unit := &v1.ServiceUnit{
-			Name: entry.Name, Manager: "systemd", Scope: "system", Kind: inventoryKind(entry.Name),
-			Description: entry.Description, LoadState: entry.LoadState, ActiveState: entry.ActiveState, SubState: entry.SubState,
+			Name:              entry.Name,
+			Manager:           managerSystemd,
+			Scope:             "system",
+			Kind:              inventoryKind(entry.Name),
+			Description:       entry.Description,
+			LoadState:         entry.LoadState,
+			ActiveState:       entry.ActiveState,
+			SubState:          entry.SubState,
 			ManagerGeneration: m.generation,
 		}
 		records = append(records, &v1.Record{Id: entry.Name, Value: &v1.Record_ServiceUnit{ServiceUnit: unit}})
@@ -190,7 +206,10 @@ func (m *unitManager) list(ctx context.Context, patterns []string) (*v1.Batch, d
 	}
 	end := time.Now().UnixNano()
 	return &v1.Batch{
-		Kind: v1.EventKind_SNAPSHOT, Records: records, CollectionStartUnixNano: start.UnixNano(), CollectionEndUnixNano: end,
+		Kind:                    v1.EventKind_SNAPSHOT,
+		Records:                 records,
+		CollectionStartUnixNano: start.UnixNano(),
+		CollectionEndUnixNano:   end,
 		Metadata: &v1.Metadata{Source: unitInventorySource, ObservedUnixNano: end, Limitations: []string{
 			"Loaded canonical .service and .timer units in the system manager only",
 		}},
@@ -199,7 +218,7 @@ func (m *unitManager) list(ctx context.Context, patterns []string) (*v1.Batch, d
 
 func inventoryKind(name string) string {
 	if prefix, ok := strings.CutSuffix(name, ".service"); ok && prefix != "" {
-		return "service"
+		return unitKindService
 	}
 	if prefix, ok := strings.CutSuffix(name, ".timer"); ok && prefix != "" {
 		return "timer"
@@ -213,8 +232,8 @@ func validInventoryName(name string) bool {
 	}
 	for i := range len(name) {
 		c := name[i]
-		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-			strings.IndexByte(":-_.\\@", c) >= 0) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') &&
+			strings.IndexByte(":-_.\\@", c) < 0 {
 			return false
 		}
 	}

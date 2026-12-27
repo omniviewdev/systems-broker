@@ -25,9 +25,9 @@ const (
 	darwinIconStride   = processicon.MaxDimension * 4
 
 	// Public AppKit and CoreGraphics constants.
-	darwinAppRegular         = 0
-	darwinAppAccessory       = 1
-	darwinAlphaLastRGBA      = 1 | 4<<12 // kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
+	darwinAppRegular        = 0
+	darwinAppAccessory      = 1
+	darwinAlphaLastRGBA     = 1 | 4<<12 // kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big
 	darwinInterpolationHigh = 3
 )
 
@@ -45,7 +45,7 @@ type darwinAppIconAPI struct {
 	applicationWithPID, processIdentifier, activationPolicy, terminated objc.SEL
 	bundleURL, executableURL, isFileURL, urlPath, icon                  objc.SEL
 	graphicsContext, saveState, restoreState, setContext, interpolation objc.SEL
-	sRGBColorSpace, cgColorSpace, drawInRect                             objc.SEL
+	sRGBColorSpace, cgColorSpace, drawInRect                            objc.SEL
 
 	messagePID   func(objc.ID, objc.SEL) int32
 	messageBool  func(objc.ID, objc.SEL) bool

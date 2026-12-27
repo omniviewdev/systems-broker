@@ -54,10 +54,17 @@ type NativeInventoryProbe interface {
 	WatchInventory(context.Context, func(*v1.Batch) error) error
 }
 
-// Error carries a safe protocol status.
+// ReasonUnknownProbe is the stable Error.Reason of a NOT_FOUND status for a probe
+// the broker does not register. Brokers that predate it send only the message
+// "unknown probe".
+const ReasonUnknownProbe = "unknown_probe"
+
+// Error carries a safe protocol status. Reason is an optional stable refinement
+// of Code for programmatic handling; it is never human-readable text.
 type Error struct {
 	Code    v1.Code
 	Message string
+	Reason  string
 }
 
 func (e *Error) Error() string { return e.Message }

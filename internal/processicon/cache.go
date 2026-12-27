@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -39,6 +40,7 @@ type lifetime struct {
 
 type observedApp struct {
 	lifetime
+
 	image     Image
 	path, key string
 	cut       uint64
@@ -46,6 +48,7 @@ type observedApp struct {
 
 type miss struct {
 	lifetime
+
 	image   Image
 	hinted  bool
 	expires time.Time
@@ -146,19 +149,30 @@ func (s *Scan) ScheduleSpare(pid uint32) {
 	s.sparePIDs[i] = pid
 }
 
-func (s *Scan) hint(pid uint32, hints func() []int32) (hinted, scheduled bool) {
+// hint reports whether pid is a hinted app and whether this cut schedules its lookup.
+func (s *Scan) hint(pid uint32, hints func() []int32) (bool, bool) {
 	if !s.haveHints {
 		pids := hints()
 		s.hints = pids[:min(len(pids), maxHints)]
 		slices.Sort(s.hints)
 		s.haveHints = true
 	}
+	if pid > math.MaxInt32 {
+		return false, false // The hint list holds only int32 PIDs.
+	}
 	i, hinted := slices.BinarySearch(s.hints, int32(pid))
 	if !hinted || len(s.hints) <= maxHintedLookups {
 		return hinted, hinted
 	}
 	n := len(s.hints)
-	start := int((s.cut - 1) * maxHintedLookups % uint64(n))
+	if n <= 0 {
+		return hinted, hinted
+	}
+	offset := (s.cut - 1) * maxHintedLookups % uint64(n)
+	if offset > math.MaxInt32 {
+		return true, false
+	}
+	start := int(offset)
 	return true, (i+n-start)%n < maxHintedLookups
 }
 
@@ -177,7 +191,7 @@ func (s *Scan) Resolve(
 		generation = image()
 		if generation == prior.image {
 			_, isApp := lookup(prior.path, cached)
-			if isApp && verify(generation) && s.keep(pid, prior) {
+			if isApp && verify(generation) && s.keep(pid, &prior) {
 				return prior.key
 			}
 			s.invalidate(pid, life)
@@ -245,7 +259,7 @@ func (s *Scan) knownMiss(pid uint32, life lifetime, image Image, hinted bool) bo
 	return prior.lifetime == life && prior.image == image && (!hinted || prior.hinted) && s.now.Before(prior.expires)
 }
 
-func (s *Scan) keep(pid uint32, prior observedApp) bool {
+func (s *Scan) keep(pid uint32, prior *observedApp) bool {
 	store := s.store
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -254,8 +268,9 @@ func (s *Scan) keep(pid uint32, prior observedApp) bool {
 		current.image != prior.image || current.key != prior.key {
 		return false
 	}
-	prior.cut = s.cut
-	store.apps[pid] = prior
+	kept := *prior
+	kept.cut = s.cut
+	store.apps[pid] = kept
 	pixels := store.assets[prior.key]
 	pixels.expires = s.now.Add(assetLifetime)
 	store.assets[prior.key] = pixels

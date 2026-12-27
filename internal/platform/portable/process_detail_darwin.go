@@ -26,13 +26,13 @@ const (
 // Darwin sys/resource.h rusage_info_v2 (160 bytes on amd64 and arm64).
 // V2 is the first public flavor with disk I/O and uses the same layout on both ABIs.
 type darwinRusageInfoV2 struct {
-	_                                    [16]byte  // executable UUID
-	user, system                        uint64
+	_                                      [16]byte // executable UUID
+	user, system                           uint64
 	idleWakeups, interruptWakeups, pageIns uint64
-	_                                    uint64    // wired size
-	resident, physicalFootprint          uint64
-	_                                    [8]uint64 // start/exit times and child accounting
-	diskRead, diskWrite                  uint64
+	_                                      uint64 // wired size
+	resident, physicalFootprint            uint64
+	_                                      [8]uint64 // start/exit times and child accounting
+	diskRead, diskWrite                    uint64
 }
 
 // proc_threadinfo from sys/proc_info.h (112 bytes on amd64 and arm64).
@@ -100,8 +100,13 @@ func (api *darwinAPI) readProcessDetail(
 	return detail, nil
 }
 
-func (api *darwinAPI) verifyProcessDetailTarget(ctx context.Context, identity nativeIdentity, ref *v1.ProcessRef) error {
-	if ref.GetHostId() != identity.host || ref.GetBootId() != identity.boot || ref.GetNamespace() != identity.namespace {
+func (api *darwinAPI) verifyProcessDetailTarget(
+	ctx context.Context,
+	identity nativeIdentity,
+	ref *v1.ProcessRef,
+) error {
+	if ref.GetHostId() != identity.host || ref.GetBootId() != identity.boot ||
+		ref.GetNamespace() != identity.namespace {
 		return extension.Status(
 			v1.Code_STALE_IDENTITY, "process reference does not match the collecting host, boot or namespace",
 		)

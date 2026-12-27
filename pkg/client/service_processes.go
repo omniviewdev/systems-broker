@@ -10,7 +10,10 @@ import (
 
 // ServiceProcesses reads one granted native service's current process membership.
 // It does not start a process watch or authorize process inspection or control.
-func (c *Client) ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesRequest) (*v1.ServiceProcessesSnapshot, error) {
+func (c *Client) ServiceProcesses(
+	ctx context.Context,
+	req *v1.ServiceProcessesRequest,
+) (*v1.ServiceProcessesSnapshot, error) {
 	if !serviceprocesses.ValidSelector(req) {
 		return nil, invalidServiceProcessesRequest("service processes require one exact native service")
 	}
@@ -25,7 +28,10 @@ func (c *Client) ServiceProcesses(ctx context.Context, req *v1.ServiceProcessesR
 		return nil, classifyResponseError(err)
 	}
 	if batch.GetInstanceId() != c.InstanceID() {
-		return nil, &Error{Code: v1.Code_INCOMPATIBLE_VERSION, Message: "service process response came from another broker instance"}
+		return nil, &Error{
+			Code:    v1.Code_INCOMPATIBLE_VERSION,
+			Message: "service process response came from another broker instance",
+		}
 	}
 	return batch.GetServiceProcesses(), nil
 }

@@ -29,8 +29,8 @@ func TestDeviceDetailsDoNotEnterPollingOrHistory(t *testing.T) {
 		result = b
 		return nil
 	}
-	if err := r.Handle(ctx, &v1.Request{Probe: devicedetails.DiskProbe}, emit); err != nil {
-		t.Fatal(err)
+	if handleErr := r.Handle(ctx, &v1.Request{Probe: devicedetails.DiskProbe}, emit); handleErr != nil {
+		t.Fatal(handleErr)
 	}
 	if result.GetKind() != v1.EventKind_SNAPSHOT_START || result.GetInstanceId() != r.InstanceID() ||
 		result.GetSourceGeneration() != "" || len(result.GetRecords()) != 1 || result.GetRecords()[0].GetDiskDetails() == nil {

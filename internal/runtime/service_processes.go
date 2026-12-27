@@ -29,7 +29,10 @@ func (r *Runtime) handleServiceProcesses(
 	if !r.opts.AllowServiceProcesses {
 		return extension.Status(v1.Code_POLICY_DENIED, "service process membership disabled by server policy")
 	}
-	if err := r.acquireNativeWork(r.serviceProcessesWorkers, "service process membership concurrency limit"); err != nil {
+	if err := r.acquireNativeWork(
+		r.serviceProcessesWorkers,
+		"service process membership concurrency limit",
+	); err != nil {
 		return err
 	}
 	defer func() {
@@ -58,18 +61,24 @@ func (r *Runtime) handleServiceProcesses(
 func serviceProcessesCapability(allowed bool) *v1.Capability {
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
-			Id: serviceprocesses.Probe, Version: builtinProbeVersion, Domain: "service",
-			Description: "Native process membership for one selected service", Mode: "unary",
-			Operations: []v1.Operation{v1.Operation_OPERATION_SERVICE_PROCESSES}, Platforms: []string{"darwin", "linux"},
+			Id:          serviceprocesses.Probe,
+			Version:     builtinProbeVersion,
+			Domain:      "service",
+			Description: "Native process membership for one selected service",
+			Mode:        modeUnary,
+			Operations: []v1.Operation{
+				v1.Operation_OPERATION_SERVICE_PROCESSES,
+			},
+			Platforms:   []string{osDarwin, osLinux},
 			Sensitivity: "selected service's process lifetimes and resource measurements",
 		},
-		Status: v1.CapabilityStatus_CAP_POLICY_DENIED,
-		Reason: "Service process membership disabled by server policy",
+		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
+		Reason:      "Service process membership disabled by server policy",
 		Remediation: "Start broker with --allow-service-processes after explicit authorization",
 	}
 	if allowed {
 		capability.Remediation = ""
-		if goruntime.GOOS == "darwin" || goruntime.GOOS == "linux" {
+		if goruntime.GOOS == osDarwin || goruntime.GOOS == osLinux {
 			capability.Status = v1.CapabilityStatus_CAP_NOT_ASSESSED
 			capability.Reason = "Native identity and visibility are checked for the selected service"
 		} else {

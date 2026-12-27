@@ -46,7 +46,9 @@ func TestNativeLogRuntimePolicyAndIsolation(t *testing.T) {
 	opaque := &v1.Batch{}
 	raw := protowire.AppendTag(nil, nativelog.BatchLogField, protowire.BytesType)
 	opaque.ProtoReflect().SetUnknown(protowire.AppendBytes(raw, data))
-	history := &v1.Batch{LogHistory: &v1.LogHistoryResult{Entries: []*v1.LogEntry{{Message: "retained native history"}}}}
+	history := &v1.Batch{
+		LogHistory: &v1.LogHistoryResult{Entries: []*v1.LogEntry{{Message: "retained native history"}}},
+	}
 	opaqueHistory := &v1.Batch{}
 	opaqueHistory.ProtoReflect().SetUnknown(protowire.AppendBytes(
 		protowire.AppendTag(nil, nativelog.BatchHistoryField, protowire.BytesType), nil,
@@ -121,8 +123,8 @@ func TestNativeLogRuntimeNegotiatesSmallerResponseWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 3 || !proto.Equal(got[0].GetLogs(), start) ||
-		!proto.Equal(got[1].GetLogs().GetEntries()[0], logs.Entries[0]) ||
-		!proto.Equal(got[2].GetLogs().GetEntries()[0], logs.Entries[1]) {
+		!proto.Equal(got[1].GetLogs().GetEntries()[0], logs.GetEntries()[0]) ||
+		!proto.Equal(got[2].GetLogs().GetEntries()[0], logs.GetEntries()[1]) {
 		t.Fatalf("split changed start evidence, ordering, or content: %v", got)
 	}
 	oversized := &v1.LogBatch{SourceId: "journal", Entries: []*v1.LogEntry{{Message: strings.Repeat("x", budget)}}}

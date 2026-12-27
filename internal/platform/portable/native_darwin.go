@@ -271,7 +271,10 @@ func nativeCollect(
 	case interfaceProbe:
 		wide := !slices.Contains(request.GetFields(), devicedetails.NetworkCountersField)
 		if !wide && request.GetFilter().GetAddress() != "" {
-			return identity, nil, notes, extension.Status(v1.Code_INVALID_ARGUMENT, "interface counter-only reads do not support address filters")
+			return identity, nil, notes, extension.Status(
+				v1.Code_INVALID_ARGUMENT,
+				"interface counter-only reads do not support address filters",
+			)
 		}
 		var counters map[uint32]interfaceCounters
 		counters, err = api.interfaceCounters(ctx, wide)

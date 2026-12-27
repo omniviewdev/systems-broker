@@ -13,8 +13,19 @@ import (
 
 const testSelectionBirth = uint64(1<<53) + 1
 
-var testSelectionRequest = processSelectionRequest{Epoch: "instance", RowID: "opaque"}
-var testSelectionSource = hostSource{target: target{host: "machine", boot: "boot", namespace: "host"}, instance: "instance", generation: "cut", collector: "darwin/native/processes"}
+func testSelectionRequest() processSelectionRequest {
+	return processSelectionRequest{Epoch: "instance", RowID: "opaque"}
+}
+
+func testSelectionSource() *hostSource {
+	source := &hostSource{
+		instance:   "instance",
+		generation: "cut",
+		collector:  "darwin/native/processes",
+	}
+	source.host, source.boot, source.namespace = "machine", "boot", "host"
+	return source
+}
 
 type detailClientFunc func(context.Context, *v1.ProcessRef) (*v1.Batch, error)
 
@@ -23,16 +34,38 @@ func (c detailClientFunc) ProcessDetail(ctx context.Context, ref *v1.ProcessRef)
 }
 
 func testDetailBatch() *v1.Batch {
-	t := testSelectionSource.target
+	t := testSelectionSource().target
 	at := int64(time.Second)
-	return &v1.Batch{InstanceId: testSelectionSource.instance, CollectionStartUnixNano: at + 1, CollectionEndUnixNano: at,
-		Metadata: &v1.Metadata{Source: "darwin.libproc", HostId: t.host, BootId: t.boot, Namespace: t.namespace, ObservedUnixNano: at},
+	return &v1.Batch{
+		InstanceId:              testSelectionSource().instance,
+		CollectionStartUnixNano: at + 1,
+		CollectionEndUnixNano:   at,
+		Metadata: &v1.Metadata{
+			Source:           "darwin.libproc",
+			HostId:           t.host,
+			BootId:           t.boot,
+			Namespace:        t.namespace,
+			ObservedUnixNano: at,
+		},
 		ProcessDetail: &v1.ProcessDetail{
-			Ref: &v1.ProcessRef{HostId: t.host, BootId: t.boot, Namespace: t.namespace, Pid: 37, StartToken: testSelectionBirth},
-			ExecutableStatus: v1.Code_PERMISSION_DENIED, VirtualStatus: v1.Code_UNSUPPORTED, CpuStatus: v1.Code_INTERNAL,
-			RusageStatus: v1.Code_OK, RssBytes: new(uint64(0)), PhysicalFootprintBytes: new(uint64(maxSafeInt + 1)),
-			DiskReadBytes: new(uint64(0)), DiskWriteBytes: new(uint64(2048)),
-			PageIns: new(uint64(0)), IdleWakeups: new(uint64(42)), InterruptWakeups: new(uint64(maxSafeInt + 1)),
+			Ref: &v1.ProcessRef{
+				HostId:     t.host,
+				BootId:     t.boot,
+				Namespace:  t.namespace,
+				Pid:        37,
+				StartToken: testSelectionBirth,
+			},
+			ExecutableStatus:       v1.Code_PERMISSION_DENIED,
+			VirtualStatus:          v1.Code_UNSUPPORTED,
+			CpuStatus:              v1.Code_INTERNAL,
+			RusageStatus:           v1.Code_OK,
+			RssBytes:               new(uint64(0)),
+			PhysicalFootprintBytes: new(uint64(maxSafeInt + 1)),
+			DiskReadBytes:          new(uint64(0)),
+			DiskWriteBytes:         new(uint64(2048)),
+			PageIns:                new(uint64(0)),
+			IdleWakeups:            new(uint64(42)),
+			InterruptWakeups:       new(uint64(maxSafeInt + 1)),
 		},
 	}
 }
@@ -56,13 +89,13 @@ func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
 	batch := testDetailBatch()
 	broker := detailClientFunc(func(_ context.Context, ref *v1.ProcessRef) (*v1.Batch, error) {
 		calls++
-		if key, ok := testSelectionSource.key(ref); !ok || key.pid != 37 || key.birth != testSelectionBirth {
+		if key, ok := testSelectionSource().key(ref); !ok || key.pid != 37 || key.birth != testSelectionBirth {
 			t.Fatal("native request did not carry the admitted complete ref")
 		}
 		return batch, nil
 	})
 	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
-	s.accept(broker, testSelectionSource, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+	s.accept(broker, testSelectionSource(), []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
 	for _, in := range []processSelectionRequest{{Epoch: "stale", RowID: "opaque"}, {Epoch: "instance", RowID: "37"}, {Epoch: "instance", RowID: "excluded"}} {
 		out := testReadSelection(t, s, in)
 		if out.State != "unavailable" || out.Sample != nil {
@@ -72,7 +105,7 @@ func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("an unadmitted selector reached the broker")
 	}
-	out := testReadSelection(t, s, testSelectionRequest)
+	out := testReadSelection(t, s, testSelectionRequest())
 	d := out.Sample
 	if calls != 1 || out.State != "available" || d == nil || d.SampledAtMS != 1000 ||
 		d.ExecutableState != "denied" || d.Executable != nil || d.VirtualState != "unsupported" || d.VirtualBytes != nil ||
@@ -85,7 +118,8 @@ func TestSelectedProcessRequiresAdmittedLifetime(t *testing.T) {
 }
 
 func TestSelectedLinuxMemoryProjection(t *testing.T) {
-	from := testSelectionSource
+	t.Parallel()
+	from := testSelectionSource()
 	from.collector = linuxProcessSource
 	batch := testDetailBatch()
 	batch.Metadata.Source = linuxProcessSource
@@ -96,25 +130,32 @@ func TestSelectedLinuxMemoryProjection(t *testing.T) {
 	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
 	s.accept(detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) { return batch, nil }),
 		from, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
-	out := testReadSelection(t, s, testSelectionRequest).Sample
+	out := testReadSelection(t, s, testSelectionRequest()).Sample
 	if out == nil || out.SmapsState != "available" || out.PSSBytes == nil || *out.PSSBytes != 8192 ||
 		out.PrivateResidentBytes == nil || *out.PrivateResidentBytes != 0 || out.FootprintBytes != nil {
 		t.Fatalf("Linux process memory misprojected: %+v", out)
 	}
 	g := out.Cgroup
-	if g == nil || g.MemoryVersion != "v1" || g.CPUVersion != "v2" || g.MemoryCurrentBytes == nil || *g.MemoryCurrentBytes != 4<<20 ||
-		!g.MemoryUnlimited || g.MemoryMaxState != "available" || g.MemoryMaxBytes != nil ||
-		g.CPUState != "denied" || g.CPUQuotaUS != nil || g.CPUPeriodUS != nil || g.CPUUnlimited {
+	if g == nil || g.MemoryVersion != "v1" || g.CPUVersion != "v2" || g.MemoryCurrentBytes == nil ||
+		*g.MemoryCurrentBytes != 4<<20 ||
+		!g.MemoryUnlimited ||
+		g.MemoryMaxState != "available" ||
+		g.MemoryMaxBytes != nil ||
+		g.CPUState != "denied" ||
+		g.CPUQuotaUS != nil ||
+		g.CPUPeriodUS != nil ||
+		g.CPUUnlimited {
 		t.Fatalf("Linux cgroup state misprojected: %+v", g)
 	}
 	batch.Metadata.HostId = "different-host"
-	if got := testReadSelection(t, s, testSelectionRequest); got.State != "unavailable" || got.Sample != nil {
+	if got := testReadSelection(t, s, testSelectionRequest()); got.State != "unavailable" || got.Sample != nil {
 		t.Fatalf("wrong host produced memory metrics: %+v", got)
 	}
 }
 
 func TestSelectedGroupDenialDoesNotCarryValuesOrRevokeOverview(t *testing.T) {
-	from := testSelectionSource
+	t.Parallel()
+	from := testSelectionSource()
 	from.collector = linuxProcessSource
 	batch := testDetailBatch()
 	batch.Metadata.Source = linuxProcessSource
@@ -133,7 +174,7 @@ func TestSelectedGroupDenialDoesNotCarryValuesOrRevokeOverview(t *testing.T) {
 		from, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
 	assert := func(want CapabilityAvailability, reason CapabilityReason, present bool) {
 		t.Helper()
-		out := testReadSelection(t, s, testSelectionRequest)
+		out := testReadSelection(t, s, testSelectionRequest())
 		if out.State != "available" || out.Capability == nil ||
 			*out.Capability != capability(CapabilityProcessOverview, CapabilityDegraded, CapabilityPartial) ||
 			out.GroupCapability == nil || *out.GroupCapability != capability(CapabilityProcessGroupCounters, want, reason) ||
@@ -153,13 +194,14 @@ func TestSelectedGroupDenialDoesNotCarryValuesOrRevokeOverview(t *testing.T) {
 }
 
 func TestNegotiatedSelectionRejectsUnstampedNativeRead(t *testing.T) {
+	t.Parallel()
 	s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
 	s.accept(detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) {
 		t.Fatal("unstamped read reached the selected provider after capability negotiation")
-		return nil, nil
-	}), testSelectionSource, []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
+		return &v1.Batch{}, nil
+	}), testSelectionSource(), []row{{ID: "opaque", birth: testSelectionBirth, PID: 37}})
 	s.needsStamp.Store(true)
-	out := testReadSelection(t, s, testSelectionRequest)
+	out := testReadSelection(t, s, testSelectionRequest())
 	if out.State != "unavailable" || out.Sample != nil || out.Capability == nil ||
 		out.Capability.Reason != CapabilityStaleSelection {
 		t.Fatalf("unstamped selected answer was not fenced: %+v", out)
@@ -167,8 +209,10 @@ func TestNegotiatedSelectionRejectsUnstampedNativeRead(t *testing.T) {
 }
 
 func TestSelectedProcessFencesNativeReply(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"broker instance", "native source", "returned ref", "clock", "generation", "omitted row", "reused PID", "ended", "denied"} {
 		t.Run(change, func(t *testing.T) {
+			t.Parallel()
 			s := &processSelection{life: t.Context(), slot: make(chan struct{}, 1)}
 			r := row{ID: "opaque", PID: 37, birth: testSelectionBirth}
 			want := "unavailable"
@@ -184,14 +228,14 @@ func TestSelectedProcessFencesNativeReply(t *testing.T) {
 				case "clock":
 					batch.Metadata.ObservedUnixNano--
 				case "generation":
-					replacement := testSelectionSource
+					replacement := testSelectionSource()
 					replacement.generation = "new-cut"
 					s.accept(s.cut.client, replacement, []row{r})
 				case "omitted row":
-					s.accept(s.cut.client, testSelectionSource, nil)
+					s.accept(s.cut.client, testSelectionSource(), nil)
 				case "reused PID":
 					r.birth++
-					s.accept(s.cut.client, testSelectionSource, []row{r})
+					s.accept(s.cut.client, testSelectionSource(), []row{r})
 				case "ended":
 					want = "ended"
 					return nil, &client.Error{Code: v1.Code_STALE_IDENTITY, Message: "private"}
@@ -203,8 +247,8 @@ func TestSelectedProcessFencesNativeReply(t *testing.T) {
 				batch.ProcessDetail.ExecutableStatus = v1.Code_OK
 				return batch, nil
 			})
-			s.accept(broker, testSelectionSource, []row{r})
-			out := testReadSelection(t, s, testSelectionRequest)
+			s.accept(broker, testSelectionSource(), []row{r})
+			out := testReadSelection(t, s, testSelectionRequest())
 			if out.State != want || out.Sample != nil {
 				t.Fatalf("state=%q, want %q without any sample", out.State, want)
 			}
@@ -213,6 +257,7 @@ func TestSelectedProcessFencesNativeReply(t *testing.T) {
 }
 
 func TestSelectedProcessRetirementCancelsNativeRead(t *testing.T) {
+	t.Parallel()
 	life, retire := context.WithCancel(t.Context())
 	defer retire()
 	monitor := New(life, nil, Options{ProcessDetail: true})
@@ -221,7 +266,7 @@ func TestSelectedProcessRetirementCancelsNativeRead(t *testing.T) {
 		close(started)
 		<-ctx.Done()
 		return testDetailBatch(), nil // Even an uncancellable native answer must not publish.
-	}), testSelectionSource, []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
+	}), testSelectionSource(), []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
 	complete := make(chan error, 1)
 	go func() {
 		data, err := monitor.SelectProcess(t.Context(), []byte(`{"epoch":"instance","rowId":"opaque"}`))
@@ -250,7 +295,7 @@ func BenchmarkProcessSelectionProjection(b *testing.B) {
 	batch := testDetailBatch()
 	broker := detailClientFunc(func(context.Context, *v1.ProcessRef) (*v1.Batch, error) { return batch, nil })
 	rows := []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}}
-	from := testSelectionSource
+	from := testSelectionSource()
 	b.Run("unselected-cut", func(b *testing.B) {
 		s := &processSelection{life: b.Context(), slot: make(chan struct{}, 1)}
 		b.ReportAllocs()

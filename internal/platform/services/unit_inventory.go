@@ -20,7 +20,7 @@ func (*unitInventory) Descriptor() *v1.Descriptor {
 		Id:             "service-units",
 		Version:        "1",
 		Description:    "Loaded system-manager services and timers, selected details, and native changes",
-		Domain:         "services",
+		Domain:         servicesDomain,
 		Platforms:      []string{"linux"},
 		Operations:     []v1.Operation{v1.Operation_LIST, v1.Operation_GET, v1.Operation_WATCH},
 		Mode:           "event",
@@ -45,16 +45,17 @@ func (*unitInventory) AssessCapability(ctx context.Context) (v1.CapabilityStatus
 
 func unitCapabilityFailure(err error) (v1.CapabilityStatus, string) {
 	status, _ := errors.AsType[*extension.Error](err)
-	switch statusCode(status) {
-	case v1.Code_UNSUPPORTED:
+	code := statusCode(status)
+	if code == v1.Code_UNSUPPORTED {
 		return v1.CapabilityStatus_UNSUPPORTED_OS, err.Error()
-	case v1.Code_PERMISSION_DENIED:
-		return v1.CapabilityStatus_CAP_PERMISSION_DENIED, err.Error()
-	case v1.Code_RESOURCE_EXHAUSTED:
-		return v1.CapabilityStatus_RESOURCE_LIMIT, err.Error()
-	default:
-		return v1.CapabilityStatus_FAILED, err.Error()
 	}
+	if code == v1.Code_PERMISSION_DENIED {
+		return v1.CapabilityStatus_CAP_PERMISSION_DENIED, err.Error()
+	}
+	if code == v1.Code_RESOURCE_EXHAUSTED {
+		return v1.CapabilityStatus_RESOURCE_LIMIT, err.Error()
+	}
+	return v1.CapabilityStatus_FAILED, err.Error()
 }
 
 func statusCode(status *extension.Error) v1.Code {

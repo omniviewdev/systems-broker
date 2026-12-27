@@ -179,7 +179,13 @@ func collectInterfaceDetails(ctx context.Context, b *v1.Batch) error {
 	return appendInterfaceDetails(ctx, b, buffer, kinds, mediaFD)
 }
 
-func appendInterfaceDetails(ctx context.Context, b *v1.Batch, buffer []byte, kinds map[string]v1.InterfaceKind, mediaFD int) error {
+func appendInterfaceDetails(
+	ctx context.Context,
+	b *v1.Batch,
+	buffer []byte,
+	kinds map[string]v1.InterfaceKind,
+	mediaFD int,
+) error {
 	const headerSize = int(unsafe.Sizeof(unix.IfMsghdr2{}))
 	for len(buffer) != 0 {
 		if err := ctx.Err(); err != nil {
@@ -221,12 +227,18 @@ func appendInterfaceDetails(ctx context.Context, b *v1.Batch, buffer []byte, kin
 		kind := nativeLinkKind(header.Data.Type, header.Flags, kinds[name])
 		if kind == v1.InterfaceKind_INTERFACE_KIND_UNSPECIFIED && !b.Metadata.GetPartial() {
 			b.Metadata.Partial = true
-			b.Metadata.Limitations = append(b.Metadata.Limitations, "some link kinds are not verified by native link attributes")
+			b.Metadata.Limitations = append(
+				b.Metadata.Limitations,
+				"some link kinds are not verified by native link attributes",
+			)
 		}
 		if len(b.Records) == devicedetails.MaxDevices {
 			b.Metadata.Partial = true
 			b.Metadata.EnumerationComplete = new(false)
-			b.Metadata.Limitations = append(b.Metadata.Limitations, "native network interface details exceeded the device bound")
+			b.Metadata.Limitations = append(
+				b.Metadata.Limitations,
+				"native network interface details exceeded the device bound",
+			)
 			break
 		}
 		details := &v1.InterfaceDetails{Index: uint32(header.Index), Name: name, Kind: kind}

@@ -16,10 +16,15 @@ const threadInventoryRequest = `{"epoch":"instance","rowId":"opaque","section":"
 
 type inventoryClientFunc struct {
 	detailClientFunc
+
 	inventory func(context.Context, *v1.ProcessRef, v1.ProcessInventorySection) (*v1.Batch, error)
 }
 
-func (c inventoryClientFunc) ProcessInventory(ctx context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
+func (c inventoryClientFunc) ProcessInventory(
+	ctx context.Context,
+	ref *v1.ProcessRef,
+	section v1.ProcessInventorySection,
+) (*v1.Batch, error) {
 	return c.inventory(ctx, ref, section)
 }
 
@@ -37,14 +42,23 @@ func TestSelectedProcessInventoryRequiresOwnOptInAndAdmittedRow(t *testing.T) {
 	for _, allowed := range []bool{false, true} {
 		monitor := New(t.Context(), nil, Options{ProcessDetail: true, ProcessInventory: allowed})
 		calls := 0
-		monitor.selection.accept(inventoryClientFunc{inventory: func(_ context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
-			calls++
-			if key, ok := testSelectionSource.key(ref); !ok || key.pid != 37 || key.birth != testSelectionBirth ||
-				section != v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS {
-				t.Fatal("wrong selected section or incomplete lifetime reached broker")
-			}
-			return testNativeThreadInventory(ref), nil
-		}}, testSelectionSource, []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
+		monitor.selection.accept(
+			inventoryClientFunc{
+				inventory: func(_ context.Context, ref *v1.ProcessRef, section v1.ProcessInventorySection) (*v1.Batch, error) {
+					calls++
+					if key, ok := testSelectionSource().key(
+						ref,
+					); !ok || key.pid != 37 ||
+						key.birth != testSelectionBirth ||
+						section != v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS {
+						t.Fatal("wrong selected section or incomplete lifetime reached broker")
+					}
+					return testNativeThreadInventory(ref), nil
+				},
+			},
+			testSelectionSource(),
+			[]row{{ID: "opaque", PID: 37, birth: testSelectionBirth}},
+		)
 		data, err := monitor.ProcessInventory(t.Context(), []byte(threadInventoryRequest))
 		if !allowed {
 			if !errors.Is(err, ErrPermissionDenied) || len(data) != 0 || calls != 0 {
@@ -68,12 +82,16 @@ func TestSelectedProcessInventoryRequiresOwnOptInAndAdmittedRow(t *testing.T) {
 		if r.ThreadID != "9007199254740993" || r.CPUUserNS == nil || *r.CPUUserNS != 0 || r.CPUSystemNS != nil {
 			t.Fatal("thread projection lost ID precision or conflated zero and unavailable")
 		}
-		data, err = monitor.ProcessInventory(t.Context(), []byte(`{"epoch":"instance","rowId":"37","section":"threads"}`))
+		data, err = monitor.ProcessInventory(
+			t.Context(),
+			[]byte(`{"epoch":"instance","rowId":"37","section":"threads"}`),
+		)
 		if err != nil || calls != 1 {
 			t.Fatal("a browser-provided PID escaped the cut authority")
 		}
 		var unavailable processInventoryReply
-		if json.Unmarshal(data, &unavailable) != nil || unavailable.State != "unavailable" || unavailable.Sample != nil {
+		if json.Unmarshal(data, &unavailable) != nil || unavailable.State != "unavailable" ||
+			unavailable.Sample != nil {
 			t.Fatal("an unadmitted lifetime received cached inventory")
 		}
 	}
@@ -82,22 +100,31 @@ func TestSelectedProcessInventoryRequiresOwnOptInAndAdmittedRow(t *testing.T) {
 func TestSelectedInventoryEvidenceSeparatesDenialIncompleteEmptyAndEnded(t *testing.T) {
 	for _, name := range []string{"files", "connections", "threads"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			section := inventorySection(name)
 			monitor := New(t.Context(), nil, Options{ProcessInventory: true})
 			var code v1.Code
 			var skipped uint32
-			monitor.selection.accept(inventoryClientFunc{inventory: func(_ context.Context, ref *v1.ProcessRef, got v1.ProcessInventorySection) (*v1.Batch, error) {
-				if got != section {
-					t.Fatal("read a different selected section")
-				}
-				if code != v1.Code_OK {
-					return nil, &client.Error{Code: code}
-				}
-				batch := testNativeThreadInventory(ref)
-				batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section, Skipped: skipped}
-				return batch, nil
-			}}, testSelectionSource, []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}})
-			req, err := json.Marshal(processInventoryRequest{processSelectionRequest: testSelectionRequest, Section: name})
+			monitor.selection.accept(
+				inventoryClientFunc{
+					inventory: func(_ context.Context, ref *v1.ProcessRef, got v1.ProcessInventorySection) (*v1.Batch, error) {
+						if got != section {
+							t.Fatal("read a different selected section")
+						}
+						if code != v1.Code_OK {
+							return nil, &client.Error{Code: code}
+						}
+						batch := testNativeThreadInventory(ref)
+						batch.ProcessInventory = &v1.ProcessInventory{Ref: ref, Section: section, Skipped: skipped}
+						return batch, nil
+					},
+				},
+				testSelectionSource(),
+				[]row{{ID: "opaque", PID: 37, birth: testSelectionBirth}},
+			)
+			req, err := json.Marshal(
+				processInventoryRequest{processSelectionRequest: testSelectionRequest(), Section: name},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,12 +141,17 @@ func TestSelectedInventoryEvidenceSeparatesDenialIncompleteEmptyAndEnded(t *test
 				{v1.Code_RESOURCE_GONE, 0, "ended", CapabilityUnavailable, CapabilityStaleSelection},
 			} {
 				code, skipped = step.code, step.skipped
-				data, err := monitor.ProcessInventory(t.Context(), req)
+				data, processInventoryErr := monitor.ProcessInventory(t.Context(), req)
 				var out processInventoryReply
-				if err != nil || json.Unmarshal(data, &out) != nil || out.State != step.state || out.Capability == nil ||
+				if processInventoryErr != nil || json.Unmarshal(data, &out) != nil || out.State != step.state ||
+					out.Capability == nil ||
 					*out.Capability != capability(CapabilityID("process."+name), step.want, step.reason) ||
 					(out.Sample != nil) != (step.state == "available") {
-					t.Fatalf("selected outcome conflated with another state or operation: %s (%v)", data, err)
+					t.Fatalf(
+						"selected outcome conflated with another state or operation: %s (%v)",
+						data,
+						processInventoryErr,
+					)
 				}
 				if out.Sample != nil {
 					rows, ok := out.Sample.Rows.([]any)
@@ -135,20 +167,23 @@ func TestSelectedInventoryEvidenceSeparatesDenialIncompleteEmptyAndEnded(t *test
 func TestSelectedProcessInventoryDropsCanceledAndReplacedSources(t *testing.T) {
 	for _, transition := range []string{"lease cancellation", "replacement generation"} {
 		t.Run(transition, func(t *testing.T) {
+			t.Parallel()
 			life, retire := context.WithCancel(t.Context())
 			defer retire()
 			monitor := New(life, nil, Options{ProcessInventory: true})
 			started, release := make(chan struct{}), make(chan struct{})
-			broker := inventoryClientFunc{inventory: func(ctx context.Context, ref *v1.ProcessRef, _ v1.ProcessInventorySection) (*v1.Batch, error) {
-				close(started)
-				select {
-				case <-release:
-				case <-ctx.Done():
-				}
-				return testNativeThreadInventory(ref), nil // Late success cannot revive a cut.
-			}}
+			broker := inventoryClientFunc{
+				inventory: func(ctx context.Context, ref *v1.ProcessRef, _ v1.ProcessInventorySection) (*v1.Batch, error) {
+					close(started)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+					return testNativeThreadInventory(ref), nil // Late success cannot revive a cut.
+				},
+			}
 			rows := []row{{ID: "opaque", PID: 37, birth: testSelectionBirth}}
-			monitor.selection.accept(broker, testSelectionSource, rows)
+			monitor.selection.accept(broker, testSelectionSource(), rows)
 			type result struct {
 				data []byte
 				err  error
@@ -166,7 +201,7 @@ func TestSelectedProcessInventoryDropsCanceledAndReplacedSources(t *testing.T) {
 			if transition == "lease cancellation" {
 				retire()
 			} else {
-				replacement := testSelectionSource
+				replacement := testSelectionSource()
 				replacement.generation = "successor"
 				monitor.selection.accept(broker, replacement, rows)
 				close(release)
@@ -194,7 +229,7 @@ func TestSelectedProcessInventoryDropsCanceledAndReplacedSources(t *testing.T) {
 }
 
 func BenchmarkProcessInventoryProjection(b *testing.B) {
-	from := testSelectionSource
+	from := testSelectionSource()
 	key := lifetime{pid: 37, birth: testSelectionBirth}
 	ref := &v1.ProcessRef{HostId: from.target.host, BootId: from.target.boot, Namespace: from.target.namespace,
 		Pid: key.pid, StartToken: key.birth}
@@ -208,9 +243,11 @@ func BenchmarkProcessInventoryProjection(b *testing.B) {
 		})
 	}
 	selection := &processSelection{life: b.Context(), slot: make(chan struct{}, 1)}
-	broker := inventoryClientFunc{inventory: func(context.Context, *v1.ProcessRef, v1.ProcessInventorySection) (*v1.Batch, error) {
-		return batch, nil
-	}}
+	broker := inventoryClientFunc{
+		inventory: func(context.Context, *v1.ProcessRef, v1.ProcessInventorySection) (*v1.Batch, error) {
+			return batch, nil
+		},
+	}
 	selection.accept(broker, from, []row{{ID: "opaque", PID: key.pid, birth: key.birth}})
 	request := []byte(`{"epoch":"instance","rowId":"opaque","section":"files"}`)
 	var size int

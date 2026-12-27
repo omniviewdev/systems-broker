@@ -87,7 +87,7 @@ func MatchesSection(result *v1.ProcessInventory, section v1.ProcessInventorySect
 		return files == 0 && connections <= MaxRows && threads == 0
 	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS:
 		return files == 0 && connections == 0 && threads <= MaxRows
-	default:
-		return false
+	case v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_UNSPECIFIED:
 	}
+	return false
 }

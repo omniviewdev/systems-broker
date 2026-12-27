@@ -9,6 +9,9 @@ import (
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 )
 
+// pressureLineFields counts the kind and avg10, avg60, avg300 and total tokens of a PSI line.
+const pressureLineFields = 4
+
 func readPressure(path string, readFull bool) *v1.Pressure {
 	raw, err := readSmall(path)
 	if err != nil {
@@ -52,7 +55,7 @@ func parsePressure(raw string, readFull bool) *v1.Pressure {
 }
 
 func parsePressureLine(fields []string) *v1.PressureLine {
-	if len(fields) < 4 {
+	if len(fields) < pressureLineFields {
 		return nil
 	}
 	var averages [3]float64

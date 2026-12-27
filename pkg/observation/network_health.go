@@ -26,8 +26,10 @@ type networkHealth struct {
 
 func readNetworkHealth(link *v1.Interface) (networkHealthCounters, *networkHealth) {
 	counts := networkHealthCounters{
-		rxErrors: safeCounter(link.RxErrors), txErrors: safeCounter(link.TxErrors),
-		rxDrops: safeCounter(link.RxDrops), txDrops: safeCounter(link.TxDrops),
+		rxErrors: safeCounter(optional(link.RxErrors != nil, link.GetRxErrors())),
+		txErrors: safeCounter(optional(link.TxErrors != nil, link.GetTxErrors())),
+		rxDrops:  safeCounter(optional(link.RxDrops != nil, link.GetRxDrops())),
+		txDrops:  safeCounter(optional(link.TxDrops != nil, link.GetTxDrops())),
 	}
 	if counts == (networkHealthCounters{}) {
 		return counts, nil
@@ -38,7 +40,7 @@ func readNetworkHealth(link *v1.Interface) (networkHealthCounters, *networkHealt
 }
 
 func readNetworkLinkMetadata(link *v1.InterfaceDetails) networkLinkMetadata {
-	speed := safeCounter(link.LinkSpeedBitsPerSecond)
+	speed := safeCounter(optional(link.LinkSpeedBitsPerSecond != nil, link.GetLinkSpeedBitsPerSecond()))
 	if link.GetLinkSpeedBitsPerSecond() == 0 {
 		speed = nil
 	}

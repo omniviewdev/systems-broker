@@ -12,8 +12,12 @@ import (
 // SampleClock returns the target's monotonic time, not a wall time or a transport timestamp.
 func SampleClock() (uint64, error) {
 	var now unix.Timespec
-	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil || now.Nano() <= 0 {
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
 		return 0, extension.Status(v1.Code_INTERNAL, "native monotonic clock unavailable")
 	}
-	return uint64(now.Nano()), nil
+	nano := now.Nano()
+	if nano <= 0 {
+		return 0, extension.Status(v1.Code_INTERNAL, "native monotonic clock unavailable")
+	}
+	return uint64(nano), nil
 }

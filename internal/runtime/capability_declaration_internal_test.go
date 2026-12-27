@@ -14,6 +14,7 @@ import (
 
 type declarationTestProvider struct {
 	*runtimeTestProbe
+
 	assessments atomic.Int32
 	inventories atomic.Int32
 }
@@ -39,6 +40,7 @@ func (p *declarationTestProvider) AssessCapability(context.Context) (v1.Capabili
 }
 
 func TestCapabilityDeclarationTargetsOnlyRequestedProvider(t *testing.T) {
+	t.Parallel()
 	requested := &declarationTestProvider{runtimeTestProbe: newRuntimeTestProbe("future.source")}
 	unrelated := &declarationTestProvider{runtimeTestProbe: newRuntimeTestProbe("other.source")}
 	r := runtimeTestNew(t, nil, requested, unrelated)
@@ -53,18 +55,24 @@ func TestCapabilityDeclarationTargetsOnlyRequestedProvider(t *testing.T) {
 		return batch.GetRecords()[0].GetCapability()
 	}
 	got := declare(requested.id)
-	if got.GetStatus() != v1.CapabilityStatus_CAP_API_MISSING || !proto.Equal(got.GetDescriptor_(), requested.Descriptor()) ||
-		requested.assessments.Load() != 1 || requested.inventories.Load() != 0 || requested.collections.Load() != 0 ||
-		unrelated.assessments.Load() != 0 || unrelated.inventories.Load() != 0 || unrelated.collections.Load() != 0 {
+	if got.GetStatus() != v1.CapabilityStatus_CAP_API_MISSING ||
+		!proto.Equal(got.GetDescriptor_(), requested.Descriptor()) ||
+		requested.assessments.Load() != 1 ||
+		requested.inventories.Load() != 0 ||
+		requested.collections.Load() != 0 ||
+		unrelated.assessments.Load() != 0 ||
+		unrelated.inventories.Load() != 0 ||
+		unrelated.collections.Load() != 0 {
 		t.Fatalf("declaration lost typed evidence or evaluated unrelated probes: %v", got)
 	}
-	if got := declare(processinventory.Probe); got.GetStatus() != v1.CapabilityStatus_CAP_POLICY_DENIED ||
-		len(got.GetDescriptor_().GetOperationCapabilities()) == 0 {
-		t.Fatalf("declaration must expose server policy separately from native assessment: %v", got)
+	if innerGot := declare(processinventory.Probe); innerGot.GetStatus() != v1.CapabilityStatus_CAP_POLICY_DENIED ||
+		len(innerGot.GetDescriptor_().GetOperationCapabilities()) == 0 {
+		t.Fatalf("declaration must expose server policy separately from native assessment: %v", innerGot)
 	}
 }
 
 func TestCapabilityFreshReadBypassesCompletedSnapshot(t *testing.T) {
+	t.Parallel()
 	p := newRuntimeTestProbe("future.source")
 	r := runtimeTestNew(t, &Options{MinInterval: time.Minute}, p)
 	q := &v1.Request{Probe: p.id}

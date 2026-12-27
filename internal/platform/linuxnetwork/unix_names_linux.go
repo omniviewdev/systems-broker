@@ -13,6 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const unixNameBufferBytes = 256 // Receive buffer for one sock_diag reply datagram.
+
 const (
 	unixDiagRequestBytes = 24
 	unixDiagReplyBytes   = 16
@@ -25,7 +27,7 @@ const (
 // namespace. Only resolved, representable names replace entries in wanted.
 // The caller supplies a bounded set of inodes from verified descriptors.
 func ReadUnixSocketNames(ctx context.Context, wanted map[uint64]string) {
-	s := &netlinkSession{ctx: ctx, protocol: unix.NETLINK_SOCK_DIAG, fd: -1, buffer: make([]byte, 256)}
+	s := &netlinkSession{ctx: ctx, protocol: unix.NETLINK_SOCK_DIAG, fd: -1, buffer: make([]byte, unixNameBufferBytes)}
 	defer s.close()
 	for inode := range wanted {
 		if inode == 0 || inode > math.MaxUint32 {

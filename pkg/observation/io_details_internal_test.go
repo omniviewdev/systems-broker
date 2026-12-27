@@ -22,9 +22,14 @@ func (c detailFixtureClient) Call(ctx context.Context, req *v1.Request) (*v1.Bat
 func detailFixtureBatch(records ...*v1.Record) *v1.Batch {
 	observed := time.Now().UnixNano()
 	return &v1.Batch{
-		InstanceId: ioTestInstance, Kind: v1.EventKind_SNAPSHOT_START,
-		CollectionStartUnixNano: observed, CollectionEndUnixNano: observed,
-		CollectionStartMonotonicNs: uint64(time.Minute), CollectionEndMonotonicNs: uint64(time.Minute + time.Millisecond),
+		InstanceId:              ioTestInstance,
+		Kind:                    v1.EventKind_SNAPSHOT_START,
+		CollectionStartUnixNano: observed,
+		CollectionEndUnixNano:   observed,
+		CollectionStartMonotonicNs: uint64(
+			time.Minute,
+		),
+		CollectionEndMonotonicNs: uint64(time.Minute + time.Millisecond),
 		Metadata: &v1.Metadata{HostId: "private-machine", BootId: "private-boot", Namespace: "host",
 			Source: "network.interface-details", ObservedUnixNano: observed},
 		Records: records,
@@ -42,31 +47,35 @@ func diskDetailFixture(d *v1.DiskDetails) *v1.Record {
 }
 
 func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
+	t.Parallel()
 	var workers sync.WaitGroup
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(func() { cancel(); workers.Wait() })
 	started := make(chan *v1.Request, 1)
 	release := make(chan struct{})
-	s := &ioSampler{demand: Network, client: detailFixtureClient(func(ctx context.Context, req *v1.Request) (*v1.Batch, error) {
-		select {
-		case started <- req:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-release:
-		}
-		wifi := interfaceDetailFixture(2, "en0", v1.InterfaceKind_INTERFACE_KIND_WIFI)
-		wifi.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(250_000_000))
-		ethernet := interfaceDetailFixture(3, "en1", v1.InterfaceKind_INTERFACE_KIND_ETHERNET)
-		ethernet.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(1_000_000_000))
-		return detailFixtureBatch(
-			wifi, ethernet,
-			interfaceDetailFixture(2, "en9", v1.InterfaceKind_INTERFACE_KIND_BRIDGE),
-		), nil
-	})}
+	s := &ioSampler{
+		demand: Network,
+		client: detailFixtureClient(func(ctx context.Context, req *v1.Request) (*v1.Batch, error) {
+			select {
+			case started <- req:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-release:
+			}
+			wifi := interfaceDetailFixture(2, "en0", v1.InterfaceKind_INTERFACE_KIND_WIFI)
+			wifi.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(250_000_000))
+			ethernet := interfaceDetailFixture(3, "en1", v1.InterfaceKind_INTERFACE_KIND_ETHERNET)
+			ethernet.GetInterfaceDetails().LinkSpeedBitsPerSecond = new(uint64(1_000_000_000))
+			return detailFixtureBatch(
+				wifi, ethernet,
+				interfaceDetailFixture(2, "en9", v1.InterfaceKind_INTERFACE_KIND_BRIDGE),
+			), nil
+		}),
+	}
 	cache := ioEnrichment{workers: &workers}
 	now := time.Now()
 	step := func(offset time.Duration, a, b uint64) ioFrame {
@@ -78,27 +87,28 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 	first := step(0, 100, 100)
 	select {
 	case req := <-started:
-		if req.GetProbe() != "network.interface-details" || req.GetOperation() != v1.Operation_LIST || req.GetLimit() != 0 {
+		if req.GetProbe() != "network.interface-details" || req.GetOperation() != v1.Operation_LIST ||
+			req.GetLimit() != 0 {
 			t.Fatal("metadata did not use the selected broker's separate unary probe")
 		}
 	case <-time.After(time.Second):
 		t.Fatal("initial cut did not request metadata")
 	}
 	second := step(time.Second, 120, 130)
-	requireIORate(t, second.Devices[0], 20, 20)
+	requireIORate(t, &second.Devices[0], 20, 20)
 	if second.Devices[0].Details != nil || second.Devices[1].Details != nil {
 		t.Fatal("unavailable metadata entered the rate frame")
 	}
 	reset := step(2*time.Second, 1, 140)
-	requireIOGap(t, reset.Devices[0])
+	requireIOGap(t, &reset.Devices[0])
 	if reset.Devices[0].ID == first.Devices[0].ID {
 		t.Fatal("counter reset did not invalidate the old device identity")
 	}
 	close(release)
 	workers.Wait()
 	next := step(3*time.Second, 2, 140)
-	requireIORate(t, next.Devices[0], 1, 1)
-	requireIORate(t, next.Devices[1], 0, 0)
+	requireIORate(t, &next.Devices[0], 1, 1)
+	requireIORate(t, &next.Devices[1], 0, 0)
 	if next.Devices[0].Details != nil || next.Devices[0].Health != nil ||
 		next.Devices[1].Details == nil || next.Devices[1].Details.Kind != "ethernet" ||
 		next.Devices[1].Health == nil || next.Devices[1].Health.LinkSpeedBitsPerSecond == nil ||
@@ -136,6 +146,7 @@ func TestIODetailsDoNotBlockRatesOrCrossDeviceLifetime(t *testing.T) {
 func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
 	for _, keepSecond := range []bool{false, true} {
 		t.Run(strconv.FormatBool(keepSecond), func(t *testing.T) {
+			t.Parallel()
 			active := &ioSampler{demand: Disk}
 			before := projectTestIO(t, active, 0, testDisk("disk0", 100, 100), testDisk("disk1", 200, 200))
 			now := time.Now()
@@ -153,7 +164,13 @@ func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
 			if keepSecond {
 				present = append(present, testDisk("disk1", 210, 210))
 			}
-			recheck := &ioSampler{demand: Disk, source: active.source, clock: active.clock, devices: active.devices, sequence: active.sequence}
+			recheck := &ioSampler{
+				demand:   Disk,
+				source:   active.source,
+				clock:    active.clock,
+				devices:  active.devices,
+				sequence: active.sequence,
+			}
 			projectTestIO(t, recheck, time.Second, present...)
 			active.retainRecheckedDevices(recheck, nil)
 
@@ -162,17 +179,18 @@ func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
 			cancel() // Deliver the in-flight cut without scheduling another collection.
 			active.details.add(ctx, active, &after, now.Add(time.Second))
 			reappeared, second := after.Devices[0], after.Devices[1]
-			requireIOGap(t, reappeared)
+			requireIOGap(t, &reappeared)
 			if reappeared.ID == before.Devices[0].ID || !reappeared.Warming || reappeared.Details != nil {
 				t.Fatal("a missing disk reused its previous identity or mounts")
 			}
 			if keepSecond {
-				requireIORate(t, second, 15, 15)
-				if second.ID != before.Devices[1].ID || second.Details == nil || second.Details.Volumes[0].Mount != "/same" {
+				requireIORate(t, &second, 15, 15)
+				if second.ID != before.Devices[1].ID || second.Details == nil ||
+					second.Details.Volumes[0].Mount != "/same" {
 					t.Fatal("the stable disk lost its mounts or rate baseline")
 				}
 			} else {
-				requireIOGap(t, second)
+				requireIOGap(t, &second)
 				if second.ID == before.Devices[1].ID || second.Details != nil {
 					t.Fatal("an empty recheck reused retired disk evidence")
 				}
@@ -182,7 +200,12 @@ func TestIORecheckRetiresMissingDeviceLifetimes(t *testing.T) {
 }
 
 func TestIODetailResultRequiresMatchingFreshProvenance(t *testing.T) {
-	route := hostSource{target: target{"private-machine", "private-boot", "host"}, instance: ioTestInstance, generation: "current"}
+	t.Parallel()
+	route := hostSource{
+		target:     target{"private-machine", "private-boot", "host"},
+		instance:   ioTestInstance,
+		generation: "current",
+	}
 	ids := map[ioKey]string{{index: 2, name: "en0"}: "id"}
 	for _, test := range []struct {
 		name   string
@@ -198,12 +221,13 @@ func TestIODetailResultRequiresMatchingFreshProvenance(t *testing.T) {
 		{"paged cut", func(b *v1.Batch) { b.NextCursor = "continuation" }, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			c := detailFixtureClient(func(context.Context, *v1.Request) (*v1.Batch, error) {
 				b := detailFixtureBatch(interfaceDetailFixture(2, "en0", v1.InterfaceKind_INTERFACE_KIND_WIFI))
 				test.change(b)
 				return b, nil
 			})
-			cut := readIODetails(t.Context(), c, Network, route, ids, uint64(time.Minute))
+			cut := readIODetails(t.Context(), c, Network, &route, ids, uint64(time.Minute))
 			details := cut.byID["id"]
 			if (details != nil) != test.want || (details != nil && details.Kind != "wifi") ||
 				(cut.evidence.Availability == CapabilityUnavailable) == test.want {
@@ -214,15 +238,19 @@ func TestIODetailResultRequiresMatchingFreshProvenance(t *testing.T) {
 }
 
 func TestIODetailsCancelWithStream(t *testing.T) {
+	t.Parallel()
 	var workers sync.WaitGroup
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	started := make(chan struct{})
-	s := &ioSampler{demand: Network, client: detailFixtureClient(func(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
-		close(started)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	})}
+	s := &ioSampler{
+		demand: Network,
+		client: detailFixtureClient(func(ctx context.Context, _ *v1.Request) (*v1.Batch, error) {
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}),
+	}
 	f := projectTestIO(t, s, 0, testInterface(2, "en0", 10, 10))
 	cache := ioEnrichment{workers: &workers}
 	cache.add(ctx, s, &f, time.Now())
@@ -244,6 +272,7 @@ func TestIODetailsCancelWithStream(t *testing.T) {
 }
 
 func TestIODiskDetailsKeepOnlyBoundedMountsAndSafeCapacities(t *testing.T) {
+	t.Parallel()
 	disk := &v1.DiskDetails{Name: "disk0", Location: v1.DiskLocation_DISK_LOCATION_EXTERNAL,
 		Medium: v1.DiskMedium_DISK_MEDIUM_SSD, Volumes: []*v1.DiskVolume{
 			{Mount: "/", AvailableBytes: new(uint64(0))},
@@ -255,9 +284,15 @@ func TestIODiskDetailsKeepOnlyBoundedMountsAndSafeCapacities(t *testing.T) {
 			{Mount: "/unknown", AvailableBytes: new(uint64(10)), TotalBytes: new(uint64(9))},
 			{Mount: "/too-large", AvailableBytes: new(uint64(42)), TotalBytes: new(uint64(maxSafeInt + 1))},
 		}}
-	items, partial, err := projectIODetails([]*v1.Record{diskDetailFixture(disk)}, Disk, map[ioKey]string{{name: "disk0"}: "a"})
+	items, partial, err := projectIODetails(
+		[]*v1.Record{diskDetailFixture(disk)},
+		Disk,
+		map[ioKey]string{{name: "disk0"}: "a"},
+	)
 	out := items["a"]
-	if err != nil || !partial || out == nil || out.Kind != "disk" || out.Location != "external" || out.Medium != "ssd" || len(out.Volumes) != 3 {
+	if err != nil || !partial || out == nil || out.Kind != "disk" || out.Location != "external" ||
+		out.Medium != "ssd" ||
+		len(out.Volumes) != 3 {
 		t.Fatal("selected disk did not receive its sanitized metadata")
 	}
 	data, err := json.Marshal(out)
@@ -269,6 +304,7 @@ func TestIODiskDetailsKeepOnlyBoundedMountsAndSafeCapacities(t *testing.T) {
 }
 
 func TestIODetailsWorstCasePathsFitFrame(t *testing.T) {
+	t.Parallel()
 	volumes := make([]*v1.DiskVolume, 0, maxIOVolumesPerDevice)
 	for i := range maxIOVolumesPerDevice {
 		volumes = append(volumes, &v1.DiskVolume{Mount: "/" + strings.Repeat("&", maxIOMountBytes-2) + strconv.Itoa(i),

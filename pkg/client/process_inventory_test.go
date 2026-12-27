@@ -85,23 +85,27 @@ func TestLocalProcessInventoryIndependentGrant(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sdk, err := client.Local(t.Context(), executable, &client.LocalOptions{
+			sdk, localErr := client.Local(t.Context(), executable, &client.LocalOptions{
 				AllowProcessControl: !tc.granted, AllowProcessDetail: !tc.granted, AllowProcessInventory: tc.granted,
 			})
-			if err != nil {
-				t.Fatal(err)
+			if localErr != nil {
+				t.Fatal(localErr)
 			}
 			t.Cleanup(func() { _ = sdk.Close() })
-			b, err := sdk.ProcessInventory(t.Context(), ref, v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS)
+			b, localErr := sdk.ProcessInventory(
+				t.Context(),
+				ref,
+				v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS,
+			)
 			if tc.granted {
-				if err != nil || !proto.Equal(b.GetProcessInventory().GetRef(), ref) {
-					t.Fatalf("independent grant did not authorize: %v, %v", b, err)
+				if localErr != nil || !proto.Equal(b.GetProcessInventory().GetRef(), ref) {
+					t.Fatalf("independent grant did not authorize: %v, %v", b, localErr)
 				}
-				b, err = sdk.ProcessDetail(t.Context(), ref)
+				b, localErr = sdk.ProcessDetail(t.Context(), ref)
 			}
-			status, ok := errors.AsType[*client.Error](err)
+			status, ok := errors.AsType[*client.Error](localErr)
 			if b != nil || !ok || status.Code != v1.Code_POLICY_DENIED {
-				t.Fatalf("grant crossed domains: %v, %v", b, err)
+				t.Fatalf("grant crossed domains: %v, %v", b, localErr)
 			}
 		})
 	}

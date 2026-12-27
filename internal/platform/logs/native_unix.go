@@ -25,11 +25,18 @@ import (
 )
 
 const (
-	maxSampleRows    = 1024
-	maxSampleBytes   = 4 << 20
-	sampleTimeout    = 3 * time.Second
-	maxNativeRow     = 128 << 10
-	batchEntryBudget = nativelog.MaxBatchBytes - (4 << 10) // Leave room for broker framing.
+	maxSampleRows     = 1024
+	maxSampleBytes    = 4 << 20
+	sampleTimeout     = 3 * time.Second
+	maxNativeRow      = 128 << 10
+	batchFramingBytes = 4 << 10
+	nativeWaitDelay   = 500 * time.Millisecond
+	// Size of the truncated flag that history results reserve before any record.
+	truncatedFlagBytes  = 2
+	logEntryFieldNumber = 4
+	// Tag and length prefix a bounded entry adds to its encoded size.
+	entryPrefixBytes = 4
+	batchEntryBudget = nativelog.MaxBatchBytes - batchFramingBytes // Leave room for broker framing.
 )
 
 type diagnostics struct {
@@ -55,7 +62,7 @@ func openNative(ctx context.Context, path string, args []string) (*nativeReader,
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{"LC_ALL=C", "SYSTEMD_COLORS=0"}
 	cmd.SysProcAttr = nativeProcAttr()
-	cmd.WaitDelay = 500 * time.Millisecond
+	cmd.WaitDelay = nativeWaitDelay
 	r := &nativeReader{cmd: cmd}
 	cmd.Stderr = &r.stderr
 	stdout, err := cmd.StdoutPipe()
@@ -67,15 +74,15 @@ func openNative(ctx context.Context, path string, args []string) (*nativeReader,
 		// child. Keep it until Wait so thread retirement cannot kill a reader.
 		runtime.LockOSThread()
 	}
-	if err := cmd.Start(); err != nil {
+	if startErr := cmd.Start(); startErr != nil {
 		r.releaseThread()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(startErr, fs.ErrNotExist):
 			return nil, extension.Status(v1.Code_UNSUPPORTED, "native log tool is not installed")
-		case errors.Is(err, fs.ErrPermission):
+		case errors.Is(startErr, fs.ErrPermission):
 			return nil, extension.Status(v1.Code_PERMISSION_DENIED, "cannot execute the native log tool")
 		default:
 			return nil, extension.Status(v1.Code_INTERNAL, "cannot start the native log tool")
@@ -144,13 +151,18 @@ type nativeScanBudget struct {
 
 // sampleNative stops at a satisfied visitor or a read bound. limited means
 // the scan did not establish native EOF.
-func sampleNative(ctx context.Context, path string, args []string, visit func([]byte) (bool, error)) (diagnostic string, limited bool, err error) {
+func sampleNative(
+	ctx context.Context,
+	path string,
+	args []string,
+	visit func([]byte) (bool, error),
+) (string, bool, error) {
 	return scanNative(ctx, path, args, &nativeScanBudget{rows: maxSampleRows, bytes: maxSampleBytes}, visit)
 }
 
 func scanNative(ctx context.Context, path string, args []string, budget *nativeScanBudget,
 	visit func([]byte) (bool, error),
-) (diagnostic string, limited bool, err error) {
+) (string, bool, error) {
 	work, cancel := context.WithTimeout(ctx, sampleTimeout)
 	defer cancel()
 	r, err := openNative(work, path, args)
@@ -159,40 +171,43 @@ func scanNative(ctx context.Context, path string, args []string, budget *nativeS
 	}
 	defer r.close()
 	for budget.rows > 0 && budget.bytes > 0 {
-		line, err := r.read()
+		line, readErr := r.read()
 		if ctx.Err() != nil {
 			return "", false, ctx.Err()
 		}
 		if work.Err() != nil {
 			return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
 		}
-		if errors.Is(err, io.EOF) {
-			diagnostic, waitErr := r.wait()
+		if errors.Is(readErr, io.EOF) {
+			innerDiagnostic, waitErr := r.wait()
 			if ctx.Err() != nil {
 				return "", false, ctx.Err()
 			}
 			if work.Err() != nil {
 				return "", false, extension.Status(v1.Code_DEADLINE_EXCEEDED, "native log read exceeded its time limit")
 			}
-			if permissionDenied(diagnostic) {
-				return diagnostic, false, extension.Status(v1.Code_PERMISSION_DENIED, "native log access was denied for the current account")
+			if permissionDenied(innerDiagnostic) {
+				return innerDiagnostic, false, extension.Status(
+					v1.Code_PERMISSION_DENIED,
+					"native log access was denied for the current account",
+				)
 			}
 			if waitErr != nil {
-				return diagnostic, false, extension.Status(v1.Code_INTERNAL, "native log read failed")
+				return innerDiagnostic, false, extension.Status(v1.Code_INTERNAL, "native log read failed")
 			}
-			return diagnostic, false, nil
+			return innerDiagnostic, false, nil
 		}
-		if err != nil {
-			return "", false, err
+		if readErr != nil {
+			return "", false, readErr
 		}
 		budget.rows--
 		budget.bytes -= len(line)
 		if budget.bytes < 0 {
 			break
 		}
-		stop, err := visit(line)
-		if err != nil {
-			return "", false, err
+		stop, readErr := visit(line)
+		if readErr != nil {
+			return "", false, readErr
 		}
 		if stop {
 			break
@@ -212,7 +227,7 @@ func newNativeHistory(request *v1.LogHistoryRequest, source *v1.LogSource, budge
 		Source: source, StartUnixNano: request.GetStartUnixNano(), EndUnixNano: request.GetEndUnixNano(),
 	}
 	// Reserve room for the truncated flag before reading a single record.
-	remaining := budget - proto.Size(result) - 2
+	remaining := budget - proto.Size(result) - truncatedFlagBytes
 	if remaining < 0 {
 		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native log history scope exceeds the response budget")
 	}
@@ -255,7 +270,7 @@ func (h *nativeHistory) read(ctx context.Context, tool string, args []string, st
 			return true, nil
 		}
 		entry.IngestedUnixNano = time.Now().UnixNano()
-		size := protowire.SizeTag(4) + protowire.SizeBytes(proto.Size(entry))
+		size := protowire.SizeTag(logEntryFieldNumber) + protowire.SizeBytes(proto.Size(entry))
 		if size > h.bytes {
 			return true, nil
 		}
@@ -276,11 +291,11 @@ func streamNative(ctx context.Context, path string, args []string, source string
 		return err
 	}
 	defer r.close()
-	if err := ctx.Err(); err != nil {
-		return err
+	if errErr := ctx.Err(); errErr != nil {
+		return errErr
 	}
-	if err := emit(&v1.LogBatch{SourceId: source, Started: true, InitialTailEntries: initialTail}); err != nil {
-		return err
+	if emitErr := emit(&v1.LogBatch{SourceId: source, Started: true, InitialTailEntries: initialTail}); emitErr != nil {
+		return emitErr
 	}
 	var entries []*v1.LogEntry
 	var size int
@@ -288,47 +303,50 @@ func streamNative(ctx context.Context, path string, args []string, source string
 		if len(entries) == 0 {
 			return nil
 		}
-		if err := ctx.Err(); err != nil {
-			return err
+		if errErr := ctx.Err(); errErr != nil {
+			return errErr
 		}
-		err := emit(&v1.LogBatch{SourceId: source, Entries: entries})
+		emitErr := emit(&v1.LogBatch{SourceId: source, Entries: entries})
 		entries, size = nil, 0
-		return err
+		return emitErr
 	}
 	for {
 		line, readErr := r.read()
-		if err := ctx.Err(); err != nil {
-			return err
+		if errErr := ctx.Err(); errErr != nil {
+			return errErr
 		}
 		if readErr != nil {
-			if err := flush(); err != nil {
-				return err
+			if flushErr := flush(); flushErr != nil {
+				return flushErr
 			}
 			if !errors.Is(readErr, io.EOF) {
 				return readErr
 			}
 			diagnostic, _ := r.wait()
-			if err := ctx.Err(); err != nil {
-				return err
+			if errErr := ctx.Err(); errErr != nil {
+				return errErr
 			}
 			if permissionDenied(diagnostic) {
-				return extension.Status(v1.Code_PERMISSION_DENIED, "native log access was denied for the current account")
+				return extension.Status(
+					v1.Code_PERMISSION_DENIED,
+					"native log access was denied for the current account",
+				)
 			}
 			return extension.Status(v1.Code_DATA_GAP, "native log stream ended; continuity is not known")
 		}
-		entry, err := decode(line)
-		if err != nil {
+		entry, decodeErr := decode(line)
+		if decodeErr != nil {
 			if emitErr := flush(); emitErr != nil {
 				return emitErr
 			}
-			return err
+			return decodeErr
 		}
 		if entry != nil {
 			entry.IngestedUnixNano = time.Now().UnixNano()
-			entrySize := proto.Size(entry) + 4 // Tag and length for a bounded entry.
+			entrySize := proto.Size(entry) + entryPrefixBytes
 			if size+entrySize > batchEntryBudget {
-				if err := flush(); err != nil {
-					return err
+				if flushErr := flush(); flushErr != nil {
+					return flushErr
 				}
 			}
 			entries = append(entries, entry)
@@ -336,8 +354,8 @@ func streamNative(ctx context.Context, path string, args []string, source string
 		}
 		// Batch ready records without waiting to fill a frame on an idle source.
 		if len(entries) == nativelog.MaxBatchEntries || !r.bufferedLine() {
-			if err := flush(); err != nil {
-				return err
+			if flushErr := flush(); flushErr != nil {
+				return flushErr
 			}
 		}
 	}
@@ -355,17 +373,12 @@ func limitEntry(entry *v1.LogEntry) *v1.LogEntry {
 		}
 		return strings.Clone(text[:end])
 	}
-	entry.Message = limit(entry.Message, nativelog.MaxMessageBytes)
-	entry.RawLevel = limit(entry.RawLevel, nativelog.MaxFieldBytes)
-	entry.Identifier = limit(entry.Identifier, nativelog.MaxFieldBytes)
-	entry.Unit = limit(entry.Unit, nativelog.MaxFieldBytes)
-	entry.Subsystem = limit(entry.Subsystem, nativelog.MaxFieldBytes)
+	entry.Message = limit(entry.GetMessage(), nativelog.MaxMessageBytes)
+	entry.RawLevel = limit(entry.GetRawLevel(), nativelog.MaxFieldBytes)
+	entry.Identifier = limit(entry.GetIdentifier(), nativelog.MaxFieldBytes)
+	entry.Unit = limit(entry.GetUnit(), nativelog.MaxFieldBytes)
+	entry.Subsystem = limit(entry.GetSubsystem(), nativelog.MaxFieldBytes)
 	return entry
-}
-
-func asciiNameChar(ch rune) bool {
-	return ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' ||
-		ch == '.' || ch == '-' || ch == '_'
 }
 
 func parseRecord[T any](line []byte) (T, error) {

@@ -698,7 +698,8 @@ func (c *session) handleBatch(f frame) error {
 	if s.domain.operation == v1.Operation_OPERATION_PROCESS_ICONS && len(f.payload) > processicon.MaxResponseBytes {
 		return invalid("process icons response exceeds byte limit")
 	}
-	if s.domain.operation == v1.Operation_OPERATION_SERVICE_PROCESSES && len(f.payload) > serviceprocesses.MaxResponseBytes {
+	if s.domain.operation == v1.Operation_OPERATION_SERVICE_PROCESSES &&
+		len(f.payload) > serviceprocesses.MaxResponseBytes {
 		return invalid("service process response exceeds byte limit")
 	}
 	var batch v1.Batch

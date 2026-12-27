@@ -50,17 +50,29 @@ func (c *session) handleRequest(f frame) error {
 		)
 	}
 	if request.GetProcessIcons() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields"))
+		return c.rejectRequestLocked(
+			f.stream,
+			status(v1.Code_INVALID_ARGUMENT, "process icon request contains duplicate wire fields"),
+		)
 	}
 	if request.GetServiceProcesses() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields"))
+		return c.rejectRequestLocked(
+			f.stream,
+			status(v1.Code_INVALID_ARGUMENT, "service process request contains duplicate wire fields"),
+		)
 	}
 	if request.GetLogs() != nil && !strictDomainWire(f.payload, request.ProtoReflect().Descriptor()) {
-		return c.rejectRequestLocked(f.stream, status(v1.Code_INVALID_ARGUMENT, "native log request contains duplicate or mixed wire fields"))
+		return c.rejectRequestLocked(
+			f.stream,
+			status(v1.Code_INVALID_ARGUMENT, "native log request contains duplicate or mixed wire fields"),
+		)
 	}
 	budget := c.responseBudget(len(f.payload))
 	if request.GetLogs() != nil && budget < nativelog.MinResponseBytes {
-		return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs"))
+		return c.rejectRequestLocked(
+			f.stream,
+			status(v1.Code_RESOURCE_EXHAUSTED, "connection response budget is too small for native logs"),
+		)
 	}
 	if request.GetOperation() == v1.Operation_OPERATION_PACKAGE_MANAGEMENT {
 		budget = min(budget, managementMaxResponseBytes)
@@ -68,19 +80,28 @@ func (c *session) handleRequest(f frame) error {
 	if request.GetProcessInventory() != nil {
 		budget = min(budget, processinventory.MaxResponseBytes)
 		if budget <= 0 {
-			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response"))
+			return c.rejectRequestLocked(
+				f.stream,
+				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process inventory response"),
+			)
 		}
 	}
 	if request.GetProcessIcons() != nil {
 		budget = min(budget, processicon.MaxResponseBytes)
 		if budget <= 0 {
-			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response"))
+			return c.rejectRequestLocked(
+				f.stream,
+				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for process icons response"),
+			)
 		}
 	}
 	if request.GetServiceProcesses() != nil {
 		budget = min(budget, serviceprocesses.MaxResponseBytes)
 		if budget <= 0 {
-			return c.rejectRequestLocked(f.stream, status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for service process response"))
+			return c.rejectRequestLocked(
+				f.stream,
+				status(v1.Code_RESOURCE_EXHAUSTED, "no capacity for service process response"),
+			)
 		}
 	}
 	reservation := 0

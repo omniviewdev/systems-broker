@@ -31,7 +31,9 @@ const (
 	heartbeatTimeoutRatio             = 3
 	maxInstanceIDBytes                = 256
 	maxStatusMessageBytes             = 512
+	maxStatusReasonBytes              = 64
 	statusEnvelopeBytes               = 5
+	statusFieldOverheadBytes          = 2 // Tag and one-byte length of a short string field.
 	instanceIDEntropyBytes            = 16
 	managementContractVersion  uint32 = 1
 	managementProbe                   = "packages.management"
@@ -63,6 +65,8 @@ type Options struct {
 type Error struct {
 	Code    v1.Code
 	Message string
+	// Reason is an optional stable refinement of Code sent by newer brokers.
+	Reason string
 }
 
 func (e *Error) Error() string {
@@ -139,9 +143,9 @@ func wireStatus(err error) *v1.Error {
 	case errors.Is(err, context.Canceled):
 		p.Code, p.Message = v1.Code_CANCELLED, "request cancelled"
 	case errors.As(err, &remote):
-		p.Code, p.Message = remote.Code, remote.Message
+		p.Code, p.Message, p.Reason = remote.Code, remote.Message, remote.Reason
 	case errors.As(err, &ext):
-		p.Code, p.Message = ext.Code, ext.Message
+		p.Code, p.Message, p.Reason = ext.Code, ext.Message, ext.Reason
 	}
 	if p.GetCode() <= v1.Code_OK || p.GetCode() > v1.Code_INCOMPATIBLE_VERSION {
 		p.Code, p.Message = v1.Code_INTERNAL, "handler returned an invalid status"
@@ -150,6 +154,9 @@ func wireStatus(err error) *v1.Error {
 		p.Message = p.GetMessage()[:maxStatusMessageBytes]
 	}
 	p.Message = strings.ToValidUTF8(p.GetMessage(), "")
+	if len(p.GetReason()) > maxStatusReasonBytes || !utf8.ValidString(p.GetReason()) {
+		p.Reason = ""
+	}
 	return p
 }
 
@@ -164,8 +171,12 @@ func (c *session) statusPayload(err error) []byte {
 func encodeStatus(err error, maximum int) []byte {
 	p := wireStatus(err)
 	if proto.Size(p) > maximum {
-		// Reserve the code, message tag, and two-byte message length.
-		messageLimit := max(0, maximum-statusEnvelopeBytes)
+		// Reserve the code, message tag, two-byte message length, and the reason field.
+		reserved := statusEnvelopeBytes
+		if p.GetReason() != "" {
+			reserved += len(p.GetReason()) + statusFieldOverheadBytes
+		}
+		messageLimit := max(0, maximum-reserved)
 		p.Message = strings.ToValidUTF8(p.GetMessage()[:min(len(p.GetMessage()), messageLimit)], "")
 	}
 	payload, _ := proto.Marshal(p)
@@ -181,7 +192,7 @@ func decodeStatus(p []byte, allowOK bool) (*Error, error) {
 		(!allowOK && e.GetCode() == v1.Code_OK) {
 		return nil, invalid("invalid error code")
 	}
-	return &Error{Code: e.GetCode(), Message: e.GetMessage()}, nil
+	return &Error{Code: e.GetCode(), Message: e.GetMessage(), Reason: e.GetReason()}, nil
 }
 
 type negotiated struct {
@@ -395,7 +406,10 @@ func responseDomainForRequest(request *v1.Request) responseDomain {
 	domain.iconKeys = request.GetProcessIcons().GetKeys()
 	domain.serviceProcesses = request.GetServiceProcesses()
 	if subscription := request.GetLogs().GetSubscribe(); subscription != nil {
-		domain.logStream = &nativelog.Stream{SourceID: subscription.GetSourceId(), StartMode: subscription.GetStartMode()}
+		domain.logStream = &nativelog.Stream{
+			SourceID:  subscription.GetSourceId(),
+			StartMode: subscription.GetStartMode(),
+		}
 	}
 	domain.logHistory = request.GetLogs().GetHistory()
 	return domain
@@ -409,7 +423,10 @@ func managementBranch(message protoreflect.Message, name protoreflect.Name) prot
 	return 0
 }
 
-func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, observation, management, detail, inventory, icons, membership bool) bool {
+func domainPayloadMatches(
+	operation v1.Operation,
+	filesystem, serviceControl, observation, management, detail, inventory, icons, membership bool,
+) bool {
 	count := 0
 	for _, present := range [...]bool{filesystem, serviceControl, observation, management, detail, inventory, icons, membership} {
 		if present {
@@ -438,8 +455,10 @@ func domainPayloadMatches(operation v1.Operation, filesystem, serviceControl, ob
 		return operation == v1.Operation_OPERATION_SERVICE_PROCESSES
 	default:
 		// Older domains retain their existing domain-level missing-payload validation.
-		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT && operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
-			operation != v1.Operation_OPERATION_PROCESS_INVENTORY && operation != v1.Operation_OPERATION_PROCESS_ICONS &&
+		return operation != v1.Operation_OPERATION_PACKAGE_MANAGEMENT &&
+			operation != v1.Operation_OPERATION_PROCESS_DETAIL &&
+			operation != v1.Operation_OPERATION_PROCESS_INVENTORY &&
+			operation != v1.Operation_OPERATION_PROCESS_ICONS &&
 			operation != v1.Operation_OPERATION_SERVICE_PROCESSES
 	}
 }
@@ -465,7 +484,10 @@ func validateRequestDomain(request *v1.Request, size int) error {
 		return status(v1.Code_INVALID_ARGUMENT, "request contains a missing or mixed domain payload")
 	}
 	if request.GetServiceProcesses() != nil && !serviceprocesses.ValidRequest(request, size) {
-		return status(v1.Code_INVALID_ARGUMENT, "service processes require a dedicated request for one exact native service")
+		return status(
+			v1.Code_INVALID_ARGUMENT,
+			"service processes require a dedicated request for one exact native service",
+		)
 	}
 	if request.GetProcessIcons() != nil && !processicon.ValidRequest(request, size) {
 		return status(v1.Code_INVALID_ARGUMENT, "process icons require a bounded set of distinct opaque keys")

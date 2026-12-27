@@ -28,7 +28,9 @@ func (c *Client) LogSources(ctx context.Context) (*v1.LogSourcesResult, error) {
 // live start mode is a new reader, not continuation of this result.
 func (c *Client) LogHistory(ctx context.Context, request *v1.LogHistoryRequest) (*v1.LogHistoryResult, error) {
 	if !nativelog.ValidHistoryRequest(request) {
-		return nil, invalidLogRequest("native log history requires a bounded time window and an exact optional systemd service")
+		return nil, invalidLogRequest(
+			"native log history requires a bounded time window and an exact optional systemd service",
+		)
 	}
 	batch, err := c.wire.Call(ctx, &v1.Request{
 		Probe: nativelog.Probe, Operation: v1.Operation_OPERATION_LOGS,

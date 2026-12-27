@@ -5,6 +5,7 @@ package host
 import "testing"
 
 func TestPressureKernelRecords(t *testing.T) {
+	t.Parallel()
 	const some = "some avg10=12.34 avg60=0.20 avg300=0.01 total=12345678901234"
 	const full = "full avg10=0.00 avg60=0.00 avg300=0.00 total=0"
 	for _, raw := range []string{some, some + "\n" + full + "\n"} {

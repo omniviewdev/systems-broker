@@ -1,3 +1,5 @@
+//go:build linux
+
 package host
 
 import (
@@ -7,6 +9,7 @@ import (
 )
 
 func TestLinuxCPUTopologySparseSMT(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	write := func(path, contents string) {
 		t.Helper()
@@ -40,11 +43,11 @@ func TestLinuxCPUTopologySparseSMT(t *testing.T) {
 		t.Fatalf("sparse SMT layout or unavailable die misread: %v", got)
 	}
 	write("cpu91/topology/core_cpus_list", "0,17")
-	if got := linuxCPUTopology(t.Context(), root, ids); got == nil || got.PhysicalCores != nil {
-		t.Fatalf("inconsistent sibling mask fabricated a physical count: %v", got)
+	if innerGot := linuxCPUTopology(t.Context(), root, ids); innerGot == nil || innerGot.PhysicalCores != nil {
+		t.Fatalf("inconsistent sibling mask fabricated a physical count: %v", innerGot)
 	}
 	write("online", "0,33,91")
-	if got := linuxCPUTopology(t.Context(), root, ids); got != nil {
-		t.Fatalf("lane map published across a same-count hotplug: %v", got)
+	if innerGot := linuxCPUTopology(t.Context(), root, ids); innerGot != nil {
+		t.Fatalf("lane map published across a same-count hotplug: %v", innerGot)
 	}
 }

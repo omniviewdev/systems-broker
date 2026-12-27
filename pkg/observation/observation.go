@@ -81,8 +81,8 @@ func (s *Sampler) Sample(ctx context.Context, demand Demand, cadenceMs int32) ([
 	if cadenceMs != 1000 && cadenceMs != 2000 && cadenceMs != 5000 || s.demand != "" && s.demand != demand {
 		return nil, ErrInvalidRequest
 	}
-	if err := s.life.Err(); err != nil {
-		return nil, err
+	if errErr := s.life.Err(); errErr != nil {
+		return nil, errErr
 	}
 	if s.collector == nil {
 		switch demand {

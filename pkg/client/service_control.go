@@ -165,7 +165,7 @@ func validServiceControlInspection(result *v1.ServiceControlInspectResult) bool 
 	}
 	if (result.ExecMainCode == nil) != (result.ExecMainStatus == nil) ||
 		result.ExecMainCode != nil && result.GetExecMainCode() <= 0 ||
-		result.MainProcessRowId != "" && (result.GetMainPid() == 0 ||
+		result.GetMainProcessRowId() != "" && (result.GetMainPid() == 0 ||
 			!validServiceControlText(result.GetMainProcessRowId(), serviceControlMaxOpaqueBytes)) {
 		return false
 	}
@@ -234,11 +234,12 @@ func validServiceControlRecovery(result *v1.ServiceControlExecuteResult) bool {
 		return result.GetAfter().GetActiveState() == "active" && result.GetAfter().GetSubState() == "running"
 	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_FAILED_AGAIN:
 		return result.GetAfter().GetActiveState() == "failed"
-	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT, v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_TIMED_OUT,
+		v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNAVAILABLE:
 		return true
-	default:
-		return false
+	case v1.ServiceControlRecovery_SERVICE_CONTROL_RECOVERY_UNSPECIFIED:
 	}
+	return false
 }
 
 func validServiceControlEvidence(result *v1.ServiceControlExecuteResult) bool {

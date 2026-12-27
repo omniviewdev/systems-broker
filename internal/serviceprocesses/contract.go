@@ -26,6 +26,15 @@ const (
 	MaxRequestBytes  = 2 << 10
 	MaxResponseBytes = 256 << 10
 
+	requestProbeField     = 1
+	requestOperationField = 2
+	requestTimeoutField   = 12
+	batchInstanceField    = 6
+	shortIDHexLength      = 32
+	groupIDHexLength      = 64
+	minOwnerBytes         = 2
+	maxOwnerBytes         = 254
+
 	SystemdCgroup = v1.ServiceProcessSource_SERVICE_PROCESS_SOURCE_SYSTEMD_CGROUP
 	LaunchdMain   = v1.ServiceProcessSource_SERVICE_PROCESS_SOURCE_LAUNCHD_MAIN
 )
@@ -54,8 +63,8 @@ func validSystemdService(name string) bool {
 		return false
 	}
 	return strings.IndexFunc(prefix, func(c rune) bool {
-		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
-			strings.ContainsRune(":-_.\\@", c))
+		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') &&
+			!strings.ContainsRune(":-_.\\@", c)
 	}) == -1
 }
 
@@ -70,7 +79,7 @@ func validLaunchdUserScope(scope string) bool {
 
 func validManagerGeneration(generation string) bool {
 	id, owner, ok := strings.Cut(generation, "/:")
-	return ok && hexString(id, 32) && len(owner) >= 2 && len(owner) <= 254 &&
+	return ok && hexString(id, shortIDHexLength) && len(owner) >= minOwnerBytes && len(owner) <= maxOwnerBytes &&
 		strings.IndexFunc(owner, func(c rune) bool { return c != '.' && (c < '0' || c > '9') }) < 0
 }
 
@@ -87,13 +96,17 @@ func hexString(value string, digits int) bool {
 func ValidRequest(req *v1.Request, size int) bool {
 	return req.GetProbe() == Probe && req.GetOperation() == v1.Operation_OPERATION_SERVICE_PROCESSES &&
 		size <= MaxRequestBytes && ValidSelector(req.GetServiceProcesses()) &&
-		onlyFields(req.ProtoReflect(), 1, 2, 12, RequestField)
+		onlyFields(req.ProtoReflect(), requestProbeField, requestOperationField, requestTimeoutField, RequestField)
 }
 
 // ValidBatch rejects telemetry envelopes and requires the exact selected service.
 func ValidBatch(batch *v1.Batch, size int, req *v1.ServiceProcessesRequest) bool {
 	return size <= MaxResponseBytes && batch.GetInstanceId() != "" &&
-		onlyFields(batch.ProtoReflect(), 6, BatchField) && ValidSnapshot(req, batch.GetServiceProcesses())
+		onlyFields(
+			batch.ProtoReflect(),
+			batchInstanceField,
+			BatchField,
+		) && ValidSnapshot(req, batch.GetServiceProcesses())
 }
 
 func onlyFields(message protoreflect.Message, allowed ...protoreflect.FieldNumber) bool {
@@ -135,7 +148,7 @@ func ValidSnapshot(req *v1.ServiceProcessesRequest, out *v1.ServiceProcessesSnap
 		}
 		if group != nil {
 			id, ok := strings.CutPrefix(group.GetGeneration(), "cgroup:")
-			if !ok || !hexString(id, 64) || len(group.ProtoReflect().GetUnknown()) != 0 ||
+			if !ok || !hexString(id, groupIDHexLength) || len(group.ProtoReflect().GetUnknown()) != 0 ||
 				!out.GetPartial() && (group.CpuTimeNs == nil || group.MemoryCurrentBytes == nil) {
 				return false
 			}
@@ -150,7 +163,8 @@ func validMembers(out *v1.ServiceProcessesSnapshot) bool {
 	members := out.GetProcesses()
 	var previous uint32
 	for _, member := range members {
-		if !validMember(member, members[0].GetRef(), out.GetSource(), out.GetPartial()) || member.GetRef().GetPid() <= previous {
+		if !validMember(member, members[0].GetRef(), out.GetSource(), out.GetPartial()) ||
+			member.GetRef().GetPid() <= previous {
 			return false
 		}
 		previous = member.GetRef().GetPid()
@@ -161,9 +175,13 @@ func validMembers(out *v1.ServiceProcessesSnapshot) bool {
 		}
 		// Rows are sorted by PID, and the candidate must match the full lifetime.
 		parent := member.GetParent()
-		lo, found := slices.BinarySearchFunc(members, parent.GetPid(), func(row *v1.ServiceProcessMember, pid uint32) int {
-			return cmp.Compare(row.GetRef().GetPid(), pid)
-		})
+		lo, found := slices.BinarySearchFunc(
+			members,
+			parent.GetPid(),
+			func(row *v1.ServiceProcessMember, pid uint32) int {
+				return cmp.Compare(row.GetRef().GetPid(), pid)
+			},
+		)
 		if !found || members[lo].GetRowId() != member.GetParentRowId() || !proto.Equal(members[lo].GetRef(), parent) {
 			return false
 		}
@@ -171,11 +189,18 @@ func validMembers(out *v1.ServiceProcessesSnapshot) bool {
 	return true
 }
 
-func validMember(member *v1.ServiceProcessMember, first *v1.ProcessRef, source v1.ServiceProcessSource, partial bool) bool {
+func validMember(
+	member *v1.ServiceProcessMember,
+	first *v1.ProcessRef,
+	source v1.ServiceProcessSource,
+	partial bool,
+) bool {
 	ref := member.GetRef()
 	if !processinventory.ValidRef(ref) || len(member.ProtoReflect().GetUnknown()) != 0 ||
 		ref.GetHostId() != first.GetHostId() || ref.GetBootId() != first.GetBootId() || ref.GetNamespace() != first.GetNamespace() ||
-		member.GetRowId() != resourceid.Process(ref) || len(member.GetName()) > 255 || !utf8.ValidString(member.GetName()) ||
+		member.GetRowId() != resourceid.Process(
+			ref,
+		) || len(member.GetName()) > 255 || !utf8.ValidString(member.GetName()) ||
 		!partial && (member.CpuTimeNs == nil || member.ResidentBytes == nil) {
 		return false
 	}

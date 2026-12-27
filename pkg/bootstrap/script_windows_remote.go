@@ -22,12 +22,20 @@ func powershellQuote(value string) string {
 	return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "')))"
 }
 
-var powershellPrefix = [...]string{"powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text"}
+// powershellPrefix returns a fresh copy of the fixed PowerShell options so callers cannot alter them.
+func powershellPrefix() []string {
+	return []string{
+		"powershell.exe",
+		"-NoLogo",
+		"-NoProfile",
+		"-NonInteractive",
+		"-OutputFormat",
+		"Text",
+	}
+}
 
 func powershellArgs(flag, value string) []string {
-	args := make([]string, len(powershellPrefix), len(powershellPrefix)+2)
-	copy(args, powershellPrefix[:])
-	return append(args, flag, value)
+	return append(powershellPrefix(), flag, value)
 }
 
 func powershellCommand(script string) []string {

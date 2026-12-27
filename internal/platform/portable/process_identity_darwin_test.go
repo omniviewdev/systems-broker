@@ -65,7 +65,8 @@ func TestDarwinProcessNamesUseVerifiedBasenames(t *testing.T) {
 	reader := fixture.rows[0].Proc.P_pid
 	fixture.paths[reader] = "/moved/ActivityIdentityShared-Reader"
 	rows := fixture.collect(t, &v1.Request{Fields: []string{"executable"}})
-	if rows[reader].GetName() != "ActivityIdentityShared-Reader" || rows[reader].GetExecutable() != fixture.paths[reader] {
+	if rows[reader].GetName() != "ActivityIdentityShared-Reader" ||
+		rows[reader].GetExecutable() != fixture.paths[reader] {
 		t.Fatalf("explicit executable changed name or reused stale path: %v", rows[reader])
 	}
 	if rows[denied].Executable != nil {
@@ -259,7 +260,7 @@ func newDarwinIdentityFixture(names ...string) *darwinIdentityFixture {
 	}
 	var errno int32
 	fixture.api = &darwinAPI{
-		errno: func() *int32 { return &errno },
+		errno:  func() *int32 { return &errno },
 		sysctl: fixture.sysctl,
 		sysctlbyname: func(_ string, out unsafe.Pointer, _ *uintptr, _ unsafe.Pointer, _ uintptr) int32 {
 			*(*uint64)(out) = 24000000

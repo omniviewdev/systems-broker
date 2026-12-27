@@ -37,8 +37,12 @@ func TestNativeLogProtocolRejectsMixedRawOperations(t *testing.T) {
 	}
 	field := request.ProtoReflect().Descriptor().Fields().ByName("logs").Number()
 	raw = protowire.AppendBytes(protowire.AppendTag(raw, field, protowire.BytesType), payload)
-	if err := writeFrame(peer, frame{stream: 1, typ: frameRequest, payload: raw}, HardMaxFrame); err != nil {
-		t.Fatal(err)
+	if writeFrameErr := writeFrame(
+		peer,
+		frame{stream: 1, typ: frameRequest, payload: raw},
+		HardMaxFrame,
+	); writeFrameErr != nil {
+		t.Fatal(writeFrameErr)
 	}
 	response := readWire(t, peer)
 	if response.typ != frameError || response.stream != 1 {
@@ -59,7 +63,7 @@ func TestNativeLogProtocolCancellationAtZeroCredit(t *testing.T) {
 	entry := &v1.LogEntry{Message: strings.Repeat("x", window)}
 	data := &v1.Batch{InstanceId: instance, Logs: &v1.LogBatch{SourceId: source, Entries: []*v1.LogEntry{entry}}}
 	for proto.Size(ready)+proto.Size(data) > window {
-		entry.Message = entry.Message[:len(entry.Message)-1]
+		entry.Message = entry.GetMessage()[:len(entry.GetMessage())-1]
 	}
 	if proto.Size(ready)+proto.Size(data) != window {
 		t.Fatal("fixture does not fill the receive window")
@@ -93,8 +97,8 @@ func TestNativeLogProtocolCancellationAtZeroCredit(t *testing.T) {
 	if err != nil || len(other.GetRecords()) != 1 || other.GetRecords()[0].GetId() != "independent" {
 		t.Fatalf("stalled log stream blocked another operation: %v, %v", other, err)
 	}
-	if err := stream.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := stream.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	await(t, stopped)
 }
@@ -130,8 +134,11 @@ func TestNativeLogProtocolBindsHistoryScopeAndTimeWindow(t *testing.T) {
 					Id: "unit:" + unit, Label: unit, NativeName: unit,
 					Kind: v1.LogSourceKind_LOG_SOURCE_KIND_SYSTEMD_UNIT,
 				},
-				StartUnixNano: 10, EndUnixNano: 20,
-				Entries: []*v1.LogEntry{{TimestampUnixNano: 12, Unit: "different.service", Message: "must not escape its scope"}},
+				StartUnixNano: 10,
+				EndUnixNano:   20,
+				Entries: []*v1.LogEntry{
+					{TimestampUnixNano: 12, Unit: "different.service", Message: "must not escape its scope"},
+				},
 			}})
 		}, false)
 	batch, err := client.Call(testContext(t), request)
@@ -148,7 +155,11 @@ func TestNativeLogProtocolBindsHistoryScopeAndTimeWindow(t *testing.T) {
 		StartUnixNano: 10, EndUnixNano: 20,
 		Entries: []*v1.LogEntry{{TimestampUnixNano: 21, Unit: unit}},
 	}}
-	if err := validateResponseDomain(domain, response, proto.Size(response)); err == nil {
+	if validateResponseDomainErr := validateResponseDomain(
+		domain,
+		response,
+		proto.Size(response),
+	); validateResponseDomainErr == nil {
 		t.Fatal("history accepted a record outside the requested time window")
 	}
 }

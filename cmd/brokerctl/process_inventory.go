@@ -22,7 +22,12 @@ func inventorySection(action string) v1.ProcessInventorySection {
 }
 
 func processInventoryFlags(flags *flag.FlagSet, options *cliOptions, ref *v1.ProcessRef) {
-	flags.BoolVar(&options.allowProcessInventory, "allow-process-inventory", false, "Explicitly authorize selected process inventory on the target")
+	flags.BoolVar(
+		&options.allowProcessInventory,
+		"allow-process-inventory",
+		false,
+		"Explicitly authorize selected process inventory on the target",
+	)
 	flags.StringVar(&ref.HostId, "host-id", "", "Observed target host ID")
 	flags.StringVar(&ref.BootId, "boot-id", "", "Observed target boot ID")
 	flags.StringVar(&ref.Namespace, "namespace", "", "Observed target PID namespace")
@@ -37,7 +42,9 @@ func makeProcessInventoryRequest(selected command, options *cliOptions, ref *v1.
 		return nil, errors.New("selected process inventory requires --allow-process-inventory")
 	}
 	if !processinventory.ValidRef(ref) {
-		return nil, errors.New("selected process inventory requires --host-id, --boot-id, --namespace, --pid and --start-token")
+		return nil, errors.New(
+			"selected process inventory requires --host-id, --boot-id, --namespace, --pid and --start-token",
+		)
 	}
 	if !options.json {
 		return nil, errors.New("selected process inventory requires JSON output")

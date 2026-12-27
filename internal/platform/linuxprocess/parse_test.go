@@ -34,13 +34,16 @@ func TestParseStatComm(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if parsed.pid != 42 || parsed.parent != 7 || parsed.name != strings.ToValidUTF8(name, "\uFFFD") || parsed.start != 333 ||
+			if parsed.pid != 42 || parsed.parent != 7 || parsed.name != strings.ToValidUTF8(name, "\uFFFD") ||
+				parsed.start != 333 ||
 				parsed.user != 151 ||
 				parsed.system != 29 ||
 				parsed.rssPages != 5 ||
 				parsed.virtual != 81920 ||
 				parsed.threads != 3 ||
-				parsed.minorFaults != 17 || parsed.majorFaults != 2 || parsed.priority != -3 ||
+				parsed.minorFaults != 17 ||
+				parsed.majorFaults != 2 ||
+				parsed.priority != -3 ||
 				parsed.state != "S" {
 				t.Fatalf("incorrect stat: %#v", parsed)
 			}

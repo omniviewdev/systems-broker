@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -124,12 +125,12 @@ func TestDecodeLinkCountersAndMissingCounters(t *testing.T) {
 		missing.RxDrops != nil || missing.TxDrops != nil || missing.LinkState != nil {
 		t.Fatalf("missing statistics must remain explicit: %v %t %v", missing, present, missingErr)
 	}
-	truncated := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, []byte{1})...)
+	truncated := append(slices.Clip(withoutStats), testAttribute(23, []byte{1})...)
 	missing, present, missingErr = decodeLink(truncated, "net:[42]", true)
 	if missingErr != nil || present || missing.CountersAvailable == nil || missing.GetCountersAvailable() {
 		t.Fatalf("malformed optional counters removed the interface or looked measured: %v %v", missing, missingErr)
 	}
-	idle := append(withoutStats[:len(withoutStats):len(withoutStats)], testAttribute(23, make([]byte, 48))...)
+	idle := append(slices.Clip(withoutStats), testAttribute(23, make([]byte, 48))...)
 	zero, present, idleErr := decodeLink(idle, "net:[42]", true)
 	if idleErr != nil || !present || !zero.GetCountersAvailable() || zero.GetRxBytes() != 0 ||
 		zero.RxErrors == nil || zero.TxErrors == nil || zero.RxDrops != nil || zero.TxDrops != nil {

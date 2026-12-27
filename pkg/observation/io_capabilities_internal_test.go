@@ -12,10 +12,11 @@ import (
 )
 
 func TestIORecheckSupersedesDetailsWithoutChangingBaseEvidence(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	c := capabilityTestConnection(t, func(_ context.Context, q *v1.Request, emit func(*v1.Batch) error) error {
 		if q.GetCapabilityDeclaration() {
-			return testCapabilityDeclaration(q, v1.CapabilityStatus_CAP_NOT_ASSESSED, emit)
+			return testCapabilityDeclaration(q, emit)
 		}
 		switch q.GetProbe() {
 		case diskIOProbe:
@@ -30,7 +31,9 @@ func TestIORecheckSupersedesDetailsWithoutChangingBaseEvidence(t *testing.T) {
 			if calls.Load() > 1 {
 				mount = "/after"
 			}
-			b := detailFixtureBatch(diskDetailFixture(&v1.DiskDetails{Name: "disk0", Volumes: []*v1.DiskVolume{{Mount: mount}}}))
+			b := detailFixtureBatch(
+				diskDetailFixture(&v1.DiskDetails{Name: "disk0", Volumes: []*v1.DiskVolume{{Mount: mount}}}),
+			)
 			b.Metadata.Source = devicedetails.DiskProbe
 			return emit(b)
 		default:

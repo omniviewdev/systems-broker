@@ -229,7 +229,9 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "process icon data cannot enter a telemetry snapshot")}
 	}
 	if hasServiceProcessesBatch(original) {
-		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry snapshot")}
+		return &snapshot{
+			err: extension.Status(v1.Code_INTERNAL, "service process membership cannot enter a telemetry snapshot"),
+		}
 	}
 	if nativelog.HasBatch(original) {
 		return &snapshot{err: extension.Status(v1.Code_INTERNAL, "native logs cannot enter a telemetry snapshot")}
@@ -264,8 +266,13 @@ func (r *Runtime) prepareSnapshot(g *group, original *v1.Batch, start time.Time)
 func (r *Runtime) stampCapture(b *v1.Batch, start, end time.Time) {
 	b.CollectionStartUnixNano, b.CollectionEndUnixNano = start.UnixNano(), end.UnixNano()
 	// Reserve zero for responses without a monotonic capture bound.
-	b.CollectionStartMonotonicNs = uint64(start.Sub(r.captureOrigin)) + 1
-	b.CollectionEndMonotonicNs = uint64(end.Sub(r.captureOrigin)) + 1
+	// A negative offset cannot be represented, so the bound stays absent rather than invented.
+	startOffset, endOffset := start.Sub(r.captureOrigin), end.Sub(r.captureOrigin)
+	if startOffset < 0 || endOffset < 0 {
+		return
+	}
+	b.CollectionStartMonotonicNs = uint64(startOffset) + 1
+	b.CollectionEndMonotonicNs = uint64(endOffset) + 1
 }
 
 func indexSnapshot(current *snapshot, allowIcons bool) error {

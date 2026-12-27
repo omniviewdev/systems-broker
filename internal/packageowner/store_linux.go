@@ -26,12 +26,12 @@ func storeSameFile(before, after *unix.Stat_t) bool {
 }
 
 func storeStampObject(stamp *unix.Stat_t) storeObject {
-	return storeObject{Device: uint64(stamp.Dev), Inode: stamp.Ino, UID: stamp.Uid}
+	return storeObject{Device: stamp.Dev, Inode: stamp.Ino, UID: stamp.Uid}
 }
 
 func storeNativeIdentityMatches(stamp *unix.Stat_t, identity homebrewexec.FileIdentity) bool {
-	return identity.Known && identity.Device == uint64(stamp.Dev) && identity.Inode == stamp.Ino &&
-		identity.UID == stamp.Uid && identity.GID == stamp.Gid && identity.Mode == uint32(stamp.Mode) &&
+	return identity.Known && identity.Device == stamp.Dev && identity.Inode == stamp.Ino &&
+		identity.UID == stamp.Uid && identity.GID == stamp.Gid && identity.Mode == stamp.Mode &&
 		identity.Generation == 0 && identity.Flags == 0 && identity.BirthSeconds == 0 && identity.BirthNanos == 0
 }
 
