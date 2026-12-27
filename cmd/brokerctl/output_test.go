@@ -269,6 +269,58 @@ func TestPrintHumanRecords(t *testing.T) {
 			values: []string{"disk-1", "123"},
 		},
 		{
+			name: "disk without newer counters",
+			record: &v1.Record{Value: &v1.Record_Disk{Disk: &v1.Disk{
+				Name: "sda", InFlight: new(uint64(2)), Flushes: new(uint64(0)),
+			}}},
+			values: []string{"in_flight=2", "discards=n/a", "flushes=0"},
+		},
+		{
+			name: "host health",
+			record: &v1.Record{Value: &v1.Record_Host{Host: &v1.Host{
+				Hostname: "pve", Os: "linux", Vmstat: &v1.HostVmstat{OomKills: new(uint64(3))},
+				Clock: &v1.HostClock{Synchronized: true, OffsetNs: 1500},
+			}}},
+			values: []string{"oom_kills=3", "clock=synchronized offset=1.5µs", "psi.memory=n/a"},
+		},
+		{
+			name: "bond member",
+			record: &v1.Record{Value: &v1.Record_Interface{Interface: &v1.Interface{
+				Name: "eno2", MasterIndex: new(uint32(5)), BondMember: &v1.BondMember{
+					State: v1.BondMemberState_BOND_MEMBER_STATE_BACKUP, Link: v1.BondMemberLink_BOND_MEMBER_LINK_DOWN,
+				},
+			}}},
+			values: []string{"master=5", "member=backup/down"},
+		},
+		{
+			name: "zfs pool with unknown state",
+			record: &v1.Record{Value: &v1.Record_ZfsPool{ZfsPool: &v1.ZfsPool{
+				Name: "tank\x1b", StateText: "RESILVERING",
+			}}},
+			values: []string{`"tank\x1b"`, "unknown:RESILVERING"},
+		},
+		{
+			name:   "zfs cache",
+			record: &v1.Record{Value: &v1.Record_ZfsArc{ZfsArc: &v1.ZfsArc{SizeBytes: new(uint64(42))}}},
+			values: []string{"size=42 B", "target=n/a"},
+		},
+		{
+			name: "sensor",
+			record: &v1.Record{Value: &v1.Record_Sensor{Sensor: &v1.Sensor{
+				Chip: "drivetemp", DevicePath: "pci0000:00/0000:00:17.0", Kind: v1.SensorKind_SENSOR_KIND_TEMPERATURE,
+				Channel: 1, Status: v1.SensorReadStatus_SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE,
+				Critical: new(60.0), Access: v1.SensorAccess_SENSOR_ACCESS_DEVICE_COMMAND,
+			}}},
+			values: []string{"temperature1", "not-read-wakes-device", "crit=60 °C", "access=device-command"},
+		},
+		{
+			name: "sensor without label",
+			record: &v1.Record{Value: &v1.Record_Sensor{Sensor: &v1.Sensor{
+				Chip: "lm75", Kind: v1.SensorKind_SENSOR_KIND_TEMPERATURE, Channel: 1, Value: new(25.5),
+			}}},
+			values: []string{"temperature1  -  25.5 °C"},
+		},
+		{
 			name:   "process without ref",
 			record: &v1.Record{Value: &v1.Record_Process{Process: &v1.Process{Name: "unidentified-process"}}},
 			values: []string{"?", "unidentified-process"},

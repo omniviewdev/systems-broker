@@ -145,7 +145,7 @@ func interfaceKind(hardware uint16, flags uint32, wireless bool, driverKind, bus
 		return v1.InterfaceKind_INTERFACE_KIND_WIFI
 	}
 	switch driverKind {
-	case "bridge":
+	case linkKindBridge:
 		return v1.InterfaceKind_INTERFACE_KIND_BRIDGE
 	case "tun", "wireguard", "vxlan", "geneve", "gre", "gretap", "ip6gre", "ip6gretap", "erspan", "ip6erspan",
 		"ipip", "sit", "ip6tnl", "vti", "vti6", "xfrm":
@@ -158,7 +158,7 @@ func interfaceKind(hardware uint16, flags uint32, wireless bool, driverKind, bus
 		// Ordinary Wi-Fi interfaces can also report ARPHRD_ETHER. Require
 		// supporting link-kind or transport evidence, never a name heuristic.
 		switch driverKind {
-		case "veth", "bond", "team", "vlan", "macvlan", "macvtap":
+		case "veth", linkKindBond, "team", "vlan", "macvlan", "macvtap":
 			return v1.InterfaceKind_INTERFACE_KIND_ETHERNET
 		case "":
 			if bus == "virtio" || bus == "xen" || bus == "vmbus" {

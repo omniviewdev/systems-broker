@@ -19,6 +19,8 @@ import (
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxnetwork"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxprocess"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxsensors"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxzfs"
 	"github.com/omniviewdev/systems-broker/internal/platform/packages"
 	"github.com/omniviewdev/systems-broker/internal/platform/portable"
 	"github.com/omniviewdev/systems-broker/internal/platform/services"
@@ -212,7 +214,7 @@ func nativeProbes(tracingEnabled bool) []extension.Probe {
 		probes = append(probes, portable.Network()...)
 	}
 	probes = append(probes, host.New()...)
-	probes = append(probes, linuxcgroup.New())
+	probes = append(probes, linuxcgroup.New(), linuxzfs.New(), linuxsensors.New())
 	probes = append(probes, identity.New()...)
 	inventory := packages.New(packages.Options{})
 	probes = append(

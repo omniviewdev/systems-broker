@@ -62,12 +62,20 @@ const (
 	interfaceFlagUp   = 1
 	interfaceNameSize = 16
 
-	iflaAddress   = 1
-	iflaIfName    = 3
-	iflaMTU       = 4
-	iflaStats     = 7
-	iflaOperState = 16
-	iflaStats64   = 23
+	iflaAddress          = 1
+	iflaIfName           = 3
+	iflaMTU              = 4
+	iflaLink             = 5
+	iflaStats            = 7
+	iflaMaster           = 10
+	iflaOperState        = 16
+	iflaLinkInfo         = 18
+	iflaStats64          = 23
+	iflaCarrier          = 33
+	iflaCarrierChanges   = 35
+	iflaLinkNetnsID      = 37
+	iflaCarrierUpCount   = 47
+	iflaCarrierDownCount = 48
 
 	ifAddrSize        = 8
 	ifAddrIndexOffset = 4
@@ -124,6 +132,22 @@ const (
 const (
 	linkRxDrops = linkCounterCount + iota
 	linkTxDrops
+	linkMulticast
+	linkCollisions
+	linkRxLengthErrors
+	linkRxOverErrors
+	linkRxCRCErrors
+	linkRxFrameErrors
+	linkRxFIFOErrors
+	linkRxMissedErrors
+	linkTxAbortedErrors
+	linkTxCarrierErrors
+	linkTxFIFOErrors
+	linkTxHeartbeatErrors
+	linkTxWindowErrors
+	_ // rx_compressed
+	_ // tx_compressed
+	linkRxNoHandler
 )
 
 var (
@@ -257,6 +281,10 @@ type linkAttributes struct {
 	out              *v1.Interface
 	includeMetadata  bool
 	stats32, stats64 []byte
+	// link is IFLA_LINK; otherNamespace is set by IFLA_LINK_NETNSID, which makes it a
+	// peer index in another namespace.
+	link           *uint32
+	otherNamespace bool
 }
 
 // attribute records one link attribute.
@@ -301,8 +329,45 @@ func (l *linkAttributes) metadataAttribute(kind uint16, value []byte) error {
 		if len(value) == 1 {
 			l.out.LinkState = decodeLinkState(value[0])
 		}
+	default:
+		l.relationAttribute(kind, value)
 	}
 	return nil
+}
+
+// relationAttribute records carrier history and the links this one relates to.
+// A value with the wrong size stays absent instead of failing the dump.
+func (l *linkAttributes) relationAttribute(kind uint16, value []byte) {
+	switch kind {
+	case iflaCarrier:
+		if len(value) == 1 {
+			l.out.Carrier = new(value[0] != 0)
+		}
+	case iflaCarrierChanges:
+		l.out.CarrierChanges = optionalU32(value)
+	case iflaCarrierUpCount:
+		l.out.CarrierUpCount = optionalU32(value)
+	case iflaCarrierDownCount:
+		l.out.CarrierDownCount = optionalU32(value)
+	case iflaMaster:
+		if master := optionalU32(value); master != nil && *master != 0 {
+			l.out.MasterIndex = master
+		}
+	case iflaLink:
+		l.link = optionalU32(value)
+	case iflaLinkNetnsID:
+		l.otherNamespace = true
+	case iflaLinkInfo:
+		decodeLinkInfo(l.out, value)
+	}
+}
+
+func optionalU32(value []byte) *uint32 {
+	n, err := nativeU32(value)
+	if err != nil {
+		return nil
+	}
+	return &n
 }
 
 func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) (bool, error) {
@@ -314,6 +379,10 @@ func decodeLinkAttributes(data []byte, out *v1.Interface, includeMetadata bool) 
 		decodeLinkStats(out, l.stats64, nativeU64Size)
 	} else if l.stats32 != nil {
 		decodeLinkStats(out, l.stats32, nativeU32Size)
+	}
+	// IFLA_LINK equal to the own index means no lower link (physical devices).
+	if l.link != nil && *l.link != 0 && *l.link != out.GetIndex() && !l.otherNamespace {
+		out.ParentIndex = l.link
 	}
 	return l.stats64 != nil || l.stats32 != nil, nil
 }
@@ -334,6 +403,27 @@ func decodeLinkStats(out *v1.Interface, stats []byte, width int) {
 	}
 	if len(stats) >= (linkTxDrops+1)*width {
 		out.TxDrops = new(count(linkTxDrops))
+	}
+	if len(stats) >= (linkTxWindowErrors+1)*width {
+		errorCounters := &v1.InterfaceErrorCounters{
+			Multicast:         count(linkMulticast),
+			Collisions:        count(linkCollisions),
+			RxLengthErrors:    count(linkRxLengthErrors),
+			RxOverErrors:      count(linkRxOverErrors),
+			RxCrcErrors:       count(linkRxCRCErrors),
+			RxFrameErrors:     count(linkRxFrameErrors),
+			RxFifoErrors:      count(linkRxFIFOErrors),
+			RxMissedErrors:    count(linkRxMissedErrors),
+			TxAbortedErrors:   count(linkTxAbortedErrors),
+			TxCarrierErrors:   count(linkTxCarrierErrors),
+			TxFifoErrors:      count(linkTxFIFOErrors),
+			TxHeartbeatErrors: count(linkTxHeartbeatErrors),
+			TxWindowErrors:    count(linkTxWindowErrors),
+		}
+		if len(stats) >= (linkRxNoHandler+1)*width {
+			errorCounters.RxNohandler = new(count(linkRxNoHandler))
+		}
+		out.Errors = errorCounters
 	}
 }
 

@@ -128,6 +128,38 @@ func TestDiskStatsUses512ByteSectors(t *testing.T) {
 	}
 }
 
+func TestDiskStatsExtendedFieldsAreAbsentOnOlderKernels(t *testing.T) {
+	t.Parallel()
+	const base = "259 3 nvme0n1 10 1 100 3 20 2 200 4 0 55 60"
+	old, err := parseDiskStats(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.GetMajor() != 259 || old.GetMinor() != 3 || old.GetReadsMerged() != 1 || old.GetWritesMerged() != 2 ||
+		old.GetWeightedIoTimeNs() != 60_000_000 || old.Discards != nil || old.DiscardBytes != nil || old.Flushes != nil {
+		t.Fatalf("14-field record: %v", old)
+	}
+	discards, err := parseDiskStats(base + " 0 0 0 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if discards.Discards == nil || discards.GetDiscards() != 0 || discards.DiscardTimeNs == nil ||
+		discards.Flushes != nil {
+		t.Fatalf("18-field record must report measured zero discards and absent flushes: %v", discards)
+	}
+	full, err := parseDiskStats(base + " 5 6 8 9 11 12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.GetDiscards() != 5 || full.GetDiscardsMerged() != 6 || full.GetDiscardBytes() != 8*512 ||
+		full.GetDiscardTimeNs() != 9_000_000 || full.GetFlushes() != 11 || full.GetFlushTimeNs() != 12_000_000 {
+		t.Fatalf("20-field record: %v", full)
+	}
+	if _, err = parseDiskStats(base + " 0 0 18446744073709551615 0"); err == nil {
+		t.Fatal("accepted overflowing discard sectors")
+	}
+}
+
 func TestDiskStatsRejectsInvalidCounters(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{"", "8 0 sda 1", "x 0 sda 10 1 100 3 20 2 200 4 0 55 60", "8 0 sda -1 1 100 3 20 2 200 4 0 55 60", "8 0 sda 10 1 18446744073709551615 3 20 2 200 4 0 55 60", "8 0 sda 10 1 100 3 20 2 NaN 4 0 55 60"} {
@@ -137,39 +169,127 @@ func TestDiskStatsRejectsInvalidCounters(t *testing.T) {
 	}
 }
 
-func TestNativeMemoryCountersSeparateStallsAndSwap(t *testing.T) {
+func TestNativeMemoryDetailKeepsUnitsAndAbsence(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	s := bufio.NewScanner(
-		strings.NewReader(
-			"some avg10=0.10 avg60=0.04 avg300=0.01 total=1500\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
-		),
-	)
-	some, full := scanMemoryPair(ctx, s, "some", "full", psiTotal)
-	if some == nil || *some != 1500 || full == nil || *full != 0 {
-		t.Fatal("PSI must preserve cumulative stall microseconds, including zero")
+	const meminfo = "MemTotal:       16000000 kB\nMemFree:          100 kB\nMemAvailable:    8000000 kB\n" +
+		"Buffers:            0 kB\nCached:         2000 kB\nSReclaimable:     30 kB\nSUnreclaim:  40 kB\n" +
+		"Dirty:              7 kB\nDirty:              8 kB\nShmem: 12\nCommitLimit: 99 kB\n" +
+		"HugePages_Total:       4\nHugePages_Free:        3\nHugepagesize:       2048 kB\n"
+	table := scanMeminfo(t.Context(), bufio.NewScanner(strings.NewReader(meminfo)))
+	detail := memoryDetail(&table)
+	if detail.GetFreeBytes() != 100*1024 || detail.BuffersBytes == nil || detail.GetBuffersBytes() != 0 ||
+		detail.GetCachedBytes() != 2000*1024 || detail.GetSlabReclaimableBytes() != 30*1024 ||
+		detail.GetSlabUnreclaimableBytes() != 40*1024 || detail.GetCommitLimitBytes() != 99*1024 {
+		t.Fatalf("meminfo bytes: %v", detail)
 	}
-
-	s = bufio.NewScanner(strings.NewReader("pgpgin 999\npgpgout 999\npswpin 3\npswpout 7\n"))
-	in, out := scanMemoryPair(ctx, s, "pswpin", "pswpout", swapPages)
-	pageSize := uint64(os.Getpagesize())
-	if in == nil || *in != 3*pageSize || out == nil || *out != 7*pageSize {
-		t.Fatal("paging must use native swap pages, not generic page activity")
+	if detail.GetHugePagesTotal() != 4 || detail.GetHugePagesFree() != 3 || detail.GetHugePageSizeBytes() != 2<<20 {
+		t.Fatalf("huge pages are counts and the size is bytes: %v", detail)
+	}
+	if detail.DirtyBytes != nil || detail.ShmemBytes != nil || detail.WritebackBytes != nil {
+		t.Fatalf("repeated, unitless or missing lines must stay absent: %v", detail)
+	}
+	empty := scanMeminfo(t.Context(), bufio.NewScanner(strings.NewReader("MemTotal: 1 kB\nMemAvailable: 1 kB\n")))
+	if memoryDetail(&empty) != nil {
+		t.Fatal("detail without any detail line must be absent")
 	}
 }
 
-func TestNativeMemoryCounterUnavailableDoesNotBecomeZero(t *testing.T) {
+func TestNativeVmstatCountersStayIndependent(t *testing.T) {
 	t.Parallel()
-	for _, vmstat := range []string{
-		"pswpout 0\n",
-		"pswpin 18446744073709551615\npswpout 0\n",
-		"pswpin 2\npswpin 3\npswpout 0\n",
-	} {
-		s := bufio.NewScanner(strings.NewReader(vmstat))
-		in, out := scanMemoryPair(t.Context(), s, "pswpin", "pswpout", swapPages)
-		if in != nil || out == nil || *out != 0 {
-			t.Fatalf("missing, overflowing or ambiguous counter changed independent readings: %q", vmstat)
+	const vmstat = "pgpgin 999\npswpin 3\npswpout 7\npgmajfault 11\npgscan_kswapd 20\npgsteal_kswapd 18\n" +
+		"pgscan_direct 5\npgscan_direct 6\nallocstall_dma32 1\nallocstall_normal 2\nallocstall_movable 0\n" +
+		"oom_kill 0\nworkingset_refault_file x\n"
+	table := scanVmstat(t.Context(), bufio.NewScanner(strings.NewReader(vmstat)))
+	h := &v1.Host{}
+	applyVmstat(h, &table, 4096)
+	if h.GetSwapInBytes() != 3*4096 || h.GetSwapOutBytes() != 7*4096 {
+		t.Fatalf("swap traffic uses swap pages, not page activity: %v", h)
+	}
+	vm := h.GetVmstat()
+	if vm.GetPageSizeBytes() != 4096 || vm.OomKills == nil || vm.GetOomKills() != 0 || vm.GetMajorFaults() != 11 ||
+		vm.GetScannedKswapdPages() != 20 || vm.GetReclaimedKswapdPages() != 18 || vm.GetAllocationStalls() != 3 {
+		t.Fatalf("vmstat counters: %v", vm)
+	}
+	if vm.ScannedDirectPages != nil || vm.RefaultsFile != nil || vm.ReclaimedDirectPages != nil {
+		t.Fatalf("repeated, malformed or missing counters must stay absent: %v", vm)
+	}
+	for _, raw := range []string{"pswpout 0\n", "pswpin 18446744073709551615\npswpout 0\n", "pswpin 2\npswpin 3\npswpout 0\n"} {
+		table = scanVmstat(t.Context(), bufio.NewScanner(strings.NewReader(raw)))
+		h = &v1.Host{}
+		applyVmstat(h, &table, 4096)
+		if h.SwapInBytes != nil || h.SwapOutBytes == nil || h.GetSwapOutBytes() != 0 || h.GetVmstat() != nil {
+			t.Fatalf("missing, overflowing or ambiguous counter changed independent readings: %q", raw)
 		}
+	}
+	table = scanVmstat(
+		t.Context(),
+		bufio.NewScanner(strings.NewReader("allocstall_normal 18446744073709551615\nallocstall_dma 1\n")),
+	)
+	h = &v1.Host{}
+	applyVmstat(h, &table, 4096)
+	if h.GetVmstat() != nil {
+		t.Fatalf("an overflowing stall sum must stay absent: %v", h.GetVmstat())
+	}
+}
+
+func timex(status int32, offset, maxError, estError, freq, tick int64) *unix.Timex {
+	return &unix.Timex{
+		Status: status, Offset: offset, Maxerror: maxError, Esterror: estError, Freq: freq, Tick: tick, Tai: 37,
+	}
+}
+
+func TestClockFromTimexIsTypedAndBounded(t *testing.T) {
+	t.Parallel()
+	synced := clockFromTimex(timeOK, timex(0x2001, -1500, 200, 30, 65536*3/2, 10_000), 100)
+	if !synced.GetSynchronized() || synced.GetState() != v1.ClockState_CLOCK_STATE_OK {
+		t.Fatalf("synchronized clock: %v", synced)
+	}
+	if synced.GetOffsetNs() != -1500 || synced.GetMaximumErrorNs() != 200_000 ||
+		synced.GetEstimatedErrorNs() != 30_000 || synced.GetFrequencyPpm() != 1.5 || synced.GetTaiOffsetSeconds() != 37 {
+		t.Fatalf("synchronized nanosecond clock: %v", synced)
+	}
+	micro := clockFromTimex(timeOK, timex(0x0001, 25, 0, 0, 0, 10_000), 100)
+	if micro.GetOffsetNs() != 25_000 {
+		t.Fatalf("microsecond offset must be scaled: %v", micro)
+	}
+	for _, unsynced := range []*v1.HostClock{
+		clockFromTimex(timeError, timex(0x0040, 0, 16_000_000, 16_000_000, 0, 10_000), 100),
+		clockFromTimex(timeOK, timex(0x0040, 0, 1, 1, 0, 10_000), 100),
+		clockFromTimex(timeError, timex(0, 0, 1, 1, 0, 10_000), 100),
+	} {
+		if unsynced.GetSynchronized() {
+			t.Fatalf("unsynchronized clock reported synchronized: %v", unsynced)
+		}
+	}
+	if clockFromTimex(99, timex(0, 0, 0, 0, 0, 10_000), 100).GetState() != v1.ClockState_CLOCK_STATE_UNSPECIFIED {
+		t.Fatal("unknown kernel state must not be named")
+	}
+	for _, bad := range []*unix.Timex{
+		timex(0, 0, -1, 0, 0, 10_000), timex(0, 0, 0, -1, 0, 10_000), timex(-1, 0, 0, 0, 0, 10_000),
+		timex(0, 0, 0, 0, 0, 0), timex(0, math.MaxInt64, 0, 0, 0, 10_000),
+	} {
+		if clockFromTimex(timeOK, bad, 100) != nil {
+			t.Fatalf("impossible timex accepted: %+v", bad)
+		}
+	}
+}
+
+// The kernel splits a frequency correction between tick (whole microseconds per
+// USER_HZ tick, 100 ppm each at 100 Hz) and freq. Values measured on the PVE sandbox,
+// where chronyc tracking reported "Frequency: 2.301 ppm slow".
+func TestClockFrequencyIncludesTick(t *testing.T) {
+	t.Parallel()
+	clock := clockFromTimex(timeOK, timex(0x2001, 0, 0, 0, 6_704_074, 9_999), 100)
+	if got := clock.GetFrequencyPpm(); math.Abs(got-2.2960) > 0.0001 {
+		t.Fatalf("frequency %v ppm, want 2.296", got)
+	}
+	// At USER_HZ 250 one microsecond of tick is 250 ppm.
+	clock = clockFromTimex(timeOK, timex(0x2001, 0, 0, 0, 0, 4_001), 250)
+	if got := clock.GetFrequencyPpm(); got != 250 {
+		t.Fatalf("frequency %v ppm, want 250", got)
+	}
+	if clockFromTimex(timeOK, timex(0, 0, 0, 0, 0, 10_000), 0) != nil {
+		t.Fatal("unknown USER_HZ accepted")
 	}
 }
 
@@ -214,6 +334,36 @@ func BenchmarkParseMountInfo(b *testing.B) {
 	for range b.N {
 		if _, err := parseMountInfo(line); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// The kernel counts flushes only in the blk-mq flush machinery of a whole disk.
+// Partitions and bio-based devices (device mapper, md, zvols, NVMe multipath heads)
+// print zero, which is not a measurement.
+func TestFlushCountersOnlyForRequestBasedWholeDisks(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/dev/block/8:0/mq", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/dev/block/8:1", "/dev/block/253:1"} {
+		if err := os.MkdirAll(root+dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const counters = " 10 1 100 3 20 2 200 4 0 55 60 5 6 8 9 11 12"
+	for line, accounted := range map[string]bool{
+		"8 0 sda" + counters: true, "8 1 sda1" + counters: false, "253 1 dm-1" + counters: false,
+		"8 16 sdb" + counters: false,
+	} {
+		d, err := parseDiskStats(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dropUnaccountedFlushes(root, d)
+		if (d.Flushes != nil) != accounted || (d.FlushTimeNs != nil) != accounted || d.GetDiscards() != 5 {
+			t.Fatalf("%q: flushes %v, want present=%t", line, d, accounted)
 		}
 	}
 }
