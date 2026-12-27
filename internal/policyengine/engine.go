@@ -17,8 +17,9 @@ import (
 	"sync"
 	"time"
 
-	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 	"google.golang.org/protobuf/proto"
+
+	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"

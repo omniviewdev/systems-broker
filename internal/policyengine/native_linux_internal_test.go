@@ -226,9 +226,13 @@ func TestSocketPeerChangeIsRefused(t *testing.T) {
 	if err != nil || len(instances) != 1 || instances[0].Peer == nil {
 		t.Fatalf("instances = %v, err = %v", instances, err)
 	}
-	replaced := &native{connect: dialUnix, stuck: map[string]bool{}, reference: func(context.Context, uint32) (*v1.ProcessRef, error) {
-		return &v1.ProcessRef{StartToken: instances[0].Peer.GetStartToken() + 1}, nil
-	}}
+	replaced := &native{
+		connect: dialUnix,
+		stuck:   map[string]bool{},
+		reference: func(context.Context, uint32) (*v1.ProcessRef, error) {
+			return &v1.ProcessRef{StartToken: instances[0].Peer.GetStartToken() + 1}, nil
+		},
+	}
 	_, err = replaced.Exchange(t.Context(), compiled.Requests()[0], &instances[0], uids,
 		engineLimits(compiled.Requests()[0]), func(int64) error {
 			return nil

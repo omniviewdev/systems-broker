@@ -87,8 +87,8 @@ func fetchError(code pb.LimitationCode) error { return &policy.FetchError{Code: 
 func (n *native) deniedDevice(device uint64) bool {
 	n.deviceOnce.Do(func() {
 		for _, root := range deniedDeviceRoots() {
-			if device, mounted := mountDevice(root); mounted {
-				n.devices = append(n.devices, device)
+			if mountedDevice, mounted := mountDevice(root); mounted {
+				n.devices = append(n.devices, mountedDevice)
 			}
 		}
 	})

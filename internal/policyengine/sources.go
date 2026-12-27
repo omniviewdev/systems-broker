@@ -212,7 +212,7 @@ func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
 	ctx, cancel := context.WithTimeout(c.ctx, fetchTimeout)
 	defer cancel()
 	var reserved int64
-	data, err, cacheable := c.exchange(ctx, key, func(reserve func(int64) error) ([]byte, error) {
+	data, cacheable, err := c.exchange(ctx, key, func(reserve func(int64) error) ([]byte, error) {
 		return run(ctx, reserve)
 	}, &reserved)
 	c.mu.Lock()
@@ -233,13 +233,13 @@ func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
 
 func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
 	run func(reserve func(int64) error) ([]byte, error), reserved *int64,
-) ([]byte, error, bool) {
+) ([]byte, bool, error) {
 	if !c.admit(key) {
-		return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_BUSY}, false
+		return nil, false, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_BUSY}
 	}
 	unlock, err := c.lockPath(ctx, key.path)
 	if err != nil {
-		return nil, err, false
+		return nil, false, err
 	}
 	defer unlock()
 	data, err := run(func(n int64) error {
@@ -252,9 +252,9 @@ func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
 	if err != nil {
 		c.memory.Release(*reserved)
 		*reserved = 0
-		return nil, err, true
+		return nil, true, err
 	}
-	return data, nil, true
+	return data, true, nil
 }
 
 // admit counts one socket exchange against the per-minute limit.
