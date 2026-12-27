@@ -231,7 +231,56 @@ func TestManifestLimitsRejectWholeIdentity(t *testing.T) {
 	}
 }
 
+// globalBrewDirectoryRefusal reports why the strict code-path check refuses
+// this host's /usr/local/bin, or nil. Inspect reads that directory for every
+// prefix other than /usr/local, because Homebrew's bootstrap derives the prefix
+// from /usr/local/bin/brew. Homebrew leaves it owned by the installing user and
+// writable by the admin group on Intel Macs, as on the hosted macos-15-intel
+// runner; Inspect then refuses every other prefix by design.
+func globalBrewDirectoryRefusal(t *testing.T) error {
+	t.Helper()
+	directory, _, err := profileOpenAbsoluteDirectory(t.Context(), "/usr/local/bin")
+	if err == nil {
+		_ = directory.Close()
+		return nil
+	}
+	if status, ok := errors.AsType[*extension.Error](err); ok && status.Code == v1.Code_POLICY_DENIED {
+		return err
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return nil
+}
+
+// TestInspectRefusesAWritableGlobalBrewDirectory proves the refusal that makes
+// the fixtures below skip on such a host: it is intended and stays strict.
+func TestInspectRefusesAWritableGlobalBrewDirectory(t *testing.T) {
+	t.Parallel()
+	if os.Getuid() == 0 || os.Geteuid() == 0 {
+		t.Skip("native identity inspection requires a nonroot caller")
+	}
+	if globalBrewDirectoryRefusal(t) == nil {
+		t.Skip("this host's /usr/local/bin passes the strict code-path check; nothing to refuse")
+	}
+	config := enrollmentFixture(t)
+	_, err := Inspect(t.Context(), &config)
+	if status, ok := errors.AsType[*extension.Error](err); !ok || status.Code != v1.Code_POLICY_DENIED {
+		t.Fatalf("Inspect accepted a prefix while /usr/local/bin is writable by others: %v", err)
+	}
+}
+
+// nativeEnrollmentFixture returns an inspectable fixture, or skips where this
+// host's /usr/local/bin makes Inspect refuse every fixture prefix.
 func nativeEnrollmentFixture(t *testing.T) Config {
+	t.Helper()
+	if err := globalBrewDirectoryRefusal(t); err != nil {
+		t.Skipf("Inspect refuses every prefix other than /usr/local on this host by design: /usr/local/bin: %v", err)
+	}
+	return enrollmentFixture(t)
+}
+
+func enrollmentFixture(t *testing.T) Config {
 	t.Helper()
 	root := profileFixtureRoot(t)
 	config := Config{
