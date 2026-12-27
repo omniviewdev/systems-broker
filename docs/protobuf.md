@@ -97,5 +97,14 @@ wire-version and runtime semantics.
   records can carry only the resource ID. LIST cursors do not reserve snapshots
   between requests.
 
+## Compatibility baseline
+
+`v0.1.0` was a private draft with no users, so it is not a compatibility baseline.
+The baseline starts with the first public release, `v0.2.0`. The `breaking` job in
+`.github/workflows/protobuf.yml` runs `buf breaking` (rule set `FILE`) against the latest
+`vMAJOR.MINOR.PATCH` release tag from `v0.2.0` on. While no such tag exists, it prints that
+fact and succeeds without comparing. Run the same check locally with
+`bash scripts/proto.sh breaking .git#tag=<tag>`.
+
 See [protocol](protocol.md), [runtime](runtime.md), [processes](processes.md), and
 [networking](networking.md) for the full behavioral contracts.

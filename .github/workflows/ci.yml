@@ -76,3 +76,61 @@ jobs:
         run: |
           git diff --exit-code -- api/v1
           test -z "$(git ls-files --others --exclude-standard api/v1)"
+
+  console-compat:
+    name: Systems Console builds against this broker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Fetch the private console without persisting credentials
+        env:
+          SYSTEMS_CONSOLE_READ_TOKEN: ${{ secrets.SYSTEMS_CONSOLE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SYSTEMS_CONSOLE_READ_TOKEN}" ]]; then
+            echo '::error title=Console compatibility cannot run::The SYSTEMS_CONSOLE_READ_TOKEN secret is empty or unavailable (for example on a pull request from a fork). Add a read-only token for omniviewdev/systems-console. This job never passes without checking the console.'
+            exit 1
+          fi
+          auth=$(printf 'x-access-token:%s' "${SYSTEMS_CONSOLE_READ_TOKEN}" | base64 -w0)
+          echo "::add-mask::${auth}"
+          # The header lives only in this process environment, never in git config on disk.
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0='http.https://github.com/.extraheader'
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          git clone --quiet --depth 1 https://github.com/omniviewdev/systems-console.git "${RUNNER_TEMP}/systems-console"
+          echo "Checking console commit $(git -C "${RUNNER_TEMP}/systems-console" rev-parse HEAD)"
+      - name: Create a temporary workspace outside both source trees
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/console-compat"
+          cat > "${RUNNER_TEMP}/console-compat/go.work" <<WORKSPACE
+          go 1.27.4
+
+          use ${RUNNER_TEMP}/systems-console
+
+          replace github.com/omniviewdev/systems-broker => ${GITHUB_WORKSPACE}
+          WORKSPACE
+      - name: Build console
+        working-directory: ${{ runner.temp }}/systems-console
+        env:
+          GOWORK: ${{ runner.temp }}/console-compat/go.work
+        run: go build ./...
+      - name: Vet console
+        working-directory: ${{ runner.temp }}/systems-console
+        env:
+          GOWORK: ${{ runner.temp }}/console-compat/go.work
+        run: go vet ./...
+      - name: Test console
+        working-directory: ${{ runner.temp }}/systems-console
+        env:
+          GOWORK: ${{ runner.temp }}/console-compat/go.work
+        run: go test -race -count=1 -timeout=10m ./...

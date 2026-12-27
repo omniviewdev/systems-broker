@@ -7,7 +7,13 @@ version=1.75.0
 mode=${1:-}
 case "$mode" in
   fmt|fmt-check|lint) ;;
-  *) printf 'Usage: bash scripts/proto.sh {fmt|fmt-check|lint}\n' >&2; exit 2 ;;
+  breaking)
+    against=${2:-}
+    if [[ -z "$against" ]]; then
+      printf 'Usage: bash scripts/proto.sh breaking <buf-input, for example .git#tag=v0.1.0>\n' >&2
+      exit 2
+    fi ;;
+  *) printf 'Usage: bash scripts/proto.sh {fmt|fmt-check|lint|breaking <buf-input>}\n' >&2; exit 2 ;;
 esac
 
 os=$(uname -s)
@@ -68,4 +74,5 @@ case "$mode" in
   fmt) exec "$binary" format -w ;;
   fmt-check) exec "$binary" format --diff --exit-code ;;
   lint) exec "$binary" lint ;;
+  breaking) exec "$binary" breaking --against "$against" ;;
 esac
