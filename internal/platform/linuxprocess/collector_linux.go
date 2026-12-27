@@ -51,15 +51,24 @@ type cpuSample struct {
 	pid          uint32
 }
 
+// cpuHistory is the two kept samples of one lifetime: the latest, and the
+// one before it, at least minCPUInterval older. A read just after another
+// read measures against the earlier one.
+type cpuHistory struct {
+	latest, earlier cpuSample
+	hasEarlier      bool
+}
+
 // A CPU rate is measured between two samples of one lifetime that are
 // minCPUInterval to maxCPUInterval apart. A sample older than the longest
 // interval can never be used, so it is not kept.
 const (
 	minCPUInterval = 250 * time.Millisecond
 	maxCPUInterval = 30 * time.Second
-	// maxCPUSamples bounds the kept samples: one complete collection and
-	// the processes later filtered collections selected.
-	maxCPUSamples = 2 * maxProcesses
+	// maxCPULifetimes bounds the lifetimes with kept samples, two each:
+	// one complete collection, and the processes filtered collections
+	// selected since.
+	maxCPULifetimes = maxProcesses
 )
 
 type probe struct {
@@ -68,7 +77,7 @@ type probe struct {
 	hz, page uint64
 	clockErr error
 	gate     chan struct{}
-	previous map[string]cpuSample
+	previous map[string]cpuHistory
 	readFile readFileFunc
 	now      func() time.Time
 }
@@ -500,17 +509,21 @@ func (p *probe) keepSamples(table *processTable, pid uint32, subtree string) {
 		return
 	}
 	if p.previous == nil {
-		p.previous = make(map[string]cpuSample, len(table.samples))
+		p.previous = make(map[string]cpuHistory, len(table.samples))
 	}
 	now := p.now()
-	for id, sample := range p.previous {
-		if now.Sub(sample.when) > maxCPUInterval || pid != 0 && subtree == "" && table.complete && sample.pid == pid {
+	for id, history := range p.previous {
+		switch {
+		case now.Sub(history.latest.when) > maxCPUInterval || pid != 0 && subtree == "" && table.complete && history.latest.pid == pid:
 			delete(p.previous, id)
+		case history.hasEarlier && now.Sub(history.earlier.when) > maxCPUInterval:
+			history.hasEarlier = false
+			p.previous[id] = history
 		}
 	}
-	for id, sample := range table.samples {
-		if _, known := p.previous[id]; known || len(p.previous) < maxCPUSamples {
-			p.previous[id] = sample
+	for id, history := range table.samples {
+		if _, known := p.previous[id]; known || len(p.previous) < maxCPULifetimes {
+			p.previous[id] = history
 		}
 	}
 }

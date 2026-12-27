@@ -52,7 +52,7 @@ func (s *scan) verifyNamespacePID(proc *os.Root, status string, expected uint32)
 
 type processTable struct {
 	records  []*v1.Record
-	samples  map[string]cpuSample
+	samples  map[string]cpuHistory
 	entries  int
 	pids     int
 	complete bool
@@ -79,7 +79,7 @@ func (s *scan) metadata(proc *os.Root, identity *facts) bool {
 func (s *scan) table(proc *os.Root, identity facts, fields fieldSet, pid uint32, visible bool) (processTable, error) {
 	table := processTable{complete: visible}
 	if fields.cpu {
-		table.samples = make(map[string]cpuSample)
+		table.samples = make(map[string]cpuHistory)
 	}
 	if pid != 0 {
 		s.selectedProcess(proc, identity, fields, pid, &table)
@@ -187,28 +187,51 @@ func (s *scan) scanNames(proc *os.Root, identity facts, fields fieldSet, names [
 	return s.remaining <= 0
 }
 
-// cpu sets the record's CPU rate from its lifetime's kept sample and returns
-// the sample to keep: the new one, or the kept one when the two are closer
-// than minCPUInterval, so that a later read still has a long enough interval.
-func (s *scan) cpu(record *v1.Record, sample cpuSample) cpuSample {
-	previous, ok := s.p.previous[record.GetId()]
-	elapsed := sample.when.Sub(previous.when)
-	switch {
-	case ok && elapsed >= 0 && elapsed < minCPUInterval && sample.user >= previous.user && sample.system >= previous.system:
+// cpu sets the record's CPU rate against the newest kept sample of its
+// lifetime that is minCPUInterval to maxCPUInterval older, and returns the
+// samples to keep. A sample closer than minCPUInterval to the latest is not
+// kept, so a later read still has a long enough interval; otherwise it
+// becomes the latest and the latest the earlier one.
+func (s *scan) cpu(record *v1.Record, sample cpuSample) cpuHistory {
+	history, ok := s.p.previous[record.GetId()]
+	if !ok {
 		s.cpuBaseline++
-		return previous
-	case !ok || elapsed <= 0 || elapsed > maxCPUInterval:
-		s.cpuBaseline++
-		return sample
-	case sample.user < previous.user || sample.system < previous.system:
+		return cpuHistory{latest: sample}
+	}
+	if sample.user < history.latest.user || sample.system < history.latest.system {
 		s.cpuBaseline++
 		s.changed++
-		return sample
+		return cpuHistory{latest: sample}
 	}
-	delta := float64(sample.user-previous.user) + float64(sample.system-previous.system)
-	cores := delta / float64(elapsed)
-	record.GetProcess().CpuCores = &cores
-	return sample
+	base, found := history.latest, false
+	for _, candidate := range []struct {
+		sample cpuSample
+		kept   bool
+	}{{history.latest, true}, {history.earlier, history.hasEarlier}} {
+		if elapsed := sample.when.Sub(
+			candidate.sample.when,
+		); candidate.kept && elapsed >= minCPUInterval && elapsed <= maxCPUInterval &&
+			sample.user >= candidate.sample.user &&
+			sample.system >= candidate.sample.system {
+			base, found = candidate.sample, true
+			break
+		}
+	}
+	if found {
+		delta := float64(sample.user-base.user) + float64(sample.system-base.system)
+		cores := delta / float64(sample.when.Sub(base.when))
+		record.GetProcess().CpuCores = &cores
+	} else {
+		s.cpuBaseline++
+	}
+	switch elapsed := sample.when.Sub(history.latest.when); {
+	case elapsed < 0 || elapsed > maxCPUInterval:
+		return cpuHistory{latest: sample}
+	case elapsed < minCPUInterval:
+		return history
+	default:
+		return cpuHistory{latest: sample, earlier: history.latest, hasEarlier: true}
+	}
 }
 
 // ConfirmAbsent checks only previously observed rows missing from an incomplete
