@@ -6,10 +6,11 @@ and how to turn the responses into typed records. You write no Go code. The
 engine performs every read, sends only commands from its own read-only
 catalog, and checks every value against the record types you declare.
 
-This release contains the offline half: the schema, the validator, the
-command catalog, the mapping engine and `brokerctl policy validate`, `test`
-and `schema`. You can write and test policies today. The broker does not load
-them yet; that needs the wire and grant work of a later release.
+You can write and test a policy without a broker, with `brokerctl policy
+validate`, `test` and `schema`. A client loads it into a running broker for the
+time of its session. The broker accepts it only when the person who started the
+broker granted its sources; see [Loading policies into a
+broker](#loading-policies-into-a-broker).
 
 ## A complete small example
 
