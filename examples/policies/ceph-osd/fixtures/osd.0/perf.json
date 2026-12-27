@@ -1,0 +1,35 @@
+{
+    "AsyncMessenger::Worker-0": {
+        "msgr_recv_messages": 48213,
+        "msgr_send_messages": 47110,
+        "msgr_running_total_time": 412.530781234
+    },
+    "bluestore": {
+        "kv_flush_lat": {
+            "avgcount": 1520,
+            "sum": 3.040000000,
+            "avgtime": 0.002000000
+        },
+        "bluestore_allocated": 41943040000,
+        "bluestore_onodes": 18233,
+        "bluestore_txc": {
+            "avgcount": 12,
+            "sum": 4800
+        }
+    },
+    "osd": {
+        "op": 18446744073709551000,
+        "op_in_bytes": 1073741824,
+        "op_latency": {
+            "avgcount": 250,
+            "sum": 1.250000000,
+            "max_inc": 0.100000000,
+            "avgtime": 0.005000000
+        },
+        "op_r_latency": {
+            "avgcount": 0,
+            "sum": 0.000000000,
+            "avgtime": 0.000000000
+        }
+    }
+}

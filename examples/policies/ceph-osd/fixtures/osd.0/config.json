@@ -1,0 +1,9 @@
+{
+    "diff": {
+        "debug_osd": {"default": "1/5", "file": "0/5", "final": "0/5"},
+        "key": {"default": "", "file": "AQBmZXhhbXBsZS1ub3QtYS1yZWFsLWtleQ==", "final": "AQBmZXhhbXBsZS1ub3QtYS1yZWFsLWtleQ=="},
+        "osd_memory_target": {"default": 4294967296, "mon": 8589934592, "final": 8589934592},
+        "osd_max_backfills": {"default": 1, "override": 4, "final": 4},
+        "rgw_s3_auth_secret": {"default": "", "env": "do-not-show", "final": "do-not-show"}
+    }
+}

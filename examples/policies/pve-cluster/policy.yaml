@@ -1,0 +1,72 @@
+# Proxmox VE cluster members and guest placement from the JSON status files
+# that pmxcfs serves under /etc/pve (pve-cluster src/pmxcfs/status.c,
+# cfs_create_memberlist_msg and cfs_create_vmlist_msg).
+apiVersion: broker.omniview.dev/v1alpha1
+kind: CollectionPolicy
+metadata:
+  name: pve-cluster
+  version: 1.0.0
+  description: Proxmox VE cluster quorum, members and guest placement from pmxcfs.
+spec:
+  platforms: [linux]
+  interval: {default: 10s, min: 5s}
+  sources:
+    - name: members
+      kind: file
+      instances: [{glob: /etc/pve/.members}]
+      owners: [root]
+      timeouts: {request: 1s}
+      max_response_bytes: 256KiB
+      data_class: [read]
+    - name: vmlist
+      kind: file
+      instances: [{glob: /etc/pve/.vmlist}]
+      owners: [root]
+      timeouts: {request: 1s}
+      max_response_bytes: 1MiB
+      data_class: [read]
+  requests:
+    - {name: members, source: members}
+    - {name: vmlist, source: vmlist}
+  records:
+    - type: Cluster
+      description: The cluster as this node sees it. Absent on a node without a cluster.
+      foreach: {request: members, path: .cluster}
+      identity: [name]
+      fields:
+        - {name: name, id: 1, type: string, max_length: 64, from: {path: .name}, display: {column: 1}}
+        - {name: quorate, id: 2, type: bool, kind: state, from: {path: .quorate}, display: {column: 2}}
+        - {name: nodes, id: 3, type: uint64, kind: gauge, from: {path: .nodes}, display: {column: 3}}
+        - {name: config_version, id: 4, type: uint64, kind: gauge, from: {path: .version}}
+        - {name: local_node, id: 5, type: string, max_length: 64, from: {request: members, path: .nodename}, display: {column: 4, label: This node}}
+      display: {title: cluster, plural: Clusters}
+
+    - type: ClusterNode
+      description: One member node and whether corosync sees it online.
+      foreach: {request: members, path: '.nodelist.{node}'}
+      identity: [cluster, node]
+      fields:
+        - {name: cluster, id: 1, type: string, max_length: 64, from: {request: members, path: .cluster.name}}
+        - {name: node, id: 2, type: string, max_length: 64, from: {bind: node}, display: {column: 1}}
+        - {name: node_id, id: 3, type: uint64, from: {path: .id}, display: {column: 2, label: ID}}
+        - {name: online, id: 4, type: bool, kind: state, from: {path: .online}, display: {column: 3}}
+        - {name: address, id: 5, type: string, max_length: 64, from: {path: .ip}, display: {column: 4}}
+      display: {title: node, plural: Cluster nodes}
+
+    - type: Guest
+      description: One virtual machine or container and the node that owns its configuration.
+      foreach: {request: vmlist, path: '.ids.{vmid}'}
+      identity: [vmid]
+      fields:
+        - {name: vmid, id: 1, type: uint64, from: {bind: vmid}, display: {column: 1, label: VMID}}
+        - {name: type, id: 2, type: enum, values: [qemu, lxc], from: {path: .type}, display: {column: 2}}
+        - {name: node, id: 3, type: string, max_length: 64, from: {path: .node}, display: {column: 3}}
+        - {name: config_version, id: 4, type: uint64, from: {path: .version}}
+        - name: node_online
+          id: 5
+          type: bool
+          kind: state
+          from: {join: {request: members, index: '.nodelist.{node}', key: [.node], path: .online}}
+          display: {column: 4, label: Node online}
+        - {name: cluster, id: 6, type: string, max_length: 64, from: {request: members, path: .cluster.name}}
+      display: {title: guest, plural: Guests, group_by: [node]}

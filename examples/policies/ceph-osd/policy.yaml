@@ -1,0 +1,128 @@
+# Ceph OSD state, counters, latencies, recent operations and configuration
+# overrides from local admin sockets. Works for classic and pveceph sockets
+# (/var/run/ceph/<cluster>-osd.<id>.asok) and cephadm sockets
+# (/var/run/ceph/<fsid>/ceph-osd.<id>.asok).
+apiVersion: broker.omniview.dev/v1alpha1
+kind: CollectionPolicy
+metadata:
+  name: ceph-osd
+  version: 1.0.0
+  description: Ceph OSD state, counters, latencies, recent operations and configuration overrides from local admin sockets.
+spec:
+  platforms: [linux]
+  interval: {default: 15s, min: 5s}
+  limits: {max_records: 40000, max_bytes: 6MiB}
+  sources:
+    - name: osd
+      kind: ceph_admin_socket
+      instances:
+        - glob: /var/run/ceph/{cluster:name}-osd.{osd:uint}.asok      # classic and pveceph
+        - glob: /var/run/ceph/{fsid:uuid}/ceph-osd.{osd:uint}.asok     # cephadm
+      max_instances: 128
+      owners: [root, ceph, "uid:167"]                                  # 167 is the ceph user in cephadm containers
+      timeouts: {connect: 250ms, request: 3s, hold: 4s}
+      max_response_bytes: 4MiB
+      concurrency: 4
+      data_class: [read, read_sensitive]
+  requests:
+    - {name: version, source: osd, command: version, refresh: per_instance_lifetime}
+    - {name: status, source: osd, command: status}
+    - {name: perf, source: osd, command: perf dump}
+    - {name: schema, source: osd, command: perf schema, refresh: per_instance_lifetime}
+    - {name: ops, source: osd, command: dump_historic_ops, refresh: {every: 30s}}
+    - {name: config, source: osd, command: config diff, refresh: {every: 120s}}
+  records:
+    - type: Osd
+      description: One OSD daemon behind an admin socket.
+      foreach: {request: status, path: .}
+      identity: [fsid, osd]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {path: .cluster_fsid}, display: {column: 1, label: Cluster}}
+        - {name: osd, id: 2, type: uint64, from: {path: .whoami}, display: {column: 2, label: OSD}}
+        - {name: state, id: 3, type: string, max_length: 32, kind: state, from: {path: .state}, display: {column: 3}}
+        - {name: num_pgs, id: 4, type: uint64, kind: gauge, from: {path: .num_pgs}, display: {column: 4, label: PGs}}
+        - {name: newest_map, id: 5, type: uint64, kind: gauge, from: {path: .newest_map}}
+        - {name: version, id: 6, type: string, max_length: 128, from: {request: version, path: .version}, display: {column: 5}}
+        - {name: process, id: 7, type: process_ref, from: {builtin: instance_peer_process}}
+      display: {title: OSD, plural: OSDs}
+
+    - type: OsdCounter
+      description: Integer performance counters; the schema tells counters from gauges.
+      foreach: {request: perf, path: '.{group}.{counter}', when: {is: integer}}
+      identity: [fsid, osd, group, counter]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}}
+        - {name: group, id: 3, type: string, max_length: 128, from: {bind: group}, display: {column: 1}}
+        - {name: counter, id: 4, type: string, max_length: 128, from: {bind: counter}, display: {column: 2}}
+        - {name: value, id: 5, type: uint64, from: {path: .}, display: {column: 3}}
+        - name: metric_type
+          id: 6
+          type: enum
+          values: [counter, gauge]
+          from: {join: {request: schema, index: '.{group}.{counter}', key: [group, counter], path: .metric_type}}
+        - name: units
+          id: 7
+          type: enum
+          values: [none, bytes]
+          from: {join: {request: schema, index: '.{group}.{counter}', key: [group, counter], path: .units}}
+          display: {hidden: true}
+      display: {title: counter, plural: OSD counters, group_by: [osd, group]}
+
+    - type: OsdTimeCounter
+      description: Time counters, printed by Ceph as decimal seconds.
+      foreach: {request: perf, path: '.{group}.{counter}', when: {is: fraction}}
+      identity: [fsid, osd, group, counter]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}}
+        - {name: group, id: 3, type: string, max_length: 128, from: {bind: group}, display: {column: 1}}
+        - {name: counter, id: 4, type: string, max_length: 128, from: {bind: counter}, display: {column: 2}}
+        - {name: total, id: 5, type: duration, kind: counter, from: {path: ., transform: decimal_seconds_to_ns}, display: {column: 3}}
+      display: {title: time counter, plural: OSD time counters, group_by: [osd, group]}
+
+    - type: OsdLatency
+      description: Long-running time averages with a count, a sum and an average.
+      foreach: {request: perf, path: '.{group}.{counter}', when: {is: object, exists: .avgtime}}
+      identity: [fsid, osd, group, counter]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}}
+        - {name: group, id: 3, type: string, max_length: 128, from: {bind: group}, display: {column: 1}}
+        - {name: counter, id: 4, type: string, max_length: 128, from: {bind: counter}, display: {column: 2}}
+        - {name: count, id: 5, type: uint64, kind: counter, from: {path: .avgcount}, display: {column: 3}}
+        - {name: sum, id: 6, type: duration, kind: counter, from: {path: .sum, transform: decimal_seconds_to_ns}, display: {column: 4, label: Total}}
+        - {name: average, id: 7, type: duration, kind: gauge, from: {path: .avgtime, transform: decimal_seconds_to_ns}, display: {column: 5}}
+      display: {plural: OSD latencies, group_by: [osd, group]}
+
+    - type: OsdHistoricOp
+      description: >-
+        Recent operations from the OSD's history ring. A removed record was
+        evicted from the ring; it does not mean the operation finished.
+      foreach: {request: ops, path: '.ops[{i}]'}
+      identity: [fsid, osd, initiated_at, description_hash]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}, display: {column: 1}}
+        - {name: initiated_at, id: 3, type: timestamp, from: {path: .initiated_at, transform: ceph_utime}, display: {column: 2}}
+        - {name: duration, id: 4, type: duration, kind: gauge, from: {path: .duration, transform: decimal_seconds_to_ns}, display: {column: 3}}
+        - {name: flag_point, id: 5, type: string, max_length: 128, kind: state, from: {path: .type_data.flag_point}, display: {column: 4}}
+        - {name: events, id: 6, type: uint64, from: {path: .type_data.events, transform: len}}
+        - {name: description, id: 7, type: string, max_length: 1024, sensitive: true, from: {path: .description}, display: {column: 5}}
+        - {name: description_hash, id: 8, type: string, max_length: 16, from: {path: .description, transform: hash}, display: {hidden: true}}
+      display: {plural: Recent operations}
+
+    - type: OsdConfigOverride
+      description: Options whose value differs from the default. Secret options are never reported.
+      foreach: {request: config, path: '.diff.{option}', when: {is: object}}
+      identity: [fsid, osd, option]
+      fields:
+        - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
+        - {name: osd, id: 2, type: uint64, from: {label: osd}, display: {column: 1}}
+        - {name: option, id: 3, type: string, max_length: 128, from: {bind: option}, display: {column: 2}}
+        - {name: final, id: 4, type: string, max_length: 1024, sensitive: true, from: {path: .final}, display: {column: 3}}
+        - {name: default, id: 5, type: string, max_length: 1024, from: {path: .default}}
+        - {name: from_mon, id: 6, type: bool, from: {path: .mon, transform: exists}}
+        - {name: from_file, id: 7, type: bool, from: {path: .file, transform: exists}}
+        - {name: from_override, id: 8, type: bool, from: {path: .override, transform: exists}, display: {column: 4, label: Runtime override}}
+      display: {plural: Configuration overrides}

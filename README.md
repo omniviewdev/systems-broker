@@ -168,6 +168,7 @@ Keep this page for the big picture. Take the details where they belong:
 | --- | --- |
 | Understand the design and tradeoffs | [Architecture](docs/architecture.md) |
 | Build against the wire contract | [Protocol v1](docs/protocol.md) |
+| Collect from local product interfaces without Go code | [Collection policies](docs/collection-policies.md) |
 | Understand snapshots, gaps, and resume | [Transient history](docs/history.md) |
 | Explore or add native probes | [Probe contracts and runtime](docs/probes.md) |
 | Separate installed facts, public catalogs, and managed formula updates | [Package inventory](docs/packages.md) · [Package management](docs/package-management.md) |

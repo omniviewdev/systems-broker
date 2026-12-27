@@ -1,0 +1,11 @@
+{
+    "cluster_fsid": "5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b",
+    "osd_fsid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    "whoami": 1,
+    "state": "booting",
+    "maps": "[1~410]",
+    "oldest_map": "1",
+    "newest_map": "410",
+    "cluster_osdmap_trim_lower_bound": 1,
+    "num_pgs": 0
+}

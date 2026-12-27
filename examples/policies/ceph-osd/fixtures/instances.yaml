@@ -1,0 +1,11 @@
+# Hand-made exchanges shaped like Ceph v19.2/v21.2 admin socket responses.
+# osd.0 uses the classic pveceph path; osd.1 the cephadm path.
+instances:
+  - source: osd
+    path: /var/run/ceph/ceph-osd.0.asok
+    dir: osd.0
+    peer: {pid: 2101, start_token: 1734567890123, host_id: 4c1f0d2e9a7b4c3d8e5f6a7b8c9d0e1f, boot_id: 0b6d7c2e-1f3a-4b5c-8d9e-0f1a2b3c4d5e, namespace: "pid:[4026531836]"}
+  - source: osd
+    path: /var/run/ceph/5f1d2c3b-4a59-4e6f-9a8b-7c6d5e4f3a2b/ceph-osd.1.asok
+    dir: osd.1
+    peer: {pid: 3307, start_token: 1734567999001, host_id: 4c1f0d2e9a7b4c3d8e5f6a7b8c9d0e1f, boot_id: 0b6d7c2e-1f3a-4b5c-8d9e-0f1a2b3c4d5e, namespace: "pid:[4026532201]"}

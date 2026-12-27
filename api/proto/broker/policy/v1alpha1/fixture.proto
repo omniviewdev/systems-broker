@@ -1,0 +1,60 @@
+syntax = "proto3";
+
+package broker.policy.v1alpha1;
+
+option go_package = "github.com/omniviewdev/systems-broker/api/policy/v1alpha1;policyv1alpha1";
+
+// FixtureInstances is the instances.yaml file of a policy test fixture. A
+// fixture replays source exchanges, so both collector tiers use the same files.
+message FixtureInstances {
+  // instances lists the endpoints one simulated poll finds.
+  repeated FixtureInstance instances = 1;
+}
+
+// FixtureInstance is one endpoint found by instance discovery.
+message FixtureInstance {
+  // source names the policy source the endpoint belongs to.
+  string source = 1;
+  // path is the absolute endpoint path. It must match one of the source's globs.
+  string path = 2;
+  // dir names the fixture subdirectory holding this instance's responses.
+  string dir = 3;
+  // peer is the process behind a socket. Absent for files.
+  FixturePeer peer = 4;
+}
+
+// FixturePeer is the process lifetime the engine reads after connecting.
+message FixturePeer {
+  // pid is the native process ID.
+  uint32 pid = 1;
+  // start_token is the opaque native creation token.
+  uint64 start_token = 2;
+  // host_id scopes the process to one machine.
+  string host_id = 3;
+  // boot_id scopes the process to one boot.
+  string boot_id = 4;
+  // namespace scopes the PID to its native process namespace.
+  string namespace = 5;
+}
+
+// FixtureError is the content of a <request>.error fixture file.
+message FixtureError {
+  // code is the failure the transport reports.
+  FixtureErrorCode code = 1;
+}
+
+// FixtureErrorCode is a transport failure a fixture can simulate.
+enum FixtureErrorCode {
+  // FIXTURE_ERROR_CODE_UNSPECIFIED is invalid in a fixture.
+  FIXTURE_ERROR_CODE_UNSPECIFIED = 0;
+  // FIXTURE_ERROR_CODE_BUSY simulates a refused or occupied endpoint.
+  FIXTURE_ERROR_CODE_BUSY = 1;
+  // FIXTURE_ERROR_CODE_TIMEOUT simulates an expired deadline.
+  FIXTURE_ERROR_CODE_TIMEOUT = 2;
+  // FIXTURE_ERROR_CODE_DENIED simulates a permission or ownership failure.
+  FIXTURE_ERROR_CODE_DENIED = 3;
+  // FIXTURE_ERROR_CODE_TOO_LARGE simulates a response above its byte cap.
+  FIXTURE_ERROR_CODE_TOO_LARGE = 4;
+  // FIXTURE_ERROR_CODE_UNAVAILABLE simulates any other failure.
+  FIXTURE_ERROR_CODE_UNAVAILABLE = 5;
+}

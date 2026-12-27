@@ -373,6 +373,10 @@ func usage(w io.Writer) error {
   history query --source PROBE --instance ID --generation GENERATION --after N
   trace process|network
   connect [user@host:port]
+  policy validate [--format text|json] FILE...
+  policy test FILE --fixtures DIR [--golden FILE [--update]] [--grant-sensitive]
+  policy schema
+    Offline collection policy tools; see docs/collection-policies.md.
 Common flags: --local --broker PATH --host TARGET --key PATH --known-hosts PATH
               --artifacts DIR --manifest PATH --json --watch --interval 1s --duration 5s
               --limit 256 --id ID --fields executable,read_bytes --source PROBE

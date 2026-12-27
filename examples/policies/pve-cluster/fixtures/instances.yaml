@@ -1,0 +1,4 @@
+# pmxcfs files of a three-node cluster seen from pve1, with pve3 offline.
+instances:
+  - {source: members, path: /etc/pve/.members, dir: members}
+  - {source: vmlist, path: /etc/pve/.vmlist, dir: vmlist}

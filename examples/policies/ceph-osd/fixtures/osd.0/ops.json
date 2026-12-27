@@ -1,0 +1,35 @@
+{
+    "size": 20,
+    "duration": 600,
+    "ops": [
+        {
+            "description": "osd_op(client.4567.0:12 2.1f 2:f8a3b2c1:::rbd_data.6b8b4567.0000000000000001:head [write 0~4096] snapc 0=[] ondisk+write+known_if_redirected e412)",
+            "initiated_at": "2026-12-27T10:15:02.123456+0100",
+            "age": 12.501,
+            "duration": 0.0034567891234,
+            "continuous": false,
+            "type_data": {
+                "flag_point": "commit sent; apply or cleanup",
+                "client_info": {"client": "client.4567", "client_addr": "192.0.2.10:0/3012345678", "tid": 12},
+                "events": [
+                    {"event": "initiated", "time": "2026-12-27T10:15:02.123456+0100", "duration": 0},
+                    {"event": "queued_for_pg", "time": "2026-12-27T10:15:02.123901+0100", "duration": 0.000445},
+                    {"event": "commit_sent", "time": "2026-12-27T10:15:02.126913+0100", "duration": 0.003012}
+                ]
+            }
+        },
+        {
+            "description": "osd_repop(client.4567.0:13 2.1f e412/400)",
+            "initiated_at": "2026-12-27T10:15:03.000001+0100",
+            "age": 11.6,
+            "duration": 1.2345678901234567e-05,
+            "continuous": false,
+            "type_data": {
+                "flag_point": "started",
+                "events": [
+                    {"event": "initiated", "time": "2026-12-27T10:15:03.000001+0100", "duration": 0}
+                ]
+            }
+        }
+    ]
+}

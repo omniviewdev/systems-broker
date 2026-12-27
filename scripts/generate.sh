@@ -24,7 +24,7 @@ RUN set -eu; \
       "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-${platform}.zip" \
       --output /tmp/protoc.zip; \
     printf '%s  /tmp/protoc.zip\n' "$digest" | sha256sum --check --strict; \
-    unzip /tmp/protoc.zip 'bin/protoc' -d /opt/protobuf; \
+    unzip /tmp/protoc.zip 'bin/protoc' 'include/*' -d /opt/protobuf; \
     rm /tmp/protoc.zip
 RUN GOBIN=/usr/local/bin go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.11
 ENV PATH=/opt/protobuf/bin:/usr/local/bin:/usr/local/go/bin:/usr/bin:/bin
@@ -39,4 +39,5 @@ docker run --rm --network=none --user "$(id -u):$(id -g)" \
   --go_out=. --go_opt=module=github.com/omniviewdev/systems-broker \
   api/proto/broker/v1/broker.proto broker/v1/drive_topology.proto broker/v1/filesystem.proto \
   broker/v1/filesystem_observe.proto broker/v1/node_health.proto broker/v1/package_management.proto \
-  broker/v1/packages.proto broker/v1/service_control.proto broker/v1/service_units.proto
+  broker/v1/packages.proto broker/v1/service_control.proto broker/v1/service_units.proto \
+  broker/policy/v1alpha1/policy.proto broker/policy/v1alpha1/fixture.proto

@@ -1,0 +1,99 @@
+{
+  "policy": "pve-cluster",
+  "version": "1.0.0",
+  "digest": "sha256:5f503adefb0913fc45498b05d09e4a2596442fc7c69b1703668f7dd122bd3da3",
+  "partial": false,
+  "records": [
+    {
+      "type": "Cluster",
+      "id": "lab",
+      "fields": {
+        "name": "lab",
+        "quorate": true,
+        "nodes": "3",
+        "config_version": "3",
+        "local_node": "pve1"
+      }
+    },
+    {
+      "type": "ClusterNode",
+      "id": "lab/pve1",
+      "fields": {
+        "cluster": "lab",
+        "node": "pve1",
+        "node_id": "1",
+        "online": true,
+        "address": "192.0.2.11"
+      }
+    },
+    {
+      "type": "ClusterNode",
+      "id": "lab/pve2",
+      "fields": {
+        "cluster": "lab",
+        "node": "pve2",
+        "node_id": "2",
+        "online": true,
+        "address": "192.0.2.12"
+      }
+    },
+    {
+      "type": "ClusterNode",
+      "id": "lab/pve3",
+      "fields": {
+        "cluster": "lab",
+        "node": "pve3",
+        "node_id": "3",
+        "online": false
+      }
+    },
+    {
+      "type": "Guest",
+      "id": "100",
+      "fields": {
+        "vmid": "100",
+        "type": "TYPE_QEMU",
+        "node": "pve1",
+        "config_version": "5",
+        "node_online": true,
+        "cluster": "lab"
+      }
+    },
+    {
+      "type": "Guest",
+      "id": "101",
+      "fields": {
+        "vmid": "101",
+        "type": "TYPE_LXC",
+        "node": "pve2",
+        "config_version": "2",
+        "node_online": true,
+        "cluster": "lab"
+      }
+    },
+    {
+      "type": "Guest",
+      "id": "102",
+      "fields": {
+        "vmid": "102",
+        "type": "TYPE_QEMU",
+        "node": "pve3",
+        "config_version": "9",
+        "node_online": false,
+        "cluster": "lab"
+      }
+    },
+    {
+      "type": "Guest",
+      "id": "103",
+      "fields": {
+        "vmid": "103",
+        "type": "TYPE_QEMU",
+        "node": "pve4",
+        "config_version": "1",
+        "cluster": "lab"
+      }
+    }
+  ],
+  "limitations": []
+}

@@ -128,6 +128,12 @@ Their maintained upstream releases were checked: [netlink v1.11.2](https://proxy
 
 The initial indirect requirements also included `go-ole v1.2.6`, `wmi v1.2.4`, `go-sysconf v0.3.16`, `numcpus v0.11.0`, Plan 9 statistics, and AIX perfstat. These come from gopsutil's platform graph. Windows WMI/COM and Unix configuration helpers are not unused merely because this review ran on Darwin. Plan 9/AIX entries do not establish production support for those operating systems. Upstream [go-ole v1.3.0](https://proxy.golang.org/github.com/go-ole/go-ole/@latest) exists, while [wmi v1.2.4](https://proxy.golang.org/github.com/yusufpapurcu/wmi/@latest) is still the latest; no independent go-ole security patch requirement was established here.
 
+## Client-only YAML for collection policies
+
+Added 2026-12-27: [`go.yaml.in/yaml/v3 v3.0.6`](https://proxy.golang.org/go.yaml.in/yaml/v3/@v/v3.0.6.info), the YAML organization's maintained continuation of `gopkg.in/yaml.v3` ([source](https://github.com/yaml/go-yaml/tree/v3.0.6)). Its module declares Go 1.16 and retracts v3.0.0 and v3.0.1, which only carried the old import path. [`@latest`](https://proxy.golang.org/go.yaml.in/yaml/v3/@latest) is v3.0.6. The v4.0.0 major (2026-11-04) has a new API and was not chosen for a first dependency. An [OSV query](https://api.osv.dev/v1/query) for `go.yaml.in/yaml/v3` 3.0.6 returned no advisories; the `gopkg.in/yaml.v3` advisories GO-2022-0603 and GHSA-hp87-p4gw-j4gq were fixed before the fork.
+
+Reachability: only [`pkg/policy/yamlload`](../pkg/policy/yamlload) imports it, used by `brokerctl policy` and by clients that load policy files. `go list -deps ./cmd/broker` does not contain it; the broker receives policies as Protobuf. Input is untrusted author text: the loader caps files at 1 MiB, rejects anchors, aliases, merge keys and explicit tags before conversion, and limits nesting and node count. Parser behavior on hostile input is covered by `FuzzPolicy`, not by an upstream guarantee.
+
 ## License constraints and BPF source policy
 
 The direct-module license texts were checked at the recommended tags, not inferred from repository badges:
@@ -139,6 +145,7 @@ The direct-module license texts were checked at the recommended tags, not inferr
 | [godbus](https://github.com/godbus/dbus/blob/v5.2.4/LICENSE) | BSD-2-Clause; retain source notices and reproduce copyright, conditions, and disclaimer with binary distributions. |
 | [gopsutil](https://github.com/shirou/gopsutil/blob/v4.26.10/LICENSE), [crypto](https://github.com/golang/crypto/blob/v0.59.0/LICENSE), [sys](https://github.com/golang/sys/blob/v0.50.0/LICENSE), [Protobuf](https://github.com/protocolbuffers/protobuf-go/blob/v1.36.12/LICENSE) | BSD-3-Clause-style terms; reproduce notices/conditions/disclaimers and respect non-endorsement restrictions. Preserve gopsutil's additional Go Authors notice for `internal/common/binary.go`, not just its first copyright block. |
 | Cached baseline netlink/rtnetlink/socket, go-ole, wmi, perfstat | MIT. An unused runtime checksum does not itself mean that module's code is distributed in the executable. |
+| [go.yaml.in/yaml/v3](https://github.com/yaml/go-yaml/blob/v3.0.6/LICENSE) | MIT for files originally ported from libyaml and Apache-2.0 for the rest, per its LICENSE; retain both texts and its [NOTICE](https://github.com/yaml/go-yaml/blob/v3.0.6/NOTICE). Shipped in clients only. |
 | Cached baseline go-sysconf and plan9stats; numcpus | go-sysconf and plan9stats use BSD-3-Clause; **numcpus uses Apache-2.0**, not BSD. Retain applicable transitive notices for shipped code. |
 
 ### Original BPF code: preserve a permissive choice without false relicensing
