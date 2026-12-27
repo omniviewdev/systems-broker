@@ -212,3 +212,24 @@ func TestAProbeKeepsALiveConnection(t *testing.T) {
 		t.Fatalf("accepted %d connections", e.srv.Accepted())
 	}
 }
+
+// A connection that ends as a probe starts is no "not answering": the
+// caller waits for the end and gets a new connection.
+func TestAConnectionThatEndsAsTheProbeStartsIsDialledAgain(t *testing.T) {
+	t.Parallel()
+	for range 30 {
+		e := newEnv(t, true)
+		e.m.probeAfter = 0
+		first := acquire(t, e.m, "pve1")
+		e.srv.Drop()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		lease, err := e.m.Acquire(ctx, "pve1")
+		cancel()
+		if err != nil {
+			t.Fatalf("Acquire after the connection ended: %v", err)
+		}
+		lease.Release()
+		first.Release()
+		e.m.Close()
+	}
+}

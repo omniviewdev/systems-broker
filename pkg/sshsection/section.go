@@ -479,8 +479,15 @@ func (s *Section) jumpHosts() map[string]bool {
 // UnusedPins are the host_keys names in node-name form that pin nothing: no
 // node of the cluster, as known says, no node of the section and no jump
 // host of a jump list. Only a caller with the complete list of nodes can
-// ask; Validate cannot tell a typo from a node.
+// ask; Validate cannot tell a typo from a node. With an alias node, a jump
+// host may come from ssh_config, which the section cannot see, so no pin is
+// called unused.
 func (s *Section) UnusedPins(known func(node string) bool) []string {
+	for _, n := range s.Nodes {
+		if n.Alias != "" {
+			return nil
+		}
+	}
 	jumps := s.jumpHosts()
 	var unused []string
 	for _, host := range slices.Sorted(maps.Keys(s.HostKeys)) {

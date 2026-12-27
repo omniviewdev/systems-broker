@@ -14,7 +14,7 @@
   - A node is pinned by its node name. An `alias` node is pinned by its node name too, never by its alias or its address, and a pin under an alias name is refused.
   - A jump host is pinned by the host that a `jump` entry or ssh_config's ProxyJump names, without user and port.
   - An IP address, or a name that is not a node name, must be a jump host that some `nodes.*.jump` entry names. The exception is a section with an `alias` node, whose jump hosts come from ssh_config and cannot be checked.
-  - A pin in node-name form that names no node cannot be told from a typo by the section alone. `State` and `Check` add a note naming it when the `Resolver` gives a complete list of nodes.
+  - A pin in node-name form that names no node cannot be told from a typo by the section alone. `State` and `Check` add a note naming it when the `Resolver` gives a complete list of nodes and no node uses `alias`. With an alias node, jump hosts can come from ssh_config, so no pin is named.
 - A YAML alias (`ssh: *anchor`, or a node given as `*anchor`) is checked as strictly as the section it names.
 - A file that the section names (`ssh_config`, `identity_files`) must exist when a node is dialled. An identity file may be present only as its `.pub` file when the agent holds the private key, as OpenSSH allows. `identity_files` are offered before the other keys of the agent.
 
@@ -43,7 +43,11 @@
 - Before a new lease takes a connection, the manager checks it for life:
   - Bytes received since the last look are life, so a busy connection is taken at once.
   - A connection quiet for `ProbeAfter` gets one keepalive. An answer, or any bytes that arrive within `ProbeTimeout`, is life.
+  - A keepalive request that fails is no answer. The probe waits on: when the connection ends, the caller dials a new one; otherwise the full `ProbeTimeout` decides.
   - No life within `ProbeTimeout` gives only this caller a retryable `ClassNotAnswering` error. The connection and its leases stay until the keepalive rule decides.
+- Two limits follow from these rules:
+  - A link that still delivers data but can no longer send is alive by both rules, because received bytes count as life. New sessions on it hang until their own timeouts, and the connection ends only when nothing more arrives.
+  - After a failed probe, the connection stays until the keepalive rule ends it, up to about a minute. Until then, each new lease probes again and fails with `ClassNotAnswering`, while the existing shells keep running.
 - `Close` waits for dials and connections at most `CloseWait`. A dial that outlives it closes what it opened.
 - `Close` records "stopped" before it closes the connections, so a lease never reads a stop as a lost connection.
 

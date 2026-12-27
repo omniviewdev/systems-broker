@@ -181,3 +181,16 @@ func TestUnusedPinsAreTheNodeNamesThatNoNodeHas(t *testing.T) {
 }
 
 const pin = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"
+
+// With an alias node, a jump host may come from ssh_config, where the
+// section cannot see it: no pin is called unused.
+func TestNoPinIsUnusedWithAnAliasNode(t *testing.T) {
+	t.Parallel()
+	s, err := Parse([]byte("user: root\nnodes:\n  pve2: {alias: pve2-admin}\nhost_keys:\n  jumpy: [\"" + pin + "\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.UnusedPins(func(string) bool { return false }); len(got) != 0 {
+		t.Fatalf("unused pins %v", got)
+	}
+}

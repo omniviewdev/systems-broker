@@ -404,7 +404,9 @@ func (m *Manager) probe(ctx context.Context, n *node, c *connection) error {
 }
 
 // waitForLife waits up to probeTimeout for an answer or for received bytes,
-// and reports whether either came. It returns false when ctx or c ends.
+// and reports whether either came. A failed request is no answer: it waits
+// on, for the end of c or the full time. It returns false when ctx or c
+// ends.
 func (m *Manager) waitForLife(ctx context.Context, c *connection, before uint64, answered <-chan error) bool {
 	timer := time.NewTimer(m.probeTimeout)
 	defer timer.Stop()
@@ -413,7 +415,13 @@ func (m *Manager) waitForLife(ctx context.Context, c *connection, before uint64,
 	for {
 		select {
 		case err := <-answered:
-			return err == nil
+			if err == nil {
+				return true
+			}
+			// The request failed: the connection is ending, or the send
+			// failed for another reason. Either the end comes, and the
+			// caller dials again, or the full wait decides.
+			answered = nil
 		case <-tick.C:
 			if c.conn.Received() != before {
 				return true
