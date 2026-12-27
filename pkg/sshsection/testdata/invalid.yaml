@@ -116,3 +116,14 @@ nodes:
   pve1: {address: 192.0.2.11}
 host_keys:
   192.0.2.11: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]
+---
+# a broker key that does not exist
+user: root
+broker:
+  enabled: true
+  grants: {}
+---
+# a broker switch that is not a boolean
+user: root
+broker:
+  enabled: maybe

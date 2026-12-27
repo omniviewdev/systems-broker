@@ -20,6 +20,8 @@ nodes:
   pve1: {address: 192.0.2.11, port: 22, user: admin}
   pve2: {alias: pve2-admin}
   pve3: {address: pve3.example.org, jump: [bastion.example.org:2222, "jump@192.0.2.1"]}
+broker:
+  enabled: true
 ---
 # no identity files: agent only
 user: root
@@ -49,3 +51,8 @@ nodes:
   pve1: {jump: ["admin@192.0.2.1:2222"]}
 host_keys:
   192.0.2.1: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ+R/6p5wsYK/9V1tmmLcVLCYlUbTo6oNcuAE7HCkaP/"]
+---
+# the broker turned on
+user: root
+broker:
+  enabled: true

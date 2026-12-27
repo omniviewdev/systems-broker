@@ -96,6 +96,17 @@ type Section struct {
 	Shell string `yaml:"shell"`
 	// Nodes overrides how single nodes are reached, by node name.
 	Nodes map[string]Node `yaml:"nodes"`
+	// Broker says whether a plugin may start the systems broker on the
+	// cluster's nodes over these SSH connections.
+	Broker Broker `yaml:"broker"`
+}
+
+// Broker is the `broker` key of a section.
+type Broker struct {
+	// Enabled lets a plugin upload and run the broker, a read-only
+	// observation program, on a node when a view needs it. Default false:
+	// running a program on a node is the person's choice for each cluster.
+	Enabled bool `yaml:"enabled"`
 }
 
 // Node says how one node is reached. Alias takes the node from the
@@ -188,6 +199,11 @@ func (s *Section) UnmarshalYAML(node *yaml.Node) error {
 			); err != nil {
 				return err
 			}
+		}
+	}
+	if broker := mappingValue(node, "broker"); broker != nil {
+		if err := checkKeys(broker, "ssh.broker", yamlKeys(reflect.TypeFor[Broker]())); err != nil {
+			return err
 		}
 	}
 	// plain has the fields of Section and not this method.
