@@ -19,10 +19,27 @@ type Transport interface {
 	// Endpoint returns the canonical path of an endpoint, which keys the shared
 	// exchange cache and the per-endpoint serialization.
 	Endpoint(path string) string
-	// Exchange runs one request against one endpoint. It calls reserve with the
-	// response size before allocating the response.
+	// Exchange runs one request against one endpoint within limits. It calls
+	// reserve with the response size before allocating the response.
 	Exchange(ctx context.Context, request *policy.Request, instance *policy.Instance, uids []uint32,
-		reserve func(int64) error) ([]byte, error)
+		limits Limits, reserve func(int64) error) ([]byte, error)
+}
+
+// Limits bound one exchange. Shared exchanges use the engine's limits, never
+// a policy's, so one policy's small caps or short timeouts cannot produce a
+// failure that other policies are then served.
+type Limits struct {
+	MaxBytes uint64
+	Connect  time.Duration
+	Request  time.Duration
+	Hold     time.Duration
+}
+
+func engineLimits(request *policy.Request) Limits {
+	return Limits{
+		MaxBytes: request.EngineMaxResponseBytes(), Connect: policy.MaxConnectTimeout,
+		Request: policy.MaxRequestTimeout, Hold: policy.MaxHold,
+	}
 }
 
 // liveSources adapts the transport and the shared exchange cache to one
@@ -60,9 +77,18 @@ func (s *liveSources) Fetch(ctx context.Context, request *policy.Request, instan
 		kind: request.Source().Kind(), path: engine.options.Transport.Endpoint(instance.Path),
 		request: string(request.Bytes()),
 	}
-	return engine.exchanges.get(ctx, key, freshness, func(reserve func(int64) error) ([]byte, error) {
-		return engine.options.Transport.Exchange(ctx, request, instance, covered.UIDs, reserve)
-	})
+	// The policy's own timeouts bound only how long this policy waits.
+	_, timeout, hold := request.Source().Timeouts()
+	if hold > 0 {
+		timeout = min(timeout, hold)
+	}
+	wait, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	limits := engineLimits(request)
+	return engine.exchanges.get(wait, key, freshness,
+		func(fetch context.Context, reserve func(int64) error) ([]byte, error) {
+			return engine.options.Transport.Exchange(fetch, request, instance, covered.UIDs, limits, reserve)
+		})
 }
 
 type exchangeKey struct {
@@ -95,23 +121,44 @@ func (f freshness) accepts(entry *cacheEntry, now time.Time) bool {
 	return now.Sub(entry.at) < f.ttl
 }
 
-// idleEntry is how long an unused exchange stays cached. Failures are cached
-// like responses, so a failing endpoint is not retried faster than allowed.
-const idleEntry = 10 * time.Minute
+// Cache limits. Entries unused for idleEntry are dropped; failures are
+// cached like responses, so a failing endpoint is not retried faster than
+// allowed. A socket gets at most MaxSocketCommandsPerMinute exchanges per
+// minute over all policies of the session, whatever the arguments.
+const (
+	idleEntry                  = 10 * time.Minute
+	MaxSocketCommandsPerMinute = 30
+	fetchTimeout               = 2 * (policy.MaxConnectTimeout + policy.MaxHold)
+)
+
+// flight is one shared exchange in progress; callers wait on done with their
+// own deadline, so a slow exchange never fails a caller it was not started
+// for, and a caller giving up never cancels it.
+type flight struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
 
 // exchangeCache shares exchanges across policies and serializes them per
 // endpoint: one exchange at a time per socket or file, over all policies.
 // Cached responses are charged to the session's memory budget.
 type exchangeCache struct {
+	ctx    context.Context //nolint:containedctx // exchanges live as long as the engine
 	memory *policy.Memory
 
 	mu      sync.Mutex
 	entries map[exchangeKey]*cacheEntry
+	flights map[exchangeKey]*flight
 	paths   map[string]chan struct{}
+	recent  map[string][]time.Time // socket exchanges in the last minute
 }
 
-func newExchangeCache(memory *policy.Memory) *exchangeCache {
-	return &exchangeCache{memory: memory, entries: map[exchangeKey]*cacheEntry{}, paths: map[string]chan struct{}{}}
+func newExchangeCache(ctx context.Context, memory *policy.Memory) *exchangeCache {
+	return &exchangeCache{
+		ctx: ctx, memory: memory, entries: map[exchangeKey]*cacheEntry{}, flights: map[exchangeKey]*flight{},
+		paths: map[string]chan struct{}{}, recent: map[string][]time.Time{},
+	}
 }
 
 func (c *exchangeCache) lockPath(ctx context.Context, path string) (func(), error) {
@@ -130,14 +177,10 @@ func (c *exchangeCache) lockPath(ctx context.Context, path string) (func(), erro
 	}
 }
 
+// get serves a fresh cached exchange, joins one in flight, or starts one.
 func (c *exchangeCache) get(ctx context.Context, key exchangeKey, fresh freshness,
-	run func(reserve func(int64) error) ([]byte, error),
+	run func(ctx context.Context, reserve func(int64) error) ([]byte, error),
 ) ([]byte, error) {
-	unlock, err := c.lockPath(ctx, key.path)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
 	now := time.Now()
 	c.mu.Lock()
 	c.sweepLocked(now)
@@ -146,30 +189,92 @@ func (c *exchangeCache) get(ctx context.Context, key exchangeKey, fresh freshnes
 		c.mu.Unlock()
 		return entry.data, entry.err
 	}
+	current := c.flights[key]
+	if current == nil {
+		current = &flight{done: make(chan struct{})}
+		c.flights[key] = current
+		go c.fetch(key, fresh, current, run)
+	}
 	c.mu.Unlock()
+	select {
+	case <-current.done:
+		return current.data, current.err
+	case <-ctx.Done():
+		return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_TIMEOUT}
+	}
+}
+
+// fetch runs one shared exchange with the engine's limits and caches its
+// outcome, unless the engine closed meanwhile or the socket's rate was spent.
+func (c *exchangeCache) fetch(key exchangeKey, fresh freshness, current *flight,
+	run func(ctx context.Context, reserve func(int64) error) ([]byte, error),
+) {
+	ctx, cancel := context.WithTimeout(c.ctx, fetchTimeout)
+	defer cancel()
 	var reserved int64
+	data, err, cacheable := c.exchange(ctx, key, func(reserve func(int64) error) ([]byte, error) {
+		return run(ctx, reserve)
+	}, &reserved)
+	c.mu.Lock()
+	delete(c.flights, key)
+	if cacheable && c.ctx.Err() == nil {
+		if previous := c.entries[key]; previous != nil {
+			c.memory.Release(previous.reserved)
+		}
+		now := time.Now()
+		c.entries[key] = &cacheEntry{data: data, err: err, at: now, used: now, token: fresh.token, reserved: reserved}
+	} else {
+		c.memory.Release(reserved)
+	}
+	current.data, current.err = data, err
+	c.mu.Unlock()
+	close(current.done)
+}
+
+func (c *exchangeCache) exchange(ctx context.Context, key exchangeKey,
+	run func(reserve func(int64) error) ([]byte, error), reserved *int64,
+) ([]byte, error, bool) {
+	if !c.admit(key) {
+		return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_BUSY}, false
+	}
+	unlock, err := c.lockPath(ctx, key.path)
+	if err != nil {
+		return nil, err, false
+	}
+	defer unlock()
 	data, err := run(func(n int64) error {
 		if acquireErr := c.memory.Acquire(n); acquireErr != nil {
 			return acquireErr
 		}
-		reserved += n
+		*reserved += n
 		return nil
 	})
 	if err != nil {
-		c.memory.Release(reserved)
-		reserved, data = 0, nil
-		if ctx.Err() != nil {
-			// A cancelled caller says nothing about the endpoint; do not cache it.
-			return nil, err
-		}
+		c.memory.Release(*reserved)
+		*reserved = 0
+		return nil, err, true
 	}
+	return data, nil, true
+}
+
+// admit counts one socket exchange against the per-minute limit.
+func (c *exchangeCache) admit(key exchangeKey) bool {
+	if key.kind != pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET {
+		return true
+	}
+	now := time.Now()
 	c.mu.Lock()
-	if previous := c.entries[key]; previous != nil {
-		c.memory.Release(previous.reserved)
+	defer c.mu.Unlock()
+	recent := c.recent[key.path]
+	for len(recent) != 0 && now.Sub(recent[0]) >= time.Minute {
+		recent = recent[1:]
 	}
-	c.entries[key] = &cacheEntry{data: data, err: err, at: now, used: now, token: fresh.token, reserved: reserved}
-	c.mu.Unlock()
-	return data, err
+	if len(recent) >= MaxSocketCommandsPerMinute {
+		c.recent[key.path] = recent
+		return false
+	}
+	c.recent[key.path] = append(recent, now)
+	return true
 }
 
 func (c *exchangeCache) sweepLocked(now time.Time) {

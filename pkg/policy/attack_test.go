@@ -317,6 +317,8 @@ func TestDeniedPathAliases(t *testing.T) {
 		"/var/run/credentials/unit/x", "/home/user/.docker/config.json", "/home/user/state.json",
 		"/ETC/SSH/ssh_host_rsa_key.pub", "/private/etc/ssh/x", "/private/var/run/credentials/x",
 		"/srv/.hidden/state.json", "/root/x", "/Proc/1/status", "/srv/app/../../etc/shadow",
+		"/run/containers/0/auth.json", "/etc/containers/auth.json", "/var/run/user/1000/x.json",
+		"/srv/registry/auth.json",
 	} {
 		if policy.DeniedPath(path) == "" {
 			t.Errorf("%s is not refused", path)
@@ -354,5 +356,22 @@ func TestHashIsKeyedPerSession(t *testing.T) {
 		payload([]byte("key two"))
 	if first == plain || first == second || first != again {
 		t.Fatal("the hash is not keyed, or not stable within one key")
+	}
+}
+
+// TestRecordTypesSeeOnlyTheirLimitations: a record type is concerned by its
+// own record, the requests it reads and their sources, not by another type's.
+func TestRecordTypesSeeOnlyTheirLimitations(t *testing.T) {
+	t.Parallel()
+	records := compileFile(t, examples+"/ceph-osd/policy.yaml").Records()
+	osd, ops := records[0], records[len(records)-2]
+	if ops.Type != "OsdHistoricOp" {
+		t.Fatalf("unexpected record order: %s", ops.Type)
+	}
+	if !osd.Concerns("/spec/requests/0") || !osd.Concerns("/spec/sources/0") || !osd.Concerns("") {
+		t.Fatalf("OSD records miss their own limitations: %v", osd.Pointers)
+	}
+	if osd.Concerns("/spec/requests/4") || ops.Concerns("/spec/records/0/fields/1") {
+		t.Fatal("a record type sees another type's limitations")
 	}
 }

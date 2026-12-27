@@ -342,6 +342,11 @@ func Local(ctx context.Context, path string, options *LocalOptions) (*Client, er
 		return nil, err
 	}
 	client, err := Dial(ctx, stream, Options{})
+	if errors.Is(err, io.EOF) && collectionGrants != "" {
+		// A broker that predates collection policies exits on the unknown flag.
+		return nil, &Error{Code: v1.Code_UNSUPPORTED, Message: "the broker exited at startup; it may not support " +
+			"collection policies (--collection-grants)"}
+	}
 	if err == nil && stream.killGroup != nil {
 		client.localLogProcess = stream
 	}

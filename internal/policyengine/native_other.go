@@ -22,7 +22,7 @@ func (unsupported) Discover(context.Context, *policy.Source, []uint32) ([]policy
 	return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_UNAVAILABLE}
 }
 
-func (unsupported) Exchange(context.Context, *policy.Request, *policy.Instance, []uint32,
+func (unsupported) Exchange(context.Context, *policy.Request, *policy.Instance, []uint32, Limits,
 	func(int64) error,
 ) ([]byte, error) {
 	return nil, &policy.FetchError{Code: pb.LimitationCode_LIMITATION_CODE_UNAVAILABLE}

@@ -26,6 +26,7 @@ type loaded struct {
 	coverage     map[*policy.Source]policy.Coverage
 	options      *policy.Options
 	interval     time.Duration
+	listBytes    int // size of this policy's share of a list reply
 	ref          *v1.PolicyRef
 	recordProbes []*recordProbe
 
@@ -101,6 +102,12 @@ func (l *loaded) capabilities(ctx context.Context) []*v1.Record {
 }
 
 func (l *loaded) stop() { l.cancel() }
+
+// listResult is this policy's entry in a list reply.
+func (l *loaded) listResult() *pb.CollectionPolicyResult {
+	digest := l.policy.Digest()
+	return &pb.CollectionPolicyResult{Handle: l.handle, Digest: digest[:], Schema: l.policy.Schema()}
+}
 
 // collect returns the shared result, running a collection when the last one
 // is older than the minimum interval. Waiting callers stop on their own
@@ -214,7 +221,7 @@ func (p *recordProbe) Collect(ctx context.Context, request *v1.Request) (*v1.Bat
 	complete := !slices.Contains(result.Incomplete, p.info.Type)
 	batch := &v1.Batch{Metadata: &v1.Metadata{
 		Source: p.info.ProbeID, ObservedUnixNano: shared.observed.UnixNano(), Partial: result.Partial,
-		Limitations: limitationTexts(result.Limitations), EnumerationComplete: &complete,
+		Limitations: limitationTexts(p.own(result.Limitations)), EnumerationComplete: &complete,
 	}}
 	for _, record := range result.Records {
 		if record.Type == p.info.Type {
@@ -225,6 +232,17 @@ func (p *recordProbe) Collect(ctx context.Context, request *v1.Request) (*v1.Bat
 		}
 	}
 	return batch, nil
+}
+
+// own keeps the limitations of this record type, its requests and sources.
+func (p *recordProbe) own(limitations []*pb.Limitation) []*pb.Limitation {
+	kept := make([]*pb.Limitation, 0, len(limitations))
+	for _, limitation := range limitations {
+		if p.info.Concerns(limitation.GetPolicyPointer()) {
+			kept = append(kept, limitation)
+		}
+	}
+	return kept
 }
 
 // Limits on limitation texts in record metadata.

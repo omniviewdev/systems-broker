@@ -18,6 +18,8 @@ import (
 	"time"
 
 	pb "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
 	"github.com/omniviewdev/systems-broker/pkg/policy"
@@ -104,7 +106,7 @@ func New(parent context.Context, options *Options) (*Engine, error) {
 	}
 	return &Engine{
 		ctx: ctx, cancel: cancel, options: owned, memory: memory, hashKey: hashKey,
-		exchanges: newExchangeCache(memory), loaded: map[string]*loaded{},
+		exchanges: newExchangeCache(ctx, memory), loaded: map[string]*loaded{},
 	}, nil
 }
 
@@ -124,29 +126,42 @@ func (e *Engine) Close() {
 // Granted reports whether the launch grant allows any source.
 func (e *Engine) Granted() bool { return len(e.options.Grants.GetSources()) != 0 }
 
-// Handle runs one policy action. It returns the result, the capability
-// records of the probes a load or list concerns, or a status error.
-func (e *Engine) Handle(ctx context.Context, request *pb.CollectionPolicyRequest) (
-	*pb.CollectionPolicyResult, []*v1.Record, error,
-) {
+// Reply is the outcome of one policy action: the result, the capability
+// records of the probes a load or list concerns, and, for a load that
+// registered a new policy, Undo, which unloads it again when the reply
+// cannot be delivered.
+type Reply struct {
+	Result  *pb.CollectionPolicyResult
+	Records []*v1.Record
+	Undo    func()
+}
+
+// MaxResultBytes bounds a load or list reply, below the runtime's 512 KiB
+// response limit. A load is refused before it registers anything when its
+// reply, or the list of every loaded policy, would exceed it.
+const MaxResultBytes = 480 << 10
+
+// Handle runs one policy action or returns a status error.
+func (e *Engine) Handle(ctx context.Context, request *pb.CollectionPolicyRequest) (*Reply, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	switch action := request.GetAction().(type) {
 	case *pb.CollectionPolicyRequest_Validate:
 		result, _, _ := e.check(action.Validate)
-		return result, nil, nil
+		return &Reply{Result: result}, nil
 	case *pb.CollectionPolicyRequest_Load:
 		return e.load(ctx, action.Load)
 	case *pb.CollectionPolicyRequest_Unload:
 		if err := e.unload(action.Unload); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return &pb.CollectionPolicyResult{Handle: action.Unload}, nil, nil
+		return &Reply{Result: &pb.CollectionPolicyResult{Handle: action.Unload}}, nil
 	case *pb.CollectionPolicyRequest_List:
-		return e.list(ctx)
+		result, records := e.list(ctx)
+		return &Reply{Result: result, Records: records}, nil
 	default:
-		return nil, nil, extension.Status(v1.Code_INVALID_ARGUMENT, "collection policy request requires one action")
+		return nil, extension.Status(v1.Code_INVALID_ARGUMENT, "collection policy request requires one action")
 	}
 }
 
@@ -195,18 +210,48 @@ func protoDiagnostics(diagnostics policy.Diagnostics) []*pb.PolicyDiagnostic {
 	return out
 }
 
-func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (
-	*pb.CollectionPolicyResult, []*v1.Record, error,
-) {
+func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (*Reply, error) {
 	result, compiled, coverage := e.check(document)
 	if compiled == nil {
-		return result, nil, nil
+		return &Reply{Result: result}, nil
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
-		return nil, nil, extension.Status(v1.Code_CANCELLED, "session closed")
+		return nil, extension.Status(v1.Code_CANCELLED, "session closed")
 	}
+	if reply, found := e.loadedReply(ctx, result, compiled); found {
+		return reply, nil
+	}
+	if len(e.order) >= MaxPolicies {
+		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "at most %d policies per session", MaxPolicies)
+	}
+	var nonce [handleBytes]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, extension.Status(v1.Code_INTERNAL, "policy handle unavailable")
+	}
+	entry := newLoaded(e, compiled, coverage, hex.EncodeToString(nonce[:]))
+	result.Handle = entry.handle
+	records := entry.capabilities(ctx)
+	if err := e.fits(entry, result, records); err != nil {
+		entry.stop()
+		return nil, err
+	}
+	if err := e.options.Registry.AddProbes(entry.probes()); err != nil {
+		entry.stop()
+		return nil, err
+	}
+	e.loaded[entry.handle] = entry
+	e.order = append(e.order, entry.handle)
+	handle := entry.handle
+	return &Reply{Result: result, Records: records, Undo: func() { _ = e.unload(handle) }}, nil
+}
+
+// loadedReply answers a load of a policy name that is already loaded: the
+// same handle for the same digest, a conflict otherwise.
+func (e *Engine) loadedReply(ctx context.Context, result *pb.CollectionPolicyResult, compiled *policy.Policy) (
+	*Reply, bool,
+) {
 	for _, handle := range e.order {
 		existing := e.loaded[handle]
 		if existing.policy.Name() != compiled.Name() {
@@ -214,31 +259,41 @@ func (e *Engine) load(ctx context.Context, document *pb.CollectionPolicy) (
 		}
 		if existing.policy.Digest() == compiled.Digest() {
 			result.Handle = handle
-			return result, existing.capabilities(ctx), nil
+			return &Reply{Result: result, Records: existing.capabilities(ctx)}, true
 		}
 		result.Diagnostics = append(result.Diagnostics, &pb.PolicyDiagnostic{
 			Pointer: "/metadata/name", Code: pb.DiagnosticCode_DIAGNOSTIC_CODE_CONFLICT,
 			Message: fmt.Sprintf("a different policy named %q (version %s) is loaded; unload it first",
 				compiled.Name(), existing.policy.Version()),
 		})
-		return result, nil, nil
+		return &Reply{Result: result}, true
 	}
-	if len(e.order) >= MaxPolicies {
-		return nil, nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "at most %d policies per session", MaxPolicies)
+	return nil, false
+}
+
+// fits refuses a load whose reply, or whose share of the list reply, would
+// not fit MaxResultBytes, so every loaded policy can always be listed and
+// unloaded.
+func (e *Engine) fits(entry *loaded, result *pb.CollectionPolicyResult, records []*v1.Record) error {
+	if size := proto.Size(&v1.Batch{CollectionPolicy: result, Records: records}); size > MaxResultBytes {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED,
+			"the policy's load reply has %d bytes; the limit is %d. Use fewer record types or fields", size,
+			MaxResultBytes)
 	}
-	var nonce [handleBytes]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, nil, extension.Status(v1.Code_INTERNAL, "policy handle unavailable")
+	entry.listBytes = proto.Size(&v1.Batch{
+		CollectionPolicy: &pb.CollectionPolicyResult{Loaded: []*pb.CollectionPolicyResult{entry.listResult()}},
+		Records:          records,
+	})
+	total := entry.listBytes
+	for _, handle := range e.order {
+		total += e.loaded[handle].listBytes
 	}
-	entry := newLoaded(e, compiled, coverage, hex.EncodeToString(nonce[:]))
-	if err := e.options.Registry.AddProbes(entry.probes()); err != nil {
-		entry.stop()
-		return nil, nil, err
+	if total > MaxResultBytes {
+		return extension.Status(v1.Code_RESOURCE_EXHAUSTED,
+			"the loaded policies would list as %d bytes; the limit is %d. Unload a policy first", total,
+			MaxResultBytes)
 	}
-	e.loaded[entry.handle] = entry
-	e.order = append(e.order, entry.handle)
-	result.Handle = entry.handle
-	return result, entry.capabilities(ctx), nil
+	return nil
 }
 
 func (e *Engine) unload(handle string) error {
@@ -256,7 +311,7 @@ func (e *Engine) unload(handle string) error {
 	return nil
 }
 
-func (e *Engine) list(ctx context.Context) (*pb.CollectionPolicyResult, []*v1.Record, error) {
+func (e *Engine) list(ctx context.Context) (*pb.CollectionPolicyResult, []*v1.Record) {
 	e.mu.Lock()
 	entries := make([]*loaded, 0, len(e.order))
 	for _, handle := range e.order {
@@ -266,11 +321,8 @@ func (e *Engine) list(ctx context.Context) (*pb.CollectionPolicyResult, []*v1.Re
 	result := &pb.CollectionPolicyResult{}
 	records := make([]*v1.Record, 0, len(entries))
 	for _, entry := range entries {
-		digest := entry.policy.Digest()
-		result.Loaded = append(result.Loaded, &pb.CollectionPolicyResult{
-			Handle: entry.handle, Digest: digest[:], Schema: entry.policy.Schema(),
-		})
+		result.Loaded = append(result.Loaded, entry.listResult())
 		records = append(records, entry.capabilities(ctx)...)
 	}
-	return result, records, nil
+	return result, records
 }

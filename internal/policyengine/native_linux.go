@@ -53,6 +53,8 @@ func deniedDeviceRoots() []string {
 }
 
 type native struct {
+	mu         sync.Mutex
+	stuck      map[string]bool // file paths with a read that has not ended
 	deviceOnce sync.Once
 	devices    []uint64
 	connect    func(ctx context.Context, path string, timeout time.Duration) (*net.UnixConn, error)
@@ -63,7 +65,7 @@ type native struct {
 // file reads checked for type, owner, file system and device, and admin
 // socket exchanges checked for socket owner and peer credentials.
 func NativeTransport() Transport {
-	return &native{connect: dialUnix, reference: linuxprocess.Reference}
+	return &native{connect: dialUnix, reference: linuxprocess.Reference, stuck: map[string]bool{}}
 }
 
 func dialUnix(ctx context.Context, path string, timeout time.Duration) (*net.UnixConn, error) {
@@ -85,13 +87,23 @@ func fetchError(code pb.LimitationCode) error { return &policy.FetchError{Code: 
 func (n *native) deniedDevice(device uint64) bool {
 	n.deviceOnce.Do(func() {
 		for _, root := range deniedDeviceRoots() {
-			var stat unix.Stat_t
-			if unix.Stat(root, &stat) == nil {
-				n.devices = append(n.devices, stat.Dev)
+			if device, mounted := mountDevice(root); mounted {
+				n.devices = append(n.devices, device)
 			}
 		}
 	})
 	return slices.Contains(n.devices, device)
+}
+
+// mountDevice returns the device of a directory that is its own mount. A
+// plain directory, such as /run/credentials on the /run file system, shares
+// its parent's device; refusing that device would refuse its parent too.
+func mountDevice(root string) (uint64, bool) {
+	var stat, parent unix.Stat_t
+	if unix.Stat(root, &stat) != nil || unix.Stat(filepath.Dir(root), &parent) != nil {
+		return 0, false
+	}
+	return stat.Dev, root == "/" || stat.Dev != parent.Dev
 }
 
 // Endpoint resolves the directory of a path, so two spellings of one socket
@@ -363,17 +375,72 @@ func (n *native) peerReference(ctx context.Context, conn *net.UnixConn, uids []u
 
 // Exchange reads a file or runs one admin socket command.
 func (n *native) Exchange(ctx context.Context, request *policy.Request, instance *policy.Instance,
-	uids []uint32, reserve func(int64) error,
+	uids []uint32, limits Limits, reserve func(int64) error,
 ) ([]byte, error) {
 	if request.Source().Kind() == pb.SourceKind_SOURCE_KIND_CEPH_ADMIN_SOCKET {
-		return n.exchangeSocket(ctx, request, instance, uids, reserve)
+		return n.exchangeSocket(ctx, request, instance, uids, limits, reserve)
 	}
-	return n.readFile(request, instance.Path, uids, reserve)
+	return n.readFile(ctx, instance.Path, uids, limits, reserve)
 }
 
-func (n *native) readFile(request *policy.Request, path string, uids []uint32, reserve func(int64) error) (
-	[]byte, error,
-) {
+type readResult struct {
+	data []byte
+	err  error
+}
+
+// readFile reads a file within the request deadline. A read that does not
+// end in time, as on a hung FUSE or NFS mount or pmxcfs, answers TIMEOUT
+// and marks the path stuck: no second read starts on it until the first
+// one ends.
+func (n *native) readFile(ctx context.Context, path string, uids []uint32, limits Limits,
+	reserve func(int64) error,
+) ([]byte, error) {
+	limit := int64(limits.MaxBytes) //nolint:gosec // response caps are at most 8 MiB
+	return n.readWith(ctx, path, limits, reserve, func() ([]byte, error) { return n.readFileNow(path, uids, limit) })
+}
+
+func (n *native) readWith(ctx context.Context, path string, limits Limits, reserve func(int64) error,
+	read func() ([]byte, error),
+) ([]byte, error) {
+	limit := int64(limits.MaxBytes) //nolint:gosec // response caps are at most 8 MiB
+	n.mu.Lock()
+	if n.stuck[path] {
+		n.mu.Unlock()
+		return nil, fetchError(pb.LimitationCode_LIMITATION_CODE_TIMEOUT)
+	}
+	n.mu.Unlock()
+	if err := reserve(limit + 1); err != nil {
+		return nil, err
+	}
+	done := make(chan readResult, 1)
+	go func() {
+		data, err := read()
+		done <- readResult{data: data, err: err}
+		n.mu.Lock()
+		delete(n.stuck, path)
+		n.mu.Unlock()
+	}()
+	timer := time.NewTimer(limits.Request)
+	defer timer.Stop()
+	select {
+	case result := <-done:
+		return result.data, result.err
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	n.mu.Lock()
+	select {
+	case result := <-done:
+		n.mu.Unlock()
+		return result.data, result.err
+	default:
+		n.stuck[path] = true
+	}
+	n.mu.Unlock()
+	return nil, fetchError(pb.LimitationCode_LIMITATION_CODE_TIMEOUT)
+}
+
+func (n *native) readFileNow(path string, uids []uint32, limit int64) ([]byte, error) {
 	canonical, code := inspect(path, pb.SourceKind_SOURCE_KIND_FILE, uids)
 	if code != pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED {
 		return nil, fetchError(code)
@@ -390,10 +457,6 @@ func (n *native) readFile(request *policy.Request, path string, uids []uint32, r
 	defer file.Close()
 	if code = n.checkOpenFile(file, uids); code != pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED {
 		return nil, fetchError(code)
-	}
-	limit := int64(request.MaxResponseBytes()) //nolint:gosec // response caps are at most 8 MiB
-	if err = reserve(limit + 1); err != nil {
-		return nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	switch {
@@ -426,9 +489,9 @@ func (n *native) checkOpenFile(file *os.File, uids []uint32) pb.LimitationCode {
 // big-endian length and body (src/pybind/ceph_daemon.py do_sockio). The
 // length is checked against the cap before anything is allocated.
 func (n *native) exchangeSocket(ctx context.Context, request *policy.Request, instance *policy.Instance,
-	uids []uint32, reserve func(int64) error,
+	uids []uint32, limits Limits, reserve func(int64) error,
 ) ([]byte, error) {
-	connect, timeout, hold := request.Source().Timeouts()
+	connect, timeout, hold := limits.Connect, limits.Request, limits.Hold
 	conn, code := n.dial(ctx, instance.Path, connect, uids)
 	if conn == nil {
 		return nil, fetchError(code)
@@ -458,7 +521,7 @@ func (n *native) exchangeSocket(ctx context.Context, request *policy.Request, in
 		return nil, fetchError(ioCode(err))
 	}
 	length := binary.BigEndian.Uint32(prefix[:])
-	if uint64(length) > request.MaxResponseBytes() {
+	if uint64(length) > limits.MaxBytes {
 		return nil, fetchError(pb.LimitationCode_LIMITATION_CODE_TOO_LARGE)
 	}
 	if err := reserve(int64(length)); err != nil {

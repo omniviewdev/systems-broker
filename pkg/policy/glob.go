@@ -170,7 +170,8 @@ func deniedRoots() []string {
 	return []string{
 		"/proc", "/sys", "/dev",
 		"/etc/pve/priv", "/etc/ssh", "/etc/shadow", "/etc/gshadow", "/etc/sudoers",
-		"/root", "/home", "/users", "/var/root", "/run/credentials",
+		"/root", "/home", "/users", "/var/root", "/run/credentials", "/run/user", "/run/containers",
+		"/etc/containers/auth.json",
 	}
 }
 
@@ -223,7 +224,8 @@ func deniedPath(path string) string {
 		if part == "." || part == ".." || (strings.HasPrefix(part, ".") && index < len(parts)-1) {
 			return "segment " + strconv.Quote(part) + " is a hidden or relative directory"
 		}
-		if strings.Contains(lower, ".key") || lower == "keyring" || strings.HasSuffix(lower, "keyring") {
+		if strings.Contains(lower, ".key") || lower == "keyring" || strings.HasSuffix(lower, "keyring") ||
+			lower == "auth.json" {
 			return "segment " + strconv.Quote(part) + " names a key or keyring"
 		}
 	}

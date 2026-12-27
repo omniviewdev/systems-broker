@@ -193,6 +193,18 @@ func (r *Request) Class() pb.DataClass { return r.class }
 // MaxResponseBytes returns the response cap the transport enforces before allocation.
 func (r *Request) MaxResponseBytes() uint64 { return r.fetchBytes }
 
+// EngineMaxResponseBytes returns the largest response the engine accepts
+// for this request whatever the policy: the catalog cap of its command, or
+// the cap of its source kind. A transport shared by several policies reads
+// with it and lets each policy apply its own cap.
+func (r *Request) EngineMaxResponseBytes() uint64 {
+	rules, _ := rulesFor(r.source.kind)
+	if r.entry != nil {
+		return min(r.entry.MaxResponseBytes, rules.maxResponseBytes)
+	}
+	return rules.maxResponseBytes
+}
+
 // recordType is one validated record type.
 type recordType struct {
 	index    int
@@ -265,6 +277,23 @@ type RecordInfo struct {
 	Description string
 	Message     protoreflect.MessageDescriptor
 	Sensitive   bool
+	// Pointers are the policy elements whose limitations concern this record
+	// type: the record, the requests it reads and their sources, and limits.
+	Pointers []string
+}
+
+// Concerns reports whether a limitation at pointer concerns the record type.
+// A limitation without a pointer concerns every record type.
+func (r *RecordInfo) Concerns(pointer string) bool {
+	if pointer == "" {
+		return true
+	}
+	for _, prefix := range r.Pointers {
+		if pointer == prefix || strings.HasPrefix(pointer, prefix+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // Records describes the record types in declaration order.
@@ -277,8 +306,19 @@ func (p *Policy) Records() []RecordInfo {
 			Description: declared[index].GetDescription(),
 			Sensitive:   record.request.class == pb.DataClass_DATA_CLASS_READ_SENSITIVE,
 		}
+		requests := []*Request{record.request}
 		for _, member := range record.fields {
 			info.Sensitive = info.Sensitive || member.sensitive
+			if member.request != nil {
+				requests = append(requests, member.request)
+			}
+			if member.join != nil {
+				requests = append(requests, member.join.request)
+			}
+		}
+		info.Pointers = []string{string(record.pointer), "/spec/limits"}
+		for _, request := range requests {
+			info.Pointers = appendNew(info.Pointers, string(request.pointer), string(request.source.pointer))
 		}
 		infos = append(infos, info)
 	}

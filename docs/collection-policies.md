@@ -157,8 +157,10 @@ instances:
 
 **Refused paths.** The engine never reads below `/proc`, `/sys`, `/dev`,
 `/etc/pve/priv`, `/etc/ssh`, `/etc/shadow`, `/etc/gshadow`, `/etc/sudoers`,
-`/root` or `/run/credentials`, nor files whose name contains `.key` or ends in
-`keyring`. A glob with a placeholder directly in a directory that contains a
+`/root`, `/home`, `/run/credentials`, `/run/user`, `/run/containers` or
+`/etc/containers/auth.json`, in any spelling (`/var/run`, `/private`, case),
+nor inside a hidden directory, nor files named `auth.json` or whose name
+contains `.key` or ends in `keyring`. A glob with a placeholder directly in a directory that contains a
 refused root, such as `/{x:name}/...`, is refused too. Kernel interfaces belong
 to the broker's native probes.
 
@@ -465,14 +467,48 @@ Sources run on Linux only. The broker reads:
   whose symbolic links are root-owned; never a FIFO, device or symbolic link,
   never on procfs, sysfs, cgroupfs, debugfs, tracefs, bpffs, devpts, efivarfs,
   pstore, securityfs or a bind mount of `/proc`, `/sys` or `/dev`; and never
-  below `/home`, `/root`, `/run/credentials` (also as `/var/run/...`) or a
-  hidden directory;
+  below the refused paths above; a refused root's device is refused only when
+  that root is its own mount;
 - admin sockets owned by a granted user, whose peer (`SO_PEERCRED`) is a
   granted user, and whose process lifetime is unchanged since discovery.
 
 Each distinct catalog request is sent to one socket at most once per minimum
 interval (at least 5 s), shared by every policy of the session, with one
-exchange per socket at a time; failures are cached the same way. Identical
+exchange per socket at a time; failures are cached the same way. A shared
+exchange runs with the engine's limits (the catalog's response cap, 1 s to
+connect, 5 s to answer); each policy then applies its own cap and waits only
+its own timeout, so one policy's small limits never fail another's request.
+Over all policies of a session, a socket gets at most 30 commands per minute,
+whatever the arguments; further requests report `busy`. The limits are per
+broker session: N sessions on one host can send N times as much, and each
+pays its own parsing cost (about one core and the 128 MiB budget for 16
+hostile policies). A file read that does not end within the policy's request
+timeout, as on a hung NFS, FUSE or pmxcfs mount, reports `timeout`; no
+second read of that path starts until the first one ends, and its reserved
+memory is released at the timeout.
+
+Known limits:
+
+- The peer check sees the process that called `listen()`. A granted owner
+  that hands its listening socket to another process, as systemd socket
+  activation does, lets that process answer. Ceph daemons listen
+  themselves.
+- The grant travels in the broker's command line, like the filesystem and
+  service grants, so local users can read it with `ps`. It holds paths,
+  owners and classes, never secrets. Standard input carries the broker
+  protocol and the SSH bootstrap starts the broker with arguments only, so
+  another channel would cost a second, per-platform startup handshake.
+- One connection carries at most six watches at once (the protocol's 8 MiB
+  connection window over 1 MiB per stream). Watch the record types a view
+  needs, or call `LIST` per record type; every record type of a policy
+  shares one collection, so listing them costs one poll.
+- The Ceph example identifies an operation by cluster, OSD and start time,
+  which stay stable across sessions; `hash` output is keyed per session and
+  belongs in no identity that must outlive it.
+- A loaded policy's reply, and the list of all loaded policies, must fit
+  480 KiB; a larger load is refused before anything registers. Each record
+  type's metadata lists only the limitations of its record, its requests
+  and their sources. Identical
 requests in one policy are sent once per poll. One memory budget (128 MiB)
 covers cached responses, parsed values and join indexes of all policies; a
 read that would exceed it reports `memory_limit` instead of waiting. One

@@ -78,15 +78,21 @@ func hasCollectionPolicyBatch(batch *v1.Batch) bool {
 func (r *Runtime) handleCollectionPolicy(ctx context.Context, request *pb.CollectionPolicyRequest,
 	emit func(*v1.Batch) error,
 ) error {
-	result, records, err := r.policies.Handle(ctx, request)
+	reply, err := r.policies.Handle(ctx, request)
 	if err != nil {
 		return err
 	}
-	batch := &v1.Batch{InstanceId: r.instance, CollectionPolicy: result, Records: records}
+	batch := &v1.Batch{InstanceId: r.instance, CollectionPolicy: reply.Result, Records: reply.Records}
 	if proto.Size(batch) > maxCollectionPolicyResponseBytes {
-		return extension.Status(v1.Code_RESOURCE_EXHAUSTED, "collection policy result exceeds byte limit")
+		err = extension.Status(v1.Code_RESOURCE_EXHAUSTED, "collection policy result exceeds byte limit")
+	} else {
+		err = emit(batch)
 	}
-	return emit(batch)
+	if err != nil && reply.Undo != nil {
+		// The client never learns the handle, so it could not unload it.
+		reply.Undo()
+	}
+	return err
 }
 
 // AddProbes registers the probes of a loaded policy. Every ID must use the

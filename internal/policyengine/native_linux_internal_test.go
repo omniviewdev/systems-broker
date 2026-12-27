@@ -141,10 +141,15 @@ func exchangeOnce(t *testing.T, transport *native, dir string, uids []uint32) ([
 		return nil, &policy.FetchError{Code: instances[0].Problem}
 	}
 	var reserved int64
-	data, err := transport.Exchange(t.Context(), compiled.Requests()[0], &instances[0], uids, func(n int64) error {
-		reserved += n
-		return nil
-	})
+	limits := Limits{
+		MaxBytes: compiled.Requests()[0].MaxResponseBytes(), Connect: testRequestTimeout,
+		Request: testRequestTimeout, Hold: testRequestTimeout,
+	}
+	data, err := transport.Exchange(t.Context(), compiled.Requests()[0], &instances[0], uids, limits,
+		func(n int64) error {
+			reserved += n
+			return nil
+		})
 	if reserved > int64(compiled.Requests()[0].MaxResponseBytes()) {
 		t.Fatalf("reserved %d bytes", reserved)
 	}
@@ -221,12 +226,13 @@ func TestSocketPeerChangeIsRefused(t *testing.T) {
 	if err != nil || len(instances) != 1 || instances[0].Peer == nil {
 		t.Fatalf("instances = %v, err = %v", instances, err)
 	}
-	replaced := &native{connect: dialUnix, reference: func(context.Context, uint32) (*v1.ProcessRef, error) {
+	replaced := &native{connect: dialUnix, stuck: map[string]bool{}, reference: func(context.Context, uint32) (*v1.ProcessRef, error) {
 		return &v1.ProcessRef{StartToken: instances[0].Peer.GetStartToken() + 1}, nil
 	}}
-	_, err = replaced.Exchange(t.Context(), compiled.Requests()[0], &instances[0], uids, func(int64) error {
-		return nil
-	})
+	_, err = replaced.Exchange(t.Context(), compiled.Requests()[0], &instances[0], uids,
+		engineLimits(compiled.Requests()[0]), func(int64) error {
+			return nil
+		})
 	wantCode(t, err, pb.LimitationCode_LIMITATION_CODE_PARTIAL)
 }
 
@@ -400,7 +406,9 @@ func TestFileReads(t *testing.T) {
 		name := filepath.Base(instance.Path[:len(instance.Path)-len(".json")])
 		code := instance.Problem
 		if code == pb.LimitationCode_LIMITATION_CODE_UNSPECIFIED {
-			_, exchangeErr := transport.Exchange(t.Context(), compiled.Requests()[0], instance, uids,
+			limits := engineLimits(compiled.Requests()[0])
+			limits.MaxBytes = compiled.Requests()[0].MaxResponseBytes()
+			_, exchangeErr := transport.Exchange(t.Context(), compiled.Requests()[0], instance, uids, limits,
 				func(int64) error { return nil })
 			if fetchErr, ok := errors.AsType[*policy.FetchError](exchangeErr); ok {
 				code = fetchErr.Code
@@ -430,4 +438,67 @@ func TestKernelFileSystemsAreRefused(t *testing.T) {
 	if code := transport.checkOpenFile(file, []uint32{myUID(t), 0}); code != pb.LimitationCode_LIMITATION_CODE_DENIED {
 		t.Fatalf("procfs file = %s", code)
 	}
+}
+
+// TestPlainDirectoryDevicesAreNotRefused proves only mount points add their
+// device to the refused list: a plain directory shares its parent's device.
+func TestPlainDirectoryDevicesAreNotRefused(t *testing.T) {
+	t.Parallel()
+	if _, mounted := mountDevice(t.TempDir()); mounted {
+		t.Fatal("a plain directory counted as its own mount")
+	}
+	if _, mounted := mountDevice("/proc"); !mounted {
+		t.Fatal("/proc did not count as its own mount")
+	}
+}
+
+// TestStuckFileReadTimesOut reads a FIFO no writer opens, the stand-in for a
+// hung mount: the read answers TIMEOUT within the request deadline, a second
+// read of the path does not start, and the path is read again once the
+// first read ends.
+func TestStuckFileReadTimesOut(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "hung.json")
+	transport := NativeTransport().(*native)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var reads atomic.Int64
+	limits := Limits{MaxBytes: 64 << 10, Request: testRequestTimeout}
+	hung := &hungReader{started: started, release: release, reads: &reads}
+	read := func() error {
+		_, err := transport.readWith(t.Context(), path, limits, func(int64) error { return nil }, hung.read)
+		return err
+	}
+	start := time.Now()
+	wantCode(t, read(), pb.LimitationCode_LIMITATION_CODE_TIMEOUT)
+	if elapsed := time.Since(start); elapsed > 3*testRequestTimeout {
+		t.Fatalf("the hung read took %v", elapsed)
+	}
+	wantCode(t, read(), pb.LimitationCode_LIMITATION_CODE_TIMEOUT)
+	if reads.Load() != 1 {
+		t.Fatalf("%d reads started on a stuck path", reads.Load())
+	}
+	close(release)
+	deadline := time.Now().Add(time.Second)
+	for {
+		if err := read(); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the path stayed stuck after its read ended")
+		}
+		time.Sleep(testRequestTimeout / 10)
+	}
+}
+
+type hungReader struct {
+	started, release chan struct{}
+	reads            *atomic.Int64
+}
+
+func (h *hungReader) read() ([]byte, error) {
+	if h.reads.Add(1) == 1 {
+		<-h.release
+	}
+	return []byte("{}"), nil
 }

@@ -121,7 +121,8 @@ spec:
         Recent operations from the OSD's history ring. A removed record was
         evicted from the ring; it does not mean the operation finished.
       foreach: {request: ops, path: '.ops[{i}]'}
-      identity: [fsid, osd, initiated_at, description_hash]
+      reserved: [8]
+      identity: [fsid, osd, initiated_at]   # stable across sessions; two operations started in the same microsecond give identity_conflict
       fields:
         - {name: fsid, id: 1, type: string, max_length: 36, from: {request: status, path: .cluster_fsid}}
         - {name: osd, id: 2, type: uint64, from: {label: osd}, display: {column: 1}}
@@ -130,7 +131,6 @@ spec:
         - {name: flag_point, id: 5, type: string, max_length: 128, kind: state, from: {path: .type_data.flag_point}, display: {column: 4}}
         - {name: events, id: 6, type: uint64, from: {path: .type_data.events, transform: len}}
         - {name: description, id: 7, type: string, max_length: 1024, sensitive: true, from: {path: .description}, display: {column: 5}}
-        - {name: description_hash, id: 8, type: string, max_length: 16, from: {path: .description, transform: hash}, display: {hidden: true}}
       display: {plural: Recent operations}
 
     - type: OsdConfigOverride
