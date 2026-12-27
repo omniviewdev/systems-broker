@@ -53,7 +53,7 @@ Each probe reads a native interface: procfs, sysfs, netlink, D-Bus, libproc, Mac
 | Memory detail and clock | Page cache, slab, dirty pages, huge pages, commit; OOM kills, faults and reclaim; memory, I/O and IRQ pressure; kernel clock sync state and error | Linux |
 | Control groups | cgroup v2 CPU, memory, swap, PIDs, I/O and pressure for groups below roots you name; the broker never writes a cgroup file | Linux |
 | ZFS | ARC size, hit and miss counters, and the evictable size that `MemAvailable` leaves out; the state of each imported pool; from kstats only, without `zpool` or `zfs` | Linux |
-| Sensors | hwmon temperatures, fans, voltages, power and current, with limits and alarms; each chip has its own worker, and chips other than the CPU are read at most once per 30 s. Reading an NVMe temperature makes the kernel send an admin command to the drive; drivetemp values are never read, so a sleeping disk stays asleep | Linux |
+| Sensors | hwmon temperatures, fans, voltages, power and current, with limits and alarms; each chip has its own worker, and chips other than the CPU are read at most once per 30 s. Reading an NVMe temperature makes the kernel send an admin command to the drive, and a GPU driver can ask its device; drivetemp values are never read, so a sleeping disk stays asleep | Linux |
 | Drives and shelves | Block topology, drive identity (WWN, serial), enclosures and slots from sysfs. Passive by default: no command goes to any device. Read-only SES enclosure queries need a second grant | Linux, with `--allow-drive-topology` |
 | Network | Interfaces, addresses, counters and sockets on all three; on Linux also links with carrier, carrier changes, bonds, bridges and VLANs, routes and neighbors | Linux, macOS, Windows |
 | Identity and services | Local users, groups and the broker's credentials; systemd units, launchd jobs and Windows services, read-only unless you grant exact systemd unit actions | Linux, macOS, Windows |
@@ -223,7 +223,7 @@ The defaults keep a useful visit from becoming a permanent foothold. The broker 
 - **runs arbitrary commands.** It runs a tool for its data in two granted cases only: native logs (`--allow-logs`) run `journalctl` or `log` and parse their JSON output, and a package owner that you start separately runs Homebrew for update queries and upgrades;
 - **collects environment variables or authentication secrets** such as passwords and private keys. Log messages, which need their own grant, can contain secrets;
 - **writes to the host** unless you grant a typed action: process signals, exact systemd unit actions, and package updates through a separately started owner each need their own grant and native OS permission;
-- **sends a command to a drive or enclosure for drive topology** unless you grant enclosure queries. The sensors probe is the exception: reading an NVMe temperature makes the kernel send an admin command to the drive, at most once per 30 s.
+- **sends a command to a drive or enclosure for drive topology** unless you grant enclosure queries. The sensors probe is the exception: reading an NVMe temperature makes the kernel send an admin command to the drive, and a GPU driver can ask its device, at most once per 30 s.
 
 Sensitive process fields, including arguments, are opt-in. Queues, subscriptions, and history have limits; restricted visibility and data loss are explicit.
 
