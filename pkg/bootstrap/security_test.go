@@ -119,7 +119,7 @@ func TestPOSIXRejectsMutableDeploymentChain(t *testing.T) {
 func TestPOSIXAcceptsStickyDeploymentBase(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
-	base := t.TempDir()
+	base := trustedTempDir(t)
 	if err := os.Chmod(base, 0777|os.ModeSticky); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestPOSIXRejectsMutableCacheChain(t *testing.T) {
 	if err := os.Chmod(unsafe, 0777); err != nil {
 		t.Fatal(err)
 	}
-	options := localOptions(t, t.TempDir())
+	options := localOptions(t, trustedTempDir(t))
 	options.Cache = CacheOptions{
 		Enabled:    true,
 		Directory:  filepath.Join(unsafe, "cache"),
@@ -281,7 +281,9 @@ func stalledSSHSession(t *testing.T) (*Connection, *stalledSSHTransport) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execLane := &sshTransport{client: ssh.NewClient(clientConn, channels, requests), raw: transport}
+	execLane := &sshTransport{
+		client: ssh.NewClient(clientConn, channels, requests), raw: transport, closed: make(chan struct{}),
+	}
 	t.Cleanup(func() { _ = execLane.Close() })
 	stderr := newBoundedBuffer(stderrLimit)
 	session, err := execLane.Start(ctx, posixCommand("exec systems-broker --stdio"), stderr)

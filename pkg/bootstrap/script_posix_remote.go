@@ -159,6 +159,9 @@ cleanup() {
     exit "$result"
 }
 trap cleanup EXIT
+# A closed exec channel closes stdout and stderr. Ignore SIGPIPE so a status or
+# diagnostic write fails with EPIPE and the script still exits through cleanup.
+trap '' PIPE
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -310,8 +313,11 @@ fi
 if [ "$device_details" = true ]; then
     set -- "$@" --allow-device-details
 fi
+# The broker starts with default SIGPIPE handling; the supervisor keeps ignoring it.
+trap - PIPE
 "$artifact_path" "$@" <&3 &
 child=$!
+trap '' PIPE
 exec 3<&-
 write_marker running "$child"
 status=0

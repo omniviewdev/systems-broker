@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshsession"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 	"github.com/omniviewdev/systems-broker/pkg/packagecontrol"
 	"github.com/omniviewdev/systems-broker/pkg/servicecontrol"
@@ -157,43 +158,41 @@ func (o *SSHOptions) open(ctx context.Context) (ExecTransport, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &sshTransport{client: ssh.NewClient(connection, channels, requests), raw: conn}, nil
+	return &sshTransport{
+		client: ssh.NewClient(connection, channels, requests), raw: conn, closed: make(chan struct{}),
+	}, nil
 }
 
 type sshTransport struct {
 	client    *ssh.Client
+	closed    chan struct{}
 	raw       net.Conn
 	closeOnce sync.Once
 	closeErr  error
 }
 
+// Start never sends the exec request after ctx ended or Close ran; see
+// [ErrOutcomeUnknown] for a request that may already have been sent.
 func (t *sshTransport) Start(ctx context.Context, argv []string, stderr io.Writer) (ExecSession, error) {
 	command, err := sshExecCommand(argv)
 	if err != nil {
 		return nil, err
 	}
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
-	stop := context.AfterFunc(ctx, func() { _ = t.Close() })
-	defer stop()
-	session, err := t.client.NewSession()
+	var stdin io.WriteCloser
+	var stdout io.Reader
+	session, err := sshsession.Start(ctx, t.closed, t.client, sshsession.Steps{
+		Prepare: func(session *ssh.Session) error {
+			session.Stderr = stderr
+			var pipeErr error
+			if stdin, pipeErr = session.StdinPipe(); pipeErr != nil {
+				return pipeErr
+			}
+			stdout, pipeErr = session.StdoutPipe()
+			return pipeErr
+		},
+		Run: func(session *ssh.Session) error { return session.Start(command) },
+	})
 	if err != nil {
-		return nil, err
-	}
-	session.Stderr = stderr
-	stdin, err := session.StdinPipe()
-	if err != nil {
-		_ = session.Close()
-		return nil, err
-	}
-	stdout, err := session.StdoutPipe()
-	if err != nil {
-		_ = session.Close()
-		return nil, err
-	}
-	if err = session.Start(command); err != nil {
-		_ = session.Close()
 		return nil, err
 	}
 	return &sshSession{Session: session, stdin: stdin, stdout: stdout}, nil
@@ -202,6 +201,7 @@ func (t *sshTransport) Start(ctx context.Context, argv []string, stderr io.Write
 // Close must interrupt even a blocked channel write. Do not send an SSH request.
 func (t *sshTransport) Close() error {
 	t.closeOnce.Do(func() {
+		close(t.closed)
 		if err := t.raw.Close(); !errors.Is(err, net.ErrClosed) {
 			t.closeErr = err
 		}

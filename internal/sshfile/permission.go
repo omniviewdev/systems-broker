@@ -1,0 +1,33 @@
+// Package sshfile checks that local SSH files cannot be changed by other
+// users and describes how to correct one that can.
+package sshfile
+
+import (
+	"fmt"
+	"io/fs"
+	"strings"
+)
+
+// PermissionError reports a local SSH file or directory that another user
+// could change or read, so it cannot be trusted. Problem says what is wrong
+// with Path, and Fix is a command that corrects it. Mode is the observed
+// POSIX mode; it is zero where the platform has no POSIX mode.
+type PermissionError struct {
+	Path    string
+	Problem string
+	Fix     string
+	Mode    fs.FileMode
+}
+
+func (e *PermissionError) Error() string {
+	mode := ""
+	if e.Mode != 0 {
+		mode = fmt.Sprintf(" (mode %04o)", e.Mode.Perm())
+	}
+	return fmt.Sprintf("ssh: %s%s %s; fix with: %s", e.Path, mode, e.Problem, e.Fix)
+}
+
+// ShellPath quotes path for a POSIX shell command shown to the user.
+func ShellPath(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
