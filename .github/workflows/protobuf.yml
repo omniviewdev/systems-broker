@@ -68,8 +68,9 @@ jobs:
             fi
           done <<<"$tags"
           if [[ -z "$tag" ]]; then
-            echo 'No public release tag v0.2.0 or newer exists yet, so there is no compatibility baseline.'
-            echo 'This check is skipped, not passed against an older private draft. It starts with v0.2.0.'
+            text='Skipped, not passed: no public release tag v0.2.0 or newer exists yet, so there is no compatibility baseline.'
+            echo "::warning::$text"
+            echo "$text" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Comparing the schemas with $tag"
           fi
