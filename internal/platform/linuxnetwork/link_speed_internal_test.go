@@ -95,3 +95,33 @@ func TestDuplexIsReadAgainOnlyAfterCarrierChange(t *testing.T) {
 		t.Fatalf("without a carrier counter duplex is read each time: %v", got)
 	}
 }
+
+// A duplex the driver does not know yet, or a failed read, must be read again on the
+// next poll rather than kept until the next carrier change.
+func TestUnknownDuplexIsNotCached(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "eno1")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(path, "device")); err != nil {
+		t.Fatal(err)
+	}
+	for attr, value := range map[string]string{"ifindex": "2\n", "speed": "1000\n", "duplex": "unknown\n"} {
+		if err := os.WriteFile(filepath.Join(path, attr), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache := newDuplexCache()
+	link := &v1.Interface{Name: "eno1", Index: 2, LinkState: new("up"), CarrierChanges: new(uint32(2))}
+	if _, got := linuxLinkProperties(root, link, cache); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_UNSPECIFIED {
+		t.Fatalf("unknown duplex: %v", got)
+	}
+	if err := os.WriteFile(filepath.Join(path, "duplex"), []byte("full\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := linuxLinkProperties(root, link, cache); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_FULL {
+		t.Fatalf("an unknown duplex was cached: %v", got)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -365,5 +366,28 @@ func TestFirstReadOfStuckChipLeavesScanIncomplete(t *testing.T) {
 	s, b := collectNVMe(t, newProbe(f.class, f.devices, 100*time.Millisecond))
 	if s != nil || b.GetMetadata().GetEnumerationComplete() {
 		t.Fatalf("unknown channels must make the scan incomplete, not empty: %v", b.GetMetadata())
+	}
+}
+
+// A chip served from its earlier read must keep reporting that its channels were cut.
+func TestCachedTruncatedChipKeepsTheGap(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.link("devices/platform/it87.552/subsystem", "bus/platform")
+	files := map[string]string{"name": "it8792\n"}
+	for i := range maxChannelsPerChip + 1 {
+		files["in"+strconv.Itoa(i)+"_input"] = "1000\n"
+	}
+	f.chip("hwmon7", "platform/it87.552", files)
+	p := newProbe(f.class, f.devices, time.Second)
+	newFakeClock(p)
+	for round := range 2 {
+		b, err := p.Collect(t.Context(), &v1.Request{Probe: Probe})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.GetMetadata().GetEnumerationComplete() || !b.GetMetadata().GetPartial() {
+			t.Fatalf("round %d: a truncated chip must leave the scan incomplete: %v", round, b.GetMetadata())
+		}
 	}
 }

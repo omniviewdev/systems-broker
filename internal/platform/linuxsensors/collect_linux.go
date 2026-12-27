@@ -28,6 +28,7 @@ import (
 
 const (
 	sourceName          = "linux:sysfs-hwmon"
+	truncatedChip       = "a hwmon chip has more than 256 channels or 4096 attributes"
 	maxChips            = 256
 	maxAttributes       = 4096
 	maxChannelsPerChip  = 256
@@ -224,6 +225,9 @@ func (p *probe) readChips(ctx context.Context, c *collection, entries []os.DirEn
 		cached, known, decision := p.claim(path)
 		switch decision {
 		case claimCached:
+			if cached.truncated {
+				c.gap(truncatedChip)
+			}
 			results = append(results, cached)
 			continue
 		case claimBusy:
@@ -257,7 +261,7 @@ func (p *probe) readChips(ctx context.Context, c *collection, entries []os.DirEn
 			c.gap(r.err)
 		default:
 			if r.truncated {
-				c.gap("a hwmon chip has more than 256 channels or 4096 attributes")
+				c.gap(truncatedChip)
 			}
 			results = append(results, r)
 		}

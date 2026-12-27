@@ -78,6 +78,9 @@ func (c *duplexCache) duplex(path string, link *v1.Interface) v1.InterfaceDuplex
 		return entry.duplex
 	}
 	duplex := readLinkDuplex(path)
+	if duplex == v1.InterfaceDuplex_INTERFACE_DUPLEX_UNSPECIFIED {
+		return duplex // Unknown or unreadable: ask again on the next poll.
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.entries) >= maxDuplexEntries {
