@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
 	"golang.org/x/crypto/ssh"
-	"gopkg.in/yaml.v3"
 )
 
 // Shell modes. ShellSSH opens a shell over SSH; ShellTermproxy opens the
