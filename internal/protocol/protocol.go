@@ -33,7 +33,6 @@ const (
 	maxStatusMessageBytes             = 512
 	maxStatusReasonBytes              = 64
 	statusEnvelopeBytes               = 5
-	statusFieldOverheadBytes          = 2 // Tag and one-byte length of a short string field.
 	instanceIDEntropyBytes            = 16
 	managementContractVersion  uint32 = 1
 	managementProbe                   = "packages.management"
@@ -148,7 +147,7 @@ func wireStatus(err error) *v1.Error {
 		p.Code, p.Message, p.Reason = ext.Code, ext.Message, ext.Reason
 	}
 	if p.GetCode() <= v1.Code_OK || p.GetCode() > v1.Code_INCOMPATIBLE_VERSION {
-		p.Code, p.Message = v1.Code_INTERNAL, "handler returned an invalid status"
+		p.Code, p.Message, p.Reason = v1.Code_INTERNAL, "handler returned an invalid status", ""
 	}
 	if len(p.GetMessage()) > maxStatusMessageBytes {
 		p.Message = p.GetMessage()[:maxStatusMessageBytes]
@@ -171,12 +170,13 @@ func (c *session) statusPayload(err error) []byte {
 func encodeStatus(err error, maximum int) []byte {
 	p := wireStatus(err)
 	if proto.Size(p) > maximum {
-		// Reserve the code, message tag, two-byte message length, and the reason field.
-		reserved := statusEnvelopeBytes
-		if p.GetReason() != "" {
-			reserved += len(p.GetReason()) + statusFieldOverheadBytes
-		}
-		messageLimit := max(0, maximum-reserved)
+		// The optional reason goes first, so that the code and message keep the
+		// shape that peers without reasons already understand.
+		p.Reason = ""
+	}
+	if proto.Size(p) > maximum {
+		// Reserve the code, message tag, and two-byte message length.
+		messageLimit := max(0, maximum-statusEnvelopeBytes)
 		p.Message = strings.ToValidUTF8(p.GetMessage()[:min(len(p.GetMessage()), messageLimit)], "")
 	}
 	payload, _ := proto.Marshal(p)

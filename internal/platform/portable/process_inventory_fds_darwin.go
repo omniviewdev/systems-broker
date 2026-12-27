@@ -78,6 +78,11 @@ func (api *darwinAPI) inventoryFiles(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if fd.fd < 0 {
+			// A negative number is not a descriptor and has no unsigned form.
+			result.Skipped++
+			continue
+		}
 		if fd.kind == darwinSocketFDType {
 			ok, err := inventoryFDReadOK(result, api.inventorySocket(pid, fd, &socket))
 			switch {
@@ -116,6 +121,10 @@ func (api *darwinAPI) inventoryConnections(
 			return err
 		}
 		if fd.kind != darwinSocketFDType {
+			continue
+		}
+		if fd.fd < 0 {
+			result.Skipped++
 			continue
 		}
 		ok, err := inventoryFDReadOK(result, api.inventorySocket(pid, fd, &info))

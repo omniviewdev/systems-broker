@@ -49,13 +49,22 @@ jobs:
         run: |
           set -euo pipefail
           # The compatibility baseline starts with the first public release, v0.2.0.
-          tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname \
-            | grep -Ev -- '-' | while read -r candidate; do
-              if [[ "$(printf '%s\n%s\n' v0.2.0 "$candidate" | sort -V | head -n 1)" == v0.2.0 ]]; then
-                echo "$candidate"
-                break
-              fi
-            done || true)
+          # A failed git call fails this step. Only a tag list that was read and
+          # holds no eligible tag skips the check.
+          tags=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname)
+          # A release tag on HEAD would compare the schema with itself.
+          current=$(git tag --points-at HEAD)
+          tag=
+          while IFS= read -r candidate; do
+            [[ -n "$candidate" && "$candidate" != *-* ]] || continue
+            if grep -Fxq -- "$candidate" <<<"$current"; then
+              continue
+            fi
+            if [[ "$(printf '%s\n%s\n' v0.2.0 "$candidate" | sort -V | head -n 1)" == v0.2.0 ]]; then
+              tag=$candidate
+              break
+            fi
+          done <<<"$tags"
           if [[ -z "$tag" ]]; then
             echo 'No public release tag v0.2.0 or newer exists yet, so there is no compatibility baseline.'
             echo 'This check is skipped, not passed against an older private draft. It starts with v0.2.0.'

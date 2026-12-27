@@ -359,3 +359,22 @@ func nativeInventorySection(t *testing.T, ref *v1.ProcessRef, section v1.Process
 	}
 	return result
 }
+
+func TestDarwinProcessInventorySkipsNegativeDescriptors(t *testing.T) {
+	t.Parallel()
+	for _, section := range []v1.ProcessInventorySection{inventoryFileSection, inventoryConnectionSection} {
+		t.Run(section.String(), func(t *testing.T) {
+			t.Parallel()
+			// Kind 2 is a socket; the fixture reads nothing, so a read would fail the test.
+			api, _ := darwinInventoryFixture(t, []darwinFDInfo{{fd: -1, kind: 2}, {fd: -7, kind: 1}})
+			identity, ref := detailFixtureRef()
+			got, err := api.readProcessInventory(t.Context(), identity, ref, section, 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.GetFiles()) != 0 || len(got.GetConnections()) != 0 || got.GetSkipped() == 0 {
+				t.Fatalf("negative descriptor became a row or was not counted: %v", got)
+			}
+		})
+	}
+}

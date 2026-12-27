@@ -80,12 +80,12 @@ func openNativeRoot(path string) (nativeRoot, error) {
 	if err != nil {
 		return nil, err
 	}
-	handle, err := windowsCreateFile(0, name, windowsTraverseAccess, 0)
+	handle, err := windowsCreateFile(0, name, windowsMetadataAccess, 0)
 	if err != nil {
 		return nil, err
 	}
-	if err = windowsVerifyDirectory(handle); err != nil {
-		return nil, errors.Join(err, windows.CloseHandle(handle))
+	if handle, err = windowsReopenDirectory(handle, windowsTraverseAccess); err != nil {
+		return nil, err
 	}
 	for _, component := range components {
 		next, openErr := windowsOpenDirectoryAt(handle, windowsRawName(component), windowsTraverseAccess)
@@ -141,12 +141,12 @@ func (root *windowsNativeRoot) OpenDirectory(components [][]byte) (nativeDirecto
 	if root.handle == windows.InvalidHandle {
 		return nil, os.ErrClosed
 	}
-	handle, err := root.open(components, windowsListAccess, 0)
+	handle, err := root.open(components, windowsMetadataAccess, 0)
 	if err != nil {
 		return nil, err
 	}
-	if err = windowsVerifyDirectory(handle); err != nil {
-		return nil, errors.Join(err, windows.CloseHandle(handle))
+	if handle, err = windowsReopenDirectory(handle, windowsListAccess); err != nil {
+		return nil, err
 	}
 	return &windowsNativeDirectory{handle: handle}, nil
 }
@@ -458,12 +458,28 @@ func windowsRawName(name string) []byte {
 }
 
 func windowsOpenDirectoryAt(parent windows.Handle, name []byte, access uint32) (windows.Handle, error) {
-	handle, err := windowsOpenAt(parent, name, access, 0)
+	handle, err := windowsOpenAt(parent, name, windowsMetadataAccess, 0)
 	if err != nil {
 		return windows.InvalidHandle, err
 	}
-	if err = windowsVerifyDirectory(handle); err != nil {
-		return windows.InvalidHandle, errors.Join(err, windows.CloseHandle(handle))
+	return windowsReopenDirectory(handle, access)
+}
+
+// windowsReopenDirectory takes ownership of a handle opened with metadata
+// access only, so that a plain file is never opened with data rights. It
+// verifies a directory, then reopens the held object with an empty name and the
+// needed access. The metadata handle is closed on every path.
+func windowsReopenDirectory(metadata windows.Handle, access uint32) (windows.Handle, error) {
+	if err := windowsVerifyDirectory(metadata); err != nil {
+		return windows.InvalidHandle, errors.Join(err, windows.CloseHandle(metadata))
+	}
+	handle, err := windowsCreateFile(metadata, &windows.NTUnicodeString{}, access, 0)
+	closeErr := windows.CloseHandle(metadata)
+	if err != nil {
+		return windows.InvalidHandle, errors.Join(err, closeErr)
+	}
+	if closeErr != nil {
+		return windows.InvalidHandle, errors.Join(closeErr, windows.CloseHandle(handle))
 	}
 	return handle, nil
 }
