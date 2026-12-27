@@ -22,6 +22,7 @@ nodes:
   pve3: {address: pve3.example.org, jump: [bastion.example.org:2222, "jump@192.0.2.1"]}
 broker:
   enabled: true
+  command_lines: true
 ---
 # no identity files: agent only
 user: root

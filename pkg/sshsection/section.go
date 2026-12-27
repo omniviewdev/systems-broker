@@ -107,6 +107,10 @@ type Broker struct {
 	// observation program, on a node when a view needs it. Default false:
 	// running a program on a node is the person's choice for each cluster.
 	Enabled bool `yaml:"enabled"`
+	// CommandLines lets a plugin show people the command lines of the
+	// node's processes. Default false: arguments can hold secrets. Agents
+	// never get them.
+	CommandLines bool `yaml:"command_lines"`
 }
 
 // Node says how one node is reached. Alias takes the node from the

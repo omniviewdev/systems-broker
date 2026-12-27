@@ -67,6 +67,10 @@ func validateRequestUnknownFields(request *v1.Request) error {
 	return nil
 }
 
+// MaxRequestTimeoutMs is the longest timeout a request may carry. A caller's
+// longer deadline is cut to it: the broker ends the request then.
+const MaxRequestTimeoutMs = 300000
+
 func requestWithDeadline(ctx context.Context, request *v1.Request) (*v1.Request, error) {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -80,8 +84,8 @@ func requestWithDeadline(ctx context.Context, request *v1.Request) (*v1.Request,
 	if remaining%time.Millisecond != 0 {
 		milliseconds++
 	}
-	if milliseconds <= math.MaxUint32 &&
-		(request.GetTimeoutMs() == 0 || milliseconds < uint64(request.GetTimeoutMs())) {
+	milliseconds = min(milliseconds, MaxRequestTimeoutMs)
+	if request.GetTimeoutMs() == 0 || milliseconds < uint64(request.GetTimeoutMs()) {
 		request = proto.CloneOf(request)
 		request.TimeoutMs = uint32(milliseconds)
 	}

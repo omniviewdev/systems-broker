@@ -16,7 +16,7 @@
   - An IP address, or a name that is not a node name, must be a jump host that some `nodes.*.jump` entry names. The exception is a section with an `alias` node, whose jump hosts come from ssh_config and cannot be checked.
   - A pin in node-name form that names no node cannot be told from a typo by the section alone. `State` and `Check` add a note naming it when the `Resolver` gives a complete list of nodes and no node uses `alias`. With an alias node, jump hosts can come from ssh_config, so no pin is named.
 - A YAML alias (`ssh: *anchor`, or a node given as `*anchor`) is checked as strictly as the section it names.
-- `broker.enabled` (default false) says whether a plugin may upload and run the broker on the cluster's nodes over these connections. The section has no other broker key; grants are the plugin's own fixed, read-only choice.
+- `broker.enabled` (default false) says whether a plugin may upload and run the broker on the cluster's nodes over these connections. `broker.command_lines` (default false) lets a plugin show people the command lines of the nodes' processes; agents never get them. The section has no other broker key; grants are the plugin's own fixed, read-only choice.
 - A file that the section names (`ssh_config`, `identity_files`) must exist when a node is dialled. An identity file may be present only as its `.pub` file when the agent holds the private key, as OpenSSH allows. `identity_files` are offered before the other keys of the agent.
 
 ## Lifetime

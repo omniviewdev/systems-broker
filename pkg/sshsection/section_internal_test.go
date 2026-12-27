@@ -87,7 +87,7 @@ func TestMeaning(t *testing.T) {
 		s.NodePort("pve1") != 22 ||
 		s.NodePort("pve2") != 2222 ||
 		len(s.Nodes["pve3"].Jump) != 2 ||
-		!s.Broker.Enabled {
+		!s.Broker.Enabled || !s.Broker.CommandLines {
 		t.Fatalf("section = %+v", s)
 	}
 	for _, host := range []string{"pve1", "bastion.example.org"} {
@@ -100,7 +100,7 @@ func TestMeaning(t *testing.T) {
 	}
 	minimal, err := Parse([]byte(examples["only the account"]))
 	if err != nil || !minimal.AgentEnabled() || minimal.DefaultShell() != ShellSSH || minimal.NodePort("pve1") != 0 ||
-		minimal.Broker.Enabled {
+		minimal.Broker.Enabled || minimal.Broker.CommandLines {
 		t.Fatalf("defaults: %+v, %v", minimal, err)
 	}
 }
