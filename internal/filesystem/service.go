@@ -151,6 +151,12 @@ func (s *Service) Handle(
 		}
 		accepted <- err == nil
 		if err != nil {
+			if outcome.cursor == nil {
+				// Without a cursor the worker only releases its admission charge,
+				// which never blocks. Wait so that a caller retrying after this
+				// error is not refused by the slot this call still holds.
+				<-finished
+			}
 			return err
 		}
 		// A committed continuation linearizes before any later cancellation.

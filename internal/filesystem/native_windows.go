@@ -47,7 +47,10 @@ const (
 	windowsListAccess                = windowsTraverseAccess | windows.FILE_LIST_DIRECTORY
 	windowsReadAccess                = windowsMetadataAccess | windows.FILE_READ_DATA
 	windowsShareAccess               = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
-	windowsSafeOpenOptions           = windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL |
+	// NtCreateFile rejects FILE_OPEN_NO_RECALL together with FILE_DIRECTORY_FILE
+	// (STATUS_INVALID_PARAMETER). Directory opens omit the latter and check the
+	// held handle with windowsVerifyDirectory, so no open can recall data.
+	windowsSafeOpenOptions = windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL |
 		windows.FILE_SYNCHRONOUS_IO_NONALERT
 	windowsUnavailableAttributes = windows.FILE_ATTRIBUTE_OFFLINE | windows.FILE_ATTRIBUTE_VIRTUAL |
 		windows.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
@@ -77,7 +80,7 @@ func openNativeRoot(path string) (nativeRoot, error) {
 	if err != nil {
 		return nil, err
 	}
-	handle, err := windowsCreateFile(0, name, windowsTraverseAccess, windows.FILE_DIRECTORY_FILE)
+	handle, err := windowsCreateFile(0, name, windowsTraverseAccess, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +141,7 @@ func (root *windowsNativeRoot) OpenDirectory(components [][]byte) (nativeDirecto
 	if root.handle == windows.InvalidHandle {
 		return nil, os.ErrClosed
 	}
-	handle, err := root.open(components, windowsListAccess, windows.FILE_DIRECTORY_FILE)
+	handle, err := root.open(components, windowsListAccess, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +458,7 @@ func windowsRawName(name string) []byte {
 }
 
 func windowsOpenDirectoryAt(parent windows.Handle, name []byte, access uint32) (windows.Handle, error) {
-	handle, err := windowsOpenAt(parent, name, access, windows.FILE_DIRECTORY_FILE)
+	handle, err := windowsOpenAt(parent, name, access, 0)
 	if err != nil {
 		return windows.InvalidHandle, err
 	}
