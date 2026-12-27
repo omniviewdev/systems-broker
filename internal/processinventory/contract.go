@@ -17,7 +17,20 @@ const (
 	MaxRows          = 128
 	MaxResponseBytes = 128 << 10
 	maxIdentityBytes = 256
+	// MaxNestedPIDs is Linux's 32 nested PID namespaces plus the initial one.
+	MaxNestedPIDs = 33
+	// MaxIDMapRanges is Linux's limit on uid_map and gid_map rows.
+	MaxIDMapRanges = 340
+	// MaxTunInterfaceBytes is Linux IFNAMSIZ without its terminating NUL.
+	MaxTunInterfaceBytes = 15
+	// MaxAnonInodeTypeBytes bounds an anonymous inode class name.
+	MaxAnonInodeTypeBytes = 64
 )
+
+// NamespaceTypes lists the Linux namespace types a process detail inspects, in order.
+func NamespaceTypes() [8]string {
+	return [8]string{"cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"}
+}
 
 // SourceForNamespace binds a selected observation's native facility to the
 // namespace format that issued its process reference.
@@ -57,7 +70,75 @@ func DetailPartial(detail *v1.ProcessDetail) bool {
 	return detail.GetExecutableStatus() != v1.Code_OK || detail.GetVirtualStatus() != v1.Code_OK ||
 		detail.GetRusageStatus() != v1.Code_OK || detail.GetCpuStatus() != v1.Code_OK ||
 		detail.SmapsStatus != nil && detail.GetSmapsStatus() != v1.Code_OK ||
-		cgroupPartial(detail.GetCgroup())
+		cgroupPartial(detail.GetCgroup()) || namespacesPartial(detail.GetNamespaces())
+}
+
+// namespacesPartial ignores UNSUPPORTED: a kernel without a namespace type or
+// NSpid has nothing more to read. Denied and failed reads are partial.
+func namespacesPartial(detail *v1.ProcessNamespaceDetail) bool {
+	if detail == nil {
+		return false
+	}
+	incomplete := func(code v1.Code) bool { return code != v1.Code_OK && code != v1.Code_UNSUPPORTED }
+	if incomplete(detail.GetNestedPidsStatus()) || incomplete(detail.GetUidMapStatus()) ||
+		incomplete(detail.GetGidMapStatus()) {
+		return true
+	}
+	for _, namespace := range detail.GetNamespaces() {
+		if incomplete(namespace.GetStatus()) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidNamespaceDetail verifies a Linux namespace detail's shape: one entry per
+// inspected type in order, values present exactly when OK, and native bounds.
+func ValidNamespaceDetail(detail *v1.ProcessNamespaceDetail, pid uint32) bool {
+	if len(detail.ProtoReflect().GetUnknown()) != 0 ||
+		!selectedPresence(detail.GetNestedPidsStatus(), len(detail.GetNestedPids()) != 0) ||
+		len(detail.GetNestedPids()) > MaxNestedPIDs ||
+		len(detail.GetNestedPids()) != 0 && detail.GetNestedPids()[0] != pid ||
+		!validIDMap(detail.GetUidMapStatus(), detail.GetUidMap()) ||
+		!validIDMap(detail.GetGidMapStatus(), detail.GetGidMap()) {
+		return false
+	}
+	types := NamespaceTypes()
+	if len(detail.GetNamespaces()) != len(types) {
+		return false
+	}
+	for i, namespace := range detail.GetNamespaces() {
+		if namespace.GetType() != types[i] || !selectedPresence(namespace.GetStatus(), namespace.Inode != nil) ||
+			namespace.Inode != nil && namespace.GetInode() == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// validIDMap permits an empty OK map: the user namespace map is not written yet.
+func validIDMap(code v1.Code, ranges []*v1.ProcessIDMapRange) bool {
+	if code != v1.Code_OK {
+		return selectedPresence(code, false) && len(ranges) == 0
+	}
+	if len(ranges) > MaxIDMapRanges {
+		return false
+	}
+	for _, r := range ranges {
+		if r.GetCount() == 0 || len(r.ProtoReflect().GetUnknown()) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// selectedPresence accepts the selected-read status codes and requires a value
+// exactly when the code is OK.
+func selectedPresence(code v1.Code, present bool) bool {
+	if code == v1.Code_OK {
+		return present
+	}
+	return !present && (code == v1.Code_PERMISSION_DENIED || code == v1.Code_UNSUPPORTED || code == v1.Code_INTERNAL)
 }
 
 func cgroupPartial(group *v1.ProcessCgroupDetail) bool {

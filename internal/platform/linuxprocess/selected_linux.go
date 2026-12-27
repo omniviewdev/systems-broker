@@ -58,6 +58,7 @@ func (p *probe) detail(ctx context.Context, ref *v1.ProcessRef) (*v1.ProcessDeta
 		detail.RusageStatus = selectedFieldStatus(err)
 		s.detailSmaps(target, detail)
 		detail.Cgroup = s.detailCgroup(root, proc, target)
+		detail.Namespaces = s.detailNamespaces(target, ref.GetPid())
 		return nil
 	})
 	if err != nil {

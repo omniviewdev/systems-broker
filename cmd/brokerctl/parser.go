@@ -11,6 +11,7 @@ import (
 	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
+	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
 	"github.com/omniviewdev/systems-broker/pkg/filesystem"
 )
 
@@ -71,6 +72,9 @@ type requestFlags struct {
 	state      string
 	namespace  string
 	watch      bool
+	roots      []string
+	depth      uint32
+	maxGroups  uint32
 }
 
 func parseInvocation(args []string) (invocation, error) {
@@ -98,6 +102,9 @@ func parseInvocation(args []string) (invocation, error) {
 	if !filesystem && !inventory {
 		outputFlags(flags, &options)
 		queryFlags(flags, &selectors)
+		if selected.probe == linuxcgroup.Probe {
+			resourceGroupFlags(flags, &selectors)
+		}
 	}
 	if parseErr := flags.Parse(remaining); parseErr != nil {
 		return invocation{}, fmt.Errorf("parse flags: %w", parseErr)
@@ -146,7 +153,7 @@ func parseCommand(args []string) (command, []string, error) {
 			remaining = remaining[1:]
 		}
 		return selected, remaining, nil
-	case "processes", "network", "host", "services", "identity", "history", "trace", "filesystem":
+	case "processes", "network", "host", "services", "identity", "history", "trace", "filesystem", "cgroups":
 		if len(args) < subcommandArgCount {
 			return command{}, nil, fmt.Errorf("%s requires a subcommand", args[0])
 		}
@@ -167,6 +174,11 @@ func parseSubcommand(group, action string) (command, error) {
 		selected.probe = group
 	case "processes watch", "services watch":
 		selected.probe = group
+		selected.operation = v1.Operation_WATCH
+	case "cgroups list":
+		selected.probe = linuxcgroup.Probe
+	case "cgroups watch":
+		selected.probe = linuxcgroup.Probe
 		selected.operation = v1.Operation_WATCH
 	case "processes files", "processes connections", "processes threads":
 		selected.operation = v1.Operation_OPERATION_PROCESS_INVENTORY
@@ -310,17 +322,19 @@ func intervalMilliseconds(interval time.Duration) (uint32, error) {
 }
 
 func makeFilter(selectors *requestFlags) *v1.Filter {
+	groups := resourceGroupSelection(selectors)
 	if selectors.pid == 0 && selectors.port == 0 && selectors.protocol == "" &&
-		selectors.address == "" && selectors.state == "" && selectors.namespace == "" {
+		selectors.address == "" && selectors.state == "" && selectors.namespace == "" && groups == nil {
 		return nil
 	}
 	return &v1.Filter{
-		Pid:       selectors.pid,
-		Port:      selectors.port,
-		Protocol:  selectors.protocol,
-		Address:   selectors.address,
-		State:     selectors.state,
-		Namespace: selectors.namespace,
+		Pid:            selectors.pid,
+		Port:           selectors.port,
+		Protocol:       selectors.protocol,
+		Address:        selectors.address,
+		State:          selectors.state,
+		Namespace:      selectors.namespace,
+		ResourceGroups: groups,
 	}
 }
 
@@ -336,6 +350,9 @@ func usage(w io.Writer) error {
   capabilities | diagnostics
   services list|watch
   identity users|groups|current
+  cgroups list|watch --root PATH [--root PATH] --depth N --max-groups N
+    --fields cpu,memory,memory.stat,memory.events,swap,pids,io,pressure
+    Reads Linux cgroup v2 groups below roots relative to /sys/fs/cgroup.
   history query --source PROBE --instance ID --generation GENERATION --after N
   trace process|network
   connect [user@host:port]

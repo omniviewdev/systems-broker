@@ -134,6 +134,17 @@ func inventoryPrefix[T proto.Message](rows []T, body, room int) []T {
 }
 
 func processInventoryCapability(allowed bool) *v1.Capability {
+	files := v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES
+	connections := v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS
+	operations := []*v1.OperationCapabilityDeclaration{
+		processInventoryDeclaration("process.files", files),
+		processInventoryDeclaration("process.connections", connections),
+		processInventoryDeclaration("process.threads", v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS),
+	}
+	if goruntime.GOOS == osLinux {
+		// Device numbers, anonymous inode classes and TUN interfaces of open files.
+		operations = append(operations, processInventoryDeclaration("process.fd-devices", files))
+	}
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{
 			Id:          processinventory.Probe,
@@ -144,22 +155,9 @@ func processInventoryCapability(allowed bool) *v1.Capability {
 			Operations: []v1.Operation{
 				v1.Operation_OPERATION_PROCESS_INVENTORY,
 			},
-			Platforms:   []string{osDarwin, osLinux},
-			Sensitivity: "open file paths, socket endpoints and native thread information",
-			OperationCapabilities: []*v1.OperationCapabilityDeclaration{
-				processInventoryDeclaration(
-					"process.files",
-					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_FILES,
-				),
-				processInventoryDeclaration(
-					"process.connections",
-					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_CONNECTIONS,
-				),
-				processInventoryDeclaration(
-					"process.threads",
-					v1.ProcessInventorySection_PROCESS_INVENTORY_SECTION_THREADS,
-				),
-			},
+			Platforms:             []string{osDarwin, osLinux},
+			Sensitivity:           "open file paths, socket endpoints and native thread information",
+			OperationCapabilities: operations,
 		},
 		Status:      v1.CapabilityStatus_CAP_POLICY_DENIED,
 		Reason:      "Process inventory disabled by server policy",

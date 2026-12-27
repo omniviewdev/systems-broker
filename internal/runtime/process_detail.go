@@ -86,7 +86,8 @@ func (r *Runtime) handleProcessDetail(
 func processDetailCapability(allowed bool) *v1.Capability {
 	operations := []*v1.OperationCapabilityDeclaration{processDetailDeclaration("process.overview")}
 	if goruntime.GOOS == osLinux {
-		operations = append(operations, processDetailDeclaration("process.group-counters"))
+		operations = append(operations, processDetailDeclaration("process.group-counters"),
+			processDetailDeclaration("process.namespaces"))
 	}
 	capability := &v1.Capability{
 		Descriptor_: &v1.Descriptor{

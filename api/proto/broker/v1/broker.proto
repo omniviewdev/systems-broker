@@ -213,6 +213,23 @@ message Filter {
   string state = 5;
   // namespace selects a collector-visible namespace identity.
   string namespace = 6;
+  // resource_groups selects Linux cgroup v2 groups; only the resource-groups probe accepts it.
+  ResourceGroupSelection resource_groups = 7;
+}
+
+// ResourceGroupSelection bounds one Linux cgroup v2 collection. Every bound is explicit.
+message ResourceGroupSelection {
+  // roots are directories relative to the cgroup2 root mounted at /sys/fs/cgroup, for
+  // example "system.slice" or "qemu.slice". "." selects the mounted root itself. Components
+  // are never empty, ".", ".." or absolute; symlinks and mount crossings are rejected.
+  // One to sixteen distinct roots of at most 1024 bytes each.
+  repeated string roots = 1;
+  // depth is the number of descendant levels read below each root, 0 through 32.
+  // Zero reads only the roots.
+  uint32 depth = 2;
+  // max_groups bounds the groups read across all roots, 1 through 4096. Reaching it
+  // marks the snapshot incomplete instead of dropping groups silently.
+  uint32 max_groups = 3;
 }
 
 // Action requests process control using a complete stable identity.
@@ -311,6 +328,50 @@ message ProcessDetail {
   optional Code smaps_status = 20;
   // cgroup reports the Linux process's memory and CPU group limits, not process usage.
   ProcessCgroupDetail cgroup = 21;
+  // namespaces reports the Linux process's namespace identities and ID translations.
+  // It is absent on other platforms.
+  ProcessNamespaceDetail namespaces = 22;
+}
+
+// ProcessNamespaceDetail is Linux namespace evidence for one verified process lifetime.
+// Each status qualifies its values: values are present only when the status is OK.
+message ProcessNamespaceDetail {
+  // nested_pids lists the status NSpid values: the broker's PID namespace first and the
+  // process's innermost PID namespace last.
+  repeated uint32 nested_pids = 1;
+  // nested_pids_status reports availability of nested_pids.
+  Code nested_pids_status = 2;
+  // namespaces lists one entry for each namespace type the broker inspects.
+  repeated ProcessNamespace namespaces = 3;
+  // uid_map lists the user-namespace UID ranges, with outside IDs in the broker's user namespace.
+  repeated ProcessIDMapRange uid_map = 4;
+  // uid_map_status reports availability of uid_map; OK with no ranges means an unset map.
+  Code uid_map_status = 5;
+  // gid_map lists the user-namespace GID ranges, with outside IDs in the broker's user namespace.
+  repeated ProcessIDMapRange gid_map = 6;
+  // gid_map_status reports availability of gid_map; OK with no ranges means an unset map.
+  Code gid_map_status = 7;
+}
+
+// ProcessNamespace identifies one namespace of a process by type and nsfs inode.
+message ProcessNamespace {
+  // type is the kernel namespace type: cgroup, ipc, mnt, net, pid, time, user or uts.
+  string type = 1;
+  // inode is the nsfs inode. Equal values on one host and boot denote the same namespace.
+  optional uint64 inode = 2;
+  // status is PERMISSION_DENIED without ptrace read access and UNSUPPORTED when the
+  // kernel exposes no such namespace type.
+  Code status = 3;
+}
+
+// ProcessIDMapRange maps count consecutive IDs starting at inside to IDs starting at outside.
+message ProcessIDMapRange {
+  // inside is the first ID inside the process's user namespace.
+  uint32 inside = 1;
+  // outside is the first ID in the broker's user namespace.
+  uint32 outside = 2;
+  // count is the number of consecutive IDs in the range.
+  uint32 count = 3;
 }
 
 // ProcessCgroupDetail describes the Linux process's native controller groups.
@@ -432,6 +493,18 @@ message ProcessFile {
   optional int64 offset = 5;
   // access_mode describes read and write access when known.
   ProcessFileAccessMode access_mode = 6;
+  // device_major is the Linux major number of a block or character device descriptor.
+  optional uint32 device_major = 7;
+  // device_minor is the Linux minor number of a block or character device descriptor.
+  optional uint32 device_minor = 8;
+  // filesystem_device_major is the Linux major number of the filesystem holding the inode.
+  optional uint32 filesystem_device_major = 9;
+  // filesystem_device_minor is the Linux minor number of the filesystem holding the inode.
+  optional uint32 filesystem_device_minor = 10;
+  // anon_inode_type is the Linux anonymous inode class, such as "eventfd" or "kvm-vm".
+  optional string anon_inode_type = 11;
+  // tun_interface is the network interface attached to a Linux TUN or TAP descriptor.
+  optional string tun_interface = 12;
 }
 
 // ProcessConnection describes a TCP or UDP socket owned by the process, not a host socket join.
@@ -1272,7 +1345,284 @@ message Record {
     InterfaceDetails interface_details = 18;
     // service_unit describes one loaded system-manager service or timer.
     ServiceUnit service_unit = 19;
+    // resource_group describes one Linux cgroup v2 group lifetime.
+    ResourceGroup resource_group = 20;
   }
+}
+
+// ResourceGroupFieldStatus explains why a group of resource values is present or absent.
+// Values are present only with OK. Every other status leaves its values absent, never zero.
+enum ResourceGroupFieldStatus {
+  // RESOURCE_GROUP_FIELD_STATUS_UNSPECIFIED means the field projection did not request the values.
+  RESOURCE_GROUP_FIELD_STATUS_UNSPECIFIED = 0;
+  // RESOURCE_GROUP_FIELD_STATUS_OK means the values were read from this group lifetime.
+  RESOURCE_GROUP_FIELD_STATUS_OK = 1;
+  // RESOURCE_GROUP_FIELD_STATUS_CONTROLLER_DISABLED means the parent does not enable the
+  // controller for this group.
+  RESOURCE_GROUP_FIELD_STATUS_CONTROLLER_DISABLED = 2;
+  // RESOURCE_GROUP_FIELD_STATUS_PRESSURE_DISABLED means pressure stall information is
+  // disabled for this group, or the kernel exposes none.
+  RESOURCE_GROUP_FIELD_STATUS_PRESSURE_DISABLED = 3;
+  // RESOURCE_GROUP_FIELD_STATUS_MISSING means the kernel exposes no such file or key for this
+  // group, for example on an older kernel or the hierarchy root.
+  RESOURCE_GROUP_FIELD_STATUS_MISSING = 4;
+  // RESOURCE_GROUP_FIELD_STATUS_PERMISSION_DENIED means the broker may not read the file.
+  RESOURCE_GROUP_FIELD_STATUS_PERMISSION_DENIED = 5;
+  // RESOURCE_GROUP_FIELD_STATUS_MALFORMED means the file did not match the kernel format.
+  RESOURCE_GROUP_FIELD_STATUS_MALFORMED = 6;
+  // RESOURCE_GROUP_FIELD_STATUS_FAILED means another native failure or a read bound.
+  RESOURCE_GROUP_FIELD_STATUS_FAILED = 7;
+}
+
+// ResourceGroupRef identifies one cgroup v2 directory lifetime.
+message ResourceGroupRef {
+  // host_id scopes the identity to one machine.
+  string host_id = 1;
+  // boot_id scopes the identity to one operating-system boot.
+  string boot_id = 2;
+  // namespace is the broker's cgroup namespace, such as "cgroup:[4026531835]".
+  string namespace = 3;
+  // path is relative to the mounted cgroup2 root; "." is the root. It is a label, not identity.
+  string path = 4;
+  // object_id is the kernfs node ID (the cgroup ID). A removed and recreated group with the
+  // same path has a new ID; IDs are not reused within one boot.
+  uint64 object_id = 5;
+}
+
+// ResourceGroup is one Linux cgroup v2 group lifetime below a selected root.
+// Sections are absent when the request's field projection omits them.
+message ResourceGroup {
+  // ref identifies this group lifetime.
+  ResourceGroupRef ref = 1;
+  // parent identifies the containing group; it is absent for the hierarchy root.
+  ResourceGroupRef parent = 2;
+  // events_status reports availability of populated and frozen from cgroup.events.
+  ResourceGroupFieldStatus events_status = 3;
+  // populated reports whether the group or a descendant contains a live process.
+  optional bool populated = 4;
+  // frozen reports whether the group is frozen.
+  optional bool frozen = 5;
+  // cpu is requested with the "cpu" field.
+  ResourceGroupCPU cpu = 6;
+  // memory is requested with the "memory", "memory.stat", "memory.events" or "swap" fields.
+  ResourceGroupMemory memory = 7;
+  // pids is requested with the "pids" field.
+  ResourceGroupPids pids = 8;
+  // io is requested with the "io" field.
+  ResourceGroupIO io = 9;
+  // pressure is requested with the "pressure" field.
+  ResourceGroupPressure pressure = 10;
+  // read_start_monotonic_ns is CLOCK_MONOTONIC of the host boot in nanoseconds, taken
+  // directly before the first counter file of this group was read. It is present when
+  // any counter section is requested and comparable only within one host and boot.
+  optional uint64 read_start_monotonic_ns = 11;
+  // read_end_monotonic_ns is CLOCK_MONOTONIC directly after the last counter file of this
+  // group was read. Every counter of the group was read between the two times.
+  optional uint64 read_end_monotonic_ns = 12;
+}
+
+// ResourceGroupLimit is one configured cgroup limit. Unlimited ("max") is distinct from
+// zero and from an unavailable value.
+message ResourceGroupLimit {
+  // status reports availability of the limit.
+  ResourceGroupFieldStatus status = 1;
+  // value is the finite limit; it is absent when unlimited or unavailable.
+  optional uint64 value = 2;
+  // unlimited is true when the kernel reports "max".
+  bool unlimited = 3;
+}
+
+// ResourceGroupCPU holds cpu.stat counters and the cpu.max limit. Counters are cumulative
+// microseconds or counts for this group and its descendants.
+message ResourceGroupCPU {
+  // stat_status reports availability of the usage counters from cpu.stat.
+  ResourceGroupFieldStatus stat_status = 1;
+  // usage_usec is total CPU time.
+  optional uint64 usage_usec = 2;
+  // user_usec is user CPU time.
+  optional uint64 user_usec = 3;
+  // system_usec is system CPU time.
+  optional uint64 system_usec = 4;
+  // throttling_status reports availability of the cpu controller counters from cpu.stat.
+  ResourceGroupFieldStatus throttling_status = 5;
+  // nr_periods counts elapsed enforcement periods of this group's own limit.
+  optional uint64 nr_periods = 6;
+  // nr_throttled counts periods in which this group's own limit throttled it.
+  optional uint64 nr_throttled = 7;
+  // throttled_usec sums, over CPUs, the time each run queue of this group was throttled
+  // by its own limit. It can grow faster than wall time.
+  optional uint64 throttled_usec = 8;
+  // nr_bursts counts periods that used burst; absent on kernels without CPU burst.
+  optional uint64 nr_bursts = 9;
+  // burst_usec is the burst time used; absent on kernels without CPU burst.
+  optional uint64 burst_usec = 10;
+  // max is the quota per period from cpu.max, in microseconds.
+  ResourceGroupLimit max = 11;
+  // period_usec is the cpu.max period in microseconds; it is present when max.status is OK.
+  optional uint64 period_usec = 12;
+}
+
+// ResourceGroupMemory holds memory controller gauges, limits, statistics and events.
+message ResourceGroupMemory {
+  // current_status reports availability of current_bytes ("memory" field).
+  ResourceGroupFieldStatus current_status = 1;
+  // current_bytes is memory.current.
+  optional uint64 current_bytes = 2;
+  // peak_status reports availability of peak_bytes ("memory" field).
+  ResourceGroupFieldStatus peak_status = 3;
+  // peak_bytes is memory.peak, the highest usage since creation; the broker never resets it.
+  optional uint64 peak_bytes = 4;
+  // min is memory.min ("memory" field).
+  ResourceGroupLimit min = 5;
+  // low is memory.low ("memory" field).
+  ResourceGroupLimit low = 6;
+  // high is memory.high ("memory" field).
+  ResourceGroupLimit high = 7;
+  // max is memory.max ("memory" field).
+  ResourceGroupLimit max = 8;
+  // stat_status reports availability of stat ("memory.stat" field).
+  ResourceGroupFieldStatus stat_status = 9;
+  // stat holds selected memory.stat keys.
+  ResourceGroupMemoryStat stat = 10;
+  // events_status reports availability of events ("memory.events" field).
+  ResourceGroupFieldStatus events_status = 11;
+  // events holds hierarchical memory.events counters.
+  ResourceGroupMemoryEvents events = 12;
+  // swap_current_status reports availability of swap_current_bytes ("swap" field).
+  ResourceGroupFieldStatus swap_current_status = 13;
+  // swap_current_bytes is memory.swap.current.
+  optional uint64 swap_current_bytes = 14;
+  // swap_peak_status reports availability of swap_peak_bytes ("swap" field).
+  ResourceGroupFieldStatus swap_peak_status = 15;
+  // swap_peak_bytes is memory.swap.peak.
+  optional uint64 swap_peak_bytes = 16;
+  // swap_max is memory.swap.max ("swap" field).
+  ResourceGroupLimit swap_max = 17;
+}
+
+// ResourceGroupMemoryStat holds selected memory.stat keys. A key absent on this kernel stays
+// absent. Byte fields are gauges; fault and refault fields are cumulative counts.
+message ResourceGroupMemoryStat {
+  // anon_bytes is anonymous memory.
+  optional uint64 anon_bytes = 1;
+  // file_bytes is page cache memory.
+  optional uint64 file_bytes = 2;
+  // kernel_bytes is kernel memory.
+  optional uint64 kernel_bytes = 3;
+  // kernel_stack_bytes is kernel stack memory.
+  optional uint64 kernel_stack_bytes = 4;
+  // pagetables_bytes is page table memory.
+  optional uint64 pagetables_bytes = 5;
+  // sock_bytes is network transmission buffer memory.
+  optional uint64 sock_bytes = 6;
+  // shmem_bytes is swap-backed shared memory.
+  optional uint64 shmem_bytes = 7;
+  // file_mapped_bytes is mapped page cache.
+  optional uint64 file_mapped_bytes = 8;
+  // file_dirty_bytes is dirty page cache.
+  optional uint64 file_dirty_bytes = 9;
+  // file_writeback_bytes is page cache under writeback.
+  optional uint64 file_writeback_bytes = 10;
+  // swapcached_bytes is memory cached in swap.
+  optional uint64 swapcached_bytes = 11;
+  // slab_reclaimable_bytes is reclaimable slab memory.
+  optional uint64 slab_reclaimable_bytes = 12;
+  // slab_unreclaimable_bytes is unreclaimable slab memory.
+  optional uint64 slab_unreclaimable_bytes = 13;
+  // pgfault counts page faults.
+  optional uint64 pgfault = 14;
+  // pgmajfault counts major page faults.
+  optional uint64 pgmajfault = 15;
+  // workingset_refault_anon counts refaults of previously evicted anonymous pages.
+  optional uint64 workingset_refault_anon = 16;
+  // workingset_refault_file counts refaults of previously evicted file pages.
+  optional uint64 workingset_refault_file = 17;
+}
+
+// ResourceGroupMemoryEvents holds hierarchical memory.events counters. A key absent on this
+// kernel stays absent.
+message ResourceGroupMemoryEvents {
+  // low counts reclaims despite the low boundary.
+  optional uint64 low = 1;
+  // high counts throttling and reclaim above the high boundary.
+  optional uint64 high = 2;
+  // max counts attempts to exceed the max boundary.
+  optional uint64 max = 3;
+  // oom counts times the group reached its limit and allocation failed.
+  optional uint64 oom = 4;
+  // oom_kill counts processes killed by any out-of-memory killer.
+  optional uint64 oom_kill = 5;
+  // oom_group_kill counts group out-of-memory kills.
+  optional uint64 oom_group_kill = 6;
+}
+
+// ResourceGroupPids holds pids controller values.
+message ResourceGroupPids {
+  // current_status reports availability of current.
+  ResourceGroupFieldStatus current_status = 1;
+  // current is pids.current, the number of tasks.
+  optional uint64 current = 2;
+  // peak_status reports availability of peak.
+  ResourceGroupFieldStatus peak_status = 3;
+  // peak is pids.peak.
+  optional uint64 peak = 4;
+  // max is pids.max.
+  ResourceGroupLimit max = 5;
+  // events_status reports availability of events_max.
+  ResourceGroupFieldStatus events_status = 6;
+  // events_max counts fork failures at the pids limit, from pids.events.
+  optional uint64 events_max = 7;
+}
+
+// ResourceGroupIO holds io.stat rows: block I/O submitted by this group's tasks. Label it
+// so. Each row keeps its device identity: stacked devices (device mapper, LVM, MD, loop)
+// each account the same I/O, so rows must not be summed. I/O that kernel threads submit
+// on the group's behalf (ZFS, kernel RBD, writeback charged elsewhere) and network
+// storage (NFS, librbd) is not counted, so a container on ZFS shows no writes.
+message ResourceGroupIO {
+  // status reports availability of devices. OK with no rows means no accounted block I/O.
+  // The kernel also prints a device without counters when the group did no reads or
+  // writes on it; the broker omits such a row because it carries no value.
+  ResourceGroupFieldStatus status = 1;
+  // devices lists accounted devices in ascending major:minor order.
+  repeated ResourceGroupIODevice devices = 2;
+}
+
+// ResourceGroupIODevice holds cumulative io.stat counters for one block device.
+message ResourceGroupIODevice {
+  // major is the device major number.
+  uint32 major = 1;
+  // minor is the device minor number.
+  uint32 minor = 2;
+  // read_bytes is rbytes.
+  optional uint64 read_bytes = 3;
+  // write_bytes is wbytes.
+  optional uint64 write_bytes = 4;
+  // read_ios is rios.
+  optional uint64 read_ios = 5;
+  // write_ios is wios.
+  optional uint64 write_ios = 6;
+  // discard_bytes is dbytes.
+  optional uint64 discard_bytes = 7;
+  // discard_ios is dios.
+  optional uint64 discard_ios = 8;
+}
+
+// ResourceGroupPressure holds cgroup pressure stall information. Averages are percentages;
+// total_us is cumulative stall time in microseconds.
+message ResourceGroupPressure {
+  // cpu_status reports availability of cpu.
+  ResourceGroupFieldStatus cpu_status = 1;
+  // cpu is cpu.pressure; full is absent for the hierarchy root.
+  Pressure cpu = 2;
+  // memory_status reports availability of memory.
+  ResourceGroupFieldStatus memory_status = 3;
+  // memory is memory.pressure.
+  Pressure memory = 4;
+  // io_status reports availability of io.
+  ResourceGroupFieldStatus io_status = 5;
+  // io is io.pressure.
+  Pressure io = 6;
 }
 
 // EventKind distinguishes snapshot boundaries, deltas, and stream control observations.
