@@ -50,6 +50,17 @@ func requirePOSIX(t *testing.T) {
 	}
 }
 
+// trustedTempDir returns a test directory that the deployment chain check
+// trusts under any umask: t.TempDir is group writable under umask 0002.
+func trustedTempDir(t *testing.T) string {
+	t.Helper()
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return directory
+}
+
 func localOptions(t *testing.T, base string) *normalizedOptions {
 	t.Helper()
 	o := testOptions()
@@ -137,7 +148,7 @@ func TestLinuxUploadDeadlineWithOpenInput(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("target-side upload deadline uses Linux timeout")
 	}
-	base := t.TempDir()
+	base := trustedTempDir(t)
 	if err := os.Chmod(base, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +196,7 @@ func (d *localDeployment) finish(t *testing.T, payload []byte) {
 func TestPOSIXEphemeralLifecycleAndDirectoryFallback(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
-	base := filepath.Join(t.TempDir(), "dir'with $shell; syntax")
+	base := filepath.Join(trustedTempDir(t), "dir'with $shell; syntax")
 	if err := os.Mkdir(base, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +233,7 @@ func TestPOSIXEphemeralLifecycleAndDirectoryFallback(t *testing.T) {
 func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
-	base := t.TempDir()
+	base := trustedTempDir(t)
 	o := localOptions(t, base)
 	const deadPID = 2147483647
 	cases := []struct {
@@ -250,7 +261,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	unrelated := t.TempDir()
+	unrelated := trustedTempDir(t)
 	link := filepath.Join(base, ".systems-broker-"+o.OwnerID+"-"+strings.Repeat("a", 64))
 	if err := os.Symlink(unrelated, link); err != nil {
 		t.Fatal(err)
@@ -274,7 +285,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
-	base := t.TempDir()
+	base := trustedTempDir(t)
 	o := localOptions(t, base)
 	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
 	first := startLocal(t, o, strings.Repeat("1", 64))
@@ -306,7 +317,7 @@ func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
 func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
-	base := t.TempDir()
+	base := trustedTempDir(t)
 	o := localOptions(t, base)
 	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
 	d := startLocal(t, o, strings.Repeat("4", 64))
@@ -428,7 +439,7 @@ func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			base := t.TempDir()
+			base := trustedTempDir(t)
 			options := testOptions()
 			options.RemoteDirs = []string{base}
 			options.AllowProcessControl = test.process

@@ -4,6 +4,7 @@ package bootstrap
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"unicode/utf8"
 )
@@ -111,6 +113,46 @@ func ParseManifest(data []byte, publicKey ed25519.PublicKey, signature []byte) (
 		m.verifiedDigest = digest
 	}
 	return m, nil
+}
+
+// ReadManifest reads the manifest file at path and parses it like
+// [ParseManifest]. It rejects anything but a nonempty regular file of at most
+// one MiB before reading, and honors ctx while reading. A missing file wraps
+// [os.ErrNotExist].
+func ReadManifest(ctx context.Context, path string, publicKey ed25519.PublicKey, signature []byte) (Manifest, error) {
+	if err := ctx.Err(); err != nil {
+		return Manifest{}, err
+	}
+	expected, err := os.Stat(path)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !manifestFile(expected) {
+		return Manifest{}, errManifestFile
+	}
+	file, err := openManifest(path)
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return Manifest{}, err
+	}
+	if !os.SameFile(info, expected) || !manifestFile(info) {
+		return Manifest{}, errManifestFile
+	}
+	data, err := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: file}, maxManifestBytes+1))
+	if err != nil {
+		return Manifest{}, err
+	}
+	return ParseManifest(data, publicKey, signature)
+}
+
+var errManifestFile = errors.New("bootstrap: manifest must be a nonempty regular file of at most one MiB")
+
+func manifestFile(info os.FileInfo) bool {
+	return info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxManifestBytes
 }
 
 // SignatureVerified reports whether the exact parsed manifest was authenticated

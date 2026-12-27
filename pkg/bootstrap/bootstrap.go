@@ -312,7 +312,8 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 }
 
 func failedStage(ctx context.Context, stage string, cause error) *Error {
-	if ctx.Err() != nil {
+	// A possibly sent command keeps its unknown outcome next to the cancellation.
+	if ctx.Err() != nil && !errors.Is(cause, ErrOutcomeUnknown) {
 		cause = ctx.Err()
 	}
 	return &Error{Stage: stage, Err: cause}

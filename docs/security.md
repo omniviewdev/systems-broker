@@ -14,7 +14,7 @@ The byte-stream peer, requests, filters, native responses, resource names, filen
 
 ## Default policy and sensitive fields
 
-- Do not open a network listener, install a daemon, elevate privileges, or allocate a PTY by default.
+- Do not open a network listener, install a daemon, elevate privileges, or allocate a PTY by default. Bootstrap never requests a PTY; only an explicit client-side `pkg/sshshell` session does.
 - Do not expose arbitrary commands, arbitrary filesystem reads, dynamic library loading, or a generic privileged execution API.
 - Keep typed process-control and exact systemd unit/action grants independent, explicit, and disabled by default. A client flag cannot raise OS privileges or override broker policy. Native job submission is not completion; cancellation and transport loss never authorize automatic retries.
 - Do not collect environment variables, credentials, authentication material, or sensitive logs by default.
@@ -32,6 +32,23 @@ Use a private, unpredictable temporary directory owned by the SSH account. Rejec
 SSH exec may invoke the account's configured shell. Restrict bootstrap to fixed operations with correctly quoted data and validated paths. Do not interpolate remote discovery output as commands. Shell use is limited to controlled deployment; no collector may parse `ps`, `ss`, `ip`, `netstat`, `systemctl`, PowerShell, or similar presentation output. A noexec fallback must preserve the same isolation and integrity checks, not bypass permission policy.
 
 Caching is opt-in and content-addressed. Cached executables require hash revalidation, ownership checks, concurrency control, a storage budget, and explicit cleanup policy. Strict ephemeral mode must not silently enable persistent cache state.
+
+## SSH client trust and sessions
+
+`pkg/sshauth`, `pkg/sshconfig`, `pkg/sshroute`, and `pkg/sshshell` run in the client application, not on the target. They keep these properties:
+
+- Private identity files must be owned by the current user and inaccessible to group and other users; on macOS any allow ACL is also rejected. Files are size-bounded, and key material read from them is cleared after use. In-memory signers from `WithSigners` stay owned by the caller.
+- Keys must use RSA-SHA2 (2048 to 8192 bits), Ed25519, ECDSA, security-key, or ML-DSA algorithms. SHA-1 RSA signatures, weak RSA keys, and nested or weakly signed certificates are rejected for identities, agents, certificates, and host keys.
+- On POSIX, known-hosts files must be regular, not symlinks, owned by the user or root, and not writable by group or other users, with the same rule for every ancestor directory unless it is sticky. Disabled or null-device trust databases are refused. A refusal is a `PermissionError` naming the path, its mode, and a command that corrects it, such as `chmod go-w`; for a path owned by another user it says to inspect the content before taking ownership; a directory created under umask 0002 is refused until corrected. Trust is read once into a private snapshot; a configuration keeps that snapshot, so build again after enrollment.
+- Host names are lowercased, stripped of a trailing dot, and IP literals canonicalized, with IPv4-mapped IPv6 as IPv4, before lookup, enrollment, and recording, and plain known-hosts patterns are compared the same way, so a changed key in a plain record cannot pass as unknown under another spelling of the name. A hashed record matches only the spelling it hashed.
+- An unknown plain host key never connects: `UnknownHostError` carries the enrollment record, and `TrustHost` appends exactly that key once, to an owned `0700` directory and `0600` file, under an exclusive lock. It fails closed if any configured database, its directory, or the file changed since the error, and refuses a constructed or modified error. Changed keys, revoked keys, unknown host certificate authorities, and pinned-key mismatches have no enrollment path.
+- `WithPinnedHostKeys` replaces trust records with exact plain keys and limits negotiation to their algorithms; `@revoked` entries in the configured files still refuse a key, and an explicitly empty or `none` file list reads none. An empty pin list fails instead of trusting any host.
+- Host-key verification during a later key exchange depends only on the trust snapshot, never on the context of `Build`.
+- OpenSSH configuration import is static and bounded: no command execution, environment-selected agents, disabled host-key checking, or unbounded includes. Configuration files that another user could change are refused, and options that apply to the host but are not supported are refused by name, including from the system `ssh_config`. Algorithm lists and `RequiredRSASize` only narrow the secure built-in sets; they never enable an algorithm that the defaults exclude.
+- Each route hop authenticates and verifies with its own configuration. A jump never borrows the target's trust or credentials, and routes allow at most four jumps.
+- Prompts reach only the caller's `Prompter`, never a terminal, with bounded counts and sizes; server text in a prompt is untrusted. A refused prompt ends prompting for that dial, and prompts end when the dial ends.
+- A shell from `pkg/sshshell` runs with the SSH account's authority on a session channel that the caller requested. Its arguments are quoted as data for sh, bash, dash, ksh, zsh, fish, csh, and tcsh; other login shells and Windows servers are unsupported, and Windows command lines are refused. A start that has seen its cancellation does not send its command; once it decided to send, every failure except an explicit refusal reports an unknown outcome, so a caller never assumes that a possibly started command did not run. The broker protocol has no shell or command API, and these packages add none; `NewSSHTransport` and `pkg/sshshell` never close the shared client.
+- A route's keepalive closes a connection that stops answering and receives nothing, also through a stalled parent; sessions then report a lost connection rather than waiting forever.
 
 ## Input and resource controls
 
