@@ -176,9 +176,14 @@ func TestDiscoveryAndBinaryStatusBoundary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, text := range []string{"banner\nSB_DISCOVERY_V1\nlinux\namd64\n6\n", "SB_DISCOVERY_V1\nlinux\n$(id)\n6\n", "SB_DISCOVERY_V1\nlinux\namd64\n6\x00\n"} {
-		if _, err := parseDiscovery(text); err == nil {
-			t.Fatalf("untrusted discovery accepted: %q", text)
+	for _, text := range []string{
+		"banner\nSB_DISCOVERY_V1\nlinux\namd64\n6\n", "SB_DISCOVERY_V1\nlinux\n$(id)\n6\n", "SB_DISCOVERY_V1\nlinux\namd64\n6\x00\n",
+		"SB_DISCOVERY_V1\nplan9\namd64\n4\n",
+	} {
+		// A target that answers, but not as a supported platform, is a mismatch
+		// that repeats; a caller tells it apart from a transport failure.
+		if _, err := parseDiscovery(text); !errors.Is(err, ErrUnsupportedTarget) {
+			t.Fatalf("untrusted discovery accepted or not a target mismatch: %q %v", text, err)
 		}
 	}
 	payload := []byte{0, 255, 10, 0, 42}

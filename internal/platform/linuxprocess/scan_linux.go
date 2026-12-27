@@ -13,7 +13,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"time"
 
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/linuxcgroup"
@@ -121,8 +120,7 @@ func (s *scan) selectedProcess(proc *os.Root, identity facts, fields fieldSet, p
 	}
 	table.complete = true
 	if fields.cpu {
-		s.cpu(record, sample)
-		table.samples[record.GetId()] = sample
+		table.samples[record.GetId()] = s.cpu(record, sample)
 	}
 	table.records = append(table.records, record)
 }
@@ -182,30 +180,35 @@ func (s *scan) scanNames(proc *os.Root, identity facts, fields fieldSet, names [
 			continue
 		}
 		if fields.cpu {
-			s.cpu(record, sample)
-			table.samples[record.GetId()] = sample
+			table.samples[record.GetId()] = s.cpu(record, sample)
 		}
 		table.records = append(table.records, record)
 	}
 	return s.remaining <= 0
 }
 
-func (s *scan) cpu(record *v1.Record, sample cpuSample) {
+// cpu sets the record's CPU rate from its lifetime's kept sample and returns
+// the sample to keep: the new one, or the kept one when the two are closer
+// than minCPUInterval, so that a later read still has a long enough interval.
+func (s *scan) cpu(record *v1.Record, sample cpuSample) cpuSample {
 	previous, ok := s.p.previous[record.GetId()]
-	const maxCPUInterval = 30 * time.Second
 	elapsed := sample.when.Sub(previous.when)
-	if !ok || elapsed <= 0 || elapsed > maxCPUInterval {
+	switch {
+	case ok && elapsed >= 0 && elapsed < minCPUInterval && sample.user >= previous.user && sample.system >= previous.system:
 		s.cpuBaseline++
-		return
-	}
-	if sample.user < previous.user || sample.system < previous.system {
+		return previous
+	case !ok || elapsed <= 0 || elapsed > maxCPUInterval:
+		s.cpuBaseline++
+		return sample
+	case sample.user < previous.user || sample.system < previous.system:
 		s.cpuBaseline++
 		s.changed++
-		return
+		return sample
 	}
 	delta := float64(sample.user-previous.user) + float64(sample.system-previous.system)
 	cores := delta / float64(elapsed)
 	record.GetProcess().CpuCores = &cores
+	return sample
 }
 
 // ConfirmAbsent checks only previously observed rows missing from an incomplete

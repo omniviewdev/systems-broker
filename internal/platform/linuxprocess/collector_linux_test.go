@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -754,6 +755,73 @@ func TestCollectRejectsAncestorProcfsPIDView(t *testing.T) {
 	requireCode(t, err, v1.Code_UNSUPPORTED)
 	if batch != nil {
 		t.Fatal("mismatched PID namespace emitted process references")
+	}
+}
+
+// A filtered read updates only the samples of what it selected: a full read
+// one interval after its own first read still measures every process, and
+// each rate uses the times of its own two samples.
+func TestCollectCPUFilteredReadsKeepOtherBaselines(t *testing.T) {
+	t.Parallel()
+	p, root := fixtureProbe(t, 10, 20, 30)
+	fixtureWrite(t, root, "proc/10/cgroup", "0::/lxc/201\n")
+	fixtureWrite(t, root, "proc/20/cgroup", "0::/system.slice\n")
+	fixtureWrite(t, root, "proc/30/cgroup", "0::/system.slice\n")
+	when := time.Now()
+	p.now = func() time.Time { return when }
+	collect := func(filter *v1.Filter) *v1.Batch {
+		t.Helper()
+		batch, err := p.Collect(t.Context(), &v1.Request{Fields: []string{"cpu_cores"}, Filter: filter})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	collect(nil)
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 201, 29, 5))
+	if c := processRecord(t, collect(&v1.Filter{CgroupSubtree: "lxc/201"}), 10).GetProcess(); c.GetCpuCores() != 1 {
+		t.Fatalf("filtered rate over its own 0.5 s: %v", c.CpuCores)
+	}
+	collect(&v1.Filter{Pid: 30})
+	when = when.Add(500 * time.Millisecond)
+	fixtureWrite(t, root, "proc/10/stat", statFixture(10, 0, "guest", 100, 251, 29, 5))
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 251, 29, 5))
+	full := collect(nil)
+	for pid, want := range map[uint32]float64{10: 1, 20: 1, 30: 0} {
+		if c := processRecord(t, full, pid).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != want {
+			t.Errorf("PID %d after interleaved filtered reads: %v, want %v", pid, c.CpuCores, want)
+		}
+	}
+	if slices.ContainsFunc(
+		full.GetMetadata().GetLimitations(),
+		func(l string) bool { return strings.HasPrefix(l, "cpu_cores") },
+	) {
+		t.Fatalf("baselines lost: %v", full.GetMetadata().GetLimitations())
+	}
+	// A read sooner than the shortest interval keeps the older sample, so the
+	// next read still has a long enough interval.
+	when = when.Add(10 * time.Millisecond)
+	if c := processRecord(t, collect(&v1.Filter{Pid: 20}), 20).GetProcess(); c.CpuCores != nil {
+		t.Fatalf("a rate over 10 ms: %v", c.GetCpuCores())
+	}
+	when = when.Add(490 * time.Millisecond)
+	fixtureWrite(t, root, "proc/20/stat", statFixture(20, 0, "busy", 200, 301, 29, 5))
+	if c := processRecord(t, collect(nil), 20).GetProcess(); c.CpuCores == nil || c.GetCpuCores() != 1 {
+		t.Fatalf("rate after a too-early read: %v", c.CpuCores)
+	}
+	// Samples of processes no complete read can use any more are dropped.
+	if err := os.RemoveAll(filepath.Join(root, "proc/30")); err != nil {
+		t.Fatal(err)
+	}
+	collect(&v1.Filter{Pid: 30})
+	if _, kept := p.previous[processRecord(t, full, 30).GetId()]; kept {
+		t.Fatal("a selected process that exited kept its sample")
+	}
+	when = when.Add(31 * time.Second)
+	collect(&v1.Filter{Pid: 10})
+	if len(p.previous) != 1 {
+		t.Fatalf("samples older than the longest interval kept: %d", len(p.previous))
 	}
 }
 

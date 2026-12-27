@@ -48,7 +48,20 @@ type readFileFunc func(context.Context, *os.Root, string, int, []byte) ([]byte, 
 type cpuSample struct {
 	user, system uint64
 	when         time.Time
+	pid          uint32
 }
+
+// A CPU rate is measured between two samples of one lifetime that are
+// minCPUInterval to maxCPUInterval apart. A sample older than the longest
+// interval can never be used, so it is not kept.
+const (
+	minCPUInterval = 250 * time.Millisecond
+	maxCPUInterval = 30 * time.Second
+	// maxCPUSamples bounds the kept samples: one complete collection and
+	// the processes later filtered collections selected.
+	maxCPUSamples = 2 * maxProcesses
+)
+
 type probe struct {
 	root     string
 	live     bool
@@ -402,7 +415,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	if err != nil {
 		return nil, err
 	}
-	pid, _, err := requestedSelection(request)
+	pid, subtree, err := requestedSelection(request)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +455,7 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 		return nil, err
 	}
 	if fields.cpu {
-		p.previous = table.samples
+		p.keepSamples(&table, pid, subtree)
 	}
 	batch := &v1.Batch{
 		Metadata: &v1.Metadata{
@@ -473,6 +486,33 @@ func (p *probe) Collect(ctx context.Context, request *v1.Request) (*v1.Batch, er
 	ended := p.now()
 	batch.CollectionEndUnixNano, metadata.ObservedUnixNano = ended.UnixNano(), ended.UnixNano()
 	return batch, nil
+}
+
+// keepSamples keeps a collection's CPU samples for the next rates. A
+// complete unfiltered collection replaces them all, so processes that exited
+// go. A filtered or incomplete one updates only what it read and keeps the
+// samples of every other process with their own times; a complete PID
+// selection also drops the PID's ended lifetimes. Samples no rate can use any
+// more are dropped, and at most maxCPUSamples are kept.
+func (p *probe) keepSamples(table *processTable, pid uint32, subtree string) {
+	if pid == 0 && subtree == "" && table.complete {
+		p.previous = table.samples
+		return
+	}
+	if p.previous == nil {
+		p.previous = make(map[string]cpuSample, len(table.samples))
+	}
+	now := p.now()
+	for id, sample := range p.previous {
+		if now.Sub(sample.when) > maxCPUInterval || pid != 0 && subtree == "" && table.complete && sample.pid == pid {
+			delete(p.previous, id)
+		}
+	}
+	for id, sample := range table.samples {
+		if _, known := p.previous[id]; known || len(p.previous) < maxCPUSamples {
+			p.previous[id] = sample
+		}
+	}
 }
 
 func (s *scan) stat(root *os.Root) (processStat, error) {
@@ -576,7 +616,7 @@ func (s *scan) processAt(
 	if err = s.fillStats(value, &last, identity.bootNS); err != nil {
 		return nil, sample, err
 	}
-	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now()}
+	sample = cpuSample{user: value.GetCpuUserNs(), system: value.GetCpuSystemNs(), when: s.p.now(), pid: pid}
 	id := resourceid.Process(value.GetRef())
 	return &v1.Record{Id: id, Value: &v1.Record_Process{Process: value}}, sample, nil
 }
