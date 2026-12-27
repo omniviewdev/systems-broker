@@ -5028,7 +5028,8 @@ type Disk struct {
 	DiscardBytes *uint64 `protobuf:"varint,18,opt,name=discard_bytes,json=discardBytes,proto3,oneof" json:"discard_bytes,omitempty"`
 	// discard_time_ns is cumulative discard request time in nanoseconds.
 	DiscardTimeNs *uint64 `protobuf:"varint,19,opt,name=discard_time_ns,json=discardTimeNs,proto3,oneof" json:"discard_time_ns,omitempty"`
-	// flushes is cumulative completed flush requests (Linux 5.5 and later).
+	// flushes is cumulative completed flush requests (Linux 5.5 and later); absent for partitions
+	// and bio-based devices such as device mapper, which the kernel does not count.
 	Flushes *uint64 `protobuf:"varint,20,opt,name=flushes,proto3,oneof" json:"flushes,omitempty"`
 	// flush_time_ns is cumulative flush request time in nanoseconds.
 	FlushTimeNs   *uint64 `protobuf:"varint,21,opt,name=flush_time_ns,json=flushTimeNs,proto3,oneof" json:"flush_time_ns,omitempty"`

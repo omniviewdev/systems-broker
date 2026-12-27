@@ -62,7 +62,9 @@ message HostMemoryDetail {
 message HostVmstat {
   // page_size_bytes is the base page size for the page counters.
   uint64 page_size_bytes = 1;
-  // oom_kills is oom_kill: processes killed by the kernel out-of-memory killer.
+  // oom_kills is oom_kill: processes killed by the kernel out-of-memory killer, both
+  // for host memory exhaustion and for a cgroup memory limit (a container or guest
+  // scope that reached memory.max). It does not separate the two.
   optional uint64 oom_kills = 2;
   // major_faults is pgmajfault: page faults that needed a read from disk or swap.
   optional uint64 major_faults = 3;
@@ -119,7 +121,10 @@ message HostClock {
   uint64 maximum_error_ns = 5;
   // estimated_error_ns is the daemon's estimated error.
   uint64 estimated_error_ns = 6;
-  // frequency_ppm is the frequency correction in parts per million.
+  // frequency_ppm is the total frequency correction in parts per million: the freq
+  // register plus the tick length's distance from nominal (each microsecond of tick is
+  // 100 ppm at USER_HZ 100). Positive speeds the clock up. It matches the magnitude of
+  // chronyc's "Frequency", which names the uncorrected drift instead.
   double frequency_ppm = 7;
   // tai_offset_seconds is TAI minus UTC as known to the kernel; zero when never set.
   int32 tai_offset_seconds = 8;
@@ -418,7 +423,7 @@ enum SensorAccess {
 enum SensorReadStatus {
   // SENSOR_READ_STATUS_UNSPECIFIED is not used for emitted sensors.
   SENSOR_READ_STATUS_UNSPECIFIED = 0;
-  // SENSOR_READ_STATUS_OK means value was read in this collection.
+  // SENSOR_READ_STATUS_OK means value was read at read_unix_nano.
   SENSOR_READ_STATUS_OK = 1;
   // SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE means the broker does not read the value
   // because the read sends a command that spins up a sleeping drive (drivetemp).
@@ -430,7 +435,8 @@ enum SensorReadStatus {
   // SENSOR_READ_STATUS_PERMISSION_DENIED means the value file is not readable.
   SENSOR_READ_STATUS_PERMISSION_DENIED = 5;
   // SENSOR_READ_STATUS_UNAVAILABLE means the driver returned an error such as EIO,
-  // ENODATA or EAGAIN, often a disconnected or powered-down sensor.
+  // ENODATA or EAGAIN, often a disconnected or powered-down sensor, or a temperature at
+  // or below absolute zero, which NVMe reports for a sensor it does not implement.
   SENSOR_READ_STATUS_UNAVAILABLE = 6;
   // SENSOR_READ_STATUS_MALFORMED means the value file did not hold a decimal integer.
   SENSOR_READ_STATUS_MALFORMED = 7;
@@ -448,8 +454,9 @@ message Sensor {
   // device_path is the sysfs path below /sys/devices of the nearest bus device of the
   // chip, such as "pci0000:00/0000:00:18.3". Empty when the chip has no device.
   string device_path = 2;
-  // persistent_identity is true when device_path ends at a bus device, so the ID survives
-  // a reboot with unchanged hardware. False for virtual or class devices.
+  // persistent_identity is true when device_path ends at a bus device and contains no
+  // number assigned in probe order (i2c-N, hostN, ataN, usbN), so the ID survives a reboot
+  // with unchanged hardware. False for virtual or class devices.
   bool persistent_identity = 3;
   // kind is the quantity.
   SensorKind kind = 4;
@@ -485,4 +492,9 @@ message Sensor {
   optional bool critical_alarm = 19;
   // fault reports a broken sensor or an unconnected fan or probe.
   optional bool fault = 20;
+  // read_unix_nano is the wall-clock time when the chip's files were last read. A chip
+  // whose access sends a command or a bus transaction is read at most once per 30 s for
+  // the whole broker, so this can be older than the batch; compare it with
+  // metadata.observed_unix_nano for the age. Absent when the chip did not answer.
+  optional int64 read_unix_nano = 21;
 }

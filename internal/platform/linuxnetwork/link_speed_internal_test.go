@@ -48,3 +48,50 @@ func TestLinuxLinkSpeedRequiresUsableDeviceEvidence(t *testing.T) {
 		}
 	}
 }
+
+// Duplex is negotiated with the link, so it can only change with a carrier change.
+// Reading it again costs one more driver call (ethtool get_link_ksettings) per poll.
+func TestDuplexIsReadAgainOnlyAfterCarrierChange(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "eno1")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(path, "device")); err != nil {
+		t.Fatal(err)
+	}
+	write := func(attr, value string) {
+		if err := os.WriteFile(filepath.Join(path, attr), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ifindex", "2\n")
+	write("speed", "1000\n")
+	write("duplex", "full\n")
+	cache := newDuplexCache()
+	link := func(changes *uint32) *v1.Interface {
+		return &v1.Interface{Name: "eno1", Index: 2, LinkState: new("up"), CarrierChanges: changes}
+	}
+	read := func(l *v1.Interface) v1.InterfaceDuplex {
+		speed, duplex := linuxLinkProperties(root, l, cache)
+		if speed == nil || *speed != 1_000_000_000 {
+			t.Fatalf("speed %v", speed)
+		}
+		return duplex
+	}
+	if got := read(link(new(uint32(2)))); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_FULL {
+		t.Fatalf("first read: %v", got)
+	}
+	write("duplex", "half\n")
+	if got := read(link(new(uint32(2)))); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_FULL {
+		t.Fatalf("duplex was read again without a carrier change: %v", got)
+	}
+	if got := read(link(new(uint32(4)))); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_HALF {
+		t.Fatalf("carrier change must refresh duplex: %v", got)
+	}
+	write("duplex", "full\n")
+	if got := read(link(nil)); got != v1.InterfaceDuplex_INTERFACE_DUPLEX_FULL {
+		t.Fatalf("without a carrier counter duplex is read each time: %v", got)
+	}
+}

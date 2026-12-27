@@ -200,17 +200,14 @@ func printSensor(w io.Writer, sensor *v1.Sensor) error {
 	if sensor.Value != nil {
 		value = strconv.FormatFloat(sensor.GetValue(), 'f', -1, 64) + " " + unit
 	}
+	label := "-"
+	if sensor.Label != nil {
+		label = strconv.QuoteToASCII(sensor.GetLabel())
+	}
+	channel := enumText(sensor.GetKind().String(), "SENSOR_KIND_") +
+		strconv.FormatUint(uint64(sensor.GetChannel()), decimalBase)
 	columns := []string{
-		strconv.QuoteToASCII(sensor.GetChip() + "@" + sensor.GetDevicePath()),
-		enumText(
-			sensor.GetKind().String(),
-			"SENSOR_KIND_",
-		) + strconv.FormatUint(
-			uint64(sensor.GetChannel()),
-			decimalBase,
-		),
-		strconv.QuoteToASCII(sensor.GetLabel()),
-		value,
+		strconv.QuoteToASCII(sensor.GetChip() + "@" + sensor.GetDevicePath()), channel, label, value,
 	}
 	limit := func(name string, present bool, value float64) {
 		if present {

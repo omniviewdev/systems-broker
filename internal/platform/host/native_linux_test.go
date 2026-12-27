@@ -6,6 +6,7 @@ package host
 import (
 	"bufio"
 	"math"
+	"os"
 	"strings"
 	"testing"
 
@@ -231,41 +232,64 @@ func TestNativeVmstatCountersStayIndependent(t *testing.T) {
 	}
 }
 
+func timex(status int32, offset, maxError, estError, freq, tick int64) *unix.Timex {
+	return &unix.Timex{
+		Status: status, Offset: offset, Maxerror: maxError, Esterror: estError, Freq: freq, Tick: tick, Tai: 37,
+	}
+}
+
 func TestClockFromTimexIsTypedAndBounded(t *testing.T) {
 	t.Parallel()
-	synced := clockFromTimex(timeOK, 0x2001, -1500, 200, 30, 65536*3/2, 37)
+	synced := clockFromTimex(timeOK, timex(0x2001, -1500, 200, 30, 65536*3/2, 10_000), 100)
 	if !synced.GetSynchronized() || synced.GetState() != v1.ClockState_CLOCK_STATE_OK {
 		t.Fatalf("synchronized clock: %v", synced)
 	}
 	if synced.GetOffsetNs() != -1500 || synced.GetMaximumErrorNs() != 200_000 ||
-		synced.GetEstimatedErrorNs() != 30_000 ||
-		synced.GetFrequencyPpm() != 1.5 ||
-		synced.GetTaiOffsetSeconds() != 37 {
+		synced.GetEstimatedErrorNs() != 30_000 || synced.GetFrequencyPpm() != 1.5 || synced.GetTaiOffsetSeconds() != 37 {
 		t.Fatalf("synchronized nanosecond clock: %v", synced)
 	}
-	micro := clockFromTimex(timeOK, 0x0001, 25, 0, 0, 0, 0)
+	micro := clockFromTimex(timeOK, timex(0x0001, 25, 0, 0, 0, 10_000), 100)
 	if micro.GetOffsetNs() != 25_000 {
 		t.Fatalf("microsecond offset must be scaled: %v", micro)
 	}
 	for _, unsynced := range []*v1.HostClock{
-		clockFromTimex(timeError, 0x0040, 0, 16_000_000, 16_000_000, 0, 0),
-		clockFromTimex(timeOK, 0x0040, 0, 1, 1, 0, 0),
-		clockFromTimex(timeError, 0, 0, 1, 1, 0, 0),
+		clockFromTimex(timeError, timex(0x0040, 0, 16_000_000, 16_000_000, 0, 10_000), 100),
+		clockFromTimex(timeOK, timex(0x0040, 0, 1, 1, 0, 10_000), 100),
+		clockFromTimex(timeError, timex(0, 0, 1, 1, 0, 10_000), 100),
 	} {
 		if unsynced.GetSynchronized() {
 			t.Fatalf("unsynchronized clock reported synchronized: %v", unsynced)
 		}
 	}
-	if clockFromTimex(99, 0, 0, 0, 0, 0, 0).GetState() != v1.ClockState_CLOCK_STATE_UNSPECIFIED {
+	if clockFromTimex(99, timex(0, 0, 0, 0, 0, 10_000), 100).GetState() != v1.ClockState_CLOCK_STATE_UNSPECIFIED {
 		t.Fatal("unknown kernel state must not be named")
 	}
-	for _, bad := range [][3]int64{{-1, 0, 0}, {0, -1, 0}, {0, 0, 1 << 40}} {
-		if clockFromTimex(timeOK, 0, 0, bad[0], bad[1], 0, bad[2]) != nil {
-			t.Fatalf("impossible timex accepted: %v", bad)
+	for _, bad := range []*unix.Timex{
+		timex(0, 0, -1, 0, 0, 10_000), timex(0, 0, 0, -1, 0, 10_000), timex(-1, 0, 0, 0, 0, 10_000),
+		timex(0, 0, 0, 0, 0, 0), timex(0, math.MaxInt64, 0, 0, 0, 10_000),
+	} {
+		if clockFromTimex(timeOK, bad, 100) != nil {
+			t.Fatalf("impossible timex accepted: %+v", bad)
 		}
 	}
-	if clockFromTimex(timeOK, 0, math.MaxInt64, 0, 0, 0, 0) != nil {
-		t.Fatal("overflowing microsecond offset accepted")
+}
+
+// The kernel splits a frequency correction between tick (whole microseconds per
+// USER_HZ tick, 100 ppm each at 100 Hz) and freq. Values measured on the PVE sandbox,
+// where chronyc tracking reported "Frequency: 2.301 ppm slow".
+func TestClockFrequencyIncludesTick(t *testing.T) {
+	t.Parallel()
+	clock := clockFromTimex(timeOK, timex(0x2001, 0, 0, 0, 6_704_074, 9_999), 100)
+	if got := clock.GetFrequencyPpm(); math.Abs(got-2.2960) > 0.0001 {
+		t.Fatalf("frequency %v ppm, want 2.296", got)
+	}
+	// At USER_HZ 250 one microsecond of tick is 250 ppm.
+	clock = clockFromTimex(timeOK, timex(0x2001, 0, 0, 0, 0, 4_001), 250)
+	if got := clock.GetFrequencyPpm(); got != 250 {
+		t.Fatalf("frequency %v ppm, want 250", got)
+	}
+	if clockFromTimex(timeOK, timex(0, 0, 0, 0, 0, 10_000), 0) != nil {
+		t.Fatal("unknown USER_HZ accepted")
 	}
 }
 
@@ -310,6 +334,36 @@ func BenchmarkParseMountInfo(b *testing.B) {
 	for range b.N {
 		if _, err := parseMountInfo(line); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// The kernel counts flushes only in the blk-mq flush machinery of a whole disk.
+// Partitions and bio-based devices (device mapper, md, zvols, NVMe multipath heads)
+// print zero, which is not a measurement.
+func TestFlushCountersOnlyForRequestBasedWholeDisks(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.MkdirAll(root+"/dev/block/8:0/mq", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/dev/block/8:1", "/dev/block/253:1"} {
+		if err := os.MkdirAll(root+dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const counters = " 10 1 100 3 20 2 200 4 0 55 60 5 6 8 9 11 12"
+	for line, accounted := range map[string]bool{
+		"8 0 sda" + counters: true, "8 1 sda1" + counters: false, "253 1 dm-1" + counters: false,
+		"8 16 sdb" + counters: false,
+	} {
+		d, err := parseDiskStats(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dropUnaccountedFlushes(root, d)
+		if (d.Flushes != nil) != accounted || (d.FlushTimeNs != nil) != accounted || d.GetDiscards() != 5 {
+			t.Fatalf("%q: flushes %v, want present=%t", line, d, accounted)
 		}
 	}
 }

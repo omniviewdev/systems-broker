@@ -618,7 +618,7 @@ type SensorReadStatus int32
 const (
 	// SENSOR_READ_STATUS_UNSPECIFIED is not used for emitted sensors.
 	SensorReadStatus_SENSOR_READ_STATUS_UNSPECIFIED SensorReadStatus = 0
-	// SENSOR_READ_STATUS_OK means value was read in this collection.
+	// SENSOR_READ_STATUS_OK means value was read at read_unix_nano.
 	SensorReadStatus_SENSOR_READ_STATUS_OK SensorReadStatus = 1
 	// SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE means the broker does not read the value
 	// because the read sends a command that spins up a sleeping drive (drivetemp).
@@ -630,7 +630,8 @@ const (
 	// SENSOR_READ_STATUS_PERMISSION_DENIED means the value file is not readable.
 	SensorReadStatus_SENSOR_READ_STATUS_PERMISSION_DENIED SensorReadStatus = 5
 	// SENSOR_READ_STATUS_UNAVAILABLE means the driver returned an error such as EIO,
-	// ENODATA or EAGAIN, often a disconnected or powered-down sensor.
+	// ENODATA or EAGAIN, often a disconnected or powered-down sensor, or a temperature at
+	// or below absolute zero, which NVMe reports for a sensor it does not implement.
 	SensorReadStatus_SENSOR_READ_STATUS_UNAVAILABLE SensorReadStatus = 6
 	// SENSOR_READ_STATUS_MALFORMED means the value file did not hold a decimal integer.
 	SensorReadStatus_SENSOR_READ_STATUS_MALFORMED SensorReadStatus = 7
@@ -942,7 +943,9 @@ type HostVmstat struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// page_size_bytes is the base page size for the page counters.
 	PageSizeBytes uint64 `protobuf:"varint,1,opt,name=page_size_bytes,json=pageSizeBytes,proto3" json:"page_size_bytes,omitempty"`
-	// oom_kills is oom_kill: processes killed by the kernel out-of-memory killer.
+	// oom_kills is oom_kill: processes killed by the kernel out-of-memory killer, both
+	// for host memory exhaustion and for a cgroup memory limit (a container or guest
+	// scope that reached memory.max). It does not separate the two.
 	OomKills *uint64 `protobuf:"varint,2,opt,name=oom_kills,json=oomKills,proto3,oneof" json:"oom_kills,omitempty"`
 	// major_faults is pgmajfault: page faults that needed a read from disk or swap.
 	MajorFaults *uint64 `protobuf:"varint,3,opt,name=major_faults,json=majorFaults,proto3,oneof" json:"major_faults,omitempty"`
@@ -1084,7 +1087,10 @@ type HostClock struct {
 	MaximumErrorNs uint64 `protobuf:"varint,5,opt,name=maximum_error_ns,json=maximumErrorNs,proto3" json:"maximum_error_ns,omitempty"`
 	// estimated_error_ns is the daemon's estimated error.
 	EstimatedErrorNs uint64 `protobuf:"varint,6,opt,name=estimated_error_ns,json=estimatedErrorNs,proto3" json:"estimated_error_ns,omitempty"`
-	// frequency_ppm is the frequency correction in parts per million.
+	// frequency_ppm is the total frequency correction in parts per million: the freq
+	// register plus the tick length's distance from nominal (each microsecond of tick is
+	// 100 ppm at USER_HZ 100). Positive speeds the clock up. It matches the magnitude of
+	// chronyc's "Frequency", which names the uncorrected drift instead.
 	FrequencyPpm float64 `protobuf:"fixed64,7,opt,name=frequency_ppm,json=frequencyPpm,proto3" json:"frequency_ppm,omitempty"`
 	// tai_offset_seconds is TAI minus UTC as known to the kernel; zero when never set.
 	TaiOffsetSeconds int32 `protobuf:"varint,8,opt,name=tai_offset_seconds,json=taiOffsetSeconds,proto3" json:"tai_offset_seconds,omitempty"`
@@ -2019,8 +2025,9 @@ type Sensor struct {
 	// device_path is the sysfs path below /sys/devices of the nearest bus device of the
 	// chip, such as "pci0000:00/0000:00:18.3". Empty when the chip has no device.
 	DevicePath string `protobuf:"bytes,2,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
-	// persistent_identity is true when device_path ends at a bus device, so the ID survives
-	// a reboot with unchanged hardware. False for virtual or class devices.
+	// persistent_identity is true when device_path ends at a bus device and contains no
+	// number assigned in probe order (i2c-N, hostN, ataN, usbN), so the ID survives a reboot
+	// with unchanged hardware. False for virtual or class devices.
 	PersistentIdentity bool `protobuf:"varint,3,opt,name=persistent_identity,json=persistentIdentity,proto3" json:"persistent_identity,omitempty"`
 	// kind is the quantity.
 	Kind SensorKind `protobuf:"varint,4,opt,name=kind,proto3,enum=broker.v1.SensorKind" json:"kind,omitempty"`
@@ -2055,7 +2062,12 @@ type Sensor struct {
 	// critical_alarm reports the value above the critical limit.
 	CriticalAlarm *bool `protobuf:"varint,19,opt,name=critical_alarm,json=criticalAlarm,proto3,oneof" json:"critical_alarm,omitempty"`
 	// fault reports a broken sensor or an unconnected fan or probe.
-	Fault         *bool `protobuf:"varint,20,opt,name=fault,proto3,oneof" json:"fault,omitempty"`
+	Fault *bool `protobuf:"varint,20,opt,name=fault,proto3,oneof" json:"fault,omitempty"`
+	// read_unix_nano is the wall-clock time when the chip's files were last read. A chip
+	// whose access sends a command or a bus transaction is read at most once per 30 s for
+	// the whole broker, so this can be older than the batch; compare it with
+	// metadata.observed_unix_nano for the age. Absent when the chip did not answer.
+	ReadUnixNano  *int64 `protobuf:"varint,21,opt,name=read_unix_nano,json=readUnixNano,proto3,oneof" json:"read_unix_nano,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2228,6 +2240,13 @@ func (x *Sensor) GetFault() bool {
 		return *x.Fault
 	}
 	return false
+}
+
+func (x *Sensor) GetReadUnixNano() int64 {
+	if x != nil && x.ReadUnixNano != nil {
+		return *x.ReadUnixNano
+	}
+	return 0
 }
 
 var File_broker_v1_node_health_proto protoreflect.FileDescriptor
@@ -2441,7 +2460,7 @@ const file_broker_v1_node_health_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.broker.v1.ZfsPoolStateR\x05state\x12\x1d\n" +
 	"\n" +
-	"state_text\x18\x03 \x01(\tR\tstateText\"\x9c\a\n" +
+	"state_text\x18\x03 \x01(\tR\tstateText\"\xda\a\n" +
 	"\x06Sensor\x12\x12\n" +
 	"\x04chip\x18\x01 \x01(\tR\x04chip\x12\x1f\n" +
 	"\vdevice_path\x18\x02 \x01(\tR\n" +
@@ -2465,7 +2484,8 @@ const file_broker_v1_node_health_proto_rawDesc = "" +
 	"\x12critical_low_alarm\x18\x12 \x01(\bH\n" +
 	"R\x10criticalLowAlarm\x88\x01\x01\x12*\n" +
 	"\x0ecritical_alarm\x18\x13 \x01(\bH\vR\rcriticalAlarm\x88\x01\x01\x12\x19\n" +
-	"\x05fault\x18\x14 \x01(\bH\fR\x05fault\x88\x01\x01B\b\n" +
+	"\x05fault\x18\x14 \x01(\bH\fR\x05fault\x88\x01\x01\x12)\n" +
+	"\x0eread_unix_nano\x18\x15 \x01(\x03H\rR\freadUnixNano\x88\x01\x01B\b\n" +
 	"\x06_labelB\b\n" +
 	"\x06_valueB\n" +
 	"\n" +
@@ -2481,7 +2501,8 @@ const file_broker_v1_node_health_proto_rawDesc = "" +
 	"\x0e_maximum_alarmB\x15\n" +
 	"\x13_critical_low_alarmB\x11\n" +
 	"\x0f_critical_alarmB\b\n" +
-	"\x06_fault*\xcf\x01\n" +
+	"\x06_faultB\x11\n" +
+	"\x0f_read_unix_nano*\xcf\x01\n" +
 	"\n" +
 	"ClockState\x12\x1b\n" +
 	"\x17CLOCK_STATE_UNSPECIFIED\x10\x00\x12\x12\n" +

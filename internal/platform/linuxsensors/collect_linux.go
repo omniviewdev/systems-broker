@@ -19,6 +19,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+
 	v1 "github.com/omniviewdev/systems-broker/api/v1"
 	"github.com/omniviewdev/systems-broker/internal/platform/procfs"
 	"github.com/omniviewdev/systems-broker/pkg/extension"
@@ -37,6 +39,13 @@ const (
 	defaultChipDeadline = time.Second
 	milliUnits          = 1000
 	microUnits          = 1_000_000
+	// minChipReadInterval bounds how often the broker reads a chip whose access sends a
+	// device command, a bus transaction or firmware code, whatever the number of
+	// watches and their intervals.
+	minChipReadInterval = 30 * time.Second
+	// absoluteZeroMilli is 0 K in millidegrees Celsius. NVMe reports 0 K for a sensor it
+	// does not implement; no real sensor reads at or below it.
+	absoluteZeroMilli = -273150
 )
 
 // Attribute suffixes of one channel, from Documentation/hwmon/sysfs-interface.rst.
@@ -61,26 +70,41 @@ type probe struct {
 	class, devices string
 	chipDeadline   time.Duration
 	gate           chan struct{}
-	mu             sync.Mutex
-	chips          map[string]*chipState
+	now            func() time.Time
+	// hook runs after each chip read with the chip name. Only internal tests set it.
+	hook  func(chip string)
+	mu    sync.Mutex
+	chips map[string]*chipState
 }
 
 // chipState survives collections. busy holds the chip while a worker reads it, even
 // after the collection stopped waiting, so a stuck driver gets at most one reader.
-// known is the last read's identity and channels, without values.
+// known is the last read's identity and channels, without values; last is the last
+// complete read, served again until minChipReadInterval has passed for chips whose
+// reads reach hardware.
 type chipState struct {
 	busy  bool
 	known *chipResult
+	last  *chipResult
+	at    time.Time
 }
 
 var _ extension.Probe = (*probe)(nil)
 
-// New reads /sys/class/hwmon.
-func New() extension.Probe { return newProbe("/sys/class/hwmon", "/sys/devices", defaultChipDeadline) }
+// One probe serves the whole process, so that the read interval of a chip holds for
+// every watch and every runtime collector group.
+//
+//nolint:gochecknoglobals // Process-wide state bounds hardware commands across constructors.
+var shared = sync.OnceValue(func() *probe {
+	return newProbe("/sys/class/hwmon", "/sys/devices", defaultChipDeadline)
+})
+
+// New returns the process-wide reader of /sys/class/hwmon.
+func New() extension.Probe { return shared() }
 
 func newProbe(class, devices string, deadline time.Duration) *probe {
 	return &probe{
-		class: class, devices: devices, chipDeadline: deadline,
+		class: class, devices: devices, chipDeadline: deadline, now: time.Now,
 		gate: make(chan struct{}, 1), chips: make(map[string]*chipState),
 	}
 }
@@ -114,10 +138,11 @@ func (p *probe) Collect(ctx context.Context, req *v1.Request) (*v1.Batch, error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, maxCollectionTime)
 	defer cancel()
+	// Collections wait for each other: a later one usually serves cached chips.
 	select {
 	case p.gate <- struct{}{}:
-	default:
-		return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "previous sensor collection still running")
+	case <-ctx.Done():
+		return nil, contextError(ctx)
 	}
 	defer func() { <-p.gate }()
 	start := time.Now().UnixNano()
@@ -196,16 +221,27 @@ func (p *probe) readChips(ctx context.Context, c *collection, entries []os.DirEn
 		if err != nil {
 			continue // The chip was unregistered during the scan.
 		}
-		if known, busy := p.claim(path); busy {
+		cached, known, decision := p.claim(path)
+		switch decision {
+		case claimCached:
+			results = append(results, cached)
+			continue
+		case claimBusy:
 			results = append(results, p.unanswered(c, known, v1.SensorReadStatus_SENSOR_READ_STATUS_BUSY))
 			continue
+		case claimRead:
 		}
 		result := make(chan *chipResult, 1)
 		waiting = append(waiting, pending{path: path, result: result})
 		go func() {
 			r := readChip(dir, path, p.devices)
-			p.release(path, r)
-			result <- r
+			at := p.now()
+			r.stamp(at)
+			if p.hook != nil {
+				p.hook(r.chip)
+			}
+			p.release(path, r, at)
+			result <- r.clone()
 		}()
 	}
 	answers, err := p.await(ctx, waiting)
@@ -262,8 +298,17 @@ func contextError(ctx context.Context) error {
 	return extension.Status(v1.Code_CANCELLED, "sensor collection cancelled")
 }
 
-// claim marks the chip busy unless an earlier worker still holds it.
-func (p *probe) claim(path string) (*chipResult, bool) {
+type claim int
+
+const (
+	claimRead claim = iota
+	claimCached
+	claimBusy
+)
+
+// claim serves a recent read of a chip that reaches hardware, reports a chip whose
+// earlier read has not returned, or marks the chip busy for a new read.
+func (p *probe) claim(path string) (*chipResult, *chipResult, claim) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.chips[path]
@@ -279,13 +324,17 @@ func (p *probe) claim(path string) (*chipResult, bool) {
 		p.chips[path] = state
 	}
 	if state.busy {
-		return state.known, true
+		return nil, state.known, claimBusy
+	}
+	if state.last != nil && state.last.budgeted() && p.now().Sub(state.at) < minChipReadInterval {
+		return state.last.clone(), nil, claimCached
 	}
 	state.busy = true
-	return nil, false
+	return nil, nil, claimRead
 }
 
-func (p *probe) release(path string, r *chipResult) {
+// release keeps r; collections receive clones, because assemble edits its sensors.
+func (p *probe) release(path string, r *chipResult, at time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.chips[path]
@@ -294,7 +343,7 @@ func (p *probe) release(path string, r *chipResult) {
 	}
 	state.busy = false
 	if r.err == "" {
-		state.known = r.skeleton()
+		state.known, state.last, state.at = r.skeleton(), r, at
 	}
 }
 
@@ -328,6 +377,7 @@ func (p *probe) unanswered(c *collection, known *chipResult, status v1.SensorRea
 
 // chipResult is one chip's identity and channels.
 type chipResult struct {
+	chip       string // hwmon name
 	path       string // real sysfs path of the hwmon directory; orders duplicates
 	identity   string // chip@device, before disambiguation
 	sensors    []*v1.Sensor
@@ -336,8 +386,28 @@ type chipResult struct {
 	persistent bool
 }
 
+// budgeted reports a chip whose reads reach hardware outside the processor.
+func (r *chipResult) budgeted() bool {
+	return len(r.sensors) == 0 || r.sensors[0].GetAccess() != v1.SensorAccess_SENSOR_ACCESS_CPU
+}
+
+func (r *chipResult) stamp(at time.Time) {
+	for _, s := range r.sensors {
+		s.ReadUnixNano = new(at.UnixNano())
+	}
+}
+
+func (r *chipResult) clone() *chipResult {
+	out := *r
+	out.sensors = make([]*v1.Sensor, len(r.sensors))
+	for i, s := range r.sensors {
+		out.sensors[i] = proto.CloneOf(s)
+	}
+	return &out
+}
+
 func (r *chipResult) skeleton() *chipResult {
-	out := &chipResult{path: r.path, identity: r.identity, persistent: r.persistent}
+	out := &chipResult{chip: r.chip, path: r.path, identity: r.identity, persistent: r.persistent}
 	out.sensors = make([]*v1.Sensor, len(r.sensors))
 	for i, s := range r.sensors {
 		out.sensors[i] = &v1.Sensor{
@@ -414,7 +484,7 @@ func readChip(dir, path, devices string) *chipResult {
 		return r
 	}
 	device, bus, persistent := devicePath(dir, devices)
-	r.identity, r.persistent = name+"@"+device, persistent
+	r.chip, r.identity, r.persistent = name, name+"@"+device, persistent
 	access := classify(name, bus)
 	channels, truncated := listChannels(attributes)
 	r.truncated = truncated
@@ -444,10 +514,25 @@ func devicePath(dir, devices string) (string, string, bool) {
 	for at := target; strings.HasPrefix(at, prefix); at = filepath.Dir(at) {
 		subsystem, subsystemErr := filepath.EvalSymlinks(filepath.Join(at, "subsystem"))
 		if subsystemErr == nil && filepath.Base(filepath.Dir(subsystem)) == "bus" {
-			return strings.TrimPrefix(at, prefix), filepath.Base(subsystem), true
+			path := strings.TrimPrefix(at, prefix)
+			return path, filepath.Base(subsystem), !probeOrdered(path)
 		}
 	}
 	return strings.TrimPrefix(target, prefix), "", false
+}
+
+// probeOrdered reports a path with a component the kernel numbers in probe order:
+// I2C adapters, SCSI hosts, libata ports and USB buses.
+func probeOrdered(path string) bool {
+	for component := range strings.SplitSeq(path, "/") {
+		for _, prefix := range [...]string{"i2c-", "host", "ata", "usb"} {
+			digits, ok := strings.CutPrefix(component, prefix)
+			if ok && digits != "" && strings.Trim(digits, "0123456789") == "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // classify names the cost of a value read from the driver and its bus.
@@ -583,8 +668,9 @@ func suffixBit(suffix string) int {
 }
 
 // readChannel fills one sensor. For drivetemp only the limits are read: the driver
-// keeps them in memory, while its value read sends ATA SMART commands with a 10 s
-// timeout and five retries, and spins up a disk in standby.
+// keeps them in memory, while its value read sends ATA SMART commands (a timeout of
+// 1 s up to Linux 6.12 and 10 s from 6.13, five retries each) and spins up a disk in
+// standby.
 func readChannel(s *v1.Sensor, prefix string, present int, wakesDevice bool) {
 	scale := scaleOf(s.GetKind())
 	if present&attrLabel != 0 {
@@ -603,11 +689,7 @@ func readChannel(s *v1.Sensor, prefix string, present int, wakesDevice bool) {
 	case wakesDevice:
 		s.Status = v1.SensorReadStatus_SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE
 	default:
-		value, status := readInteger(input)
-		s.Status = status
-		if status == v1.SensorReadStatus_SENSOR_READ_STATUS_OK {
-			s.Value = new(float64(value) / scale)
-		}
+		readValue(s, input, scale)
 	}
 	for _, limit := range [...]struct {
 		bit int
@@ -643,6 +725,19 @@ func readChannel(s *v1.Sensor, prefix string, present int, wakesDevice bool) {
 		); status == v1.SensorReadStatus_SENSOR_READ_STATUS_OK {
 			*flag.out = new(value != 0)
 		}
+	}
+}
+
+// readValue reads the channel value. A temperature at or below 0 K is not a reading.
+func readValue(s *v1.Sensor, path string, scale float64) {
+	value, status := readInteger(path)
+	if status == v1.SensorReadStatus_SENSOR_READ_STATUS_OK && s.GetKind() == v1.SensorKind_SENSOR_KIND_TEMPERATURE &&
+		value <= absoluteZeroMilli {
+		status = v1.SensorReadStatus_SENSOR_READ_STATUS_UNAVAILABLE
+	}
+	s.Status = status
+	if status == v1.SensorReadStatus_SENSOR_READ_STATUS_OK {
+		s.Value = new(float64(value) / scale)
 	}
 }
 

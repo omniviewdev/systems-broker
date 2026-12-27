@@ -28,7 +28,9 @@ func descriptor() *v1.Descriptor {
 		Privileges:  []string{"none for most drivers; a value a driver restricts is reported as denied"},
 		Cost: "one small sysfs read per attribute. Many drivers answer from a cache; others start an " +
 			"SMBus, LPC or ACPI transaction, and nvme sends an admin command (a SMART log or feature read) " +
-			"per value. Each chip has a 1 s bound; poll every 10 s or slower",
+			"per value. Only CPU-register chips (coretemp, k10temp) are read on every poll; every other chip " +
+			"is read at most once per 30 s for the whole broker and served from that read in between. " +
+			"Each read has a 1 s bound",
 		Sensitivity:    "hardware inventory: chip names, bus addresses and labels",
 		DefaultEnabled: true,
 		Fallback: "none; drivetemp values are not read so that a sleeping disk stays asleep, and a chip " +

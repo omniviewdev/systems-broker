@@ -314,6 +314,13 @@ func TestPrintHumanRecords(t *testing.T) {
 			values: []string{"temperature1", "not-read-wakes-device", "crit=60 °C", "access=device-command"},
 		},
 		{
+			name: "sensor without label",
+			record: &v1.Record{Value: &v1.Record_Sensor{Sensor: &v1.Sensor{
+				Chip: "lm75", Kind: v1.SensorKind_SENSOR_KIND_TEMPERATURE, Channel: 1, Value: new(25.5),
+			}}},
+			values: []string{"temperature1  -  25.5 °C"},
+		},
+		{
 			name:   "process without ref",
 			record: &v1.Record{Value: &v1.Record_Process{Process: &v1.Process{Name: "unidentified-process"}}},
 			values: []string{"?", "unidentified-process"},

@@ -55,7 +55,9 @@ func TestReadNodeHealthOnThisHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
+	// Rates need collection windows under 10% of the interval; a race build under
+	// parallel load can take tens of milliseconds per collection.
+	time.Sleep(time.Second)
 	second, err := observation.ReadNodeHealth(ctx, broker)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +76,7 @@ func TestReadNodeHealthOnThisHost(t *testing.T) {
 		}
 	}
 	rates := observation.NodeHealthDelta(first, second)
-	if rates.HostElapsed < 300*time.Millisecond || rates.MajorFaultsPerSecond == nil || len(rates.Disks) == 0 ||
+	if rates.HostElapsed < time.Second || rates.MajorFaultsPerSecond == nil || len(rates.Disks) == 0 ||
 		len(rates.Interfaces) == 0 {
 		t.Fatalf("rates between two cuts: %+v", rates)
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -66,7 +67,7 @@ func newFixture(t *testing.T) *sysfsFixture {
 		class:   filepath.Join(root, "class/hwmon"),
 		devices: filepath.Join(root, "devices"),
 	}
-	for _, dir := range []string{"bus/platform", "bus/pci", "bus/scsi", "class/nvme"} {
+	for _, dir := range []string{"bus/platform", "bus/pci", "bus/scsi", "bus/i2c", "class/nvme"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -76,12 +77,14 @@ func newFixture(t *testing.T) *sysfsFixture {
 	f.link("devices/pci0000:00/0000:00:01.0/subsystem", "bus/pci")
 	f.link("devices/pci0000:00/0000:00:01.0/nvme/nvme0/subsystem", "class/nvme")
 	f.link("devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/subsystem", "bus/scsi")
+	f.link("devices/pci0000:00/0000:00:1f.4/i2c-1/1-0048/subsystem", "bus/i2c")
 	f.chip("hwmon0", "platform/coretemp.0", map[string]string{
 		"name": "coretemp\n", "temp1_input": "45000\n", "temp1_label": "Package id 0\n", "temp1_max": "80000\n",
 		"temp1_crit": "100000\n", "temp1_crit_alarm": "0\n", "temp2_input": "-5000\n", "temp2_label": "Core 0\n",
 	})
 	nvme := f.chip("hwmon1", "pci0000:00/0000:00:01.0/nvme/nvme0", map[string]string{
 		"name": "nvme\n", "temp1_input": "31850\n", "temp1_label": "Composite\n", "temp1_alarm": "0\n",
+		"temp2_input": "-273150\n", "temp2_label": "Sensor 1\n",
 	})
 	f.nvmeInput = filepath.Join(root, nvme, "temp1_input")
 	f.chip("hwmon2", "pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0", map[string]string{
@@ -92,6 +95,11 @@ func newFixture(t *testing.T) *sysfsFixture {
 		"power1_average": "12500000\n", "curr1_input": "n/a\n", "intrusion0_alarm": "1\n", "temp7_max": "90000\n",
 	})
 	f.chip("hwmon4", "", map[string]string{"name": "acpitz\n", "temp1_input": "27800\n"})
+	f.chip(
+		"hwmon6",
+		"pci0000:00/0000:00:1f.4/i2c-1/1-0048",
+		map[string]string{"name": "lm75\n", "temp1_input": "25500\n"},
+	)
 	f.chip("hwmon5", "", map[string]string{"name": "acpitz\n", "temp1_input": "29800\n"})
 	return f
 }
@@ -133,10 +141,7 @@ func TestSensorsReadChannelsWithStableIdentity(t *testing.T) {
 				s.GetAccess() == v1.SensorAccess_SENSOR_ACCESS_DEVICE_COMMAND
 		},
 		// drivetemp keeps its cached limit and its value is never read.
-		"sensor/drivetemp@pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/temp1": func(s *v1.Sensor) bool {
-			return s.GetStatus() == v1.SensorReadStatus_SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE && s.Value == nil &&
-				s.GetCritical() == 60
-		},
+
 		"sensor/nct6798@platform/nct6775.656/fan1": func(s *v1.Sensor) bool {
 			return s.GetValue() == 1200 && s.GetMinimum() == 300 && s.GetAlarm() &&
 				s.GetAccess() == v1.SensorAccess_SENSOR_ACCESS_BUS
@@ -153,12 +158,42 @@ func TestSensorsReadChannelsWithStableIdentity(t *testing.T) {
 		"sensor/acpitz@/temp1":   func(s *v1.Sensor) bool { return s.GetValue() == 27.8 && !s.GetPersistentIdentity() },
 		"sensor/acpitz@#2/temp1": func(s *v1.Sensor) bool { return s.GetValue() == 29.8 && !s.GetPersistentIdentity() },
 	} {
-		if s := got[id]; s == nil || !check(s) {
+		if s := got[id]; s == nil || !check(s) || s.ReadUnixNano == nil {
 			t.Errorf("%s: %v", id, s)
 		}
 	}
-	if len(got) != 11 || b.GetMetadata().GetPartial() {
+	if len(got) != 13 || b.GetMetadata().GetPartial() {
 		t.Fatalf("records %d, metadata %v", len(got), b.GetMetadata())
+	}
+}
+
+func TestSensorsWithoutPersistentIdentityOrReading(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	b, err := newProbe(f.class, f.devices, time.Second).Collect(t.Context(), &v1.Request{Probe: Probe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := sensors(t, b)
+	for id, check := range map[string]func(s *v1.Sensor) bool{
+		// The ata and SCSI host numbers depend on probe order, so the identity is not persistent.
+		"sensor/drivetemp@pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/temp1": func(s *v1.Sensor) bool {
+			return s.GetStatus() == v1.SensorReadStatus_SENSOR_READ_STATUS_NOT_READ_WAKES_DEVICE && s.Value == nil &&
+				s.GetCritical() == 60 && !s.GetPersistentIdentity()
+		},
+		// NVMe reports 0 K for a sensor it does not implement.
+		"sensor/nvme@pci0000:00/0000:00:01.0/temp2": func(s *v1.Sensor) bool {
+			return s.GetStatus() == v1.SensorReadStatus_SENSOR_READ_STATUS_UNAVAILABLE && s.Value == nil &&
+				s.GetLabel() == "Sensor 1"
+		},
+		// i2c bus numbers depend on probe order.
+		"sensor/lm75@pci0000:00/0000:00:1f.4/i2c-1/1-0048/temp1": func(s *v1.Sensor) bool {
+			return s.GetValue() == 25.5 && !s.GetPersistentIdentity()
+		},
+	} {
+		if s := got[id]; s == nil || !check(s) || s.ReadUnixNano == nil {
+			t.Errorf("%s: %v", id, s)
+		}
 	}
 }
 
@@ -202,11 +237,94 @@ func collectNVMe(t *testing.T, p *probe) (*v1.Sensor, *v1.Batch) {
 	return sensors(t, b)[nvmeID], b
 }
 
+// fakeClock is the probe's read clock in tests; the chip deadline stays real.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func newFakeClock(p *probe) *fakeClock {
+	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
+	p.now = clock.Now
+	return clock
+}
+
+// checkBudgetedCollection collects once: the NVMe chip comes from a read that is no
+// later than now, while the CPU chip is read now.
+func checkBudgetedCollection(t *testing.T, p *probe, now time.Time) {
+	t.Helper()
+	b, err := p.Collect(t.Context(), &v1.Request{Probe: Probe})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	got := sensors(t, b)
+	nvme := got[nvmeID]
+	if nvme.GetValue() != 31.85 || nvme.ReadUnixNano == nil || nvme.GetReadUnixNano() > now.UnixNano() {
+		t.Errorf("cached NVMe sensor must keep its value and read time: %v", nvme)
+	}
+	if cpu := got["sensor/coretemp@platform/coretemp.0/temp1"]; cpu.GetReadUnixNano() != now.UnixNano() {
+		t.Errorf("CPU sensors are read on every collection: %v", cpu)
+	}
+}
+
+// Five watches at 250 ms for one minute must read a chip that sends device or bus
+// commands at most once per 30 s, while a CPU-register chip is read every time.
+func TestCommandChipsAreReadOncePerInterval(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	p := newProbe(f.class, f.devices, time.Second)
+	clock := newFakeClock(p)
+	var mu sync.Mutex
+	reads := map[string]int{}
+	p.hook = func(chip string) {
+		mu.Lock()
+		defer mu.Unlock()
+		reads[chip]++
+	}
+	const watches, step, minute = 5, 250 * time.Millisecond, time.Minute
+	for elapsed := time.Duration(0); elapsed < minute; elapsed += step {
+		var wg sync.WaitGroup
+		for range watches {
+			wg.Go(func() { checkBudgetedCollection(t, p, clock.Now()) })
+		}
+		wg.Wait()
+		clock.advance(step)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// acpitz is two chips.
+	for chip, bound := range map[string][2]int{
+		"nvme": {2, 3}, "nct6798": {2, 3}, "lm75": {2, 3}, "drivetemp": {2, 3}, "acpitz": {4, 6},
+	} {
+		if n := reads[chip]; n < bound[0] || n > bound[1] {
+			t.Errorf("%s read %d times in a minute", chip, n)
+		}
+	}
+	if reads["coretemp"] != watches*int(minute/step) {
+		t.Errorf("coretemp read %d times", reads["coretemp"])
+	}
+}
+
 func TestStuckChipDelaysNoOtherChip(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	p := newProbe(f.class, f.devices, 200*time.Millisecond)
+	clock := newFakeClock(p)
 	collectNVMe(t, p)
+	clock.advance(minChipReadInterval)
 	block(t, f.nvmeInput)
 	started := time.Now()
 	s, b := collectNVMe(t, p)
@@ -221,6 +339,7 @@ func TestStuckChipDelaysNoOtherChip(t *testing.T) {
 		!b.GetMetadata().GetEnumerationComplete() {
 		t.Fatalf("other chips and metadata: %v", b.GetMetadata())
 	}
+	clock.advance(minChipReadInterval)
 	if s, _ = collectNVMe(t, p); s.GetStatus() != v1.SensorReadStatus_SENSOR_READ_STATUS_BUSY {
 		t.Fatalf("a chip with a pending read must not get a second reader: %v", s)
 	}

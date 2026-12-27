@@ -492,6 +492,22 @@ func parseExtendedDiskStats(f []string, d *v1.Disk) error {
 	return nil
 }
 
+// dropUnaccountedFlushes leaves the flush counters absent unless the device is a whole
+// blk-mq disk. The kernel counts flushes only in the blk-mq flush machinery
+// (block/blk-flush.c) on the whole disk; partitions and bio-based devices such as
+// device mapper, md, zvols and NVMe multipath heads print a zero that measures nothing.
+// Only blk-mq disks have an mq directory; a partition has none of its own.
+func dropUnaccountedFlushes(sysRoot string, d *v1.Disk) {
+	if d.Flushes == nil && d.FlushTimeNs == nil {
+		return
+	}
+	path := sysRoot + "/dev/block/" + strconv.FormatUint(uint64(d.GetMajor()), 10) + ":" +
+		strconv.FormatUint(uint64(d.GetMinor()), 10) + "/mq"
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		d.Flushes, d.FlushTimeNs = nil, nil
+	}
+}
+
 // AssessCapability checks endpoint access without reading counters or mounts.
 func (p *probe) AssessCapability(ctx context.Context) (v1.CapabilityStatus, string) {
 	if p.kind != disksKind || ctx.Err() != nil {
@@ -543,6 +559,7 @@ func collectDisks(ctx context.Context, b *v1.Batch) error {
 			enumerationGap(b.GetMetadata(), "malformed native diskstats record omitted")
 			continue
 		}
+		dropUnaccountedFlushes("/sys", d)
 		b.Records = append(b.GetRecords(), &v1.Record{Id: d.GetName(), Value: &v1.Record_Disk{Disk: d}})
 	}
 	if scanErr := s.Err(); scanErr != nil {

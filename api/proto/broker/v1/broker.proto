@@ -911,7 +911,8 @@ message Disk {
   optional uint64 discard_bytes = 18;
   // discard_time_ns is cumulative discard request time in nanoseconds.
   optional uint64 discard_time_ns = 19;
-  // flushes is cumulative completed flush requests (Linux 5.5 and later).
+  // flushes is cumulative completed flush requests (Linux 5.5 and later); absent for partitions
+  // and bio-based devices such as device mapper, which the kernel does not count.
   optional uint64 flushes = 20;
   // flush_time_ns is cumulative flush request time in nanoseconds.
   optional uint64 flush_time_ns = 21;
