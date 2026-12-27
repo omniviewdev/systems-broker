@@ -120,12 +120,14 @@ func TestSSHHighSocketAndProcessChurn(t *testing.T) {
 	}
 }
 
-// requireStreamLimit opens streams until the connection refuses one, and closes
-// them again. The refusal must be typed, and the open subscribers must not notice.
+// requireStreamLimit opens streams until the byte budget of the connection refuses
+// one, and closes them again. The refusal must be typed, and the open subscribers
+// must not notice.
 func requireStreamLimit(t *testing.T, ctx context.Context, broker *client.Client) {
 	t.Helper()
-	const maxStreams = 32
-	for range maxStreams {
+	// Six subscribers are open, and eight streams are more than the budget admits.
+	const extraStreams = 2
+	for range extraStreams {
 		stream, err := broker.Watch(
 			ctx,
 			&v1.Request{Probe: "processes", Operation: v1.Operation_WATCH, IntervalMs: watchIntervalMS},
@@ -139,7 +141,7 @@ func requireStreamLimit(t *testing.T, ctx context.Context, broker *client.Client
 		}
 		defer func() { _ = stream.Close() }()
 	}
-	t.Fatalf("the connection admitted more than %d streams", maxStreams)
+	t.Fatalf("the connection admitted %d more streams than its byte budget", extraStreams)
 }
 
 func TestSSHConcurrentSubscribers(t *testing.T) {

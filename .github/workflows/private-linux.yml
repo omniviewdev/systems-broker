@@ -21,6 +21,10 @@ concurrency:
 env:
   GOWORK: 'off'
   GOTOOLCHAIN: local
+  # Without these the tests that read the real host are skipped.
+  BROKER_NATIVE_CONFORMANCE: '1'
+  SYSTEMS_BROKER_IDENTITY_INTEGRATION: '1'
+  SYSTEMS_BROKER_HOST_INTEGRATION: '1'
 
 jobs:
   linux:
@@ -57,6 +61,8 @@ jobs:
           for system in linux darwin windows; do GOOS=$system go vet ./...; done
       - name: Race detector
         run: make race
+      - name: Observation tests against the real host
+        run: go test -count=1 -tags=integration ./cmd/broker
       - name: Fuzz all discovered targets
         env:
           FUZZ_TIME: 15s
