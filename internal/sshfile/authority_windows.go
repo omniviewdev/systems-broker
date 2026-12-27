@@ -14,11 +14,22 @@ const untrustedWriteAccess = windows.GENERIC_ALL | windows.GENERIC_WRITE | windo
 
 const fileDeleteChild = 0x40
 
+// directoryEntryCreation is FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, the
+// directory meanings of FILE_WRITE_DATA and FILE_APPEND_DATA.
+const directoryEntryCreation = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA
+
 const trustedInstallerSID = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 
 // CheckACL rejects allow entries that give a user other than owner, SYSTEM,
 // Administrators, or TrustedInstaller write access, or any access when private.
+// An inherit-only entry grants nothing on the object itself, only on children
+// created later, so it counts only for a private object: no entry may then
+// give other users access to anything created in it.
 func CheckACL(acl *windows.ACL, owner *windows.SID, private bool) error {
+	return checkACL(acl, owner, private, untrustedWriteAccess)
+}
+
+func checkACL(acl *windows.ACL, owner *windows.SID, private bool, untrusted windows.ACCESS_MASK) error {
 	for index := range uint32(acl.AceCount) {
 		var entry *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(acl, index, &entry); err != nil {
@@ -30,11 +41,14 @@ func CheckACL(acl *windows.ACL, owner *windows.SID, private bool) error {
 		if entry.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			return errors.New("unsupported Windows SSH DACL entry type")
 		}
+		if !private && entry.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
+			continue
+		}
 		sid := (*windows.SID)(unsafe.Pointer(&entry.SidStart))
 		trusted := sid.Equals(owner) || sid.IsWellKnown(windows.WinLocalSystemSid) ||
 			sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) || sid.String() == trustedInstallerSID ||
 			sid.IsWellKnown(windows.WinCreatorOwnerSid) && entry.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0
-		if !trusted && entry.Mask != 0 && (private || entry.Mask&untrustedWriteAccess != 0) {
+		if !trusted && entry.Mask != 0 && (private || entry.Mask&untrusted != 0) {
 			return errors.New("windows SSH DACL grants other users private access or write authority")
 		}
 	}
@@ -42,9 +56,27 @@ func CheckACL(acl *windows.ACL, owner *windows.SID, private bool) error {
 	return nil
 }
 
+// CheckDirectoryAuthority is [CheckAuthority] for a directory on the path to
+// SSH trust. Other users may create new entries in it, as in the root of a
+// Windows system drive, where Authenticated Users may create folders: that is
+// the Windows form of a sticky directory. They still may not delete, rename or
+// replace an existing entry (DELETE on the entry, FILE_DELETE_CHILD here), nor
+// change this directory's owner, DACL or attributes; each entry on the path
+// is checked in turn.
+func CheckDirectoryAuthority(file *os.File, expected os.FileInfo) error {
+	if !expected.IsDir() {
+		return errors.New("windows SSH trust path component is not a directory")
+	}
+	return checkAuthority(file, expected, untrustedWriteAccess&^directoryEntryCreation)
+}
+
 // CheckAuthority requires file to still be expected, owned by the current user
 // or a system principal, and not writable by other users.
 func CheckAuthority(file *os.File, expected os.FileInfo) error {
+	return checkAuthority(file, expected, untrustedWriteAccess)
+}
+
+func checkAuthority(file *os.File, expected os.FileInfo, untrusted windows.ACCESS_MASK) error {
 	actual, err := file.Stat()
 	if err != nil || !os.SameFile(actual, expected) {
 		return errors.New("windows SSH trust path changed during inspection")
@@ -73,7 +105,7 @@ func CheckAuthority(file *os.File, expected os.FileInfo) error {
 		return errors.New("windows SSH trust path requires an explicit DACL")
 	}
 
-	return CheckACL(acl, user.User.Sid, false)
+	return checkACL(acl, user.User.Sid, false, untrusted)
 }
 
 // CheckWritable rejects a configuration file that other users could change.

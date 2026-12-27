@@ -189,7 +189,7 @@ func trustedDirectoryComponent(path string, info os.FileInfo) bool {
 	if err != nil {
 		return false
 	}
-	authorityErr := sshfile.CheckAuthority(file, info)
+	authorityErr := sshfile.CheckDirectoryAuthority(file, info)
 	closeErr := file.Close()
 
 	return authorityErr == nil && closeErr == nil
