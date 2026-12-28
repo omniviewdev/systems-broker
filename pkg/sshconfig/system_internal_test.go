@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -194,5 +195,35 @@ func TestSystemdProxyPatternsOnlyRefuseTheirOwnHosts(t *testing.T) {
 	incompatible, ok := errors.AsType[*IncompatibilityError](err)
 	if !ok || incompatible.Directive != "proxycommand" {
 		t.Fatalf(".host was not refused by its ProxyCommand: %v", err)
+	}
+}
+
+// An unreadable system file is an error, not a missing one, even when the
+// user file is missing too: defaults would silently drop its settings.
+func TestUnreadableSystemConfigIsNotMissing(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture is a path through a file (ENOTDIR); Windows reports it as a missing path")
+	}
+	directory := t.TempDir()
+	blocker := filepath.Join(directory, "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	roots := []configSource{
+		{path: filepath.Join(directory, "missing")},
+		{path: filepath.Join(blocker, "ssh_config"), system: true, includeDir: directory},
+	}
+	local, err := selectedLocalIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := loadSources(t.Context(), roots, local)
+	if tree != nil || err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unreadable system configuration passed as missing: %v, %v", tree, err)
+	}
+	roots[1].path = filepath.Join(directory, "also-missing")
+	if _, err = loadSources(t.Context(), roots, local); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("two missing files are not missing: %v", err)
 	}
 }
