@@ -176,28 +176,40 @@ type twoLoopbacks struct {
 
 func startTwoLoopbacks(t *testing.T) *twoLoopbacks {
 	t.Helper()
-	pairs := [][2]string{{"127.0.0.2", "127.0.0.1"}, {"127.0.0.1", "::1"}}
-	for _, pair := range pairs {
-		allowed, refused := netip.MustParseAddr(pair[0]), netip.MustParseAddr(pair[1])
-		for range 5 {
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(allowed.String(), "0"))
-			if err != nil {
-				break
-			}
-			port := netip.MustParseAddrPort(listener.Addr().String()).Port()
-			c, err := listenCounter(t, net.JoinHostPort(refused.String(), strconv.Itoa(int(port))))
-			if err != nil {
-				_ = listener.Close()
-				continue
-			}
-			host := sshtest.NewSigner(t)
-			return &twoLoopbacks{
-				allowed: allowed, refused: refused, port: port, counter: c, host: host,
-				server: sshServer(t, listener, host),
-			}
+	allowed, refused := netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.1")
+	// A connection to the address that stands for a remote host must come
+	// from another address, or the route refuses it as this computer.
+	probe, err := listenCounter(t, net.JoinHostPort(allowed.String(), "0"))
+	if err != nil {
+		t.Skip("this computer has no second loopback address, 127.0.0.2, to stand for a remote host")
+	}
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", probe.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := addrPortOf(conn.LocalAddr()).Addr() == addrPortOf(conn.RemoteAddr()).Addr()
+	_ = conn.Close()
+	if same {
+		t.Skip("this computer connects to 127.0.0.2 from 127.0.0.2, so it cannot stand for a remote host")
+	}
+	for range 5 {
+		listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(allowed.String(), "0"))
+		if listenErr != nil {
+			break
+		}
+		port := netip.MustParseAddrPort(listener.Addr().String()).Port()
+		c, counterErr := listenCounter(t, net.JoinHostPort(refused.String(), strconv.Itoa(int(port))))
+		if counterErr != nil {
+			_ = listener.Close()
+			continue
+		}
+		host := sshtest.NewSigner(t)
+		return &twoLoopbacks{
+			allowed: allowed, refused: refused, port: port, counter: c, host: host,
+			server: sshServer(t, listener, host),
 		}
 	}
-	t.Skip("this computer has no second loopback address (127.0.0.2 or ::1) to stand for a remote host")
+	t.Fatal("no free port on both loopback addresses")
 	return nil
 }
 
@@ -258,7 +270,9 @@ func TestNameWithLoopbackAndRemoteAddressesReachesOnlyTheRemoteOne(t *testing.T)
 		t.Errorf("the allowed address got %d connections", got)
 	}
 	seen := r.seen()
-	if len(seen) != 2 || seen[0].Addr() != l.refused || seen[1].Addr() != l.allowed || seen[0].Port() != l.port {
+	// The allowed address is checked twice: before and after the connect.
+	if len(seen) != 3 || seen[0].Addr() != l.refused || seen[1].Addr() != l.allowed || seen[2] != seen[1] ||
+		seen[0].Port() != l.port {
 		t.Errorf("checked %v: the refused address must be tried first, and both with the port", seen)
 	}
 }
@@ -311,9 +325,6 @@ func TestLoopbackOnlyIsRefusedWithoutAConnection(t *testing.T) {
 func TestUnreachableFirstAndRefusedRestSaysBoth(t *testing.T) {
 	t.Parallel()
 	l := startTwoLoopbacks(t)
-	if !l.allowed.Is4() || !l.refused.Is4() {
-		t.Skip("the resolver puts ::1 before 127.0.0.1, so the allowed address cannot come first")
-	}
 	dns := fakeDNS{"mixed.example.test": {l.allowed, l.refused}}
 	r := &recording{allowed: l.allowed}
 	free, err := listenCounter(t, net.JoinHostPort(l.allowed.String(), "0"))
@@ -538,19 +549,19 @@ func TestFailureNamesEveryRefusal(t *testing.T) {
 func TestRefuseThisComputer(t *testing.T) {
 	t.Parallel()
 	// fe80::99 is on eth0, index 2; eth1, index 3, has fe80::98.
-	own := func(zone string) ([]netip.Addr, error) {
+	own := func(zone string) (ownAddresses, error) {
 		switch zone {
 		case "eth0", "2":
-			return []netip.Addr{netip.MustParseAddr("fe80::99")}, nil
+			return ownAddresses{addrs: []netip.Addr{netip.MustParseAddr("fe80::99")}}, nil
 		case "eth1", "3":
-			return []netip.Addr{netip.MustParseAddr("fe80::98")}, nil
+			return ownAddresses{addrs: []netip.Addr{netip.MustParseAddr("fe80::98")}}, nil
 		case "":
-			return []netip.Addr{
+			return ownAddresses{addrs: []netip.Addr{
 				netip.MustParseAddr("192.0.2.99"), netip.MustParseAddr("2001:db8::99"),
 				netip.MustParseAddr("fe80::99"), netip.MustParseAddr("fe80::98"),
-			}, nil
+			}}, nil
 		}
-		return nil, errors.New("no such network interface")
+		return ownAddresses{}, errNoInterface
 	}
 	for address, want := range map[string]string{
 		"127.0.0.1": "loopback", "127.1.2.3": "loopback", "[::1]": "loopback", "[::ffff:127.0.0.1]": "loopback",
@@ -569,7 +580,7 @@ func TestRefuseThisComputer(t *testing.T) {
 			t.Errorf("%s: %v, want %q", address, err, want)
 		}
 	}
-	broken := func(string) ([]netip.Addr, error) { return nil, errors.New("no interfaces") }
+	broken := func(string) (ownAddresses, error) { return ownAddresses{}, errors.New("no interfaces") }
 	if err := refuseThisComputer(
 		netip.MustParseAddrPort("192.0.2.10:22"),
 		broken,
@@ -613,5 +624,114 @@ func TestRefuseThisComputerOnItsOwnInterfaces(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// hostKeyCalls is a host-key callback that counts the keys it was offered.
+func hostKeyCalls() (ssh.HostKeyCallback, *atomic.Int32) {
+	var calls atomic.Int32
+	return func(string, net.Addr, ssh.PublicKey) error {
+		calls.Add(1)
+		return nil
+	}, &calls
+}
+
+func allowAll(context.Context, netip.AddrPort) error { return nil }
+
+// A connection whose local and remote addresses are the same reaches this
+// computer, whatever the check said before the connect: it is closed before
+// the SSH handshake, so no host key is offered.
+func TestAConnectionToItselfIsClosedBeforeTheHandshake(t *testing.T) {
+	t.Parallel()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := sshServer(t, listener, sshtest.NewSigner(t))
+	port := netip.MustParseAddrPort(listener.Addr().String()).Port()
+	callback, offered := hostKeyCalls()
+	hop := Hop{
+		Target:       &sshtarget.Target{Name: "node", Host: "127.0.0.1", Port: port, User: "test"},
+		Config:       &ssh.ClientConfig{User: "test", HostKeyCallback: callback},
+		CheckAddress: allowAll,
+	}
+	conn, err := dial(t.Context(), &Route{Target: hop}, testSettings())
+	if err == nil {
+		_ = conn.Close()
+	}
+	refused, ok := errors.AsType[*AddressRefusedError](err)
+	if !ok || len(refused.Dialled) != 0 || len(refused.Refused) != 1 ||
+		refused.Refused[0].Address != netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port) {
+		t.Fatalf("dial = %v", err)
+	}
+	if local, isLocal := errors.AsType[*ThisComputerError](
+		err,
+	); !isLocal ||
+		!strings.Contains(local.Reason, "same address") {
+		t.Errorf("the refusal does not say why: %v", err)
+	}
+	if offered.Load() != 0 {
+		t.Fatalf("a host key was offered %d times", offered.Load())
+	}
+	_ = accepted
+}
+
+// The check runs once more on the address the connection reached, before
+// the SSH handshake: an address that became this computer's after the
+// first check is closed before any host key is offered.
+func TestTheCheckRunsAgainAfterTheConnect(t *testing.T) {
+	t.Parallel()
+	l := startTwoLoopbacks(t)
+	var calls atomic.Int32
+	changing := func(_ context.Context, address netip.AddrPort) error {
+		if calls.Add(1) == 1 {
+			return nil
+		}
+		return &ThisComputerError{
+			Address: address.Addr(),
+			Reason:  "is an address of a network interface of this computer",
+		}
+	}
+	callback, offered := hostKeyCalls()
+	hop := l.hop(l.allowed.String(), changing)
+	hop.Config.HostKeyCallback = callback
+	conn, err := dial(t.Context(), &Route{Target: hop}, testSettings())
+	if err == nil {
+		_ = conn.Close()
+	}
+	refused, ok := errors.AsType[*AddressRefusedError](err)
+	if !ok || len(refused.Dialled) != 0 || len(refused.Refused) != 1 || refused.Refused[0].Address.Addr() != l.allowed {
+		t.Fatalf("dial = %v", err)
+	}
+	if calls.Load() != 2 || offered.Load() != 0 {
+		t.Fatalf("%d checks, %d host keys offered", calls.Load(), offered.Load())
+	}
+}
+
+// An IPv6 zone that names no interface of this computer is refused in
+// those words, not as addresses that could not be read.
+func TestUnknownZoneIsRefusedInTrueWords(t *testing.T) {
+	t.Parallel()
+	err := RefuseThisComputer(context.Background(), netip.MustParseAddrPort("[fe80::1%nosuch-zone]:22"))
+	zone, ok := errors.AsType[*ZoneError](err)
+	if !ok || errors.Is(err, ErrOwnAddressesUnknown) || zone.Address.Zone() != "nosuch-zone" ||
+		!strings.Contains(err.Error(), "zone nosuch-zone names no interface of this computer") {
+		t.Fatalf("RefuseThisComputer = %v", err)
+	}
+}
+
+// An address in the range of an address of a loopback interface is
+// delivered to this computer, as an AnyIP range on lo is.
+func TestRangeOfTheLoopbackInterfaceIsRefused(t *testing.T) {
+	t.Parallel()
+	own := func(string) (ownAddresses, error) {
+		return ownAddresses{loopback: []netip.Prefix{netip.MustParsePrefix("10.99.0.1/16")}}, nil
+	}
+	err := refuseThisComputer(netip.MustParseAddrPort("10.99.0.5:22"), own)
+	if local, ok := errors.AsType[*ThisComputerError](err); !ok || !strings.Contains(local.Reason, "10.99.0.0/16") {
+		t.Fatalf("10.99.0.5: %v", err)
+	}
+	if err = refuseThisComputer(netip.MustParseAddrPort("10.98.0.5:22"), own); err != nil {
+		t.Fatalf("10.98.0.5: %v", err)
 	}
 }

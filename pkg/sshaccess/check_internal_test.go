@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"path/filepath"
@@ -130,26 +131,86 @@ func TestConfiguredAddressIsNotChecked(t *testing.T) {
 }
 
 // The check sees the addresses that are dialled; trust stays with the name:
-// its known_hosts line matches, and a changed key of that name is refused.
-func TestTrustStaysByNameWhenTheCheckAllows(t *testing.T) {
+// forwardFrom127002 forwards connections to 127.0.0.2 to target, so that a
+// test server on 127.0.0.1 can stand for a remote host: a connection to
+// 127.0.0.2 comes from 127.0.0.1. It skips the test where that is not so.
+func forwardFrom127002(t *testing.T, target string) uint16 {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Skip("this computer has no second loopback address, 127.0.0.2, to stand for a remote host")
+	}
+	var wg sync.WaitGroup
+	t.Cleanup(func() { _ = listener.Close(); wg.Wait() })
+	wg.Go(func() {
+		for {
+			in, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			out, dialErr := (&net.Dialer{}).DialContext(context.Background(), "tcp", target)
+			if dialErr != nil {
+				_ = in.Close()
+				continue
+			}
+			wg.Go(func() { _, _ = io.Copy(out, in); _ = out.Close() })
+			wg.Go(func() { _, _ = io.Copy(in, out); _ = in.Close() })
+		}
+	})
+	probe, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := probe.LocalAddr().(*net.TCPAddr).IP.Equal(probe.RemoteAddr().(*net.TCPAddr).IP)
+	_ = probe.Close()
+	if same {
+		t.Skip("this computer connects to 127.0.0.2 from 127.0.0.2, so it cannot stand for a remote host")
+	}
+	return netip.MustParseAddrPort(listener.Addr().String()).Port()
+}
+
+// The check sees the address that is dialled, before and after the
+// connect; trust stays with the host as the node's address names it: its
+// known_hosts line matches, and a changed key of it is refused.
+func TestTrustStaysWithTheHostWhenTheCheckAllows(t *testing.T) {
 	t.Parallel()
 	check := &allowing{}
-	c := newChecked(t, "localhost", check.check)
+	c := newChecked(t, "127.0.0.2", check.check)
+	port := forwardFrom127002(t, c.srv.Address())
+	c.section.Nodes["pve1"] = sshsection.Node{Port: port}
+	line := knownhosts.Line([]string{knownhosts.Normalize(hostPort("127.0.0.2", port))}, c.srv.HostKey.PublicKey())
+	sshtest.WritePrivateFile(t, c.knownHosts, []byte(line+"\n"))
 	acquire(t, c.manager(t), "pve1").Release()
-	loopback := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), c.srv.Port)
-	found := false
-	for _, a := range check.seen() {
-		found = found || a == loopback
-	}
-	if !found {
-		t.Fatalf("the check saw %v, not the address that answered, %s", check.seen(), loopback)
+	dialled := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.2"), port)
+	if seen := check.seen(); len(seen) != 2 || seen[0] != dialled || seen[1] != dialled {
+		t.Fatalf("the check saw %v, want %s before and after the connect", seen, dialled)
 	}
 	c.srv.SetHostKey(t)
 	_, err := c.manager(t).Acquire(context.Background(), "pve1")
 	failure, ok := errors.AsType[*Error](err)
-	if !ok || failure.Class != ClassHostKeyChanged || failure.HostKey == nil || failure.HostKey.Host != "localhost" ||
+	if !ok || failure.Class != ClassHostKeyChanged || failure.HostKey == nil || failure.HostKey.Host != "127.0.0.2" ||
 		failure.HostKey.KnownHostsFile != c.knownHosts {
 		t.Fatalf("Acquire after the key changed = %v (%+v)", err, failure)
+	}
+}
+
+// A host that reaches this computer although the check allowed it, here a
+// name of a loopback address with a check that allows everything, is closed
+// before the SSH handshake: no host key is offered, nothing waits for
+// approval.
+func TestAConnectionToThisComputerOffersNoHostKey(t *testing.T) {
+	t.Parallel()
+	check := &allowing{}
+	c := newChecked(t, "127.0.0.1", check.check)
+	m := c.manager(t)
+	_, err := m.Acquire(context.Background(), "pve1")
+	failure, ok := errors.AsType[*Error](err)
+	if !ok || failure.Class != ClassAddressRefused || failure.HostKey != nil ||
+		!strings.Contains(failure.Message, "the connection to it came from the same address") {
+		t.Fatalf("Acquire = %v", err)
+	}
+	if state, _ := m.State(context.Background(), "pve1"); state.HostKey != nil {
+		t.Fatalf("a key waits for approval: %+v", state.HostKey)
 	}
 }
 
@@ -308,7 +369,8 @@ func TestRefusedAndUnreachableAddressesAreANetworkFailure(t *testing.T) {
 			t.Fatalf("%v: classify = %v", c.cause, err)
 		}
 		for _, want := range []string{
-			c.what, "was not dialled at 127.0.0.1:22, which is a loopback address of this computer", "pve1.example.test",
+			c.what, "The plugin did not connect to its other addresses: 127.0.0.1:22 is a loopback address of this computer",
+			"pve1.example.test",
 		} {
 			if !strings.Contains(failure.Message, want) {
 				t.Errorf("%v: the message lacks %q: %s", c.cause, want, failure.Message)
@@ -337,8 +399,8 @@ func TestUnknownOwnAddressesAreRetryable(t *testing.T) {
 		t.Fatalf("classify = %+v", failure)
 	}
 	for _, want := range []string{
-		"127.0.0.1:22, which is a loopback address of this computer",
-		"192.0.2.10:22, because the addresses of this computer could not be read",
+		"The plugin did not connect to pve1 (root@pve1.example.test:22): 127.0.0.1:22 is a loopback address of this computer; " +
+			"192.0.2.10:22: the addresses of this computer could not be read.",
 	} {
 		if !strings.Contains(failure.Message, want) {
 			t.Errorf("the message lacks %q: %s", want, failure.Message)
@@ -346,5 +408,32 @@ func TestUnknownOwnAddressesAreRetryable(t *testing.T) {
 	}
 	if !strings.Contains(failure.Suggestion, "Try again") {
 		t.Errorf("suggestion %q", failure.Suggestion)
+	}
+}
+
+// A zone that names no interface, and the unspecified address, are refused
+// in true words that are not retried.
+func TestRefusalWordsOfAZoneAndTheUnspecifiedAddress(t *testing.T) {
+	t.Parallel()
+	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
+	p, refused := refusedPlan()
+	refused.Refused = []sshroute.RefusedAddress{
+		{
+			Address: netip.MustParseAddrPort("[fe80::1%nosuch]:22"),
+			Err:     sshroute.RefuseThisComputer(context.Background(), netip.MustParseAddrPort("[fe80::1%nosuch]:22")),
+		},
+		{
+			Address: netip.MustParseAddrPort("[::]:22"),
+			Err:     sshroute.RefuseThisComputer(context.Background(), netip.MustParseAddrPort("[::]:22")),
+		},
+	}
+	failure, ok := errors.AsType[*Error](m.classify(context.Background(), "pve1", p, dialState{}, refused))
+	if !ok || failure.Class != ClassAddressRefused || failure.Retryable {
+		t.Fatalf("classify = %+v", failure)
+	}
+	want := "[fe80::1%nosuch]:22: the zone nosuch names no interface of this computer; " +
+		"[::]:22 is the unspecified address, which reaches this computer."
+	if !strings.Contains(failure.Message, want) || strings.Count(failure.Message, "which") != 1 {
+		t.Errorf("message %q, want %q", failure.Message, want)
 	}
 }

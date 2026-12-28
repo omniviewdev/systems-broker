@@ -421,7 +421,7 @@ func (m *Manager) routeFailure(f *failure) error {
 			what = known
 		}
 		return m.networkError(node, p, label, jump, what+" at "+joinAddresses(refused.Dialled)+
-			", and was not dialled at "+refusalWords(refused), err)
+			". The plugin did not connect to its other addresses: "+refusalWords(refused), err)
 	case errors.As(err, &openChannel) && hop < len(p.jumps):
 		next, _ := p.hopLabel(hop + 1)
 		return newError(ClassJump, node, "Jump host refused to forward",
@@ -461,7 +461,7 @@ func networkWhat(err error) (string, bool) {
 // pass at the next try only when the addresses of this computer could not
 // be read.
 func (m *Manager) addressRefused(f *failure, refused *sshroute.AddressRefusedError) *Error {
-	message := f.label + " was not dialled at " + refusalWords(refused) + "."
+	message := "The plugin did not connect to " + f.label + ": " + refusalWords(refused) + "."
 	if !f.jump {
 		message += " The address came from " + f.p.endpoint.Detail + "."
 		if f.p.endpoint.Note != "" {
@@ -483,11 +483,13 @@ func (m *Manager) addressRefused(f *failure, refused *sshroute.AddressRefusedErr
 func refusalWords(refused *sshroute.AddressRefusedError) string {
 	words := make([]string, 0, len(refused.Refused))
 	for _, r := range refused.Refused {
-		why := ", because the address check refused it: " + r.Err.Error()
+		why := ": the address check refused it (" + r.Err.Error() + ")"
 		if local, ok := errors.AsType[*sshroute.ThisComputerError](r.Err); ok {
-			why = ", which " + local.Reason
+			why = " " + local.Reason
+		} else if zone, isZone := errors.AsType[*sshroute.ZoneError](r.Err); isZone {
+			why = ": the zone " + zone.Address.Zone() + " names no interface of this computer"
 		} else if errors.Is(r.Err, sshroute.ErrOwnAddressesUnknown) {
-			why = ", because the addresses of this computer could not be read"
+			why = ": the addresses of this computer could not be read"
 		}
 		words = append(words, r.Address.String()+why)
 	}

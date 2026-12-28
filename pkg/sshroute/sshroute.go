@@ -60,12 +60,16 @@ var (
 //
 // CheckAddress, when set, runs for every address that this computer dials
 // for the hop itself: the first hop of a route without Parent. A refused
-// address is never connected to, and the next address may be. When the TCP
-// dial fails, also at the time limit, and the check refused an address, the
-// error is an [*AddressRefusedError] that names the refused and the dialled
-// addresses. A hop that a jump host or Parent dials is never
-// checked, because that host resolves and dials the address out of this
-// computer's sight. Without a check, every address is dialled.
+// address is never connected to, and the next address may be. After the
+// connect, before the SSH handshake, the check runs again on the address
+// reached, and a connection whose local and remote addresses are equal is
+// refused, because it reaches this computer; either closes the connection
+// before any host key is offered. When the TCP dial fails, also at the time
+// limit, and the check refused an address, the error is an
+// [*AddressRefusedError] that names the refused and the dialled addresses. A
+// hop that a jump host or Parent dials is never checked, because that host
+// resolves and dials the address out of this computer's sight. Without a
+// check, every address is dialled.
 type Hop struct {
 	Target       *sshtarget.Target
 	Config       *ssh.ClientConfig
@@ -322,6 +326,13 @@ func (c *Conn) first(
 	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, dialFailure(ctx, guard, err)
+	}
+	if guard != nil {
+		if err = guard.connected(ctx, raw); err != nil {
+			// Closed before the SSH handshake: no host key is offered.
+			_ = raw.Close()
+			return nil, err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

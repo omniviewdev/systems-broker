@@ -18,7 +18,10 @@ import (
 // after name resolution and just before the connection to that address is
 // opened, so it sees the address that is really dialled. An error refuses
 // that address: no connection to it is opened, and the dial goes on with the
-// next candidate, if any. The check must return soon and honour ctx; it may
+// next candidate, if any. Once connected, the dial asks it again for the
+// address the connection reached, before the SSH handshake; an error then
+// closes the connection, so no host key is offered, and ends the dial. The
+// check must return soon and honour ctx; it may
 // run concurrently for the addresses of both IP families. A deadline of the
 // caller's ctx is shared among the addresses by the dialer: a check that
 // outlasts the share of one address ends that address with the deadline,
@@ -104,23 +107,48 @@ func (e *ThisComputerError) Error() string {
 // pass at the next try.
 var ErrOwnAddressesUnknown = errors.New("sshroute: the addresses of this computer cannot be read")
 
+// ZoneError is the refusal of [RefuseThisComputer] of an IPv6 address whose
+// zone names no interface of this computer. Such an address cannot be
+// dialled.
+type ZoneError struct {
+	Address netip.Addr
+}
+
+func (e *ZoneError) Error() string {
+	return "sshroute: " + e.Address.WithZone("").String() + ": the zone " + e.Address.Zone() +
+		" names no interface of this computer"
+}
+
 // RefuseThisComputer is an [AddressCheck] that refuses a loopback address,
-// the unspecified address and every address of this computer's network
-// interfaces, also in the IPv4-mapped IPv6 form; an IPv6 link-local address
-// only on the interface its zone names, or on any interface without a zone.
-// Other ways back to this computer, such as AnyIP routes, anycast, or a port
-// forward of another address to it, are not known to it. A caller sets it
-// where a host comes from a source that it does not trust to name a node, so
-// that this computer's own SSH server does not answer as that host. When the
-// interface addresses cannot be read, it refuses every address that is not
-// loopback or unspecified with [ErrOwnAddressesUnknown].
+// the unspecified address, every address of this computer's network
+// interfaces and every address in the range of an address of a loopback
+// interface (an AnyIP range on lo), also in the IPv4-mapped IPv6 form; an
+// IPv6 link-local address only on the interface its zone names, or on any
+// interface without a zone. A zone that names no interface is refused with a
+// [*ZoneError]. A caller sets it where a host comes from a source that it
+// does not trust to name a node, so that this computer's own SSH server does
+// not answer as that host. When the interface addresses cannot be read, it
+// refuses every address that is not loopback or unspecified with
+// [ErrOwnAddressesUnknown]. With any check set, the route also refuses a
+// connection whose local and remote addresses are equal (see [Hop]).
 func RefuseThisComputer(_ context.Context, address netip.AddrPort) error {
 	return refuseThisComputer(address, interfaceAddresses)
 }
 
+// ownAddresses are the addresses of this computer's interfaces, without
+// zones, and the ranges of the addresses of its loopback interfaces.
+type ownAddresses struct {
+	addrs    []netip.Addr
+	loopback []netip.Prefix
+}
+
+// errNoInterface is the failure of interfaceAddresses for a zone that names
+// no interface.
+var errNoInterface = errors.New("no such interface")
+
 // refuseThisComputer is RefuseThisComputer with the addresses of this
 // computer from own.
-func refuseThisComputer(address netip.AddrPort, own func(zone string) ([]netip.Addr, error)) error {
+func refuseThisComputer(address netip.AddrPort, own func(zone string) (ownAddresses, error)) error {
 	addr := address.Addr().Unmap()
 	if !zoned(addr) {
 		addr = addr.WithZone("")
@@ -132,12 +160,23 @@ func refuseThisComputer(address netip.AddrPort, own func(zone string) ([]netip.A
 		return &ThisComputerError{Address: addr, Reason: "is the unspecified address, which reaches this computer"}
 	}
 	mine, err := own(addr.Zone())
+	if errors.Is(err, errNoInterface) {
+		return &ZoneError{Address: addr}
+	}
 	if err != nil {
 		return fmt.Errorf("%w, so %s is not dialled: %w", ErrOwnAddressesUnknown, addr, err)
 	}
-	for _, m := range mine {
-		if m == addr.WithZone("") {
-			return &ThisComputerError{Address: addr, Reason: "is an address of a network interface of this computer"}
+	if slices.Contains(mine.addrs, addr.WithZone("")) {
+		return &ThisComputerError{Address: addr, Reason: "is an address of a network interface of this computer"}
+	}
+	for _, p := range mine.loopback {
+		if p.Contains(addr.WithZone("")) {
+			return &ThisComputerError{
+				Address: addr,
+				Reason: "is in the range " + p.Masked().
+					String() +
+					" of a loopback interface, so it reaches this computer",
+			}
 		}
 	}
 	return nil
@@ -148,44 +187,84 @@ func zoned(a netip.Addr) bool {
 	return a.Is6() && (a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast())
 }
 
-// interfaceAddresses lists the addresses, without zones, of the interface
-// that zone names, by name or index, or of every interface when zone is
-// empty. Every interface is read in one call.
-func interfaceAddresses(zone string) ([]netip.Addr, error) {
-	var (
-		addrs []net.Addr
-		err   error
-	)
-	if zone == "" {
-		addrs, err = net.InterfaceAddrs()
-	} else {
-		var iface *net.Interface
-		if index, numeric := strconv.Atoi(zone); numeric == nil {
-			iface, err = net.InterfaceByIndex(index)
-		} else {
-			iface, err = net.InterfaceByName(zone)
-		}
-		if err == nil {
-			addrs, err = iface.Addrs()
-		}
-	}
+// interfaceAddresses lists the addresses of the interface that zone names,
+// by name or index, or of every interface when zone is empty, with the
+// ranges of the loopback interfaces. The addresses of every interface are
+// read in one call; only loopback interfaces are read one by one.
+func interfaceAddresses(zone string) (ownAddresses, error) {
+	interfaces, err := net.Interfaces()
 	if err != nil {
-		return nil, err
+		return ownAddresses{}, err
 	}
+	if zone != "" {
+		index, numeric := strconv.Atoi(zone)
+		at := slices.IndexFunc(interfaces, func(i net.Interface) bool {
+			return numeric == nil && i.Index == index || i.Name == zone
+		})
+		if at < 0 {
+			return ownAddresses{}, errNoInterface
+		}
+		addrs, addrsErr := interfaces[at].Addrs()
+		if addrsErr != nil {
+			return ownAddresses{}, addrsErr
+		}
+		return ownAddresses{addrs: addresses(addrs)}, nil
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return ownAddresses{}, err
+	}
+	own := ownAddresses{addrs: addresses(addrs)}
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagLoopback == 0 {
+			continue
+		}
+		loopback, loopbackErr := iface.Addrs()
+		if loopbackErr != nil {
+			return ownAddresses{}, loopbackErr
+		}
+		own.loopback = append(own.loopback, prefixes(loopback)...)
+	}
+	return own, nil
+}
+
+// addresses are the IP addresses of addrs, unmapped and without zones.
+func addresses(addrs []net.Addr) []netip.Addr {
 	out := make([]netip.Addr, 0, len(addrs))
+	for _, p := range prefixes(addrs) {
+		out = append(out, p.Addr())
+	}
+	return out
+}
+
+// prefixes are the IP addresses of addrs with their masks, unmapped and
+// without zones.
+func prefixes(addrs []net.Addr) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(addrs))
 	for _, a := range addrs {
-		var ip net.IP
+		var (
+			ip   net.IP
+			mask net.IPMask
+		)
 		switch v := a.(type) {
 		case *net.IPNet:
-			ip = v.IP
+			ip, mask = v.IP, v.Mask
 		case *net.IPAddr:
 			ip = v.IP
 		}
-		if addr, ok := netip.AddrFromSlice(ip); ok {
-			out = append(out, addr.Unmap().WithZone(""))
+		addr, ok := netip.AddrFromSlice(ip)
+		if !ok {
+			continue
 		}
+		addr = addr.Unmap().WithZone("")
+		bits := addr.BitLen()
+		if ones, size := mask.Size(); size != 0 {
+			// A mask of an IPv4 address can come in its 16-byte form.
+			bits = ones - (size - addr.BitLen())
+		}
+		out = append(out, netip.PrefixFrom(addr, bits))
 	}
-	return out, nil
+	return out
 }
 
 // addressGuard runs an AddressCheck in the dialer's ControlContext and
@@ -231,6 +310,43 @@ func (g *addressGuard) control(ctx context.Context, _, address string, _ syscall
 		g.dialled = append(g.dialled, addr)
 	}
 	return nil
+}
+
+// connected checks the connection conn once more, before the SSH handshake:
+// the check runs again on the address it reached, and a connection whose
+// local and remote addresses are equal is refused, because it reaches this
+// computer whatever the check said before the connect (an address added to
+// an interface meanwhile, or a local route). It returns nil when conn may
+// be used, else the error of the dial; the caller closes conn.
+func (g *addressGuard) connected(ctx context.Context, conn net.Conn) error {
+	remote, local := addrPortOf(conn.RemoteAddr()), addrPortOf(conn.LocalAddr())
+	err := g.check(ctx, remote)
+	if err != nil && ctx.Err() != nil {
+		return dialFailure(ctx, g, ctx.Err())
+	}
+	if same := remote.Addr().Unmap().WithZone(""); err == nil && same == local.Addr().Unmap().WithZone("") {
+		err = &ThisComputerError{
+			Address: same,
+			Reason:  "is an address of this computer: the connection to it came from the same address",
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	g.mu.Lock()
+	g.dialled = slices.DeleteFunc(g.dialled, func(a netip.AddrPort) bool { return a == remote })
+	g.refused = append(g.refused, RefusedAddress{Address: remote, Err: err})
+	g.mu.Unlock()
+	return g.failure(&refusal{err: err})
+}
+
+// addrPortOf is the IP address, unmapped, and port of a TCP address.
+func addrPortOf(a net.Addr) netip.AddrPort {
+	addr, _ := netip.ParseAddrPort(a.String())
+	if tcp, ok := a.(*net.TCPAddr); ok {
+		addr = tcp.AddrPort()
+	}
+	return netip.AddrPortFrom(addr.Addr().Unmap(), addr.Port())
 }
 
 // failure is the error of a dial that failed with err. Without a refusal it
