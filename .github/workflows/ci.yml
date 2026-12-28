@@ -38,17 +38,6 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: true
-      - name: Diagnose the macOS runner (temporary)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -x
-          cat /etc/ssh/crypto/fips.conf || true
-          ls -ldeO /usr/local/bin || true
-          # Does a failed stdout write leave its bytes for the next command substitution?
-          /bin/sh -c 'set -eu; trap '"'"'exec >/dev/null; printf ""; x=$(/bin/echo clean); echo "after-flush=[$x]" >&2'"'"' EXIT; trap "" PIPE; sleep 1; printf "SB1 UPLOAD stale\n"' | true || true
-          /bin/sh -c 'set -eu; trap '"'"'x=$(/bin/echo hi); echo "no-flush=[$x]" >&2'"'"' EXIT; trap "" PIPE; sleep 1; printf "SB1 UPLOAD stale\n"' | true || true
       - name: Native unit and platform tests
         shell: bash
         run: go test -count=1 -timeout=10m ./...
