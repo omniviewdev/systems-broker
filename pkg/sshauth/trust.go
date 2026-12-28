@@ -207,6 +207,9 @@ func enrollHost(ctx context.Context, root *os.Root, name string, record *hostEnr
 	snapshot := &record.snapshots[0]
 	file, err := openTrustForEnrollment(root, name, snapshot)
 	if err != nil {
+		if permission, found := errors.AsType[*PermissionError](err); found && ctx.Err() == nil {
+			return permission
+		}
 		return agentFailure(
 			ctx,
 			"cannot open the configured private known-hosts file; no alternate trust database was created",
