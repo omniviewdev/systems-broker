@@ -314,6 +314,11 @@ func TestAlgorithmListModifiersEditThisClientsSet(t *testing.T) {
 			return a == ssh.CipherAES128GCM || a == ssh.CipherAES256GCM
 		}), cipherList},
 		{"Ciphers -umac-64@openssh.com", ciphers, cipherList},
+		// The exchange counts under the one name this client knows.
+		{"KexAlgorithms -curve25519-sha256@libssh.org", sshalgorithms.KeyExchanges(), kexList},
+		{"KexAlgorithms -curve25519-sha256", without(sshalgorithms.KeyExchanges(), func(a string) bool {
+			return a == ssh.KeyExchangeCurve25519
+		}), kexList},
 		{"PubkeyAcceptedKeyTypes -rsa-sha2-*,ecdsa-sha2-*", without(publicKeys, func(a string) bool {
 			return matchPattern("rsa-sha2-*", a, false) || matchPattern("ecdsa-sha2-*", a, false)
 		}), publicKeyList},
@@ -344,7 +349,10 @@ func TestAlgorithmListModifiersEditThisClientsSet(t *testing.T) {
 		"Ciphers -aes*,chacha20-poly1305@*",   // nothing is left
 		"Ciphers +",                           // no name
 		"Ciphers ^aes128-ctr,,aes256-ctr",     // an empty name
-		"Ciphers -!aes128-ctr",                // OpenSSH refuses negation here
+		"Ciphers -!aes128-ctr",                // no form means "all but"
+		"Ciphers -aes128-ctr,-aes192-ctr",     // only the whole list takes a prefix
+		"Ciphers ^aes128-ctr,+aes256-ctr",     // only the whole list takes a prefix
+		"Ciphers aes128-ctr,^aes256-ctr",      // only the whole list takes a prefix
 		"Ciphers aes128-ctr,aes*",             // a complete list stays literal, as before
 		"MACs ^" + manyNames(maxAlgorithms+1), // bounded like a complete list
 	} {

@@ -137,7 +137,7 @@ func (s *resolution) cryptography(target *sshtarget.Target) error {
 			continue
 		}
 		names := strings.Split(value, ",")
-		if len(names) > maxAlgorithms || slices.Contains(names, "") || strings.ContainsAny(value, "*?!") {
+		if invalidAlgorithmNames(names) || strings.ContainsAny(value, "*?!") {
 			return incompatible(node, "invalid algorithm list")
 		}
 		*list.field = names
@@ -156,6 +156,16 @@ func (s *resolution) cryptography(target *sshtarget.Target) error {
 	return nil
 }
 
+// invalidAlgorithmNames refuses a list that is too long, has an empty name, or
+// has a name that begins with +, - or ^. Only the whole list takes such a
+// prefix: OpenSSH would refuse "-aes128-ctr,-aes192-ctr", and reading the
+// second name as an unknown one would keep aes192-ctr without a word.
+func invalidAlgorithmNames(names []string) bool {
+	return len(names) > maxAlgorithms || slices.ContainsFunc(names, func(name string) bool {
+		return name == "" || strings.ContainsAny(name[:1], "+-^")
+	})
+}
+
 // editAlgorithms follows OpenSSH's kex_assemble_names for a list that begins
 // with +, - or ^, with offered, the set this client offers when the option is
 // unset, in place of OpenSSH's defaults:
@@ -169,12 +179,20 @@ func (s *resolution) cryptography(target *sshtarget.Target) error {
 //   - "^patterns" moves the matching algorithms to the front, in the order of
 //     the patterns, and keeps the others behind them.
 //
-// A name this client does not know matches nothing and is ignored, as OpenSSH
-// ignores a name that its build lacks. A list that leaves no algorithm is an
-// error. A negated pattern, which OpenSSH refuses here, is refused too.
+// Two rules differ from OpenSSH on purpose. OpenSSH refuses a name it does
+// not know after + or ^; here such a name matches nothing and is ignored in
+// every form, because OpenSSH knows algorithms that this client lacks, such as
+// the umac MACs that RHEL's policy names. OpenSSH accepts a negated pattern
+// after -, and refuses it only after + and ^ and in a complete list; here it
+// is refused after - too. A list that leaves no algorithm is an error, as in
+// OpenSSH.
+//
+// A name that OpenSSH knows under two names counts under the name this client
+// knows: "-curve25519-sha256" removes that exchange, while
+// "-curve25519-sha256@libssh.org", its older name, matches nothing here.
 func editAlgorithms(node *directive, value string, offered []string) ([]string, error) {
 	patterns := strings.Split(value[1:], ",")
-	if len(patterns) > maxAlgorithms || slices.Contains(patterns, "") || strings.Contains(value, "!") {
+	if invalidAlgorithmNames(patterns) || strings.Contains(value, "!") {
 		return nil, incompatible(node, "invalid algorithm list")
 	}
 	matches := func(algorithm string) bool {
