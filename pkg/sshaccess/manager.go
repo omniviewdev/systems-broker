@@ -510,6 +510,10 @@ func (m *Manager) start(n *node) *flight {
 			// Every waiter left before the dial ended, so its failure is
 			// nobody's: a dial can fail after its last caller canceled and
 			// before it sees that cancel.
+			if failure, found := errors.AsType[*Error](err); found {
+				m.log.Debug("ssh connect failed after its last caller left",
+					"node", n.name, "error_class", string(failure.Class))
+			}
 			err = context.Canceled
 		}
 		f.err = err
