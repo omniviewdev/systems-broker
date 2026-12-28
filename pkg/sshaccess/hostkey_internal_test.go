@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 
@@ -47,9 +48,8 @@ func approveAlongTheRoute(t *testing.T, rekey uint64, jumpTrusted bool, run int)
 	if jumpTrusted {
 		trusted = jump.KnownHostsLine(run%len(jump.Keys)) + "\n"
 	}
-	if err := os.WriteFile(knownHosts, []byte(trusted), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Approval appends to this file, so it must be private, as on Windows its DACL shows.
+	sshtest.WritePrivateFile(t, knownHosts, []byte(trusted))
 	section := &sshsection.Section{
 		User:            "root",
 		Agent:           new(false),

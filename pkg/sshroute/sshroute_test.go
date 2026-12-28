@@ -49,9 +49,7 @@ func (e *endpoint) knownHosts(t *testing.T, key ssh.PublicKey) string {
 		data = []byte(knownhosts.Line([]string{e.server.Address()}, key) + "\n")
 	}
 	path := filepath.Join(directory, "known_hosts")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	sshtest.WritePrivateFile(t, path, data)
 	return path
 }
 
