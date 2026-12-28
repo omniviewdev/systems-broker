@@ -97,7 +97,8 @@ func checkEnrollmentPermissions(file *os.File, private bool) error {
 	owner, _, err := descriptor.Owner()
 	if err != nil || owner == nil || !sshfile.TrustedOwner(owner, user.User.Sid) {
 		return &PermissionError{
-			Path: path, Problem: "is not owned by you, SYSTEM or Administrators", Fix: "takeown /f " + quoted,
+			Path: path, Problem: "is not owned by you, SYSTEM or Administrators, so another user could have written it",
+			Fix: "check its content first and delete it if you do not know it, else takeown /f " + quoted,
 		}
 	}
 	acl, _, err := descriptor.DACL()

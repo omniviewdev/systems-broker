@@ -350,3 +350,30 @@ func TestPinsWorkWithoutTrustFiles(t *testing.T) {
 		t.Fatal("no trust files and no pins were accepted")
 	}
 }
+
+// Others may read known_hosts for a connection, but approving a key needs a
+// private file. The refusal must name that file and how to repair it.
+func TestApprovalNamesTheKnownHostsFileThatIsNotPrivate(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(privateTestDirectory(t), "known_hosts")
+	writeTestFile(t, path, nil)
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profile := hostProfile(path)
+	client, credentials, err := sshauth.Build(t.Context(), &profile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer credentials.Close()
+	err = client.HostKeyCallback("target.test:22", testRemote(), testSigner(t, "unknown").PublicKey())
+	unknown, found := errors.AsType[*sshauth.UnknownHostError](err)
+	if !found {
+		t.Fatalf("callback = %v, want an unknown host", err)
+	}
+	err = sshauth.TrustHost(t.Context(), unknown)
+	permission, found := errors.AsType[*sshauth.PermissionError](err)
+	if !found || permission.Path != path || permission.Fix == "" {
+		t.Fatalf("TrustHost = %v, want the path and its repair", err)
+	}
+}
