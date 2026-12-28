@@ -95,9 +95,9 @@ func TestABundleThatDoesNotFitIsRefused(t *testing.T) {
 // directory.
 func TestOnlyALoadWritesAndEachLoadRepairs(t *testing.T) {
 	home := t.TempDir()
-	for _, name := range []string{"XDG_CACHE_HOME", "HOME", "LocalAppData"} {
-		t.Setenv(name, home)
-	}
+	t.Setenv("XDG_CACHE_HOME", home)
+	t.Setenv("HOME", home)
+	t.Setenv("LocalAppData", home)
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestOnlyALoadWritesAndEachLoadRepairs(t *testing.T) {
 	if err = source.Bundled(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(cache, "example-program")); !errors.Is(err, fs.ErrNotExist) {
+	if _, err = os.Stat(filepath.Join(cache, "example-program")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Bundled wrote to the cache: %v", err)
 	}
 	b, err := source.Load()
