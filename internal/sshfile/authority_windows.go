@@ -112,6 +112,14 @@ func checkAuthority(file *os.File, expected os.FileInfo, untrusted windows.ACCES
 	return checkDescriptor(descriptor, user.User.Sid, untrusted)
 }
 
+// TrustedOwner reports whether owner is user, SYSTEM, Administrators or
+// TrustedInstaller: the principals that may own SSH trust. An elevated
+// administrator on Windows Server makes files owned by Administrators.
+func TrustedOwner(owner, user *windows.SID) bool {
+	return owner.Equals(user) || owner.IsWellKnown(windows.WinLocalSystemSid) ||
+		owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.String() == trustedInstallerSID
+}
+
 // checkDescriptor requires an owner that is user, SYSTEM, Administrators or
 // TrustedInstaller, and a DACL that gives no one else an untrusted right.
 // Another owner could rewrite the DACL at any time, so no DACL makes an object
@@ -121,8 +129,7 @@ func checkDescriptor(descriptor *windows.SECURITY_DESCRIPTOR, user *windows.SID,
 	if err != nil || owner == nil {
 		return errors.New("cannot verify Windows SSH trust path authority")
 	}
-	if !owner.Equals(user) && !owner.IsWellKnown(windows.WinLocalSystemSid) &&
-		!owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) && owner.String() != trustedInstallerSID {
+	if !TrustedOwner(owner, user) {
 		return errors.New("windows SSH trust path has an untrusted owner")
 	}
 	acl, _, err := descriptor.DACL()

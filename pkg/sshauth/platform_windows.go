@@ -72,6 +72,14 @@ func checkTrustFileAuthority(file *os.File) error {
 	return sshfile.CheckAuthority(file, info)
 }
 
+// checkEnrollmentPermissions requires an owner that is the user, SYSTEM,
+// Administrators or TrustedInstaller, and a DACL that gives no one else write
+// access, or, when private, any access at all. Inherited entries count like
+// explicit ones, so the DACL need not be protected: Windows OpenSSH makes
+// ~/.ssh and known_hosts with the DACL they inherit from the profile, which
+// holds only the user, SYSTEM and Administrators. A change of an ancestor's
+// DACL that reaches the object is seen at the next check. Objects that this
+// package creates get a protected owner-only DACL instead.
 func checkEnrollmentPermissions(file *os.File, private bool) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -85,14 +93,8 @@ func checkEnrollmentPermissions(file *os.File, private bool) error {
 		return errors.New("cannot verify Windows SSH ownership and DACL")
 	}
 	owner, _, err := descriptor.Owner()
-	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
-		return errors.New("SSH private paths must be owned by the current Windows user")
-	}
-	if private {
-		control, _, controlErr := descriptor.Control()
-		if controlErr != nil || control&windows.SE_DACL_PROTECTED == 0 {
-			return errors.New("SSH private paths require a protected private Windows DACL; chmod is insufficient")
-		}
+	if err != nil || owner == nil || !sshfile.TrustedOwner(owner, user.User.Sid) {
+		return errors.New("SSH private paths must be owned by the current Windows user, SYSTEM or Administrators")
 	}
 	acl, _, err := descriptor.DACL()
 	if err != nil || acl == nil {
