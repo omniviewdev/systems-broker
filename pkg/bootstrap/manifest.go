@@ -79,11 +79,11 @@ type Manifest struct {
 func ParseManifest(data []byte, publicKey ed25519.PublicKey, signature []byte) (Manifest, error) {
 	var m Manifest
 	if len(data) == 0 || len(data) > maxManifestBytes {
-		return m, errors.New("bootstrap: manifest size outside limits")
+		return m, errManifestSize
 	}
 	if (len(publicKey) != 0 || len(signature) != 0) &&
 		(len(publicKey) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize) {
-		return m, errors.New("bootstrap: invalid manifest signature")
+		return m, errManifestSignature
 	}
 	// Own the exact bytes across authentication and decoding. Caller mutations
 	// after this snapshot must not change the authenticated document or key.
@@ -91,7 +91,7 @@ func ParseManifest(data []byte, publicKey ed25519.PublicKey, signature []byte) (
 	publicKey = bytes.Clone(publicKey)
 	signature = bytes.Clone(signature)
 	if len(publicKey) != 0 && !ed25519.Verify(publicKey, data, signature) {
-		return m, errors.New("bootstrap: invalid manifest signature")
+		return m, errManifestSignature
 	}
 	if err := uniqueJSONKeys(data); err != nil {
 		return m, fmt.Errorf("bootstrap: manifest JSON: %w", err)
@@ -149,7 +149,11 @@ func ReadManifest(ctx context.Context, path string, publicKey ed25519.PublicKey,
 	return ParseManifest(data, publicKey, signature)
 }
 
-var errManifestFile = errors.New("bootstrap: manifest must be a nonempty regular file of at most one MiB")
+var (
+	errManifestFile      = errors.New("bootstrap: manifest must be a nonempty regular file of at most one MiB")
+	errManifestSize      = errors.New("bootstrap: manifest size outside limits")
+	errManifestSignature = errors.New("bootstrap: invalid manifest signature")
+)
 
 func manifestFile(info os.FileInfo) bool {
 	return info.Mode().IsRegular() && info.Size() > 0 && info.Size() <= maxManifestBytes

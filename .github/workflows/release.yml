@@ -1,40 +1,42 @@
 name: Draft release
 
+# A pushed tag builds, signs and drafts a release. To run again for an
+# existing tag: gh workflow run release.yml --ref v0.2.0
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      version:
-        description: Existing release tag on main to build (for example v0.2.0)
-        required: true
-        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   GOWORK: 'off'
   GOTOOLCHAIN: local
+  VERSION: ${{ github.ref_name }}
 
 jobs:
-  artifacts:
+  # Runs the code of the repository and its dependencies. It has no secret and
+  # no write access.
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     steps:
-      - name: Select version
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
-          REF_VERSION: ${{ github.ref_name }}
+      - name: Require a release tag
         run: |
-          version=${INPUT_VERSION:-$REF_VERSION}
-          [[ "$version" =~ ^v[0-9][A-Za-z0-9._-]{0,126}$ ]] || { echo 'Invalid release tag' >&2; exit 2; }
-          printf 'VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          [[ "$GITHUB_REF_TYPE" == tag && "$VERSION" =~ ^v[0-9][A-Za-z0-9._-]{0,126}$ ]] || {
+            echo "::error title=Not a release tag::Run this workflow on a tag such as v0.2.0, not ${GITHUB_REF}."
+            exit 2
+          }
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ env.VERSION }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require the tag to be on main
@@ -42,10 +44,26 @@ jobs:
           set -euo pipefail
           commit=$(git rev-parse --verify "refs/tags/${VERSION}^{commit}")
           main=$(git rev-parse --verify refs/remotes/origin/main)
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error title=Tag moved::${VERSION} points to ${commit}, but this run started for ${GITHUB_SHA}."
+            exit 1
+          fi
           if ! git merge-base --is-ancestor "$commit" "$main"; then
             echo "::error title=Tag is not on main::${VERSION} points to ${commit}, which main (${main}) does not contain. Release only commits that are on main."
             exit 1
           fi
+      - name: Require release notes and the release public key
+        run: |
+          set -euo pipefail
+          test -s "docs/releases/${VERSION}.md" || {
+            echo "::error title=No release notes::Add docs/releases/${VERSION}.md before tagging."
+            exit 1
+          }
+          text=$(openssl pkey -pubin -in pkg/bootstrap/release.pub.pem -noout -text_pub) &&
+            [[ "$text" == 'ED25519 Public-Key:'* ]] || {
+            echo '::error title=No release key::pkg/bootstrap/release.pub.pem does not start with an Ed25519 public key.'
+            exit 1
+          }
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.4'
@@ -69,14 +87,100 @@ jobs:
             dist/manifest.json
             dist/SHA256SUMS
           if-no-files-found: error
-      - name: Create draft for acceptance review
+          retention-days: 7
+
+  # Holds the signing key. It runs no code of the repository or its
+  # dependencies: only the shell below, openssl, jq, gh, and pinned GitHub
+  # actions that run after the key file is gone.
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Require a release tag
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$VERSION" =~ ^v[0-9][A-Za-z0-9._-]{0,126}$ ]] || exit 2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: systems-broker-${{ env.VERSION }}
+          path: dist
+      - name: Fetch the committed release public key and notes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=(dist/manifest.json dist/SHA256SUMS
-            "dist/systems-broker_${VERSION}_licenses.tar.gz"
-            "dist/systems-broker_${VERSION}_licenses.tar.gz.sha256")
-          while IFS= read -r name; do assets+=("dist/$name"); done < <(jq -r '.artifacts[].name' dist/manifest.json)
-          gh release create "$VERSION" "${assets[@]}" --verify-tag --draft \
-            --title "$VERSION" \
-            --notes 'Draft artifacts only. Review native CI, platform limitations, security, benchmark evidence, and manifest authenticity before publication. Cross-compilation is not platform acceptance.'
+          set -euo pipefail
+          # From the tagged commit itself, never from the built artifact.
+          mkdir "$RUNNER_TEMP/trusted"
+          for path in pkg/bootstrap/release.pub.pem "docs/releases/${VERSION}.md"; do
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/${GITHUB_REPOSITORY}/contents/${path}?ref=${GITHUB_SHA}" > "$RUNNER_TEMP/trusted/${path##*/}"
+          done
+          text=$(openssl pkey -pubin -in "$RUNNER_TEMP/trusted/release.pub.pem" -noout -text_pub)
+          [[ "$text" == 'ED25519 Public-Key:'* ]]
+      - name: Check the built files
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          licences="systems-broker_${VERSION}_licenses.tar.gz"
+          binaries=()
+          for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64 windows_amd64.exe windows_arm64.exe; do
+            binaries+=("systems-broker_${VERSION}_${target}")
+          done
+          # Exactly the expected files, every one listed in SHA256SUMS and matching it.
+          diff <(printf '%s\n' "${binaries[@]}" manifest.json "$licences" | sort) <(awk '{print $2}' SHA256SUMS | sort)
+          diff <(printf '%s\n' "${binaries[@]}" manifest.json "$licences" "$licences.sha256" SHA256SUMS | sort) <(ls -A | sort)
+          sha256sum --check --strict SHA256SUMS
+          sha256sum --check --strict "$licences.sha256"
+          # The manifest describes the same six binaries, built from this tag.
+          diff <(printf '%s\n' "${binaries[@]}" | sort) <(jq -r '.artifacts[].name' manifest.json | sort)
+          diff <(grep -F -f <(printf '  %s\n' "${binaries[@]}") SHA256SUMS | sort) \
+            <(jq -r '.artifacts[] | "\(.sha256)  \(.name)"' manifest.json | sort)
+          jq -e --arg version "$VERSION" --arg commit "$GITHUB_SHA" \
+            'all(.artifacts[]; .version == $version and .build.commit == $commit)' manifest.json
+      - name: Sign manifest.json and SHA256SUMS
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/release-signing-key.pem"
+          trap 'rm -f -- "$key"' EXIT
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")
+          unset RELEASE_SIGNING_KEY
+          # The secret must be the private part of the first committed public key.
+          if ! cmp -s <(openssl pkey -in "$key" -pubout -outform DER) \
+            <(openssl pkey -pubin -in "$RUNNER_TEMP/trusted/release.pub.pem" -outform DER); then
+            echo '::error title=Wrong signing key::RELEASE_SIGNING_KEY is not the private part of the first key in pkg/bootstrap/release.pub.pem.'
+            exit 1
+          fi
+          for file in manifest.json SHA256SUMS; do
+            openssl pkeyutl -sign -inkey "$key" -rawin -in "dist/$file" -out "dist/$file.sig"
+          done
+      - name: Remove the signing key file
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/release-signing-key.pem"
+      - name: Verify both signatures with the committed public key
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for file in manifest.json SHA256SUMS; do
+            [[ $(wc -c < "$file.sig") -eq 64 ]]
+            openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/trusted/release.pub.pem" \
+              -rawin -in "$file" -sigfile "$file.sig"
+          done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Create draft for acceptance review
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Systems Broker ${VERSION}" --notes-file "$RUNNER_TEMP/trusted/${VERSION}.md" \
+            "$VERSION" ./*

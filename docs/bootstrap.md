@@ -124,6 +124,24 @@ The digest and size above illustrate the format, not a released artifact. Releas
 
 Parsing owns a bounded snapshot of the input, public key, and signature before authentication and decoding. The exact authenticated bytes therefore also supply the decoded document.
 
+`ParseReleaseManifest(data, signature)` checks a manifest of this project's releases: `data` is the exact `manifest.json` and `signature` the 64 raw bytes of `manifest.json.sig` from the same release. It accepts a signature by any key in `ReleasePublicKeys()`, the Ed25519 keys embedded from `pkg/bootstrap/release.pub.pem`; [releasing](releasing.md#signatures-and-the-release-key) describes the key id and the change of a key. It panics only if the embedded key file is malformed, which the package tests rule out.
+
+```go
+data, err := os.ReadFile(filepath.Join(releaseDir, "manifest.json"))
+if err != nil {
+    return err
+}
+signature, err := os.ReadFile(filepath.Join(releaseDir, "manifest.json.sig"))
+if err != nil {
+    return err
+}
+manifest, err := bootstrap.ParseReleaseManifest(data, signature)
+if err != nil {
+    return err
+}
+// Pass manifest with RequireSignature: true.
+```
+
 Set `RequireSignature: true` to require authenticated input at connection time. The parsed manifest records a digest of its public fields, so changing a signed manifest invalidates its authenticated status. Do not mutate a manifest concurrently with `Connect`. Plain `json.Unmarshal` into `Manifest` also works for explicitly unsigned deployments; `Connect` validates the resulting structure but cannot authenticate its provenance. SHA-256 alone does not establish that a release is trusted.
 
 `Protocol` is an inclusive compatibility range, defaulting to 1 through 1. Selection rejects a nonoverlapping artifact. The protocol client must still negotiate its own wire version; bootstrap does not perform the handshake. Build metadata records provenance and CGO use, not runtime capability proof. Prefer static Linux artifacts. A successful transfer does not prove that an arbitrary dynamic artifact's loader or ABI exists on the target.

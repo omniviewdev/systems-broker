@@ -8,7 +8,7 @@ export GOTOOLCHAIN=local
 
 version=${VERSION:-${1:-}}
 if [[ ! "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
-  echo 'Set VERSION or pass a version containing only ASCII letters, digits, dots, underscores, and hyphens.' >&2
+  echo 'Set VERSION or pass a version such as v0.2.0, containing only ASCII letters, digits, dots, underscores, and hyphens.' >&2
   exit 2
 fi
 for tool in go git jq; do
@@ -60,6 +60,8 @@ printf '%s  manifest.json\n' "$(digest "$staging/manifest.json")" >> "$staging/S
 # Missing cached license/source material is fatal before any final outputs change.
 OUT_DIR="$staging" VERSION="$version" bash scripts/licenses.sh
 license_name="systems-broker_${version}_licenses.tar.gz"
+# SHA256SUMS covers every release file, so one signature of it covers them all.
+printf '%s  %s\n' "$(digest "$staging/$license_name")" "$license_name" >> "$staging/SHA256SUMS"
 
 # Publish only after all six builds and compliance packaging succeed.
 # Only this invocation's named outputs are replaced.
