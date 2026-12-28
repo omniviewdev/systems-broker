@@ -43,6 +43,14 @@ type Address struct {
 	Detail string
 	// Note tells why no address is known, when Host is empty.
 	Note string
+	// Check, when set, decides about every address that this computer dials
+	// for the node: the addresses of Host, or of the node name that is
+	// dialled in its place. A refused address is never connected to; when
+	// the check refused addresses and none was dialled, the dial fails with
+	// ClassAddressRefused. It does not run for a node behind a jump host,
+	// which resolves and dials the node itself. sshroute.RefuseThisComputer
+	// refuses the addresses of this computer.
+	Check sshroute.AddressCheck
 }
 
 // Directory is what a Resolver knows about the nodes of the cluster.
@@ -92,6 +100,8 @@ type plan struct {
 	// pins holds the pinned keys of each hop, jumps first; nil for a hop
 	// without pins.
 	pins [][]ssh.PublicKey
+	// check is the Resolver's check of the node's addresses, or nil.
+	check sshroute.AddressCheck
 }
 
 // plan resolves how to reach node from the ssh section and the Resolver. A
@@ -115,6 +125,7 @@ func (m *Manager) plan(ctx context.Context, node string) (*plan, error) {
 	var (
 		target   sshtarget.Target
 		endpoint Endpoint
+		check    sshroute.AddressCheck
 		refs     = override.Jump
 	)
 	if override.Alias != "" {
@@ -125,10 +136,12 @@ func (m *Manager) plan(ctx context.Context, node string) (*plan, error) {
 		refs = target.ProxyJump
 		endpoint.Source, endpoint.Detail = SourceAlias, "HostName of the ssh_config Host "+override.Alias
 	} else {
-		endpoint.Source, endpoint.Detail, endpoint.Note, target.Host, err = m.address(ctx, node, override.Address)
-		if err != nil {
-			return nil, err
+		address, addressErr := m.address(ctx, node, override.Address)
+		if addressErr != nil {
+			return nil, addressErr
 		}
+		endpoint.Source, endpoint.Detail, endpoint.Note, target.Host = address.Source, address.Detail, address.Note, address.Host
+		check = address.Check
 	}
 	target.ID, target.Name = node, node
 	target.User = s.NodeUser(node)
@@ -155,7 +168,7 @@ func (m *Manager) plan(ctx context.Context, node string) (*plan, error) {
 	for _, j := range jumps {
 		endpoint.Jumps = append(endpoint.Jumps, j.User+"@"+j.Address())
 	}
-	return &plan{endpoint: endpoint, target: &target, jumps: jumps, pins: pins}, nil
+	return &plan{endpoint: endpoint, target: &target, jumps: jumps, pins: pins, check: check}, nil
 }
 
 // configuredFilesExist refuses an ssh_config or identity file that the
@@ -234,19 +247,24 @@ func (m *Manager) applySection(hop *sshtarget.Target) {
 
 // address finds the host of node: the configured address, else the
 // Resolver's, else the node name. A node that a complete Directory lacks is
-// refused. note says why no address was known.
-func (m *Manager) address(ctx context.Context, node, configured string) (string, string, string, string, error) {
+// refused. Note says why no address was known; Check is the Resolver's
+// check of the node's addresses.
+func (m *Manager) address(ctx context.Context, node, configured string) (Address, error) {
 	if configured != "" {
-		return SourceConfig, "ssh.nodes." + node + ".address in " + m.texts.ConfigFile, "", configured, nil
+		return Address{
+			Host:   configured,
+			Source: SourceConfig,
+			Detail: "ssh.nodes." + node + ".address in " + m.texts.ConfigFile,
+		}, nil
 	}
 	dir, err := m.api.Directory(ctx)
 	if ctx.Err() != nil {
-		return "", "", "", "", ctx.Err()
+		return Address{}, ctx.Err()
 	}
 	if err != nil {
 		// The Resolver broke its rule; the caller gets one failure and no
 		// retry, which would ask it again at once.
-		return "", "", "", "", newError(ClassUnknownFailure, node, "Node address unknown",
+		return Address{}, newError(ClassUnknownFailure, node, "Node address unknown",
 			"The list of the cluster's nodes could not be read, so the address of "+node+" is unknown.",
 			"Set ssh.nodes."+node+".address in "+m.texts.ConfigFile+", or try again later.", true, err)
 	}
@@ -258,15 +276,22 @@ func (m *Manager) address(ctx context.Context, node, configured string) (string,
 		if unlisted == "" {
 			unlisted = "The cluster's list of nodes does not include " + node + ", so the plugin does not connect to it."
 		}
-		return "", "", "", "", newError(ClassUnknownNode, node, "Node not in the cluster", unlisted,
+		return Address{}, newError(ClassUnknownNode, node, "Node not in the cluster", unlisted,
 			"Open the shell from a node of this cluster, or set ssh.nodes."+node+".address in "+m.texts.ConfigFile+".",
 			false, nil)
 	case address.Host != "":
-		return address.Source, address.Detail, note, address.Host, nil
+		address.Note = note
+		return address, nil
 	case known:
 		note = joinNotes(address.Note, note)
 	}
-	return SourceNodeName, "the node name, resolved by this computer; not verified to be " + node, note, node, nil
+	return Address{
+		Host:   node,
+		Source: SourceNodeName,
+		Detail: "the node name, resolved by this computer; not verified to be " + node,
+		Note:   note,
+		Check:  address.Check,
+	}, nil
 }
 
 // unusedPinsNote names the host_keys entries that pin nothing: node names
@@ -420,6 +445,9 @@ func (m *Manager) dial(ctx context.Context, node string) (*sshroute.Conn, *Endpo
 		config.HostKeyCallback = progress.verify(i, config.HostKeyCallback)
 		hops = append(hops, sshroute.Hop{Target: t, Config: config, Credentials: credentials})
 	}
+	// sshroute runs the check only when this computer dials the node
+	// itself, never behind a jump host.
+	hops[len(hops)-1].CheckAddress = p.check
 	conn, err := sshroute.Dial(ctx, &sshroute.Route{Jumps: hops[:len(hops)-1], Target: hops[len(hops)-1]})
 	if err != nil {
 		return nil, &p.endpoint, m.classify(ctx, node, p, progress.state(), err)

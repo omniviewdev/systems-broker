@@ -57,10 +57,25 @@ var (
 // dialed address and the label used in errors. Credentials, when set, are
 // those Build returned with Config: Dial then binds the hop's prompts to the
 // dial and explains authentication failures with [sshauth.Credentials.Hints].
+//
+// CheckAddress, when set, runs for every address that this computer dials
+// for the hop itself: the first hop of a route without Parent. A refused
+// address is never connected to, and the next address may be. After the
+// connect, before the SSH handshake, the check runs again on the address
+// reached, and a connection whose local and remote addresses are equal is
+// refused, because it reaches this computer; either closes the connection
+// before any host key is offered and ends the dial without trying the next
+// address. When the TCP dial fails, also at the time
+// limit, and the check refused an address, the error is an
+// [*AddressRefusedError] that names the refused and the dialled addresses. A
+// hop that a jump host or Parent dials is never checked, because that host
+// resolves and dials the address out of this computer's sight. Without a
+// check, every address is dialled.
 type Hop struct {
-	Target      *sshtarget.Target
-	Config      *ssh.ClientConfig
-	Credentials *sshauth.Credentials
+	Target       *sshtarget.Target
+	Config       *ssh.ClientConfig
+	Credentials  *sshauth.Credentials
+	CheckAddress AddressCheck
 }
 
 // Route reaches Target through Jumps in order. Parent, when set, is an
@@ -76,9 +91,12 @@ type Route struct {
 // Conn owns the clients, forwarded channels, and TCP connection of one route.
 // Close releases all of them, never the route's Parent.
 type Conn struct {
-	client    *ssh.Client
-	root      net.Conn
-	detached  *detachedConn
+	client   *ssh.Client
+	root     net.Conn
+	detached *detachedConn
+	// guard is the address check of the direct dial of the first hop, or
+	// nil.
+	guard     *addressGuard
 	parent    *ssh.Client
 	closeErr  error
 	lost      error
@@ -97,6 +115,8 @@ type settings struct {
 	limit     time.Duration
 	keepalive time.Duration
 	misses    int
+	// resolver resolves the host of a direct dial; nil is Go's default.
+	resolver *net.Resolver
 }
 
 // Received is how many bytes the target connection has received so far:
@@ -142,7 +162,7 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 		channels: make([]net.Conn, 0, len(route.Jumps)+1),
 	}
 	result := make(chan error, 1)
-	go func() { result <- conn.connect(ctx, route, clock) }()
+	go func() { result <- conn.connect(ctx, route, clock, s.resolver) }()
 	select {
 	case err := <-result:
 		if err != nil {
@@ -155,8 +175,21 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 		// Closing the native socket interrupts key exchange and unanswered
 		// channel opens. The dialing goroutine releases anything opened later.
 		conn.abandon()
-		return nil, conn.progress.failure(route, context.Cause(ctx))
+		return nil, conn.progress.failure(route, conn.unfinished(ctx))
 	}
+}
+
+// unfinished is the error of a dial that ctx ended: its cause, with what
+// the address check refused when the time limit ended the TCP dial of the
+// first hop.
+func (c *Conn) unfinished(ctx context.Context) error {
+	c.mu.Lock()
+	guard, connected := c.guard, c.root != nil
+	c.mu.Unlock()
+	if guard == nil || connected {
+		return context.Cause(ctx)
+	}
+	return dialFailure(ctx, guard, context.Cause(ctx))
 }
 
 // abandon closes a failed dial without waiting on a stalled parent.
@@ -187,10 +220,10 @@ func validate(route *Route) error {
 	return nil
 }
 
-func (c *Conn) connect(ctx context.Context, route *Route, clock *dialClock) error {
+func (c *Conn) connect(ctx context.Context, route *Route, clock *dialClock, resolver *net.Resolver) error {
 	hops := append(slices.Clip(route.Jumps), route.Target)
 	c.progress.set(0, "connecting")
-	connection, err := c.first(ctx, route.Parent, hops[0].Target.Address(), clock)
+	connection, err := c.first(ctx, route.Parent, &hops[0], clock, resolver)
 	if err != nil {
 		return c.progress.failure(route, err)
 	}
@@ -258,9 +291,16 @@ func handshake(ctx context.Context, connection net.Conn, hop *Hop, clock *dialCl
 	return ssh.NewClient(transport, channels, requests), nil
 }
 
-func (c *Conn) first(ctx context.Context, parent *ssh.Client, address string, clock *dialClock) (net.Conn, error) {
+func (c *Conn) first(
+	ctx context.Context,
+	parent *ssh.Client,
+	hop *Hop,
+	clock *dialClock,
+	resolver *net.Resolver,
+) (net.Conn, error) {
 	clock.waiting()
 	defer clock.answered()
+	address := hop.Target.Address()
 	if parent != nil {
 		channel, err := parent.DialContext(ctx, "tcp", address)
 		if err != nil {
@@ -275,9 +315,25 @@ func (c *Conn) first(ctx context.Context, parent *ssh.Client, address string, cl
 		c.mu.Unlock()
 		return detached, nil
 	}
-	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	dialer := net.Dialer{Resolver: resolver}
+	var guard *addressGuard
+	if hop.CheckAddress != nil {
+		guard = &addressGuard{check: hop.CheckAddress, address: address}
+		dialer.ControlContext = guard.control
+		c.mu.Lock()
+		c.guard = guard
+		c.mu.Unlock()
+	}
+	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, err
+		return nil, dialFailure(ctx, guard, err)
+	}
+	if guard != nil {
+		if err = guard.connected(ctx, raw); err != nil {
+			// Closed before the SSH handshake: no host key is offered.
+			_ = raw.Close()
+			return nil, err
+		}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
