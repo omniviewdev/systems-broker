@@ -239,6 +239,13 @@ func (c *freezable) Read(data []byte) (int, error) {
 	return n, err
 }
 
+// Conns counts the TCP connections that are open now.
+func (s *Server) Conns() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
 // Drop closes every accepted TCP connection without an SSH disconnect.
 func (s *Server) Drop() {
 	s.mu.Lock()

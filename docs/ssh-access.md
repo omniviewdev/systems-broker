@@ -4,6 +4,7 @@
 
 - `pkg/sshsection` defines the `ssh` section of a cluster in a plugin's cluster file: its types, its meaning and its strict parser. Every plugin that reads the same file uses this one definition. `testdata/valid.yaml` and `testdata/invalid.yaml` hold the examples that every reader must accept and refuse.
 - `pkg/sshaccess` keeps the SSH connections of one cluster. It opens them, shares them, closes them, and handles host-key approval.
+- `pkg/nodebroker` runs the broker on the nodes of one cluster, over the connections of `pkg/sshaccess`, when the section sets `broker.enabled`. See [Brokers on the nodes](#brokers-on-the-nodes).
 
 ## The section
 
@@ -89,3 +90,29 @@ The `Resolver` returns a `Directory`:
   - x/crypto's "unable to authenticate";
   - sshd's "too many authentication failures", matched without regard to case. For this one the message counts the agent's keys and suggests `identity_files` or `agent: false`.
 - The log receives classes and node names only, never server text or secrets.
+
+## Brokers on the nodes
+
+`pkg/nodebroker` keeps at most one broker per node of a cluster. A broker runs on a lease of the node's shared SSH connection. `New` starts nothing. The program gives, in `Config`:
+
+- `SSH` and `Section`: the cluster's manager and its section. Without `broker.enabled`, every `Acquire` fails with `ClassOff` and `Status` says `off`; nothing connects.
+- `Source`: the broker the program embeds (`NewSource`). Each program embeds its own copy, written by `scripts/embed-broker.sh` from the module version its `go.mod` pins. `Load` writes it below the user cache directory, in a directory that the program names. A build without it is `not_bundled`; a cache that cannot take it is `ClassCache`.
+- `Grants`: the broker's only authority, `ProcessInventory` and `DriveTopology`, each off unless set. The broker gets no filesystem roots, no service or process control, no package authority, no enclosure queries and no remote cache.
+- `Owner` and `Cluster`: `OwnerID` names the program's sessions by cluster, node and account, so bootstrap's cleanup of stale sessions never touches another program's.
+- `Texts`: the program's words for how to turn the broker on, how to get a build with it, and what a stopped connection means.
+
+| Call | What it does |
+|---|---|
+| `Acquire(ctx, node)` | Returns a `Lease` on the node's broker. It starts the broker when none runs; callers that wait for the same node share one start. |
+| `Lease.Client()`, `Lease.Memo()` | The shared client, and a store that ends with this broker run. Never close the client. |
+| `Lease.Release()` | Gives the lease back. It is safe to call more than once. |
+| `Status(node)` | `off`, `not_bundled`, `idle`, `starting`, `ready`, `failed` or `lost`, with the failure and when a view may start again. It starts nothing. |
+| `Retry(node)` | Lets the next view start the broker at once after a failed start. Call it only when a person asked. |
+| `Close()` | Stops every broker and start, and waits for them. Close it before the manager. |
+
+- A broker closes when no lease used it for `IdleTimeout` (5 minutes), when its SSH connection ends, or with `Close`. A lost broker shows `lost` with its reason; the next `Acquire` starts a new one.
+- At most `MaxOpen` (8) brokers run and `MaxStarts` (3) start at once. Above the limit, the least recently used idle broker closes; a broker in use never closes for another node.
+- A start whose callers all left ends. A caller that comes while it winds down gets a start of its own.
+- A failed start that may pass (the network, a busy node, a broker that did not come up, a discovery that failed in transport) is tried again only after 5 s, 15 s, 1 min, then every 5 min, however often views ask.
+- A failure that would only repeat waits for `Retry`: a refused login or host key, a missing passphrase, a failed upload, a node that answered as another platform or lacks `sha256sum` and `shasum`, a cache that cannot take the broker, and every failure not known to pass.
+- Failures are `*sshaccess.Error` values. They never show the node's own text (stderr); a failed deployment names its stage.
