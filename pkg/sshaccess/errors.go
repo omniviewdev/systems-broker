@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,13 +28,16 @@ import (
 type Class string
 
 const (
-	ClassNotConfigured  Class = "ssh_not_configured"
-	ClassClosed         Class = "connection_closed"
-	ClassInvalidNode    Class = "invalid_node"
-	ClassUnknownNode    Class = "unknown_node"
-	ClassConfig         Class = "ssh_config"
-	ClassLocalFile      Class = "local_file"
-	ClassNetwork        Class = "network"
+	ClassNotConfigured Class = "ssh_not_configured"
+	ClassClosed        Class = "connection_closed"
+	ClassInvalidNode   Class = "invalid_node"
+	ClassUnknownNode   Class = "unknown_node"
+	ClassConfig        Class = "ssh_config"
+	ClassLocalFile     Class = "local_file"
+	ClassNetwork       Class = "network"
+	// ClassAddressRefused is a node whose every address the Resolver's
+	// Address.Check refused: nothing was dialled.
+	ClassAddressRefused Class = "address_refused"
 	ClassJump           Class = "jump_failed"
 	ClassHostKeyUnknown Class = "host_key_unknown"
 	ClassHostKeyChanged Class = "host_key_changed"
@@ -407,8 +412,14 @@ func (m *Manager) routeFailure(f *failure) error {
 	var (
 		openChannel *ssh.OpenChannelError
 		netErr      net.Error
+		refused     *sshroute.AddressRefusedError
 	)
 	switch {
+	case errors.As(err, &refused) && len(refused.Dialled) == 0:
+		return m.addressRefused(f, refused)
+	case errors.As(err, &refused):
+		return m.networkError(node, p, label, jump, "did not accept a connection on "+joinAddresses(refused.Dialled)+
+			", and was not dialled on its other addresses: "+refusalWords(refused), err)
 	case errors.As(err, &openChannel) && hop < len(p.jumps):
 		next, _ := p.hopLabel(hop + 1)
 		return newError(ClassJump, node, "Jump host refused to forward",
@@ -428,6 +439,49 @@ func (m *Manager) routeFailure(f *failure) error {
 		return newError(ClassUnknownFailure, node, "SSH connection failed", "Connecting to "+label+" failed.",
 			"Check that sshd runs there and that this computer can reach it.", true, err)
 	}
+}
+
+// addressRefused is the failure of a node whose every address the check
+// refused. Nothing was dialled, so no network failure is reported.
+func (m *Manager) addressRefused(f *failure, refused *sshroute.AddressRefusedError) *Error {
+	message := f.label + " was not dialled: " + refusalWords(refused) + "."
+	if !f.jump {
+		message += " The address came from " + f.p.endpoint.Detail + "."
+		if f.p.endpoint.Note != "" {
+			message += " " + f.p.endpoint.Note
+		}
+	}
+	return newError(
+		ClassAddressRefused,
+		f.node,
+		"Address refused",
+		message,
+		"Set ssh.nodes."+f.node+".address (and port, or jump) in "+m.texts.ConfigFile+" to an address of the node itself.",
+		false,
+		refused,
+	)
+}
+
+// refusalWords says which addresses the check refused and why. A refusal
+// of sshroute.RefuseThisComputer is in its own words.
+func refusalWords(refused *sshroute.AddressRefusedError) string {
+	words := make([]string, 0, len(refused.Refused))
+	for _, r := range refused.Refused {
+		if local, ok := errors.AsType[*sshroute.ThisComputerError](r.Err); ok {
+			words = append(words, local.Address.String()+" "+local.Reason)
+			continue
+		}
+		words = append(words, "the address check refused "+r.Address.Addr().String()+": "+r.Err.Error())
+	}
+	return strings.Join(slices.Compact(words), "; ")
+}
+
+func joinAddresses(addresses []netip.AddrPort) string {
+	list := make([]string, len(addresses))
+	for i, a := range addresses {
+		list[i] = a.String()
+	}
+	return strings.Join(list, ", ")
 }
 
 // Texts of failures that the shared packages and x/crypto report only as

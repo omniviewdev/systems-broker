@@ -1,0 +1,526 @@
+package sshroute
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
+	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
+)
+
+// fakeDNS answers A and AAAA queries from a table, so that a name can have
+// any addresses. It speaks DNS over a stream, as Go's resolver does on a
+// connection that is no PacketConn.
+type fakeDNS map[string][]netip.Addr
+
+func (f fakeDNS) resolver() *net.Resolver {
+	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go f.serve(server)
+		return client, nil
+	}}
+}
+
+func (f fakeDNS) serve(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+	for {
+		var size [2]byte
+		if _, err := io.ReadFull(conn, size[:]); err != nil {
+			return
+		}
+		query := make([]byte, binary.BigEndian.Uint16(size[:]))
+		if _, err := io.ReadFull(conn, query); err != nil {
+			return
+		}
+		answer := f.answer(query)
+		if _, err := conn.Write(
+			append(binary.BigEndian.AppendUint16(nil, uint16(len(answer))), answer...),
+		); err != nil {
+			return
+		}
+	}
+}
+
+const (
+	dnsHeaderSize = 12
+	typeA         = 1
+	typeAAAA      = 28
+)
+
+// answer is the response to query: the header and question, then the
+// addresses of the asked type. A name the table lacks does not exist.
+func (f fakeDNS) answer(query []byte) []byte {
+	end := dnsHeaderSize
+	var labels []string
+	for query[end] != 0 {
+		n := int(query[end])
+		labels = append(labels, string(query[end+1:end+1+n]))
+		end += 1 + n
+	}
+	end += 5 // the root label, type and class
+	kind := binary.BigEndian.Uint16(query[end-4:])
+	addrs, known := f[strings.ToLower(strings.Join(labels, "."))]
+	out := append([]byte(nil), query[:end]...)
+	flags := uint16(0x8180) // a response, recursion desired and available
+	if !known {
+		flags |= 3 // the name does not exist
+	}
+	binary.BigEndian.PutUint16(out[2:], flags)
+	count := 0
+	for _, a := range addrs {
+		if kind == typeA && a.Is4() || kind == typeAAAA && a.Is6() {
+			out = append(out, 0xc0, dnsHeaderSize) // the name of the question
+			out = binary.BigEndian.AppendUint16(out, kind)
+			out = binary.BigEndian.AppendUint16(out, 1)  // class IN
+			out = binary.BigEndian.AppendUint32(out, 60) // TTL
+			out = binary.BigEndian.AppendUint16(out, uint16(len(a.AsSlice())))
+			out = append(out, a.AsSlice()...)
+			count++
+		}
+	}
+	binary.BigEndian.PutUint16(out[4:], 1)
+	binary.BigEndian.PutUint16(out[6:], uint16(count))
+	binary.BigEndian.PutUint32(out[8:], 0)
+	return out
+}
+
+// counter is a TCP listener that only counts the connections it gets.
+type counter struct {
+	listener net.Listener
+	accepted atomic.Int32
+}
+
+func listenCounter(t *testing.T, address string) (*counter, error) {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	c := &counter{listener: listener}
+	done := make(chan struct{})
+	t.Cleanup(func() { _ = listener.Close(); <-done })
+	go func() {
+		defer close(done)
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+			c.accepted.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	return c, nil
+}
+
+func (c *counter) port() uint16 {
+	return netip.MustParseAddrPort(c.listener.Addr().String()).Port()
+}
+
+// sshServer is an SSH server without client authentication on listener,
+// enough for a dial to finish its handshake.
+func sshServer(t *testing.T, listener net.Listener, host ssh.Signer) *atomic.Int32 {
+	t.Helper()
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(host)
+	var accepted atomic.Int32
+	var wg sync.WaitGroup
+	t.Cleanup(func() { _ = listener.Close(); wg.Wait() })
+	wg.Go(func() {
+		for {
+			raw, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			wg.Go(func() {
+				conn, channels, requests, handshakeErr := ssh.NewServerConn(raw, config)
+				if handshakeErr != nil {
+					_ = raw.Close()
+					return
+				}
+				go ssh.DiscardRequests(requests)
+				for c := range channels {
+					_ = c.Reject(ssh.Prohibited, "test")
+				}
+				_ = conn.Close()
+			})
+		}
+	})
+	return &accepted
+}
+
+// twoLoopbacks is an SSH server on one loopback address and a counting
+// listener on another, both on one port. The refused address comes first
+// in the order the dialer tries them: 127.0.0.1 before 127.0.0.2, which
+// keep the resolver's order, or ::1 before 127.0.0.1, by RFC 6724.
+type twoLoopbacks struct {
+	allowed, refused netip.Addr
+	port             uint16
+	server           *atomic.Int32
+	counter          *counter
+	host             ssh.Signer
+}
+
+func startTwoLoopbacks(t *testing.T) *twoLoopbacks {
+	t.Helper()
+	pairs := [][2]string{{"127.0.0.2", "127.0.0.1"}, {"127.0.0.1", "::1"}}
+	for _, pair := range pairs {
+		allowed, refused := netip.MustParseAddr(pair[0]), netip.MustParseAddr(pair[1])
+		for range 5 {
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(allowed.String(), "0"))
+			if err != nil {
+				break
+			}
+			port := netip.MustParseAddrPort(listener.Addr().String()).Port()
+			c, err := listenCounter(t, net.JoinHostPort(refused.String(), strconv.Itoa(int(port))))
+			if err != nil {
+				_ = listener.Close()
+				continue
+			}
+			host := sshtest.NewSigner(t)
+			return &twoLoopbacks{
+				allowed: allowed, refused: refused, port: port, counter: c, host: host,
+				server: sshServer(t, listener, host),
+			}
+		}
+	}
+	t.Skip("this computer has no second loopback address (127.0.0.2 or ::1) to stand for a remote host")
+	return nil
+}
+
+func (l *twoLoopbacks) hop(host string, check AddressCheck) Hop {
+	return Hop{
+		Target:       &sshtarget.Target{Name: "node", Host: host, Port: l.port, User: "test"},
+		Config:       &ssh.ClientConfig{User: "test", HostKeyCallback: ssh.FixedHostKey(l.host.PublicKey())},
+		CheckAddress: check,
+	}
+}
+
+// recording refuses the addresses of this computer except allowed, which
+// stands for a remote host, and records what it was asked.
+type recording struct {
+	allowed netip.Addr
+	mu      sync.Mutex
+	asked   []netip.AddrPort
+}
+
+func (r *recording) check(ctx context.Context, address netip.AddrPort) error {
+	r.mu.Lock()
+	r.asked = append(r.asked, address)
+	r.mu.Unlock()
+	if address.Addr() == r.allowed {
+		return nil
+	}
+	return RefuseThisComputer(ctx, address)
+}
+
+func (r *recording) seen() []netip.AddrPort {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]netip.AddrPort(nil), r.asked...)
+}
+
+func settingsWith(resolver *net.Resolver) settings {
+	s := testSettings()
+	s.resolver = resolver
+	return s
+}
+
+// A name with a loopback and a remote address reaches only the remote one:
+// the check sees the address that is really dialled, after resolution.
+func TestNameWithLoopbackAndRemoteAddressesReachesOnlyTheRemoteOne(t *testing.T) {
+	t.Parallel()
+	l := startTwoLoopbacks(t)
+	dns := fakeDNS{"mixed.example.test": {l.refused, l.allowed}}
+	r := &recording{allowed: l.allowed}
+	conn, err := dial(t.Context(), &Route{Target: l.hop("mixed.example.test", r.check)}, settingsWith(dns.resolver()))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	_ = conn.Close()
+	if got := l.counter.accepted.Load(); got != 0 {
+		t.Errorf("the refused address got %d connections", got)
+	}
+	if got := l.server.Load(); got != 1 {
+		t.Errorf("the allowed address got %d connections", got)
+	}
+	seen := r.seen()
+	if len(seen) != 2 || seen[0].Addr() != l.refused || seen[1].Addr() != l.allowed || seen[0].Port() != l.port {
+		t.Errorf("checked %v: the refused address must be tried first, and both with the port", seen)
+	}
+}
+
+// An address that only reaches this computer is refused before any TCP
+// connection, in every spelling, and the error names the host and the
+// address and is no network failure.
+func TestLoopbackOnlyIsRefusedWithoutAConnection(t *testing.T) {
+	t.Parallel()
+	c, err := listenCounter(t, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dns := fakeDNS{"here.example.test": {netip.MustParseAddr("127.0.0.1")}}
+	host := sshtest.NewSigner(t)
+	for _, name := range []string{"127.0.0.1", "here.example.test", "::ffff:127.0.0.1"} {
+		target := &sshtarget.Target{Name: "node", Host: name, Port: c.port(), User: "test"}
+		hop := Hop{
+			Target:       target,
+			Config:       &ssh.ClientConfig{User: "test", HostKeyCallback: ssh.FixedHostKey(host.PublicKey())},
+			CheckAddress: RefuseThisComputer,
+		}
+		_, dialErr := dial(t.Context(), &Route{Target: hop}, settingsWith(dns.resolver()))
+		refused, ok := errors.AsType[*AddressRefusedError](dialErr)
+		if !ok || len(refused.Dialled) != 0 || len(refused.Refused) != 1 ||
+			refused.Refused[0].Address.Addr().Unmap() != netip.MustParseAddr("127.0.0.1") {
+			t.Fatalf("%s: dial = %v", name, dialErr)
+		}
+		if local, isLocal := errors.AsType[*ThisComputerError](
+			dialErr,
+		); !isLocal ||
+			!strings.Contains(local.Reason, "loopback") {
+			t.Errorf("%s: the refusal is not the check's own: %v", name, dialErr)
+		}
+		if _, isNet := errors.AsType[net.Error](dialErr); isNet {
+			t.Errorf("%s: a refusal reads as a network failure: %v", name, dialErr)
+		}
+		if !strings.Contains(dialErr.Error(), target.Address()) || !strings.Contains(dialErr.Error(), "127.0.0.1") {
+			t.Errorf("%s: the error names neither host nor address: %v", name, dialErr)
+		}
+	}
+	if got := c.accepted.Load(); got != 0 {
+		t.Fatalf("the refused address got %d connections", got)
+	}
+}
+
+// When the check refuses the first address and the address it allows does
+// not answer, the error says both: it is a failure of the network.
+func TestRefusedFirstAndUnreachableRestSaysBoth(t *testing.T) {
+	t.Parallel()
+	l := startTwoLoopbacks(t)
+	dns := fakeDNS{"mixed.example.test": {l.refused, l.allowed}}
+	r := &recording{allowed: l.allowed}
+	// Nobody listens on the port that is dialled: a port that was free a
+	// moment ago.
+	free, err := listenCounter(t, net.JoinHostPort(l.allowed.String(), "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.port()
+	_ = free.listener.Close()
+	hop := l.hop("mixed.example.test", r.check)
+	hop.Target.Port = port
+	_, err = dial(t.Context(), &Route{Target: hop}, settingsWith(dns.resolver()))
+	refused, ok := errors.AsType[*AddressRefusedError](err)
+	if !ok || len(refused.Dialled) != 1 || refused.Dialled[0].Addr() != l.allowed || len(refused.Refused) != 1 {
+		t.Fatalf("dial = %v", err)
+	}
+	if !strings.Contains(err.Error(), "failed") {
+		t.Errorf("the error does not say that the allowed address failed: %v", err)
+	}
+}
+
+// A hop that a jump host dials is never checked: the jump resolves it.
+func TestTheCheckNeverRunsBehindAJump(t *testing.T) {
+	t.Parallel()
+	jumpKey, targetKey, user := sshtest.NewSigner(t), sshtest.NewSigner(t), sshtest.NewSigner(t)
+	jump := sshtest.Start(t, &sshtest.Options{HostKey: jumpKey, ClientKey: user.PublicKey(), User: "test"})
+	target := sshtest.Start(t, &sshtest.Options{HostKey: targetKey, ClientKey: user.PublicKey(), User: "test"})
+	var calls atomic.Int32
+	never := func(context.Context, netip.AddrPort) error {
+		calls.Add(1)
+		return errors.New("checked")
+	}
+	hop := func(server *sshtest.Server, key ssh.Signer, check AddressCheck) Hop {
+		return Hop{
+			Target: &sshtarget.Target{Name: "hop", Host: "127.0.0.1", Port: server.Port(), User: "test"},
+			Config: &ssh.ClientConfig{
+				User:            "test",
+				Auth:            []ssh.AuthMethod{ssh.PublicKeys(user)},
+				HostKeyCallback: ssh.FixedHostKey(key.PublicKey()),
+			},
+			CheckAddress: check,
+		}
+	}
+	conn, err := dial(
+		t.Context(),
+		&Route{Jumps: []Hop{hop(jump, jumpKey, nil)}, Target: hop(target, targetKey, never)},
+		testSettings(),
+	)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	_ = conn.Close()
+	if calls.Load() != 0 {
+		t.Fatalf("the check ran %d times for a hop behind a jump", calls.Load())
+	}
+}
+
+// A cancel while the check runs ends the dial with the cancel, not with a
+// refusal, and opens no connection.
+func TestCancelDuringTheCheck(t *testing.T) {
+	t.Parallel()
+	c, err := listenCounter(t, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	var once sync.Once
+	blocking := func(ctx context.Context, _ netip.AddrPort) error {
+		once.Do(func() { close(started) })
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	host := sshtest.NewSigner(t)
+	hop := Hop{
+		Target:       &sshtarget.Target{Name: "node", Host: "127.0.0.1", Port: c.port(), User: "test"},
+		Config:       &ssh.ClientConfig{User: "test", HostKeyCallback: ssh.FixedHostKey(host.PublicKey())},
+		CheckAddress: blocking,
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() {
+		_, dialErr := dial(ctx, &Route{Target: hop}, testSettings())
+		result <- dialErr
+	}()
+	select {
+	case <-started:
+	case err = <-result:
+		t.Fatalf("the dial ended without asking the check: %v", err)
+	case <-time.After(testWait):
+		t.Fatal("the check was not asked")
+	}
+	cancel()
+	select {
+	case err = <-result:
+	case <-time.After(testWait):
+		t.Fatal("the dial did not end with its context")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("dial = %v, want the cancel", err)
+	}
+	if _, refused := errors.AsType[*AddressRefusedError](err); refused {
+		t.Errorf("a cancel reads as a refusal: %v", err)
+	}
+	if got := c.accepted.Load(); got != 0 {
+		t.Errorf("%d connections", got)
+	}
+}
+
+// Dials that run at once each keep their own record of the check.
+func TestConcurrentDialsKeepTheirOwnRefusals(t *testing.T) {
+	t.Parallel()
+	l := startTwoLoopbacks(t)
+	dns := fakeDNS{"mixed.example.test": {l.refused, l.allowed}, "here.example.test": {l.refused}}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			name := "here.example.test"
+			if i%2 == 0 {
+				name = "mixed.example.test"
+			}
+			r := &recording{allowed: l.allowed}
+			conn, err := dial(t.Context(), &Route{Target: l.hop(name, r.check)}, settingsWith(dns.resolver()))
+			if name == "mixed.example.test" {
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+					return
+				}
+				_ = conn.Close()
+				return
+			}
+			refused, ok := errors.AsType[*AddressRefusedError](err)
+			if !ok || len(refused.Refused) != 1 || len(refused.Dialled) != 0 {
+				t.Errorf("%s: %v", name, err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := l.counter.accepted.Load(); got != 0 {
+		t.Errorf("the refused address got %d connections", got)
+	}
+}
+
+// The error of a failed dial is the refusal only when the check kept the
+// dial from every connection attempt, or refused the first address.
+func TestFailureIsTheRefusalOnlyWhenItDecided(t *testing.T) {
+	t.Parallel()
+	loopback, remote := netip.MustParseAddrPort("127.0.0.1:22"), netip.MustParseAddrPort("192.0.2.10:22")
+	refusedErr := &refusal{err: errors.New("refused")}
+	network := errors.New("connection refused")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, c := range []struct {
+		name     string
+		ctx      context.Context
+		refused  bool
+		dialled  bool
+		first    error
+		isRefuse bool
+	}{
+		{"first refused, none dialled", t.Context(), true, false, refusedErr, true},
+		{"first refused, another dialled", t.Context(), true, true, refusedErr, true},
+		{"first failed before the check, the rest refused", t.Context(), true, false, network, true},
+		{"first dialled and failed, a later one refused", t.Context(), true, true, network, false},
+		{"nothing refused", t.Context(), false, true, network, false},
+		{"canceled", canceled, true, false, refusedErr, false},
+	} {
+		g := &addressGuard{}
+		if c.refused {
+			g.refused = []RefusedAddress{{Address: loopback, Err: refusedErr.err}}
+		}
+		if c.dialled {
+			g.dialled = []netip.AddrPort{remote}
+		}
+		err := g.failure(c.ctx, "node.example.test:22", c.first)
+		if _, got := errors.AsType[*AddressRefusedError](err); got != c.isRefuse {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestRefuseThisComputer(t *testing.T) {
+	t.Parallel()
+	interfaceAddrs := func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("192.0.2.99"), Mask: net.CIDRMask(24, 32)},
+			&net.IPNet{IP: net.ParseIP("2001:db8::99"), Mask: net.CIDRMask(64, 128)},
+			&net.IPAddr{IP: net.ParseIP("fe80::99")},
+		}, nil
+	}
+	for address, want := range map[string]string{
+		"127.0.0.1": "loopback", "127.1.2.3": "loopback", "[::1]": "loopback", "[::ffff:127.0.0.1]": "loopback",
+		"0.0.0.0": "unspecified", "[::]": "unspecified", "[::ffff:0.0.0.0]": "unspecified",
+		"192.0.2.99": "interface", "[::ffff:192.0.2.99]": "interface", "[2001:db8::99]": "interface",
+		"[fe80::99%eth0]": "interface",
+		"192.0.2.10":      "", "[2001:db8::10]": "", "10.0.0.5": "", "[fe80::10%eth0]": "",
+	} {
+		err := refuseThisComputer(netip.MustParseAddrPort(address+":22"), interfaceAddrs)
+		local, ok := errors.AsType[*ThisComputerError](err)
+		switch {
+		case want == "" && err != nil:
+			t.Errorf("%s refused: %v", address, err)
+		case want != "" && (!ok || !strings.Contains(local.Reason, want) || !strings.Contains(err.Error(), "this computer")):
+			t.Errorf("%s: %v, want %q", address, err, want)
+		}
+	}
+	broken := func() ([]net.Addr, error) { return nil, errors.New("no interfaces") }
+	if err := refuseThisComputer(netip.MustParseAddrPort("192.0.2.10:22"), broken); err == nil {
+		t.Error("an address is allowed although the interfaces could not be read")
+	}
+	if err := RefuseThisComputer(context.Background(), netip.MustParseAddrPort("127.0.0.1:22")); err == nil {
+		t.Error("RefuseThisComputer allows a loopback address")
+	}
+}

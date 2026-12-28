@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -25,6 +26,29 @@ type Jump struct {
 	// Keys are the host keys: ed25519, ECDSA P-256 and ECDSA P-384.
 	Keys []ssh.Signer
 	Port uint16
+
+	mu    sync.Mutex
+	names map[string]string
+}
+
+// Name makes the jump host resolve host to address, as a name that only the
+// network behind a jump host knows.
+func (j *Jump) Name(host, address string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.names == nil {
+		j.names = map[string]string{}
+	}
+	j.names[host] = address
+}
+
+func (j *Jump) resolve(host string) string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if address, ok := j.names[host]; ok {
+		return address
+	}
+	return host
 }
 
 // StartJump runs a jump host that accepts the public keys in authorized and
@@ -80,7 +104,7 @@ func StartJump(t *testing.T, rekey uint64, authorized ...ssh.PublicKey) *Jump {
 			if acceptErr != nil {
 				return
 			}
-			go forward(raw, config)
+			go j.forward(raw, config)
 		}
 	}()
 	return j
@@ -97,7 +121,7 @@ func (j *Jump) KnownHostsLine(i int) string {
 // lengthSize is the size of a length or port in a direct-tcpip request.
 const lengthSize = 4
 
-func forward(raw net.Conn, config *ssh.ServerConfig) {
+func (j *Jump) forward(raw net.Conn, config *ssh.ServerConfig) {
 	var dialer net.Dialer
 	conn, channels, requests, err := ssh.NewServerConn(raw, config)
 	if err != nil {
@@ -121,7 +145,7 @@ func forward(raw net.Conn, config *ssh.ServerConfig) {
 			_ = nc.Reject(ssh.ConnectionFailed, "bad request")
 			continue
 		}
-		host := string(payload[4 : 4+hostLength])
+		host := j.resolve(string(payload[4 : 4+hostLength]))
 		port := binary.BigEndian.Uint32(payload[4+hostLength:])
 		destination, dialErr := dialer.DialContext(
 			context.Background(),

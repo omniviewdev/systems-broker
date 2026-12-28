@@ -606,10 +606,10 @@ func TestAddressOrder(t *testing.T) {
 	}
 	for _, c := range cases {
 		m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: c.api})
-		source, _, note, host, err := m.address(context.Background(), "pve1", c.configured)
+		got, err := m.address(context.Background(), "pve1", c.configured)
 		m.Close()
-		if err != nil || host != c.host || source != c.source || !strings.Contains(note, c.note) {
-			t.Errorf("%s: %s from %s (%q), %v", c.name, host, source, note, err)
+		if err != nil || got.Host != c.host || got.Source != c.source || !strings.Contains(got.Note, c.note) {
+			t.Errorf("%s: %s from %s (%q), %v", c.name, got.Host, got.Source, got.Note, err)
 		}
 		if c.configured != "" && c.api.calls.Load() != 0 {
 			t.Errorf("%s: asked the resolver although the address is configured", c.name)

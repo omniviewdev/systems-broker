@@ -57,10 +57,19 @@ var (
 // dialed address and the label used in errors. Credentials, when set, are
 // those Build returned with Config: Dial then binds the hop's prompts to the
 // dial and explains authentication failures with [sshauth.Credentials.Hints].
+//
+// CheckAddress, when set, runs for every address that this computer dials
+// for the hop itself: the first hop of a route without Parent. A refused
+// address is never connected to; when the check refuses the first address
+// tried, or the only addresses that could be tried, the dial fails with an
+// [*AddressRefusedError]. A hop that a jump host or Parent dials is never
+// checked, because that host resolves and dials the address out of this
+// computer's sight. Without a check, every address is dialled.
 type Hop struct {
-	Target      *sshtarget.Target
-	Config      *ssh.ClientConfig
-	Credentials *sshauth.Credentials
+	Target       *sshtarget.Target
+	Config       *ssh.ClientConfig
+	Credentials  *sshauth.Credentials
+	CheckAddress AddressCheck
 }
 
 // Route reaches Target through Jumps in order. Parent, when set, is an
@@ -97,6 +106,8 @@ type settings struct {
 	limit     time.Duration
 	keepalive time.Duration
 	misses    int
+	// resolver resolves the host of a direct dial; nil is Go's default.
+	resolver *net.Resolver
 }
 
 // Received is how many bytes the target connection has received so far:
@@ -142,7 +153,7 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 		channels: make([]net.Conn, 0, len(route.Jumps)+1),
 	}
 	result := make(chan error, 1)
-	go func() { result <- conn.connect(ctx, route, clock) }()
+	go func() { result <- conn.connect(ctx, route, clock, s.resolver) }()
 	select {
 	case err := <-result:
 		if err != nil {
@@ -187,10 +198,10 @@ func validate(route *Route) error {
 	return nil
 }
 
-func (c *Conn) connect(ctx context.Context, route *Route, clock *dialClock) error {
+func (c *Conn) connect(ctx context.Context, route *Route, clock *dialClock, resolver *net.Resolver) error {
 	hops := append(slices.Clip(route.Jumps), route.Target)
 	c.progress.set(0, "connecting")
-	connection, err := c.first(ctx, route.Parent, hops[0].Target.Address(), clock)
+	connection, err := c.first(ctx, route.Parent, &hops[0], clock, resolver)
 	if err != nil {
 		return c.progress.failure(route, err)
 	}
@@ -258,9 +269,16 @@ func handshake(ctx context.Context, connection net.Conn, hop *Hop, clock *dialCl
 	return ssh.NewClient(transport, channels, requests), nil
 }
 
-func (c *Conn) first(ctx context.Context, parent *ssh.Client, address string, clock *dialClock) (net.Conn, error) {
+func (c *Conn) first(
+	ctx context.Context,
+	parent *ssh.Client,
+	hop *Hop,
+	clock *dialClock,
+	resolver *net.Resolver,
+) (net.Conn, error) {
 	clock.waiting()
 	defer clock.answered()
+	address := hop.Target.Address()
 	if parent != nil {
 		channel, err := parent.DialContext(ctx, "tcp", address)
 		if err != nil {
@@ -275,8 +293,17 @@ func (c *Conn) first(ctx context.Context, parent *ssh.Client, address string, cl
 		c.mu.Unlock()
 		return detached, nil
 	}
-	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	dialer := net.Dialer{Resolver: resolver}
+	var guard *addressGuard
+	if hop.CheckAddress != nil {
+		guard = &addressGuard{check: hop.CheckAddress}
+		dialer.ControlContext = guard.control
+	}
+	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
+		if guard != nil {
+			err = guard.failure(ctx, address, err)
+		}
 		return nil, err
 	}
 	c.mu.Lock()
