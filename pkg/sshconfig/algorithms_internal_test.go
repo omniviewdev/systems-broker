@@ -95,6 +95,23 @@ KexAlgorithms ^ecdh-sha2-nistp256
 MACs ^hmac-sha2-256-etm@openssh.com,hmac-sha2-256
 `
 
+// macOSFIPSCrypto is /etc/ssh/crypto/fips.conf of macOS 15.8, the other
+// policy that /etc/ssh/crypto.conf can link to. Its lists are complete.
+const macOSFIPSCrypto = `# FIPS algorithms only.
+#
+# To configure these SSH algorithms, run the following command:
+#
+# sudo ln -fs crypto/fips.conf /etc/ssh/crypto.conf
+#
+Ciphers aes128-gcm@openssh.com
+HostbasedAcceptedAlgorithms ecdsa-sha2-nistp256,ecdsa-sha2-nistp256-cert-v01@openssh.com
+HostKeyAlgorithms ecdsa-sha2-nistp256-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp256,sk-ecdsa-sha2-nistp256@openssh.com
+KexAlgorithms ecdh-sha2-nistp256
+MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-256
+PubkeyAcceptedAlgorithms ecdsa-sha2-nistp256,ecdsa-sha2-nistp256-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com
+CASignatureAlgorithms ecdsa-sha2-nistp256,sk-ecdsa-sha2-nistp256@openssh.com
+`
+
 // rhel9CryptoPolicy is the DEFAULT policy's OpenSSH client back end of RHEL 9
 // crypto-policies (tests/outputs/DEFAULT-openssh.txt on its rhel9 branch),
 // which /etc/crypto-policies/back-ends/openssh.config holds.
@@ -132,7 +149,7 @@ func writeFiles(t *testing.T, directory string, files map[string]string, links m
 }
 
 // TestSystemCryptoPoliciesResolveAgainstThisClient resolves the shipped system
-// configurations of macOS, RHEL 9 and Debian. macOS edits the defaults with
+// configurations of macOS, with either of its policies, RHEL 9 and Debian. macOS edits the defaults with
 // ^ lists; they apply to this client's own set (sshalgorithms), so the named
 // algorithms come first and the rest keep this client's order, as "ssh -G"
 // shows for OpenSSH's own defaults on the runner. RHEL's complete lists stay
@@ -163,6 +180,28 @@ func TestSystemCryptoPoliciesResolveAgainstThisClient(t *testing.T) {
 					ssh.KeyExchangeDH16SHA512, ssh.KeyExchangeDHGEXSHA256,
 				},
 				MACs: []string{ssh.HMACSHA256ETM, ssh.HMACSHA256, ssh.HMACSHA512ETM, ssh.HMACSHA512, ssh.HMACSHA1},
+			},
+		},
+		{
+			name: "macOS 15 FIPS",
+			files: map[string]string{
+				"ssh_config": macOSSystemConfig, "ssh_config.d/100-macos.conf": macOSConfigD,
+				"crypto/apple.conf": macOSAppleCrypto, "crypto/fips.conf": macOSFIPSCrypto,
+			},
+			links: map[string]string{"crypto.conf": "crypto/fips.conf"},
+			want: sshtarget.Target{
+				Ciphers:      []string{"aes128-gcm@openssh.com"},
+				KeyExchanges: []string{"ecdh-sha2-nistp256"},
+				MACs:         []string{"hmac-sha2-256-etm@openssh.com", "hmac-sha2-256"},
+				HostKeyAlgorithms: []string{
+					"ecdsa-sha2-nistp256-cert-v01@openssh.com", "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
+					"ecdsa-sha2-nistp256", "sk-ecdsa-sha2-nistp256@openssh.com",
+				},
+				PublicKeyAlgorithms: []string{
+					"ecdsa-sha2-nistp256", "ecdsa-sha2-nistp256-cert-v01@openssh.com",
+					"sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
+				},
+				CASignatureAlgorithms: []string{"ecdsa-sha2-nistp256", "sk-ecdsa-sha2-nistp256@openssh.com"},
 			},
 		},
 		{
