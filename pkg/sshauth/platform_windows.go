@@ -92,16 +92,32 @@ func checkEnrollmentPermissions(file *os.File, private bool) error {
 	if err != nil {
 		return errors.New("cannot verify Windows SSH ownership and DACL")
 	}
+	path := filepath.Clean(file.Name())
+	quoted := "'" + strings.ReplaceAll(path, "'", "''") + "'"
 	owner, _, err := descriptor.Owner()
 	if err != nil || owner == nil || !sshfile.TrustedOwner(owner, user.User.Sid) {
-		return errors.New("SSH private paths must be owned by the current Windows user, SYSTEM or Administrators")
+		return &PermissionError{
+			Path: path, Problem: "is not owned by you, SYSTEM or Administrators", Fix: "takeown /f " + quoted,
+		}
 	}
 	acl, _, err := descriptor.DACL()
 	if err != nil || acl == nil {
 		return errors.New("SSH private paths require an explicit Windows DACL")
 	}
-
-	return sshfile.CheckACL(acl, user.User.Sid, private)
+	if err = sshfile.CheckACL(acl, user.User.Sid, private); err == nil {
+		return nil
+	}
+	if !private {
+		return &PermissionError{
+			Path: path, Problem: "has an access control list that lets other users change it",
+			Fix: sshfile.ACLFix(path),
+		}
+	}
+	return &PermissionError{
+		Path: path, Problem: "has an access control list that gives other users access, inherited or not",
+		Fix: "icacls " + quoted + " to list the entries, then icacls " + quoted +
+			" /inheritance:d /remove:g <name> for each user or group other than you, SYSTEM and Administrators",
+	}
 }
 
 func createEnrollmentDirectory(root *os.Root, name string) error {

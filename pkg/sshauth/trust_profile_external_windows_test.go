@@ -15,22 +15,13 @@ import (
 // TestApprovalAcceptsTheDACLThatWindowsOpenSSHFilesInherit approves a host
 // key into a known_hosts file made below the real user profile, as Windows
 // OpenSSH makes ~/.ssh and known_hosts: their DACL is inherited from the
-// profile and gives access only to the user, SYSTEM and Administrators. Once
+// profile and gives access only to the user, SYSTEM and Administrators. When
 // the directory also lets Users read what it holds, approval is refused.
 func TestApprovalAcceptsTheDACLThatWindowsOpenSSHFilesInherit(t *testing.T) {
 	t.Parallel()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := filepath.Join(home, ".systems-broker-trust-test-"+rand.Text())
-	if err = os.Mkdir(directory, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(directory) })
-	path := filepath.Join(directory, "known_hosts")
+	path := profileTrustFile(t, false)
 	const original = "# made with the DACL it inherits\n"
-	if err = os.WriteFile(path, []byte(original), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
@@ -58,16 +49,41 @@ func TestApprovalAcceptsTheDACLThatWindowsOpenSSHFilesInherit(t *testing.T) {
 		t.Fatalf("approval did not append exactly the approved record: %q %v", data, err)
 	}
 
-	grantUsersRead(t, directory)
-	second := testSigner(t, "inherited-dacl-readable").PublicKey()
+	readable := profileTrustFile(t, true)
+	if err = os.WriteFile(readable, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server = hostProfile(readable)
 	unknown, found = errors.AsType[*sshauth.UnknownHostError](
-		buildConfig(t, &server).HostKeyCallback("target.test:22", testRemote(), second))
+		buildConfig(t, &server).HostKeyCallback("target.test:22", testRemote(), key))
 	if !found {
-		t.Fatal("a second unknown host key was not offered for approval")
+		t.Fatal("an unknown host key was not offered for approval")
 	}
-	if err = sshauth.TrustHost(t.Context(), unknown); err == nil {
-		t.Fatal("approval wrote to a known_hosts file that Users may read")
+	err = sshauth.TrustHost(t.Context(), unknown)
+	if _, refused := errors.AsType[*sshauth.PermissionError](err); !refused {
+		t.Fatalf("approval did not refuse a known_hosts file that Users may read: %v", err)
 	}
+	t.Log(err)
+}
+
+// profileTrustFile returns the path of a known_hosts file in a new directory
+// below the real user profile. With readable set, Users may read what the
+// directory holds.
+func profileTrustFile(t *testing.T, readable bool) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(home, ".systems-broker-trust-test-"+rand.Text())
+	if err = os.Mkdir(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	if readable {
+		grantUsersRead(t, directory)
+	}
+	return filepath.Join(directory, "known_hosts")
 }
 
 // grantUsersRead adds an inheritable read entry for Users to directory; Windows
