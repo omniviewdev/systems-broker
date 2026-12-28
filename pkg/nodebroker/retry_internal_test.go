@@ -114,8 +114,9 @@ func TestACacheProblemIsNotANotBundledBuild(t *testing.T) {
 	e, _ := failingEnv(t, nil)
 	dir := filepath.Join(home, ".cache", "example-program", "broker")
 	failure := e.b.loadFailure("node1", &CacheError{Dir: dir, Err: errors.New("is a directory")})
-	if failure.Class != ClassCache || !strings.Contains(failure.Message, "~/.cache/example-program/broker") ||
-		strings.Contains(failure.Message, home+"/") {
+	short := filepath.Join("~", ".cache", "example-program", "broker")
+	if failure.Class != ClassCache || !strings.Contains(failure.Message, short) ||
+		strings.Contains(failure.Message, home+string(filepath.Separator)) {
 		t.Fatalf("%+v", failure)
 	}
 	if e.b.loadFailure("node1", ErrNotBundled).Class != ClassNotBundled {

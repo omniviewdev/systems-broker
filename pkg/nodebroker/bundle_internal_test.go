@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -56,7 +57,8 @@ func TestTheBundleIsWrittenPrivatelyAndRepaired(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(b.Dir)
-	if err != nil || info.Mode().Perm() != 0o700 {
+	// Windows has no mode bits: the cache directory of the user is private there.
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("dir %v, %v", info, err)
 	}
 	target := filepath.Join(b.Dir, b.Artifact.Name)
@@ -92,11 +94,16 @@ func TestABundleThatDoesNotFitIsRefused(t *testing.T) {
 // writes again what is missing or changed, below the program's own cache
 // directory.
 func TestOnlyALoadWritesAndEachLoadRepairs(t *testing.T) {
-	cache := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("HOME", cache)
+	home := t.TempDir()
+	for _, name := range []string{"XDG_CACHE_HOME", "HOME", "LocalAppData"} {
+		t.Setenv(name, home)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	source := NewSource(fakeBundle(1), "example-program")
-	if err := source.Bundled(); err != nil {
+	if err = source.Bundled(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(cache, "example-program")); !errors.Is(err, fs.ErrNotExist) {
