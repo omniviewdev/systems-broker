@@ -5,7 +5,11 @@ package sshfile
 import (
 	"fmt"
 	"io/fs"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // PermissionError reports a local SSH file or directory that another user
@@ -25,6 +29,18 @@ func (e *PermissionError) Error() string {
 		mode = fmt.Sprintf(" (mode %04o)", e.Mode.Perm())
 	}
 	return fmt.Sprintf("ssh: %s%s %s; fix with: %s", e.Path, mode, e.Problem, e.Fix)
+}
+
+// QuotePath quotes path for a message. Where the backslash is the path
+// separator, as on Windows, a valid path of printable characters is quoted as
+// written, so the user can copy it; Windows names cannot contain a double
+// quote. Any other path is quoted with Go escapes.
+func QuotePath(path string) string {
+	if filepath.Separator == '\\' && utf8.ValidString(path) &&
+		!strings.ContainsFunc(path, func(r rune) bool { return r == '"' || !unicode.IsPrint(r) }) {
+		return `"` + path + `"`
+	}
+	return strconv.Quote(path)
 }
 
 // ShellPath quotes path for a POSIX shell command shown to the user.

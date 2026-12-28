@@ -92,11 +92,20 @@ func checkAuthority(file *os.File, expected os.FileInfo, untrusted windows.ACCES
 	if err != nil {
 		return err
 	}
+
+	return checkDescriptor(descriptor, user.User.Sid, untrusted)
+}
+
+// checkDescriptor requires an owner that is user, SYSTEM, Administrators or
+// TrustedInstaller, and a DACL that gives no one else an untrusted right.
+// Another owner could rewrite the DACL at any time, so no DACL makes an object
+// owned by another user safe.
+func checkDescriptor(descriptor *windows.SECURITY_DESCRIPTOR, user *windows.SID, untrusted windows.ACCESS_MASK) error {
 	owner, _, err := descriptor.Owner()
 	if err != nil || owner == nil {
 		return errors.New("cannot verify Windows SSH trust path authority")
 	}
-	if !owner.Equals(user.User.Sid) && !owner.IsWellKnown(windows.WinLocalSystemSid) &&
+	if !owner.Equals(user) && !owner.IsWellKnown(windows.WinLocalSystemSid) &&
 		!owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) && owner.String() != trustedInstallerSID {
 		return errors.New("windows SSH trust path has an untrusted owner")
 	}
@@ -105,7 +114,7 @@ func checkAuthority(file *os.File, expected os.FileInfo, untrusted windows.ACCES
 		return errors.New("windows SSH trust path requires an explicit DACL")
 	}
 
-	return checkACL(acl, user.User.Sid, false, untrusted)
+	return checkACL(acl, user, false, untrusted)
 }
 
 // CheckWritable rejects a configuration file that other users could change.
