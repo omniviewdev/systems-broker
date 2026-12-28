@@ -3,6 +3,7 @@ package sshconfig
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -92,7 +93,7 @@ func (s *resolution) authenticationOptions(server *sshtarget.Target, values *exp
 	if strings.EqualFold(value, noneValue) {
 		value = noneValue
 	}
-	server.AgentSocket = value
+	server.AgentSocket = filepath.FromSlash(value)
 	return nil
 }
 
@@ -130,7 +131,7 @@ func identityPaths(nodes []*directive, values *expansion) ([]string, error) {
 		if strings.EqualFold(path, noneValue) {
 			path = noneValue
 		}
-		paths = append(paths, path)
+		paths = append(paths, filepath.FromSlash(path))
 	}
 	return paths, nil
 }
@@ -210,7 +211,7 @@ func appendKnownHostsPaths(paths []string, node *directive, values *expansion, a
 		if path == "" || strings.EqualFold(path, noneValue) || path == "/dev/null" || strings.EqualFold(path, "NUL") {
 			return nil, optionError(node, "empty, mixed none, or null-device known-hosts paths are unsafe")
 		}
-		paths = append(paths, path)
+		paths = append(paths, filepath.FromSlash(path))
 	}
 	return paths, nil
 }

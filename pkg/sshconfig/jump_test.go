@@ -98,7 +98,7 @@ func TestResolveJumpRawEndpointUsesWildcardPolicy(t *testing.T) {
 		server.Source != path || server.SourceLine != 0 {
 		t.Fatalf("raw jump ignored selected configuration: %+v", server)
 	}
-	if !slices.Equal(server.KnownHostsFiles, []string{"/custom/raw.example-known"}) ||
+	if !slices.Equal(server.KnownHostsFiles, []string{filepath.FromSlash("/custom/raw.example-known")}) ||
 		!slices.Equal(
 			server.IdentityFiles,
 			[]string{filepath.Join(localUser(t).HomeDir, ".ssh", "override-2209-key")},

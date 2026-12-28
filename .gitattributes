@@ -1,0 +1,9 @@
+# Check out text with LF line endings on every system. Golden files, test
+# fixtures and policy digests compare exact bytes.
+* text=auto eol=lf
+
+# Compiled eBPF objects.
+*.o binary
+
+# Captured command output keeps its exact bytes, carriage returns included.
+docs/evidence/** -text

@@ -240,6 +240,7 @@ func TestProviderNativeDenialNeverClaimsUnsupportedOrReadable(t *testing.T) {
 
 func TestProviderHeldPathReplacementRemainsUnknown(t *testing.T) {
 	t.Parallel()
+	skipHeldReplacementOnWindows(t)
 	inventory, path := fixtureProbe(t, "Package: original\nStatus: install ok installed\n")
 	file, err := os.Open(path)
 	if err != nil {

@@ -107,6 +107,7 @@ func TestAPKEmptyNativeDatabaseIsCompleteOnlyWithinHeldScope(t *testing.T) {
 
 func TestAPKPathReplacementPreservesHeldPackageEvidence(t *testing.T) {
 	t.Parallel()
+	skipHeldReplacementOnWindows(t)
 	held, path := holdAPKFixture(t, apkParagraph("held-package", "1-r0", ""))
 	replacement := filepath.Join(filepath.Dir(path), "installed.new")
 	if err := os.WriteFile(replacement, []byte(apkParagraph("replacement-package", "2-r0", "")), 0600); err != nil {

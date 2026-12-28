@@ -24,6 +24,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 )
 
 // errUnauthorized refuses a user key the server does not know.
@@ -439,16 +441,11 @@ func windowSize(payload []byte) string {
 // known_hosts files need.
 func PrivateDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	// A directory needs its search bit; 0700 gives nothing to others.
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // See above.
-		t.Fatal(err)
-	}
-	return dir
+	return sshtest.PrivateDir(t)
 }
 
 // Key is a user key: its signer and an unencrypted OpenSSH private key file
-// with mode 0600 in dir.
+// in dir that only the user can read.
 func Key(t *testing.T, dir string) (ssh.Signer, string) {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
@@ -464,9 +461,7 @@ func Key(t *testing.T, dir string) (ssh.Signer, string) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "id_ed25519")
-	if err = os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	sshtest.WritePrivateFile(t, path, pem.EncodeToMemory(block))
 	return signer, path
 }
 
@@ -486,10 +481,21 @@ func EncryptedKey(t *testing.T, dir string) (ssh.Signer, string) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "id_encrypted")
-	if err = os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+	sshtest.WritePrivateFile(t, path, pem.EncodeToMemory(block))
+	return signer, path
+}
+
+// socketDir returns a private directory with a short path. A test's own
+// temporary directory carries the test name, and on macOS it lies below
+// /var/folders: the socket path then exceeds the 104 bytes of sun_path.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sock") //nolint:usetesting // t.TempDir is the long path this avoids.
+	if err != nil {
 		t.Fatal(err)
 	}
-	return signer, path
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }
 
 // Agent serves an ssh-agent with n fresh keys on a socket in a private
@@ -507,7 +513,7 @@ func Agent(t *testing.T, n int) string {
 			t.Fatal(addErr)
 		}
 	}
-	socket := filepath.Join(PrivateDir(t), "agent.sock")
+	socket := filepath.Join(socketDir(t), "agent.sock")
 	listener, err := listen(t, "unix", socket)
 	if err != nil {
 		t.Fatal(err)
