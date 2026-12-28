@@ -152,9 +152,10 @@ cleanup() {
     # sh on macOS, keeps its bytes in the stdout buffer. A later command
     # substitution then receives them too, so the ownership check below would
     # fail and leave the directory behind. Nothing reaches stdout after this
-    # point: send the buffer to /dev/null.
+    # point: flush the buffer into /dev/null. An empty printf writes nothing
+    # and would leave the buffer as it is; echo writes and flushes.
     exec >/dev/null
-    printf ''
+    echo
     if [ -n "$child" ]; then
         kill -TERM "$child" 2>/dev/null || :
         wait "$child" 2>/dev/null || :
