@@ -206,7 +206,8 @@ func TestAConnectionToThisComputerOffersNoHostKey(t *testing.T) {
 	_, err := m.Acquire(context.Background(), "pve1")
 	failure, ok := errors.AsType[*Error](err)
 	if !ok || failure.Class != ClassAddressRefused || failure.HostKey != nil ||
-		!strings.Contains(failure.Message, "the connection to it came from the same address") {
+		!strings.Contains(failure.Message, "the connection to it came from the same address") ||
+		!strings.Contains(failure.Message, "the connection to it was closed before the SSH handshake") {
 		t.Fatalf("Acquire = %v", err)
 	}
 	if state, _ := m.State(context.Background(), "pve1"); state.HostKey != nil {

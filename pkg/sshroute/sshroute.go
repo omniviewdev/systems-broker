@@ -64,7 +64,8 @@ var (
 // connect, before the SSH handshake, the check runs again on the address
 // reached, and a connection whose local and remote addresses are equal is
 // refused, because it reaches this computer; either closes the connection
-// before any host key is offered. When the TCP dial fails, also at the time
+// before any host key is offered and ends the dial without trying the next
+// address. When the TCP dial fails, also at the time
 // limit, and the check refused an address, the error is an
 // [*AddressRefusedError] that names the refused and the dialled addresses. A
 // hop that a jump host or Parent dials is never checked, because that host

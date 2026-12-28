@@ -20,7 +20,11 @@ import (
 // that address: no connection to it is opened, and the dial goes on with the
 // next candidate, if any. Once connected, the dial asks it again for the
 // address the connection reached, before the SSH handshake; an error then
-// closes the connection, so no host key is offered, and ends the dial. The
+// closes the connection, so no host key is offered, and ends the dial: the
+// next address of the name is not tried. The two calls narrow the window of
+// an address that becomes this computer's during the dial, but do not close
+// it: an address that appears and disappears again within one dial can still
+// be reached. The
 // check must return soon and honour ctx; it may
 // run concurrently for the addresses of both IP families. A deadline of the
 // caller's ctx is shared among the addresses by the dialer: a check that
@@ -31,7 +35,8 @@ type AddressCheck func(ctx context.Context, address netip.AddrPort) error
 // AddressRefusedError is the failure of a direct dial for which the
 // AddressCheck refused at least one address. Refused names those; Dialled
 // names the addresses the check allowed, and Err is why connecting to them
-// failed. When Dialled is empty, no connection was attempted.
+// failed. When Dialled is empty, no connection was attempted, except to a
+// refused address whose Connected is set.
 type AddressRefusedError struct {
 	// Address is the host and port that the hop dialled, as its Target names
 	// them.
@@ -54,15 +59,26 @@ type AddressRefusedError struct {
 type RefusedAddress struct {
 	Address netip.AddrPort
 	Err     error
+	// Connected is set when the refusal came after the connect: the TCP
+	// connection to Address was opened and closed before the SSH handshake.
+	Connected bool
 }
 
 func (e *AddressRefusedError) Error() string {
 	refused := make([]string, len(e.Refused))
+	connected := false
 	for i, r := range e.Refused {
 		refused[i] = r.Address.String() + " (" + r.Err.Error() + ")"
+		if r.Connected {
+			refused[i] += ", whose connection was closed before the SSH handshake"
+			connected = true
+		}
 	}
 	text := "sshroute: the address check refused " + strings.Join(refused, ", ") + " of " + e.Address
 	if len(e.Dialled) == 0 {
+		if connected {
+			return text
+		}
 		return text + "; no connection was opened"
 	}
 	dialled := make([]string, len(e.Dialled))
@@ -121,7 +137,7 @@ func (e *ZoneError) Error() string {
 
 // RefuseThisComputer is an [AddressCheck] that refuses a loopback address,
 // the unspecified address, every address of this computer's network
-// interfaces and every address in the range of an address of a loopback
+// interfaces and every address in the IPv4 range of an address of a loopback
 // interface (an AnyIP range on lo), also in the IPv4-mapped IPv6 form; an
 // IPv6 link-local address only on the interface its zone names, or on any
 // interface without a zone. A zone that names no interface is refused with a
@@ -170,7 +186,9 @@ func refuseThisComputer(address netip.AddrPort, own func(zone string) (ownAddres
 		return &ThisComputerError{Address: addr, Reason: "is an address of a network interface of this computer"}
 	}
 	for _, p := range mine.loopback {
-		if p.Contains(addr.WithZone("")) {
+		// Linux makes the whole IPv4 range of an address on lo local, but
+		// only the address itself of an IPv6 range.
+		if p.Addr().Is4() && p.Contains(addr.WithZone("")) {
 			return &ThisComputerError{
 				Address: addr,
 				Reason: "is in the range " + p.Masked().
@@ -335,7 +353,7 @@ func (g *addressGuard) connected(ctx context.Context, conn net.Conn) error {
 	}
 	g.mu.Lock()
 	g.dialled = slices.DeleteFunc(g.dialled, func(a netip.AddrPort) bool { return a == remote })
-	g.refused = append(g.refused, RefusedAddress{Address: remote, Err: err})
+	g.refused = append(g.refused, RefusedAddress{Address: remote, Err: err, Connected: true})
 	g.mu.Unlock()
 	return g.failure(&refusal{err: err})
 }

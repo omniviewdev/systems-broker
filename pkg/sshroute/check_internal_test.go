@@ -313,6 +313,9 @@ func TestLoopbackOnlyIsRefusedWithoutAConnection(t *testing.T) {
 		if !strings.Contains(dialErr.Error(), target.Address()) || !strings.Contains(dialErr.Error(), "127.0.0.1") {
 			t.Errorf("%s: the error names neither host nor address: %v", name, dialErr)
 		}
+		if refused.Refused[0].Connected || !strings.Contains(dialErr.Error(), "no connection was opened") {
+			t.Errorf("%s: the error does not say that no connection was opened: %v", name, dialErr)
+		}
 	}
 	if got := c.accepted.Load(); got != 0 {
 		t.Fatalf("the refused address got %d connections", got)
@@ -670,6 +673,10 @@ func TestAConnectionToItselfIsClosedBeforeTheHandshake(t *testing.T) {
 		!strings.Contains(local.Reason, "same address") {
 		t.Errorf("the refusal does not say why: %v", err)
 	}
+	if !refused.Refused[0].Connected || !strings.Contains(err.Error(), "closed before the SSH handshake") ||
+		strings.Contains(err.Error(), "no connection was opened") {
+		t.Errorf("the error does not say that a connection was opened and closed: %v", err)
+	}
 	if offered.Load() != 0 {
 		t.Fatalf("a host key was offered %d times", offered.Load())
 	}
@@ -725,7 +732,13 @@ func TestUnknownZoneIsRefusedInTrueWords(t *testing.T) {
 func TestRangeOfTheLoopbackInterfaceIsRefused(t *testing.T) {
 	t.Parallel()
 	own := func(string) (ownAddresses, error) {
-		return ownAddresses{loopback: []netip.Prefix{netip.MustParsePrefix("10.99.0.1/16")}}, nil
+		return ownAddresses{loopback: []netip.Prefix{
+			netip.MustParsePrefix("10.99.0.1/16"), netip.MustParsePrefix("2001:db8::1/64"),
+		}}, nil
+	}
+	// Linux makes only the address itself of an IPv6 range on lo local.
+	if err := refuseThisComputer(netip.MustParseAddrPort("[2001:db8::5]:22"), own); err != nil {
+		t.Fatalf("2001:db8::5: %v", err)
 	}
 	err := refuseThisComputer(netip.MustParseAddrPort("10.99.0.5:22"), own)
 	if local, ok := errors.AsType[*ThisComputerError](err); !ok || !strings.Contains(local.Reason, "10.99.0.0/16") {

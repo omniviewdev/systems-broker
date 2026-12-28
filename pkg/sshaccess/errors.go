@@ -34,8 +34,10 @@ const (
 	ClassConfig        Class = "ssh_config"
 	ClassLocalFile     Class = "local_file"
 	ClassNetwork       Class = "network"
-	// ClassAddressRefused is a node whose every address the Resolver's
-	// Address.Check refused: nothing was dialled.
+	// ClassAddressRefused is a node whose addresses the Resolver's
+	// Address.Check refused while no other address was dialled: no SSH
+	// handshake took place. A connection refused after its connect was
+	// opened and closed before the handshake.
 	ClassAddressRefused Class = "address_refused"
 	ClassJump           Class = "jump_failed"
 	ClassHostKeyUnknown Class = "host_key_unknown"
@@ -490,6 +492,9 @@ func refusalWords(refused *sshroute.AddressRefusedError) string {
 			why = ": the zone " + zone.Address.Zone() + " names no interface of this computer"
 		} else if errors.Is(r.Err, sshroute.ErrOwnAddressesUnknown) {
 			why = ": the addresses of this computer could not be read"
+		}
+		if r.Connected {
+			why += " (the connection to it was closed before the SSH handshake)"
 		}
 		words = append(words, r.Address.String()+why)
 	}
