@@ -506,6 +506,11 @@ func (m *Manager) start(n *node) *flight {
 			err = closedError(n.name)
 		case err != nil && m.closed:
 			err = closedError(n.name)
+		case err != nil && f.canceled:
+			// Every waiter left before the dial ended, so its failure is
+			// nobody's: a dial can fail after its last caller canceled and
+			// before it sees that cancel.
+			err = context.Canceled
 		}
 		f.err = err
 		var failure *Error
