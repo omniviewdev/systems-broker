@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,15 +19,16 @@ import (
 // opened, so it sees the address that is really dialled. An error refuses
 // that address: no connection to it is opened, and the dial goes on with the
 // next candidate, if any. The check must return soon and honour ctx; it may
-// run concurrently for the addresses of both IP families.
+// run concurrently for the addresses of both IP families. A deadline of the
+// caller's ctx is shared among the addresses by the dialer: a check that
+// outlasts the share of one address ends that address with the deadline,
+// not with a refusal.
 type AddressCheck func(ctx context.Context, address netip.AddrPort) error
 
-// AddressRefusedError is the failure of a direct dial whose AddressCheck
-// refused the first address tried, or refused addresses while no other
-// address got as far as a connection attempt (its socket could not be made,
-// as for IPv6 on a computer without it). Dialled holds the addresses that
-// the check allowed; connecting to each of them failed too. When Dialled is
-// empty, no connection was attempted.
+// AddressRefusedError is the failure of a direct dial for which the
+// AddressCheck refused at least one address. Refused names those; Dialled
+// names the addresses the check allowed, and Err is why connecting to them
+// failed. When Dialled is empty, no connection was attempted.
 type AddressRefusedError struct {
 	// Address is the host and port that the hop dialled, as its Target names
 	// them.
@@ -37,6 +39,12 @@ type AddressRefusedError struct {
 	// Dialled are the addresses the check allowed, in the order they were
 	// tried.
 	Dialled []netip.AddrPort
+	// Err is the failure of the connection to the addresses of Dialled: the
+	// dialer's error, or [ErrDialTimeout] when the time limit of the route
+	// ended the dial. It is nil when Dialled is empty, and when the dialer
+	// reported only the refusal of the first address it tried, which hides
+	// why the others failed.
+	Err error
 }
 
 // RefusedAddress is an address that an AddressCheck refused, and why.
@@ -58,20 +66,28 @@ func (e *AddressRefusedError) Error() string {
 	for i, a := range e.Dialled {
 		dialled[i] = a.String()
 	}
-	return text + "; connecting to " + strings.Join(dialled, ", ") + " failed"
+	text += "; connecting to " + strings.Join(dialled, ", ") + " failed"
+	if e.Err != nil {
+		text += ": " + e.Err.Error()
+	}
+	return text
 }
 
-// Unwrap returns the errors of the check, one for each refused address.
+// Unwrap returns the errors of the check, one for each refused address, and
+// Err.
 func (e *AddressRefusedError) Unwrap() []error {
-	errs := make([]error, len(e.Refused))
-	for i, r := range e.Refused {
-		errs[i] = r.Err
+	errs := make([]error, 0, len(e.Refused)+1)
+	for _, r := range e.Refused {
+		errs = append(errs, r.Err)
+	}
+	if e.Err != nil {
+		errs = append(errs, e.Err)
 	}
 	return errs
 }
 
 // ThisComputerError is the refusal of [RefuseThisComputer]: the address
-// reaches this computer.
+// is one of this computer.
 type ThisComputerError struct {
 	Address netip.Addr
 	// Reason says why, in words that follow the address, such as "is a
@@ -83,53 +99,98 @@ func (e *ThisComputerError) Error() string {
 	return "sshroute: " + e.Address.String() + " " + e.Reason
 }
 
-// RefuseThisComputer is an [AddressCheck] that refuses every address that
-// reaches this computer: a loopback address, the unspecified address and an
-// address of one of its network interfaces, also in the IPv4-mapped IPv6
-// form. A caller sets it where a host comes from a source that should never
-// name this computer, so that its own SSH server cannot answer as that host.
-// When the interface addresses cannot be read, it refuses every address.
+// ErrOwnAddressesUnknown is wrapped by the refusal of [RefuseThisComputer]
+// when the addresses of this computer's interfaces cannot be read. It may
+// pass at the next try.
+var ErrOwnAddressesUnknown = errors.New("sshroute: the addresses of this computer cannot be read")
+
+// RefuseThisComputer is an [AddressCheck] that refuses a loopback address,
+// the unspecified address and every address of this computer's network
+// interfaces, also in the IPv4-mapped IPv6 form; an IPv6 link-local address
+// only on the interface its zone names, or on any interface without a zone.
+// Other ways back to this computer, such as AnyIP routes, anycast, or a port
+// forward of another address to it, are not known to it. A caller sets it
+// where a host comes from a source that it does not trust to name a node, so
+// that this computer's own SSH server does not answer as that host. When the
+// interface addresses cannot be read, it refuses every address that is not
+// loopback or unspecified with [ErrOwnAddressesUnknown].
 func RefuseThisComputer(_ context.Context, address netip.AddrPort) error {
-	return refuseThisComputer(address, net.InterfaceAddrs)
+	return refuseThisComputer(address, interfaceAddresses)
 }
 
-// refuseThisComputer is RefuseThisComputer with the interface addresses
-// from interfaceAddrs.
-func refuseThisComputer(address netip.AddrPort, interfaceAddrs func() ([]net.Addr, error)) error {
-	addr := address.Addr().Unmap().WithZone("")
+// refuseThisComputer is RefuseThisComputer with the addresses of this
+// computer from own.
+func refuseThisComputer(address netip.AddrPort, own func() ([]netip.Addr, error)) error {
+	addr := address.Addr().Unmap()
+	if !zoned(addr) {
+		addr = addr.WithZone("")
+	}
 	switch {
 	case addr.IsLoopback():
 		return &ThisComputerError{Address: addr, Reason: "is a loopback address of this computer"}
 	case addr.IsUnspecified():
 		return &ThisComputerError{Address: addr, Reason: "is the unspecified address, which reaches this computer"}
 	}
-	own, err := interfaceAddrs()
+	mine, err := own()
 	if err != nil {
-		return fmt.Errorf(
-			"sshroute: the addresses of this computer cannot be read, so %s is not dialled: %w",
-			addr,
-			err,
-		)
+		return fmt.Errorf("%w, so %s is not dialled: %w", ErrOwnAddressesUnknown, addr, err)
 	}
-	for _, a := range own {
-		var ip net.IP
-		switch v := a.(type) {
-		case *net.IPNet:
-			ip = v.IP
-		case *net.IPAddr:
-			ip = v.IP
-		}
-		if mine, ok := netip.AddrFromSlice(ip); ok && mine.Unmap() == addr {
+	for _, m := range mine {
+		if m == addr || addr.Zone() == "" && m.WithZone("") == addr {
 			return &ThisComputerError{Address: addr, Reason: "is an address of a network interface of this computer"}
 		}
 	}
 	return nil
 }
 
+// zoned reports whether a needs a zone to name one interface.
+func zoned(a netip.Addr) bool {
+	return a.Is6() && (a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast())
+}
+
+// interfaceAddresses lists the addresses of this computer's interfaces. An
+// address that needs a zone is listed with the interface's name and with
+// its index as zone, the two forms a dialled address can have.
+func interfaceAddresses() ([]netip.Addr, error) {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Addr
+	for _, iface := range interfaces {
+		addrs, addrsErr := iface.Addrs()
+		if addrsErr != nil {
+			return nil, addrsErr
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			addr, ok := netip.AddrFromSlice(ip)
+			if !ok {
+				continue
+			}
+			addr = addr.Unmap()
+			if zoned(addr) {
+				out = append(out, addr.WithZone(iface.Name), addr.WithZone(strconv.Itoa(iface.Index)))
+				continue
+			}
+			out = append(out, addr)
+		}
+	}
+	return out, nil
+}
+
 // addressGuard runs an AddressCheck in the dialer's ControlContext and
 // remembers what it decided, for the error of a failed dial.
 type addressGuard struct {
-	check   AddressCheck
+	check AddressCheck
+	// address is the host and port that are dialled.
+	address string
 	mu      sync.Mutex
 	refused []RefusedAddress
 	dialled []netip.AddrPort
@@ -142,7 +203,8 @@ func (r *refusal) Error() string { return r.err.Error() }
 func (r *refusal) Unwrap() error { return r.err }
 
 // control is the dialer's ControlContext: it runs after the socket of one
-// candidate address exists and before it connects.
+// candidate address exists and before it connects. The dialer runs it again
+// for an address it retries; each address is recorded once.
 func (g *addressGuard) control(ctx context.Context, _, address string, _ syscall.RawConn) error {
 	addr, err := netip.ParseAddrPort(address)
 	if err == nil {
@@ -157,24 +219,47 @@ func (g *addressGuard) control(ctx context.Context, _, address string, _ syscall
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err != nil {
-		g.refused = append(g.refused, RefusedAddress{Address: addr, Err: err})
+		if !slices.ContainsFunc(g.refused, func(r RefusedAddress) bool { return r.Address == addr }) {
+			g.refused = append(g.refused, RefusedAddress{Address: addr, Err: err})
+		}
 		return &refusal{err: err}
 	}
-	g.dialled = append(g.dialled, addr)
+	if !slices.Contains(g.dialled, addr) {
+		g.dialled = append(g.dialled, addr)
+	}
 	return nil
 }
 
-// failure is the error of a failed dial of address. The dialer returns the
-// error of the first address it tried. When the check refused that one, or
-// refused addresses and allowed none, the error says what the check refused
-// and what it allowed; otherwise it is the dialer's own, the failure of an
-// address that was dialled. A dial whose ctx ended keeps its own error.
-func (g *addressGuard) failure(ctx context.Context, address string, err error) error {
-	_, firstRefused := errors.AsType[*refusal](err)
+// failure is the error of a dial that failed with err. Without a refusal it
+// is err. Otherwise it is an *AddressRefusedError that names the refused and
+// the dialled addresses, with err as the failure of the dialled ones unless
+// err is only the refusal.
+func (g *addressGuard) failure(err error) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if ctx.Err() != nil || len(g.refused) == 0 || !firstRefused && len(g.dialled) > 0 {
+	if len(g.refused) == 0 {
 		return err
 	}
-	return &AddressRefusedError{Address: address, Refused: slices.Clone(g.refused), Dialled: slices.Clone(g.dialled)}
+	e := &AddressRefusedError{Address: g.address, Refused: slices.Clone(g.refused), Dialled: slices.Clone(g.dialled)}
+	if _, onlyRefusal := errors.AsType[*refusal](err); len(e.Dialled) > 0 && !onlyRefusal {
+		e.Err = err
+	}
+	return e
+}
+
+// dialFailure is the error of the direct dial with guard that failed with
+// err. When ctx ended, the time limit of the route is the failure of the
+// dialled addresses; a dial that its caller ended keeps the caller's error.
+func dialFailure(ctx context.Context, guard *addressGuard, err error) error {
+	if guard == nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		cause := context.Cause(ctx)
+		if !errors.Is(cause, ErrDialTimeout) {
+			return err
+		}
+		err = cause
+	}
+	return guard.failure(err)
 }

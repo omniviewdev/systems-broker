@@ -46,7 +46,7 @@ type Address struct {
 	// Check, when set, decides about every address that this computer dials
 	// for the node: the addresses of Host, or of the node name that is
 	// dialled in its place. A refused address is never connected to; when
-	// the check refuses every address, the dial fails with
+	// the check refused addresses and none was dialled, the dial fails with
 	// ClassAddressRefused. It does not run for a node behind a jump host,
 	// which resolves and dials the node itself. sshroute.RefuseThisComputer
 	// refuses the addresses of this computer.

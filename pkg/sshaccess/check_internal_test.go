@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -102,7 +104,8 @@ func TestAddressOfThisComputerIsRefusedWithoutAConnection(t *testing.T) {
 		if host == "localhost" && !strings.Contains(failure.Message, "127.0.0.1") {
 			t.Errorf("%s: the message names no address: %s", host, failure.Message)
 		}
-		if !strings.Contains(failure.Suggestion, "ssh.nodes.pve1.address") {
+		if !strings.Contains(failure.Suggestion, "ssh.nodes.pve1.address") ||
+			!strings.Contains(failure.Suggestion, "If this computer is the node, write its address under ssh.nodes.") {
 			t.Errorf("%s: suggestion %q", host, failure.Suggestion)
 		}
 		if c.srv.Accepted() != 0 {
@@ -260,41 +263,88 @@ func TestConcurrentCallersOfARefusedNode(t *testing.T) {
 	}
 }
 
-// When the check refused the first address and the address it allowed did
-// not answer, the node is not reachable over the network, and the message
-// says what was refused.
-func TestRefusedAndUnreachableAddressesAreANetworkFailure(t *testing.T) {
-	t.Parallel()
-	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
+// refusedPlan is a node whose address came from the url, and the refusal of
+// its loopback address by RefuseThisComputer.
+func refusedPlan(dialled ...string) (*plan, *sshroute.AddressRefusedError) {
 	p := &plan{
 		endpoint: Endpoint{Source: "url", Detail: "the host of the url in clusters.yaml"},
 		target:   &sshtarget.Target{Name: "pve1", Host: "pve1.example.test", Port: 22, User: "root"},
 	}
 	refused := &sshroute.AddressRefusedError{
 		Address: "pve1.example.test:22",
-		Refused: []sshroute.RefusedAddress{
-			{
-				Address: netip.MustParseAddrPort("127.0.0.1:22"),
-				Err: &sshroute.ThisComputerError{
-					Address: netip.MustParseAddr("127.0.0.1"),
-					Reason:  "is a loopback address of this computer",
-				},
+		Refused: []sshroute.RefusedAddress{{
+			Address: netip.MustParseAddrPort("127.0.0.1:22"),
+			Err: &sshroute.ThisComputerError{
+				Address: netip.MustParseAddr("127.0.0.1"),
+				Reason:  "is a loopback address of this computer",
 			},
-		},
-		Dialled: []netip.AddrPort{netip.MustParseAddrPort("192.0.2.10:22")},
+		}},
 	}
-	err := m.classify(context.Background(), "pve1", p, dialState{}, fmt.Errorf("sshroute: target: %w", refused))
-	failure, ok := errors.AsType[*Error](err)
-	if !ok || failure.Class != ClassNetwork || !failure.Retryable {
-		t.Fatalf("classify = %v", err)
+	for _, d := range dialled {
+		refused.Dialled = append(refused.Dialled, netip.MustParseAddrPort(d))
 	}
-	for _, want := range []string{"192.0.2.10:22", "127.0.0.1 is a loopback address of this computer", "pve1.example.test"} {
+	return p, refused
+}
+
+// When the check refused an address and the addresses it allowed failed, the
+// node is not reachable over the network, and the message names both, with
+// the failure of the dialled ones when it is known.
+func TestRefusedAndUnreachableAddressesAreANetworkFailure(t *testing.T) {
+	t.Parallel()
+	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
+	for _, c := range []struct {
+		cause error
+		what  string
+	}{
+		{nil, "did not accept a connection at 192.0.2.10:22"},
+		{sshroute.ErrDialTimeout, "did not answer in time at 192.0.2.10:22"},
+		{&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, "refused the connection at 192.0.2.10:22"},
+	} {
+		p, refused := refusedPlan("192.0.2.10:22")
+		refused.Err = c.cause
+		err := m.classify(context.Background(), "pve1", p, dialState{}, fmt.Errorf("sshroute: target: %w", refused))
+		failure, ok := errors.AsType[*Error](err)
+		if !ok || failure.Class != ClassNetwork || !failure.Retryable {
+			t.Fatalf("%v: classify = %v", c.cause, err)
+		}
+		for _, want := range []string{
+			c.what, "was not dialled at 127.0.0.1:22, which is a loopback address of this computer", "pve1.example.test",
+		} {
+			if !strings.Contains(failure.Message, want) {
+				t.Errorf("%v: the message lacks %q: %s", c.cause, want, failure.Message)
+			}
+		}
+	}
+	p, refused := refusedPlan()
+	if got := class(m.classify(context.Background(), "pve1", p, dialState{}, refused)); got != ClassAddressRefused {
+		t.Errorf("every address refused: %s", got)
+	}
+}
+
+// When the addresses of this computer could not be read, the node was not
+// dialled, for a reason that may pass: the failure says so and may be tried
+// again.
+func TestUnknownOwnAddressesAreRetryable(t *testing.T) {
+	t.Parallel()
+	m := newManager(t, &Config{Texts: testTexts(), Section: &sshsection.Section{User: "root"}, Resolver: &fakeAPI{}})
+	p, refused := refusedPlan()
+	refused.Refused = append(refused.Refused, sshroute.RefusedAddress{
+		Address: netip.MustParseAddrPort("192.0.2.10:22"),
+		Err:     fmt.Errorf("%w, so 192.0.2.10 is not dialled: too many open files", sshroute.ErrOwnAddressesUnknown),
+	})
+	failure, ok := errors.AsType[*Error](m.classify(context.Background(), "pve1", p, dialState{}, refused))
+	if !ok || failure.Class != ClassAddressRefused || !failure.Retryable {
+		t.Fatalf("classify = %+v", failure)
+	}
+	for _, want := range []string{
+		"127.0.0.1:22, which is a loopback address of this computer",
+		"192.0.2.10:22, because the addresses of this computer could not be read",
+	} {
 		if !strings.Contains(failure.Message, want) {
 			t.Errorf("the message lacks %q: %s", want, failure.Message)
 		}
 	}
-	refused.Dialled = nil
-	if got := class(m.classify(context.Background(), "pve1", p, dialState{}, refused)); got != ClassAddressRefused {
-		t.Errorf("every address refused: %s", got)
+	if !strings.Contains(failure.Suggestion, "Try again") {
+		t.Errorf("suggestion %q", failure.Suggestion)
 	}
 }

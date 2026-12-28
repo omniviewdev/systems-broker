@@ -305,6 +305,36 @@ func TestLoopbackOnlyIsRefusedWithoutAConnection(t *testing.T) {
 	}
 }
 
+// When the address the check allows comes first and does not answer, and a
+// later one is refused, the error names both, with the dialer's failure of
+// the allowed one.
+func TestUnreachableFirstAndRefusedRestSaysBoth(t *testing.T) {
+	t.Parallel()
+	l := startTwoLoopbacks(t)
+	if !l.allowed.Is4() || !l.refused.Is4() {
+		t.Skip("the resolver puts ::1 before 127.0.0.1, so the allowed address cannot come first")
+	}
+	dns := fakeDNS{"mixed.example.test": {l.allowed, l.refused}}
+	r := &recording{allowed: l.allowed}
+	free, err := listenCounter(t, net.JoinHostPort(l.allowed.String(), "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.port()
+	_ = free.listener.Close()
+	hop := l.hop("mixed.example.test", r.check)
+	hop.Target.Port = port
+	_, err = dial(t.Context(), &Route{Target: hop}, settingsWith(dns.resolver()))
+	refused, ok := errors.AsType[*AddressRefusedError](err)
+	if !ok || len(refused.Dialled) != 1 || refused.Dialled[0].Addr() != l.allowed || len(refused.Refused) != 1 ||
+		refused.Refused[0].Address.Addr() != l.refused {
+		t.Fatalf("dial = %v", err)
+	}
+	if _, dialled := errors.AsType[*net.OpError](err); !dialled {
+		t.Errorf("the failure of the allowed address is lost: %v", err)
+	}
+}
+
 // When the check refuses the first address and the address it allows does
 // not answer, the error says both: it is a failure of the network.
 func TestRefusedFirstAndUnreachableRestSaysBoth(t *testing.T) {
@@ -453,15 +483,19 @@ func TestConcurrentDialsKeepTheirOwnRefusals(t *testing.T) {
 	}
 }
 
-// The error of a failed dial is the refusal only when the check kept the
-// dial from every connection attempt, or refused the first address.
-func TestFailureIsTheRefusalOnlyWhenItDecided(t *testing.T) {
+// The error of a failed dial names the refusals whenever there are any, with
+// the failure of the dialled addresses when the dialer reported it; a dial
+// that its caller ended keeps the caller's error, and the time limit of the
+// route is the failure of the dialled addresses.
+func TestFailureNamesEveryRefusal(t *testing.T) {
 	t.Parallel()
 	loopback, remote := netip.MustParseAddrPort("127.0.0.1:22"), netip.MustParseAddrPort("192.0.2.10:22")
 	refusedErr := &refusal{err: errors.New("refused")}
 	network := errors.New("connection refused")
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
+	limited, stop := context.WithCancelCause(t.Context())
+	stop(ErrDialTimeout)
 	for _, c := range []struct {
 		name     string
 		ctx      context.Context
@@ -469,45 +503,55 @@ func TestFailureIsTheRefusalOnlyWhenItDecided(t *testing.T) {
 		dialled  bool
 		first    error
 		isRefuse bool
+		cause    error
 	}{
-		{"first refused, none dialled", t.Context(), true, false, refusedErr, true},
-		{"first refused, another dialled", t.Context(), true, true, refusedErr, true},
-		{"first failed before the check, the rest refused", t.Context(), true, false, network, true},
-		{"first dialled and failed, a later one refused", t.Context(), true, true, network, false},
-		{"nothing refused", t.Context(), false, true, network, false},
-		{"canceled", canceled, true, false, refusedErr, false},
+		{"first refused, none dialled", t.Context(), true, false, refusedErr, true, nil},
+		{"first refused, another dialled", t.Context(), true, true, refusedErr, true, nil},
+		{"first failed before the check, the rest refused", t.Context(), true, false, network, true, nil},
+		{"first dialled and failed, a later one refused", t.Context(), true, true, network, true, network},
+		{"nothing refused", t.Context(), false, true, network, false, network},
+		{"canceled", canceled, true, true, refusedErr, false, refusedErr},
+		{"time limit", limited, true, true, network, true, ErrDialTimeout},
 	} {
-		g := &addressGuard{}
+		g := &addressGuard{address: "node.example.test:22"}
 		if c.refused {
 			g.refused = []RefusedAddress{{Address: loopback, Err: refusedErr.err}}
 		}
 		if c.dialled {
 			g.dialled = []netip.AddrPort{remote}
 		}
-		err := g.failure(c.ctx, "node.example.test:22", c.first)
-		if _, got := errors.AsType[*AddressRefusedError](err); got != c.isRefuse {
+		err := dialFailure(c.ctx, g, c.first)
+		refused, got := errors.AsType[*AddressRefusedError](err)
+		if got != c.isRefuse {
 			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		switch {
+		case got && !errors.Is(refused.Err, c.cause):
+			t.Errorf("%s: the failure of the dialled addresses is %v, want %v", c.name, refused.Err, c.cause)
+		case !got && !errors.Is(err, c.cause):
+			t.Errorf("%s: %v, want %v", c.name, err, c.cause)
 		}
 	}
 }
 
 func TestRefuseThisComputer(t *testing.T) {
 	t.Parallel()
-	interfaceAddrs := func() ([]net.Addr, error) {
-		return []net.Addr{
-			&net.IPNet{IP: net.ParseIP("192.0.2.99"), Mask: net.CIDRMask(24, 32)},
-			&net.IPNet{IP: net.ParseIP("2001:db8::99"), Mask: net.CIDRMask(64, 128)},
-			&net.IPAddr{IP: net.ParseIP("fe80::99")},
+	own := func() ([]netip.Addr, error) {
+		return []netip.Addr{
+			netip.MustParseAddr("192.0.2.99"), netip.MustParseAddr("2001:db8::99"),
+			netip.MustParseAddr("fe80::99%eth0"), netip.MustParseAddr("fe80::99%2"),
 		}, nil
 	}
 	for address, want := range map[string]string{
 		"127.0.0.1": "loopback", "127.1.2.3": "loopback", "[::1]": "loopback", "[::ffff:127.0.0.1]": "loopback",
 		"0.0.0.0": "unspecified", "[::]": "unspecified", "[::ffff:0.0.0.0]": "unspecified",
 		"192.0.2.99": "interface", "[::ffff:192.0.2.99]": "interface", "[2001:db8::99]": "interface",
-		"[fe80::99%eth0]": "interface",
-		"192.0.2.10":      "", "[2001:db8::10]": "", "10.0.0.5": "", "[fe80::10%eth0]": "",
+		"[fe80::99%eth0]": "interface", "[fe80::99%2]": "interface", "[fe80::99]": "interface",
+		"[fe80::99%eth1]": "", "[fe80::99%3]": "",
+		"192.0.2.10": "", "[2001:db8::10]": "", "10.0.0.5": "", "[fe80::10%eth0]": "",
 	} {
-		err := refuseThisComputer(netip.MustParseAddrPort(address+":22"), interfaceAddrs)
+		err := refuseThisComputer(netip.MustParseAddrPort(address+":22"), own)
 		local, ok := errors.AsType[*ThisComputerError](err)
 		switch {
 		case want == "" && err != nil:
@@ -516,11 +560,29 @@ func TestRefuseThisComputer(t *testing.T) {
 			t.Errorf("%s: %v, want %q", address, err, want)
 		}
 	}
-	broken := func() ([]net.Addr, error) { return nil, errors.New("no interfaces") }
-	if err := refuseThisComputer(netip.MustParseAddrPort("192.0.2.10:22"), broken); err == nil {
-		t.Error("an address is allowed although the interfaces could not be read")
+	broken := func() ([]netip.Addr, error) { return nil, errors.New("no interfaces") }
+	if err := refuseThisComputer(
+		netip.MustParseAddrPort("192.0.2.10:22"),
+		broken,
+	); !errors.Is(
+		err,
+		ErrOwnAddressesUnknown,
+	) {
+		t.Errorf("the interfaces could not be read: %v", err)
 	}
 	if err := RefuseThisComputer(context.Background(), netip.MustParseAddrPort("127.0.0.1:22")); err == nil {
 		t.Error("RefuseThisComputer allows a loopback address")
+	}
+	mine, err := interfaceAddresses()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range mine {
+		if zoned(a) && a.Zone() == "" {
+			t.Errorf("%s has no zone", a)
+		}
+		if RefuseThisComputer(context.Background(), netip.AddrPortFrom(a, 22)) == nil {
+			t.Errorf("an own address is allowed: %s", a)
+		}
 	}
 }

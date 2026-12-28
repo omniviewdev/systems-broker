@@ -60,9 +60,10 @@ var (
 //
 // CheckAddress, when set, runs for every address that this computer dials
 // for the hop itself: the first hop of a route without Parent. A refused
-// address is never connected to; when the check refuses the first address
-// tried, or the only addresses that could be tried, the dial fails with an
-// [*AddressRefusedError]. A hop that a jump host or Parent dials is never
+// address is never connected to, and the next address may be. When the TCP
+// dial fails, also at the time limit, and the check refused an address, the
+// error is an [*AddressRefusedError] that names the refused and the dialled
+// addresses. A hop that a jump host or Parent dials is never
 // checked, because that host resolves and dials the address out of this
 // computer's sight. Without a check, every address is dialled.
 type Hop struct {
@@ -85,9 +86,12 @@ type Route struct {
 // Conn owns the clients, forwarded channels, and TCP connection of one route.
 // Close releases all of them, never the route's Parent.
 type Conn struct {
-	client    *ssh.Client
-	root      net.Conn
-	detached  *detachedConn
+	client   *ssh.Client
+	root     net.Conn
+	detached *detachedConn
+	// guard is the address check of the direct dial of the first hop, or
+	// nil.
+	guard     *addressGuard
 	parent    *ssh.Client
 	closeErr  error
 	lost      error
@@ -166,8 +170,21 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 		// Closing the native socket interrupts key exchange and unanswered
 		// channel opens. The dialing goroutine releases anything opened later.
 		conn.abandon()
-		return nil, conn.progress.failure(route, context.Cause(ctx))
+		return nil, conn.progress.failure(route, conn.unfinished(ctx))
 	}
+}
+
+// unfinished is the error of a dial that ctx ended: its cause, with what
+// the address check refused when the time limit ended the TCP dial of the
+// first hop.
+func (c *Conn) unfinished(ctx context.Context) error {
+	c.mu.Lock()
+	guard, connected := c.guard, c.root != nil
+	c.mu.Unlock()
+	if guard == nil || connected {
+		return context.Cause(ctx)
+	}
+	return dialFailure(ctx, guard, context.Cause(ctx))
 }
 
 // abandon closes a failed dial without waiting on a stalled parent.
@@ -296,15 +313,15 @@ func (c *Conn) first(
 	dialer := net.Dialer{Resolver: resolver}
 	var guard *addressGuard
 	if hop.CheckAddress != nil {
-		guard = &addressGuard{check: hop.CheckAddress}
+		guard = &addressGuard{check: hop.CheckAddress, address: address}
 		dialer.ControlContext = guard.control
+		c.mu.Lock()
+		c.guard = guard
+		c.mu.Unlock()
 	}
 	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		if guard != nil {
-			err = guard.failure(ctx, address, err)
-		}
-		return nil, err
+		return nil, dialFailure(ctx, guard, err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
