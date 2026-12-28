@@ -69,6 +69,11 @@ func run(arguments []string) error {
 	}
 	for _, path := range paths {
 		session, inspectErr := inspectSession(root, path, user.User.Sid)
+		if errors.Is(inspectErr, os.ErrNotExist) {
+			// The deployment removed itself after the listing: that removal is
+			// what a caller polls for, so the session is gone, not an error.
+			continue
+		}
 		if inspectErr != nil {
 			return inspectErr
 		}
