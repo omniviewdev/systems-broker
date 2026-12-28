@@ -207,7 +207,7 @@ func printValidation(reports []validationReport, format string, out, diagnostics
 				problem.Pointer, problem.Message) + "\n")
 		}
 		if report.Valid {
-			summary.WriteString(yamlload.Printable(report.File) + ": valid, " + report.Digest + ", record types " +
+			summary.WriteString(yamlload.PrintablePath(report.File) + ": valid, " + report.Digest + ", record types " +
 				strings.Join(report.RecordTypes, ", ") + "\n")
 		}
 	}

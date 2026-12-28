@@ -1,3 +1,9 @@
+//go:build darwin || linux
+
+// The package owner serves only Linux and macOS Homebrew prefixes, and these
+// tests pass POSIX operator paths such as /opt/owned-homebrew. Windows has no
+// owner and rejects them as non-absolute.
+
 package packageowner
 
 import (

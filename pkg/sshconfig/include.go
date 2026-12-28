@@ -13,9 +13,20 @@ import (
 
 const initialGlobCapacity = 16
 
+// globPattern reports whether an Include name is a pattern. The backslash
+// escapes in [filepath.Match] only where it is not the path separator: on
+// Windows a literal path such as C:\Users\me\.ssh\extra is no pattern, and a
+// missing one is an error, as on other systems.
+func globPattern(name string) bool {
+	if filepath.Separator == '\\' {
+		return strings.ContainsAny(name, "*?[")
+	}
+	return strings.ContainsAny(name, "*?[\\")
+}
+
 // includeMatches bounds intermediate and final glob expansions before allocating an unbounded result.
 func includeMatches(ctx context.Context, pattern string, limit int) ([]string, error) {
-	if !strings.ContainsAny(pattern, "*?[\\") {
+	if !globPattern(pattern) {
 		return []string{pattern}, nil
 	}
 	volume := filepath.VolumeName(pattern)
@@ -44,7 +55,7 @@ func directoryMatches(ctx context.Context, base, pattern string, directories boo
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("expand SSH Include: %w", err)
 	}
-	if !strings.ContainsAny(pattern, "*?[\\") {
+	if !globPattern(pattern) {
 		return literalIncludeMatch(base, pattern, directories, limit)
 	}
 	file, err := os.Open(base)

@@ -63,6 +63,17 @@ func fixtureProbe(t *testing.T, content string) (*packages.Probe, string) {
 	return packages.New(packages.Options{DatabasePath: path}), path
 }
 
+// skipHeldReplacementOnWindows skips a test of the POSIX race in which a
+// package manager renames a new database over the file a collector holds.
+// Windows refuses that rename while the file is open without
+// FILE_SHARE_DELETE, as [os.Open] opens it, so the race cannot occur there.
+func skipHeldReplacementOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not rename over a file held open without FILE_SHARE_DELETE")
+	}
+}
+
 func requireCode(t *testing.T, err error, code v1.Code) {
 	t.Helper()
 	native, ok := errors.AsType[*extension.Error](err)

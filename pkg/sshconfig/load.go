@@ -86,11 +86,14 @@ func loadSources(ctx context.Context, roots []configSource, local localIdentity)
 	var missing error
 	for _, root := range roots {
 		if _, err := os.Stat(root.path); err != nil {
-			missing = errors.Join(missing, fmt.Errorf("read SSH configuration %s: %w", root.path, err))
-			if errors.Is(err, os.ErrNotExist) {
-				continue
+			failure := fmt.Errorf("read SSH configuration %s: %w", root.path, err)
+			if !errors.Is(err, os.ErrNotExist) {
+				// Only the absence of every file means no configuration;
+				// an unreadable file must not pass as a missing one.
+				return nil, failure
 			}
-			return nil, missing
+			missing = errors.Join(missing, failure)
+			continue
 		}
 		reader.includeBase = filepath.Join(local.home, ".ssh")
 		switch {
@@ -264,6 +267,8 @@ func (l *loader) includes(ctx context.Context, node *directive, depth int) ([][]
 		if err != nil {
 			return nil, incompatible(node, err.Error())
 		}
+		// Windows OpenSSH accepts both separators; the glob walk splits on the native one.
+		pattern = filepath.FromSlash(pattern)
 		if !filepath.IsAbs(pattern) {
 			pattern = filepath.Join(l.includeBase, pattern)
 		}

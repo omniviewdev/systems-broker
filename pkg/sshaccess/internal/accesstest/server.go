@@ -24,6 +24,8 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 )
 
 // errUnauthorized refuses a user key the server does not know.
@@ -439,16 +441,11 @@ func windowSize(payload []byte) string {
 // known_hosts files need.
 func PrivateDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	// A directory needs its search bit; 0700 gives nothing to others.
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // See above.
-		t.Fatal(err)
-	}
-	return dir
+	return sshtest.PrivateDir(t)
 }
 
 // Key is a user key: its signer and an unencrypted OpenSSH private key file
-// with mode 0600 in dir.
+// in dir that only the user can read.
 func Key(t *testing.T, dir string) (ssh.Signer, string) {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
@@ -464,9 +461,7 @@ func Key(t *testing.T, dir string) (ssh.Signer, string) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "id_ed25519")
-	if err = os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	sshtest.WritePrivateFile(t, path, pem.EncodeToMemory(block))
 	return signer, path
 }
 
@@ -486,9 +481,7 @@ func EncryptedKey(t *testing.T, dir string) (ssh.Signer, string) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "id_encrypted")
-	if err = os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	sshtest.WritePrivateFile(t, path, pem.EncodeToMemory(block))
 	return signer, path
 }
 

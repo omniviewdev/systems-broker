@@ -1,6 +1,7 @@
 package yamlload
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -27,4 +28,16 @@ func Printable(text string) string {
 		}
 	}
 	return builder.String()
+}
+
+// PrintablePath is [Printable] for a file name. Where the backslash is the
+// path separator, as on Windows, a valid path of printable characters prints
+// as written, so the user can copy it; any other path prints through
+// [Printable], in which every backslash is doubled.
+func PrintablePath(path string) string {
+	if filepath.Separator == '\\' && utf8.ValidString(path) &&
+		!strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return path
+	}
+	return Printable(path)
 }

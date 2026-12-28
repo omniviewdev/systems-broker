@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 	"github.com/omniviewdev/systems-broker/pkg/sshshell"
 
 	"github.com/omniviewdev/systems-broker/pkg/sshaccess/internal/accesstest"
@@ -59,9 +60,8 @@ func newEnv(t *testing.T, trusted bool) *env {
 	if trusted {
 		content = srv.KnownHostsLine() + "\n"
 	}
-	if err := os.WriteFile(knownHosts, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Approval appends to this file, so it must be private, as on Windows its DACL shows.
+	sshtest.WritePrivateFile(t, knownHosts, []byte(content))
 	cfg := &sshsection.Section{
 		User: "root", Agent: new(false), IdentityFiles: []string{keyPath}, KnownHostsFiles: []string{knownHosts},
 		Nodes: map[string]sshsection.Node{"pve1": {Address: "127.0.0.1", Port: srv.Port}},

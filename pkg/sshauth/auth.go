@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshfile"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
 
@@ -102,11 +103,11 @@ func (c *Credentials) Hints() []string {
 		after, _ := certificateInstant(certificate.key.ValidAfter)
 		switch {
 		case certificate.key.ValidBefore != ssh.CertTimeInfinity && bounded && !now.Before(before):
-			hints = append(hints, fmt.Sprintf("SSH user certificate %q expired at %s; renew it",
-				certificate.path, before.UTC().Format(time.RFC3339)))
+			hints = append(hints, fmt.Sprintf("SSH user certificate %s expired at %s; renew it",
+				sshfile.QuotePath(certificate.path), before.UTC().Format(time.RFC3339)))
 		case now.Before(after):
-			hints = append(hints, fmt.Sprintf("SSH user certificate %q is not valid before %s",
-				certificate.path, after.UTC().Format(time.RFC3339)))
+			hints = append(hints, fmt.Sprintf("SSH user certificate %s is not valid before %s",
+				sshfile.QuotePath(certificate.path), after.UTC().Format(time.RFC3339)))
 		}
 	}
 	return hints
