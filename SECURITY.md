@@ -8,7 +8,17 @@ Describe the affected version or commit, the platform, the steps that show the p
 
 ## Supported versions
 
-Only the newest release receives security fixes. No release exists yet; until the first one, fixes go to the `main` branch.
+Only the newest release receives security fixes. The first public release is `v0.2.0`.
+
+## Release signatures
+
+Each release signs `manifest.json` and `SHA256SUMS` with an Ed25519 key. Its public part is [`pkg/bootstrap/release.pub.pem`](pkg/bootstrap/release.pub.pem), which `bootstrap.ReleasePublicKeys()` embeds. The current key id, the SHA-256 of the key's DER encoding, is:
+
+```text
+6ce5a0b8cce345f8fd8a09cba963228ab1f73b1833a457f2dfda0fbcf2439cfa
+```
+
+Compare it with `openssl pkey -pubin -in release.pub.pem -outform DER | sha256sum`. A change of the key, and what happens if it leaks, are described in [releasing](docs/releasing.md#change-of-the-key). A leaked key is announced through a security advisory that names its key id.
 
 ## What to expect
 

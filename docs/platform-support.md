@@ -16,7 +16,7 @@ The release matrix contains Linux, Darwin, and Windows on amd64/arm64. Architect
 
 The filesystem domain is newer than `v0.1.0`. Source `bd324f4` has native Linux arm64 and Darwin arm64 race-test evidence, an actual local CLI proof, and authenticated non-root Linux SSH coverage. It uses held native roots, nofollow traversal, lazy native-order pages, and independently authorized regular-file ranges. See the [filesystem contract](filesystem.md) and [source-pinned evidence](evidence/filesystem-readonly-arm64.json).
 
-Windows filesystem code and native/live test executables cross-build for arm64; tagged golden lint passes. Native Windows execution remains unavailable, and the operator explicitly accepted **experimental, unverified Windows filesystem support** for this slice. Capability reasons disclose that status. No new filesystem acceptance is inferred for Windows or untested architectures from the older telemetry matrix.
+The native Windows filesystem tests run and pass in hosted CI on Windows amd64 and arm64. Windows filesystem support stays **experimental**: it has not been used on a normal desktop yet. Capability reasons disclose that status. No new filesystem acceptance is inferred for Windows or untested architectures from the older telemetry matrix.
 
 Filesystem watches and edits remain unimplemented. Darwin regular-file checks preserve ordinary APFS compatibility but do not promise atomic regular-only opens under hostile device substitution. Native filesystem providers may block despite request cancellation; worker/descriptor ownership stays charged until actual completion.
 

@@ -2,7 +2,7 @@
 
 ## Scope and acceptance
 
-Implemented: explicit root grants, native metadata, lazy directory pages, bounded regular-file ranges and separately granted native directory invalidation. Linux arm64 and macOS arm64 have scoped runtime evidence. Windows reads have cross-build/tagged-lint evidence only and remain **experimental**; Windows observation is unsupported. Edits, command execution and package operations are not hidden filesystem-read features.
+Implemented: explicit root grants, native metadata, lazy directory pages, bounded regular-file ranges and separately granted native directory invalidation. Linux arm64 and macOS arm64 have scoped runtime evidence. Windows reads remain **experimental**: the native filesystem tests run and pass in hosted CI on Windows amd64 and arm64, but Windows file browsing has not been used on a normal desktop yet. Windows observation is unsupported. Edits, command execution and package operations are not hidden filesystem-read features.
 
 Mounted-filesystem capacity remains `host.filesystems`. Browsing and file bytes use the separate typed `FilesystemRequest` / `FilesystemResult` domain and `OPERATION_FILESYSTEM`. They bypass telemetry collection, sorting, snapshot caches, differencing, and history.
 
@@ -105,8 +105,8 @@ Console delegates undelivered preview bytes and one-time transfer to this SDK ow
 - An authenticated non-root Linux OpenSSH deployment passed binary ranges, metadata-only content denial, link containment, traversal denial, and a root pathname containing literal shell syntax.
 - The actual Darwin CLI displayed native entry types and link metadata, denied a metadata-only content read, and returned exact bytes `ff 0a 1b 78` without transformation.
 - Golden Go lint reports zero issues for the changed Darwin/Linux surfaces and the Windows surface including `windows_live`. Protobuf formatting, lint, and generation pass.
-- Windows arm64 native-test/live-test executables and broker cross-build. Unavailable hosted runners, failed Parallels initialization, and no repository self-hosted runner prevented native execution. Windows capability reasons expose the experimental status.
-- Independent native, service, consumer, and directory-parser reviews found three actionable gaps: lost Unix directory types, NT root reopening, and Intel Darwin's `$INODE64` libc symbols. All were fixed; Windows and Intel Darwin native execution remain unverified.
+- Hosted CI runs the native filesystem tests on Windows amd64 (`windows-2025`) and arm64 (`windows-11-arm`) and on Intel macOS (`macos-15-intel`). On Windows they found unreadable directories, which were fixed; the tests now pass. Windows capability reasons still expose the experimental status: Windows file browsing has not been used on a normal desktop yet.
+- Independent native, service, consumer, and directory-parser reviews found three actionable gaps: lost Unix directory types, NT root reopening, and Intel Darwin's `$INODE64` libc symbols. All were fixed.
 - Additional architecture execution attempts failed before tests: Darwin amd64 reported `bad CPU type in executable`; Docker amd64 reported `exec format error`. No emulation or native acceptance is claimed from those attempts.
 
 The workloads below use Go 1.27.4, native-order pages of 128 entries, and no per-entry metadata. Two additional regular files are included in each count. Timers exclude fixture creation and service startup; heap sampling adds measurement overhead.

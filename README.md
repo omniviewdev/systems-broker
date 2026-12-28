@@ -12,7 +12,7 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.4-00ADD8?style=flat-square" alt="Go 1.27.4 minimum build toolchain" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-7C6DAA?style=flat-square" alt="MIT license" /></a>
   <a href="docs/protocol.md"><img src="https://img.shields.io/badge/protocol-v1-397DA8?style=flat-square" alt="Wire protocol version 1" /></a>
-  <a href="#where-it-stands"><img src="https://img.shields.io/badge/status-no%20release%20yet-D99535?style=flat-square" alt="No release yet" /></a>
+  <a href="docs/releases/v0.2.0.md"><img src="https://img.shields.io/badge/release-v0.2.0-D99535?style=flat-square" alt="Release v0.2.0" /></a>
 </p>
 
 <p align="center">
@@ -98,7 +98,7 @@ That choice also makes multiplexing and compatibility our responsibility—not a
 
 ## Try it locally
 
-No installable release exists yet, so build from source. Use **Go 1.27.4** and keep the standalone module outside any neighboring Go workspace. This build minimum includes required rooted-filesystem security fixes; see the [toolchain rationale](docs/development.md#environment).
+Releases contain only the broker, so build `brokerctl` from source. Use **Go 1.27.4** and keep the standalone module outside any neighboring Go workspace. This build minimum includes required rooted-filesystem security fixes; see the [toolchain rationale](docs/development.md#environment).
 
 ```sh
 git clone https://github.com/omniviewdev/systems-broker.git
@@ -170,14 +170,14 @@ VERSION=dev make release
   --duration 10s
 ```
 
-The SDK uploads the artifact that matches the remote OS and architecture, checks its size and SHA-256 against the manifest, and runs it. Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
+The SDK uploads the artifact that matches the remote OS and architecture, checks its size and SHA-256 against the manifest, and runs it. Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. `brokerctl` does not check a manifest signature; a program does that with `bootstrap.ParseReleaseManifest` and `RequireReleaseSignature`, as [releasing](docs/releasing.md#signatures-and-the-release-key) describes. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
 
 ## Use it from Go
 
-The module is `github.com/omniviewdev/systems-broker`. It has no public release yet, so pin a commit:
+The module is `github.com/omniviewdev/systems-broker`:
 
 ```sh
-go get github.com/omniviewdev/systems-broker@main
+go get github.com/omniviewdev/systems-broker@v0.2.0
 ```
 
 `client.Local` starts a broker executable as a child process. `client.Remote` does the same over SSH with [`bootstrap.Options`](docs/bootstrap.md): host-key check, artifact selection, upload, and launch. Both return the same `*client.Client`.
@@ -229,17 +229,19 @@ Sensitive process fields, including arguments, are opt-in. Queues, subscriptions
 
 ## Where it stands
 
-**No release exists yet that you can install.** `v0.1.0` was an unpublished draft with no users. The first public release will be `v0.2.0`; until then, build from source and expect the API to change.
+**`v0.2.0` is the first public release.** Its [release notes](docs/releases/v0.2.0.md) say what it reads, what was tested, its limits, and how to verify a download. `v0.1.0` was an unpublished draft with no users. Expect the API to change before 1.0.
 
-Hosted CI runs native tests and `go vet` on Linux, macOS and Windows, each on amd64 and arm64, for every push and pull request. It also runs Linux integration tests with a real SSH server, the race detector, fuzzing, lint on three systems, and a build of Systems Console against this broker. Pushes also run real Windows SSH and native systemd tests. The newest changes were compiled and linted for macOS and Windows, but not run there before hosted CI first passes on them.
+Hosted CI runs native tests and `go vet` on Linux, macOS and Windows, each on amd64 and arm64, for every push and pull request. It also runs Linux integration tests with a real SSH server, the race detector, fuzzing, lint on three systems, and a build of Systems Console against this broker. Pushes also run real Windows SSH and native systemd tests. The release workflow builds a release only after all of them have passed on the tagged commit; the [release notes](docs/releases/v0.2.0.md) list what was not tested.
 
-Earlier native results cover the `v0.1.0` telemetry on all six targets, real Linux and Windows SSH deployment and cleanup, native systemd updates, and privileged process and TCP tracing. Most newer probes (control groups, memory detail, ZFS, sensors, drives, links, collection policies) are Linux only; on other systems their capabilities say so. Windows file browsing is experimental and has not run natively. Cross-compilation alone is not platform support. See [platform support](docs/platform-support.md), [performance](docs/performance.md) and the [delivery ledger](docs/implementation-progress.md) for tested conditions and limits.
+Earlier native results cover the `v0.1.0` telemetry on all six targets, real Linux and Windows SSH deployment and cleanup, native systemd updates, and privileged process and TCP tracing. Most newer probes (control groups, memory detail, ZFS, sensors, drives, links, collection policies) are Linux only; on other systems their capabilities say so. Windows file browsing is experimental: hosted tests run it on Windows amd64 and arm64, but it has not been used on a normal desktop yet. Cross-compilation alone is not platform support. See [platform support](docs/platform-support.md), [performance](docs/performance.md) and the [delivery ledger](docs/implementation-progress.md) for tested conditions and limits.
 
 The separate [Systems Console](https://github.com/omniviewdev/systems-console) is a terminal UI built on this SDK.
 
 ## Security
 
 The broker runs as the SSH account that started it; OS permissions stay the upper bound. `brokerctl` and `pkg/sshauth` refuse unknown or changed host keys. `pkg/bootstrap` requires a host-key callback but accepts whatever that callback accepts, so pass one from `pkg/sshauth` or `knownhosts.New`, never `ssh.InsecureIgnoreHostKey`. Over SSH, the deployment checks the artifact's size and SHA-256 against the manifest on the target before it runs it; local mode runs the executable you name without a check. Each grant goes to the broker at launch, and no request can widen it. These are design boundaries, not an audit: no external security review has taken place. Read the [security model](docs/security.md) before you deploy beyond a trusted environment.
+
+Each release signs `manifest.json` and `SHA256SUMS` with an Ed25519 key whose public part is [`pkg/bootstrap/release.pub.pem`](pkg/bootstrap/release.pub.pem), key id `6ce5a0b8cce345f8fd8a09cba963228ab1f73b1833a457f2dfda0fbcf2439cfa`; [releasing](docs/releasing.md#signatures-and-the-release-key) shows how to check a download.
 
 To report a vulnerability, use GitHub's [private vulnerability reporting](https://github.com/omniviewdev/systems-broker/security/advisories/new) for this repository. Do not open a public issue, and do not post secrets or exploit details in public. See the [security policy](SECURITY.md).
 

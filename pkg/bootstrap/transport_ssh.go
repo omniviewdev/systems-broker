@@ -33,7 +33,9 @@ type Options struct {
 	ArtifactDir      string
 	Protocol         ProtocolRange
 	RequireSignature bool
-	RemoteDirs       []string
+	// RequireReleaseSignature has the meaning of ExecOptions.RequireReleaseSignature.
+	RequireReleaseSignature bool
+	RemoteDirs              []string
 	// OwnerID defaults to a stable digest of Address and SSHConfig.User.
 	OwnerID               string
 	DisableReconcile      bool
@@ -110,7 +112,8 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		Open: sshOptions.open, OwnerID: owner,
 		Manifest: options.Manifest, ArtifactDir: options.ArtifactDir,
 		Protocol: options.Protocol, RequireSignature: options.RequireSignature,
-		RemoteDirs: options.RemoteDirs, DisableReconcile: options.DisableReconcile,
+		RequireReleaseSignature: options.RequireReleaseSignature,
+		RemoteDirs:              options.RemoteDirs, DisableReconcile: options.DisableReconcile,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,

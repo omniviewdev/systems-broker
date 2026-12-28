@@ -56,7 +56,7 @@ make bench
 
 Fixture tests are appropriate for malformed native data, pagination, identities, loss, and deterministic replay. Native integration tests must use real kernel/service/SSH interfaces. Do not invent telemetry to make a capability test pass. Add parser/decoder fuzz targets and hot-path benchmarks alongside substantive implementation. Preserve representative workloads instead of weakening tests or benchmarks to meet an aspiration.
 
-CI runs on GitHub-hosted runners only. Every push and pull request runs native tests and `go vet` on Linux, macOS, and Windows for amd64 and arm64, golden lint on three systems, Protobuf format and lint, Linux integration tests with a real SSH server, the race detector, fuzzing, generator drift, and a build, vet, and race test of Systems Console against this broker. Pushes also run the real Windows SSH and native systemd workflows. No check needs a secret, and no checkout keeps Git credentials; a pull request from a fork runs with a read-only token. The newest changes were compiled and linted for macOS and Windows, but not run there before hosted CI first passes on them. Native macOS, Windows and ARM jobs must pass before the first public release. A workflow definition is not an observed run. One hosted architecture does not validate another; Windows arm64, macOS architecture-specific behavior, privileged tracing, and remote launch require explicit native evidence. Cross-compilation never establishes platform support.
+CI runs on GitHub-hosted runners only. Every push and pull request runs native tests and `go vet` on Linux, macOS, and Windows for amd64 and arm64, golden lint on three systems, Protobuf format and lint, Linux integration tests with a real SSH server, the race detector, fuzzing, generator drift, and a build, vet, and race test of Systems Console against this broker. Pushes also run the real Windows SSH and native systemd workflows. No check needs a secret, and no checkout keeps Git credentials; a pull request from a fork runs with a read-only token. The release workflow builds a release only after all of these have passed on the tagged commit. A workflow definition is not an observed run. One hosted architecture does not validate another; Windows arm64, macOS architecture-specific behavior, privileged tracing, and remote launch require explicit native evidence. Cross-compilation never establishes platform support.
 
 ## Adding a probe
 
@@ -69,9 +69,9 @@ Use documented kernel virtual filesystems, native APIs, or structured IPC. A lib
 ## Builds and artifact contract
 
 ```sh
-VERSION=v0.1.0 make release
+VERSION=v0.2.0 make release
 # Equivalent:
-bash scripts/release.sh v0.1.0
+bash scripts/release.sh v0.2.0
 ```
 
 Run releases from a Git checkout with a real commit. The script requires a safe version identifier, uses `-mod=readonly`, and fails on any build error or required module update. Resolve and review module sums before release. `OUT_DIR` defaults to ignored `dist/`. Temporary staging is removed on exit; named outputs are published only after all six broker builds succeed. This is not an atomic directory swap, so distribute a completed release directory rather than serving it while the script runs.
@@ -85,10 +85,10 @@ Artifact names are `systems-broker_VERSION_OS_ARCH`, with `.exe` on Windows. Tar
   "schema_version": 1,
   "artifacts": [
     {
-      "name": "systems-broker_v0.1.0_linux_arm64",
+      "name": "systems-broker_v0.2.0_linux_arm64",
       "platform": "linux",
       "arch": "arm64",
-      "version": "v0.1.0",
+      "version": "v0.2.0",
       "sha256": "<64 lowercase hexadecimal characters>",
       "size": 123,
       "protocol": {"min": 1, "max": 1},
@@ -102,7 +102,7 @@ Artifact names are `systems-broker_VERSION_OS_ARCH`, with `.exe` on Windows. Tar
 }
 ```
 
-The example is a shape, not a valid deployable artifact. Actual manifests contain six real artifacts and real digests/sizes. `SHA256SUMS` covers binaries and manifest. `BUILD_COMMIT` and `BUILD_TIME` may supply externally controlled metadata; do not set them to false values. `-trimpath` and pins improve repeatability but do not prove bit-for-bit reproducibility. No reproducibility or static-native-functionality claim is accepted without observed comparison/runtime checks.
+The example is a shape, not a valid deployable artifact. Actual manifests contain six real artifacts and real digests/sizes. `SHA256SUMS` covers binaries, manifest and the licence/source archive. `BUILD_COMMIT` and `BUILD_TIME` may supply externally controlled metadata; do not set them to false values. `-trimpath` and pins improve repeatability but do not prove bit-for-bit reproducibility. No reproducibility or static-native-functionality claim is accepted without observed comparison/runtime checks.
 
 Checksum verification is relative to a trusted manifest or checksum file:
 
@@ -110,9 +110,9 @@ Checksum verification is relative to a trusted manifest or checksum file:
 (cd dist && sha256sum --check --strict SHA256SUMS)
 ```
 
-For optional authenticity, generate a detached Ed25519 signature over the exact `manifest.json` bytes and distribute the trusted public key out of band. The SDK verifier must receive that key and enforce signature verification when configured. Do not add a signature member to the manifest or reformat the signed bytes afterward. Release tooling does not generate or store private signing keys, sign automatically, or claim that unsigned digests authenticate a publisher.
+The release workflow signs the exact bytes of `manifest.json` and `SHA256SUMS` with the project's Ed25519 release key; `bootstrap.ParseReleaseManifest` checks the manifest signature against the keys embedded from `pkg/bootstrap/release.pub.pem` and the version the program expects. Do not add a signature member to the manifest or reformat the signed bytes afterward. `scripts/release.sh` does not sign; the private key exists only as a secret of the `release` environment.
 
-The release workflow builds a pushed version tag or an explicitly selected existing tag and creates a **draft** GitHub release. It fails before building when the tag's commit is not on `main`. It does not promote artifacts to supported platforms. Require native CI and platform acceptance evidence, reviewed notes/limitations, dependency/license/vulnerability review, optional signature/trust setup, and owner approval before publication. Never commit generated executables or publish credentials, private keys, test secrets, or host inventories.
+The release workflow builds a pushed version tag and creates a signed **draft** GitHub release. It fails before building when the tag's commit is not on `main`. It does not promote artifacts to supported platforms. Require native CI and platform acceptance evidence, reviewed notes/limitations, dependency/license/vulnerability review, and owner approval before publication. Never commit generated executables or publish credentials, private keys, test secrets, or host inventories. See [releasing](releasing.md).
 
 ## Dependency and security maintenance
 
