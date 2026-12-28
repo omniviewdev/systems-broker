@@ -8,7 +8,7 @@ Use `ConnectExec` with `ExecOptions.Open` to open an owned transport for one aut
 
 An exec adapter must preserve the generated argument vector, separate binary stdout and stderr, support streaming stdin concurrently with output, and send stdout-safe stdin EOF. Never use TTY mode or combine output streams. `Open` and `Start` take contexts for those operations only. An active session outlives the start context, and closing the transport must interrupt pending start, read, write, and wait operations without waiting for the remote process. The disconnect must send stdin EOF or terminate the owned remote exec. `Wait` reports exit or disconnection without discarding unread stdout.
 
-Set `ExpectedOS` and `ExpectedArch` when the lease pins the target platform. A mismatch fails before upload. Use a trusted release key and `RequireSignature: true` for managed targets. Keep the provider client, credentials, exec handles, and arbitrary command access inside the backend owner. `Error` and `Stderr` can contain remote or provider messages; expose only renderer-safe status information.
+Set `ExpectedOS` and `ExpectedArch` when the lease pins the target platform. A mismatch fails before upload. Use a release manifest from `ParseReleaseManifest` and `RequireReleaseSignature: true` for managed targets. Keep the provider client, credentials, exec handles, and arbitrary command access inside the backend owner. `Error` and `Stderr` can contain remote or provider messages; expose only renderer-safe status information.
 
 Exec access does not imply host observation. Collectors see only the target identity, namespaces, mounts, and interfaces available to the launched process. For example, a container exec does not automatically gain access to node processes. Check broker-advertised capabilities and refuse deployment if the owner cannot provide the required binary streams, verified target identity, or staging prerequisites. Bootstrap never falls back to SSH or local data for such a target.
 
@@ -124,7 +124,7 @@ The digest and size above illustrate the format, not a released artifact. Releas
 
 Parsing owns a bounded snapshot of the input, public key, and signature before authentication and decoding. The exact authenticated bytes therefore also supply the decoded document.
 
-`ParseReleaseManifest(data, signature)` checks a manifest of this project's releases: `data` is the exact `manifest.json` and `signature` the 64 raw bytes of `manifest.json.sig` from the same release. It accepts a signature by any key in `ReleasePublicKeys()`, the Ed25519 keys embedded from `pkg/bootstrap/release.pub.pem`; [releasing](releasing.md#signatures-and-the-release-key) describes the key id and the change of a key. It panics only if the embedded key file is malformed, which the package tests rule out.
+`ParseReleaseManifest(data, signature, version)` checks a manifest of this project's releases: `data` is the exact `manifest.json`, `signature` the 64 raw bytes of `manifest.json.sig` from the same release, and `version` the release the program pins, such as `v0.2.0`. It accepts a signature by any key in `ReleasePublicKeys()`, the Ed25519 keys embedded from `pkg/bootstrap/release.pub.pem`, and refuses a manifest whose artifacts have another version, so an older signed release cannot replace the pinned one. [Releasing](releasing.md#signatures-and-the-release-key) describes the key id and the change of a key. Both functions return an error if the embedded key file is malformed.
 
 ```go
 data, err := os.ReadFile(filepath.Join(releaseDir, "manifest.json"))
@@ -135,14 +135,14 @@ signature, err := os.ReadFile(filepath.Join(releaseDir, "manifest.json.sig"))
 if err != nil {
     return err
 }
-manifest, err := bootstrap.ParseReleaseManifest(data, signature)
+manifest, err := bootstrap.ParseReleaseManifest(data, signature, "v0.2.0")
 if err != nil {
     return err
 }
-// Pass manifest with RequireSignature: true.
+// Pass manifest with RequireReleaseSignature: true.
 ```
 
-Set `RequireSignature: true` to require authenticated input at connection time. The parsed manifest records a digest of its public fields, so changing a signed manifest invalidates its authenticated status. Do not mutate a manifest concurrently with `Connect`. Plain `json.Unmarshal` into `Manifest` also works for explicitly unsigned deployments; `Connect` validates the resulting structure but cannot authenticate its provenance. SHA-256 alone does not establish that a release is trusted.
+Set `RequireReleaseSignature: true` to require, at connection time, a manifest that `ParseReleaseManifest` checked with a release key; `Manifest.ReleaseSignatureVerified` reports it. `RequireSignature: true` only requires a manifest whose signature was checked with some key, including any key the caller passed to `ParseManifest`. The parsed manifest records a digest of its public fields, so changing a signed manifest invalidates its authenticated status. Do not mutate a manifest concurrently with `Connect`. Plain `json.Unmarshal` into `Manifest` also works for explicitly unsigned deployments; `Connect` validates the resulting structure but cannot authenticate its provenance. SHA-256 alone does not establish that a release is trusted.
 
 `Protocol` is an inclusive compatibility range, defaulting to 1 through 1. Selection rejects a nonoverlapping artifact. The protocol client must still negotiate its own wire version; bootstrap does not perform the handshake. Build metadata records provenance and CGO use, not runtime capability proof. Prefer static Linux artifacts. A successful transfer does not prove that an arbitrary dynamic artifact's loader or ABI exists on the target.
 

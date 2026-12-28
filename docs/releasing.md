@@ -84,11 +84,11 @@ Docker and access to the generation image/package repositories are needed by the
 
 ## Release workflow
 
-Pushing a tag `vX.Y.Z` that is on `main` starts [the release workflow](../.github/workflows/release.yml). To run it again for an existing tag, use `gh workflow run release.yml --ref vX.Y.Z`. The version always comes from the tag. Write the release notes first, as `docs/releases/vX.Y.Z.md`: the workflow fails without them.
+Pushing a tag `vX.Y.Z` that is on `main` starts [the release workflow](../.github/workflows/release.yml). To run it again for an existing tag, use `gh workflow run release.yml --ref vX.Y.Z`. The version always comes from the tag. Write the release notes first, as `docs/releases/vX.Y.Z.md`: the workflow fails without them. Tag a commit only after all hosted checks of its push to `main` have passed: the workflow refuses to build before that.
 
 The workflow has two jobs:
 
-- `build` has read access only and no secret. It fails unless the tag points to the commit of the run and that commit is on `main`, the notes exist, and `pkg/bootstrap/release.pub.pem` starts with an Ed25519 public key. It runs the Linux tests, builds the release with Go 1.27.4, verifies both checksum sets and uploads the files as a workflow artifact.
+- `build` has read access only and no secret. It fails unless every hosted check in its `REQUIRED_CHECKS` list succeeded on the tagged commit (read through the GitHub check-runs API; keep the list in step with the job names of the other workflows), the tag points to the commit of the run and that commit is on `main`, the notes exist, and `pkg/bootstrap/release.pub.pem` starts with an Ed25519 public key. It runs the Linux tests, builds the release with Go 1.27.4, verifies both checksum sets and uploads the files as a workflow artifact.
 - `sign` runs in the GitHub environment `release`, which holds the secret `RELEASE_SIGNING_KEY`. It runs no code of the repository or its dependencies: only a few lines of shell with `openssl`, `jq` and `gh`, and pinned GitHub actions. It downloads the artifact and checks that it holds exactly the expected files, that they match `SHA256SUMS`, and that the manifest names the six binaries of this tag and commit. It takes the public key and the notes from the tagged commit through the GitHub API, never from the artifact. It writes the key to a mode-0600 file in `$RUNNER_TEMP`, checks that the key is the private part of the first committed public key, signs `manifest.json` and `SHA256SUMS`, and removes the file, also after a failure. It then verifies both signatures with the committed public key, creates build provenance attestations for every file in `SHA256SUMS`, and creates a **draft** release with all files and the notes.
 
 Before you publish the draft, review native platform acceptance, benchmark evidence, limitations, dependency, licence and vulnerability review, and owner approval. Never publish credentials, host inventories, or private signing material.
@@ -109,7 +109,7 @@ The trusted public keys are in [`pkg/bootstrap/release.pub.pem`](../pkg/bootstra
 openssl pkey -pubin -in pkg/bootstrap/release.pub.pem -outform DER | sha256sum
 ```
 
-The current release key has the id `6ce5a0b8cce345f8fd8a09cba963228ab1f73b1833a457f2dfda0fbcf2439cfa`. The same id is in [SECURITY.md](../SECURITY.md) and the release notes, so a reader can compare a key from one place with another.
+The current release key has the id `6ce5a0b8cce345f8fd8a09cba963228ab1f73b1833a457f2dfda0fbcf2439cfa`. The same id is in [SECURITY.md](../SECURITY.md), the README and the release notes. All of these live in this repository, so someone who can change the repository can change the key and its id together. An idea, not done yet: publish the key id also outside the repository, for example on the GitHub release page and in the profile README of the `omniviewdev` organization.
 
 To verify a download:
 
@@ -135,6 +135,8 @@ The `sign` job also creates GitHub artifact attestations with `actions/attest-bu
 3. Remove the old block once no supported version needs it.
 
 The private key exists only as the secret `RELEASE_SIGNING_KEY`; there is no other copy, and GitHub does not show a secret again. If it is lost, for example because the secret or the environment was deleted, no release can be signed for step 1. Make a new key pair on a trusted machine with `openssl genpkey -algorithm ed25519 -out key.pem` (PEM, PKCS#8), store the content of `key.pem` as the new secret `RELEASE_SIGNING_KEY`, and delete `key.pem`. Replace the first block of `release.pub.pem` with `openssl pkey -in key.pem -pubout` before you delete it, update the key id here, in `SECURITY.md` and in the README, and release. Programs built before that release reject it and every later release until they upgrade; its release notes must say so.
+
+A key cannot be revoked in a program that is already built: every key embedded in it stays trusted for as long as the program exists. Removing a block affects only programs built afterwards. A security advisory is the only way to reach users of older builds.
 
 If the private key leaks, skip the waiting: remove its block, publish a security advisory with its key id, and release with a new key. Until a program upgrades, it still accepts manifests signed with the leaked key, forged ones included, and rejects releases signed with the new key.
 

@@ -170,7 +170,7 @@ VERSION=dev make release
   --duration 10s
 ```
 
-The SDK uploads the artifact that matches the remote OS and architecture, checks its size and SHA-256 against the manifest, and runs it. Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. `brokerctl` does not check a manifest signature; a program does that with `bootstrap.ParseReleaseManifest` and `RequireSignature`, as [releasing](docs/releasing.md#signatures-and-the-release-key) describes. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
+The SDK uploads the artifact that matches the remote OS and architecture, checks its size and SHA-256 against the manifest, and runs it. Use artifacts and a manifest from a source you trust. A checksum proves integrity against that manifest, not publisher identity. `brokerctl` does not check a manifest signature; a program does that with `bootstrap.ParseReleaseManifest` and `RequireReleaseSignature`, as [releasing](docs/releasing.md#signatures-and-the-release-key) describes. Omit `--key` to use an SSH agent. The [bootstrap guide](docs/bootstrap.md) covers deployment, artifact trust, caching, and cleanup; [development](docs/development.md) covers release prerequisites.
 
 ## Use it from Go
 
@@ -231,7 +231,7 @@ Sensitive process fields, including arguments, are opt-in. Queues, subscriptions
 
 **`v0.2.0` is the first public release.** Its [release notes](docs/releases/v0.2.0.md) say what it reads, what was tested, its limits, and how to verify a download. `v0.1.0` was an unpublished draft with no users. Expect the API to change before 1.0.
 
-Hosted CI runs native tests and `go vet` on Linux, macOS and Windows, each on amd64 and arm64, for every push and pull request. It also runs Linux integration tests with a real SSH server, the race detector, fuzzing, lint on three systems, and a build of Systems Console against this broker. Pushes also run real Windows SSH and native systemd tests. All of them passed on the commit that `v0.2.0` builds on; the [release notes](docs/releases/v0.2.0.md) list what was not tested.
+Hosted CI runs native tests and `go vet` on Linux, macOS and Windows, each on amd64 and arm64, for every push and pull request. It also runs Linux integration tests with a real SSH server, the race detector, fuzzing, lint on three systems, and a build of Systems Console against this broker. Pushes also run real Windows SSH and native systemd tests. The release workflow builds a release only after all of them have passed on the tagged commit; the [release notes](docs/releases/v0.2.0.md) list what was not tested.
 
 Earlier native results cover the `v0.1.0` telemetry on all six targets, real Linux and Windows SSH deployment and cleanup, native systemd updates, and privileged process and TCP tracing. Most newer probes (control groups, memory detail, ZFS, sensors, drives, links, collection policies) are Linux only; on other systems their capabilities say so. Windows file browsing is experimental: hosted tests run it on Windows amd64 and arm64, but it has not been used on a normal desktop yet. Cross-compilation alone is not platform support. See [platform support](docs/platform-support.md), [performance](docs/performance.md) and the [delivery ledger](docs/implementation-progress.md) for tested conditions and limits.
 

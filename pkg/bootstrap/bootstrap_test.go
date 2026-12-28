@@ -48,6 +48,7 @@ func TestOptionsSecurityLimits(t *testing.T) {
 		{"user-required", func(o *Options) { o.SSHConfig.User = "" }},
 		{"address-required", func(o *Options) { o.Address = "localhost" }},
 		{"signature-required", func(o *Options) { o.RequireSignature = true }},
+		{"release-signature-required", func(o *Options) { o.RequireReleaseSignature = true }},
 		{"relative-directory", func(o *Options) { o.RemoteDirs = []string{"relative"} }},
 		{"control-directory", func(o *Options) { o.RemoteDirs = []string{"/tmp/a\nb"} }},
 		{"too-many-directories", func(o *Options) { o.RemoteDirs = make([]string, 9) }},

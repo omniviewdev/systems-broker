@@ -95,11 +95,16 @@ type ExecSession interface {
 type ExecOptions struct {
 	// Open opens a fresh, owned transport. Its context bounds opening only.
 	// Keep any credentials in the owner; do not expose Open to the renderer.
-	Open             func(context.Context) (ExecTransport, error)
-	Manifest         Manifest
-	ArtifactDir      string
-	Protocol         ProtocolRange
+	Open        func(context.Context) (ExecTransport, error)
+	Manifest    Manifest
+	ArtifactDir string
+	Protocol    ProtocolRange
+	// RequireSignature requires a manifest whose signature was verified with
+	// any key, including a key of the caller.
 	RequireSignature bool
+	// RequireReleaseSignature requires a manifest from ParseReleaseManifest:
+	// signed by a release key of this project, at the version the caller expects.
+	RequireReleaseSignature bool
 	// ExpectedOS and ExpectedArch optionally pin discovery before any upload.
 	// They do not replace the provider's target identity checks.
 	ExpectedOS   string
@@ -629,6 +634,9 @@ func snapshotManifest(options *ExecOptions) (Manifest, error) {
 	}
 	if options.RequireSignature && !manifest.SignatureVerified() {
 		return Manifest{}, errors.New("bootstrap: verified manifest signature required")
+	}
+	if options.RequireReleaseSignature && !manifest.ReleaseSignatureVerified() {
+		return Manifest{}, errors.New("bootstrap: manifest signed by a release key required")
 	}
 	return manifest, nil
 }

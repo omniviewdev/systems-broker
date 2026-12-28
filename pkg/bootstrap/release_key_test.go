@@ -29,7 +29,10 @@ func TestEmbeddedReleaseKeysParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("embedded release.pub.pem: %v", err)
 	}
-	exported := ReleasePublicKeys()
+	exported, err := ReleasePublicKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(exported) != len(keys) {
 		t.Fatalf("ReleasePublicKeys returned %d keys, file holds %d", len(exported), len(keys))
 	}
@@ -39,7 +42,7 @@ func TestEmbeddedReleaseKeysParse(t *testing.T) {
 		}
 		key[0] ^= 1
 	}
-	if !ReleasePublicKeys()[0].Equal(keys[0]) {
+	if again, againErr := ReleasePublicKeys(); againErr != nil || !again[0].Equal(keys[0]) {
 		t.Fatal("a caller changed the embedded release key")
 	}
 }
@@ -61,7 +64,7 @@ func TestReleaseManifestRejectsOtherSignatures(t *testing.T) {
 		"short":       ed25519.Sign(foreign, data)[:ed25519.SignatureSize-1],
 		"missing":     nil,
 	} {
-		if _, parseErr := ParseReleaseManifest(data, signature); parseErr == nil {
+		if _, parseErr := ParseReleaseManifest(data, signature, "1.0.0"); parseErr == nil {
 			t.Fatalf("%s signature accepted as a release", name)
 		}
 	}
@@ -83,17 +86,68 @@ func TestReleaseKeysDuringKeyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, signer := range map[string]ed25519.PrivateKey{"current": current, "next": next} {
-		manifest, parseErr := parseSignedManifest(keys, data, ed25519.Sign(signer, data))
-		if parseErr != nil || !manifest.SignatureVerified() {
-			t.Fatalf("%s key: verified=%v err=%v", name, manifest.SignatureVerified(), parseErr)
+		manifest, parseErr := parseReleaseManifest(keys, data, ed25519.Sign(signer, data), "1.0.0")
+		if parseErr != nil || !manifest.ReleaseSignatureVerified() {
+			t.Fatalf("%s key: verified=%v err=%v", name, manifest.ReleaseSignatureVerified(), parseErr)
 		}
 	}
-	if _, parseErr := parseSignedManifest(keys, data, ed25519.Sign(retired, data)); parseErr == nil {
+	if _, parseErr := parseReleaseManifest(keys, data, ed25519.Sign(retired, data), "1.0.0"); parseErr == nil {
 		t.Fatal("signature of a key outside the file accepted")
 	}
 	signature := ed25519.Sign(next, data)
-	if _, parseErr := parseSignedManifest(keys, append(bytes.Clone(data), ' '), signature); parseErr == nil {
+	if _, parseErr := parseReleaseManifest(keys, append(bytes.Clone(data), ' '), signature, "1.0.0"); parseErr == nil {
 		t.Fatal("changed manifest accepted")
+	}
+}
+
+func TestReleaseManifestVersionAndRequirement(t *testing.T) {
+	t.Parallel()
+	signer, signerPEM := testReleaseKey(t, 71)
+	keys, err := parseReleaseKeys(signerPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(testManifest([]byte("release executable")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := ed25519.Sign(signer, data)
+	for _, version := range []string{"", "0.9.0", "1.0.0 ", "v1.0.0"} {
+		if _, parseErr := parseReleaseManifest(keys, data, signature, version); parseErr == nil {
+			t.Fatalf("manifest of version 1.0.0 accepted as %q", version)
+		}
+	}
+	release, err := parseReleaseManifest(keys, data, signature, "1.0.0")
+	if err != nil || !release.ReleaseSignatureVerified() {
+		t.Fatalf("release manifest: verified=%v err=%v", release.ReleaseSignatureVerified(), err)
+	}
+	// The same key, passed by the caller, proves a signature but not a release key.
+	callerKeyed, err := ParseManifest(data, keys[0], signature)
+	if err != nil || !callerKeyed.SignatureVerified() || callerKeyed.ReleaseSignatureVerified() {
+		t.Fatalf("caller-keyed manifest: release=%v err=%v", callerKeyed.ReleaseSignatureVerified(), err)
+	}
+	changed := release
+	changed.Artifacts = append([]Artifact(nil), release.Artifacts...)
+	changed.Artifacts[0].Size++
+	for name, tc := range map[string]struct {
+		manifest Manifest
+		accept   bool
+	}{
+		"release":    {release, true},
+		"caller key": {callerKeyed, false},
+		"changed":    {changed, false},
+		"unsigned":   {testManifest([]byte("release executable")), false},
+	} {
+		_, snapshotErr := snapshotManifest(&ExecOptions{Manifest: tc.manifest, RequireReleaseSignature: true})
+		if (snapshotErr == nil) != tc.accept {
+			t.Fatalf(
+				"%s: RequireReleaseSignature accepted=%v, want %v (%v)",
+				name,
+				snapshotErr == nil,
+				tc.accept,
+				snapshotErr,
+			)
+		}
 	}
 }
 

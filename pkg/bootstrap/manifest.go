@@ -70,6 +70,9 @@ type Manifest struct {
 	Artifacts      []Artifact `json:"artifacts"`
 	verified       bool
 	verifiedDigest [sha256.Size]byte
+	// releaseKey records that ParseReleaseManifest verified the signature
+	// with an embedded release key, not with a key of the caller.
+	releaseKey bool
 }
 
 // ParseManifest accepts at most one MiB of strict JSON. When a public key is
@@ -167,6 +170,14 @@ func (m Manifest) SignatureVerified() bool {
 	}
 	digest, err := m.digest()
 	return err == nil && m.verifiedDigest == digest
+}
+
+// ReleaseSignatureVerified reports whether [ParseReleaseManifest] authenticated
+// the exact parsed manifest with a release key of this project and its public
+// fields remain unchanged. A manifest that [ParseManifest] checked with a key of
+// the caller reports false.
+func (m Manifest) ReleaseSignatureVerified() bool {
+	return m.releaseKey && m.SignatureVerified()
 }
 
 func (m Manifest) digest() ([sha256.Size]byte, error) {

@@ -51,37 +51,43 @@ func parseReleaseKeys(data []byte) ([]ed25519.PublicKey, error) {
 	return keys, nil
 }
 
-func mustReleaseKeys() []ed25519.PublicKey {
-	keys, err := releaseKeys()
-	if err != nil {
-		panic(err)
-	}
-	return keys
-}
-
 // ReleasePublicKeys returns copies of the Ed25519 public keys that sign the
 // manifests of this project's releases. The first key signs new releases; a
-// later key stays trusted only while the signing key changes. It panics if the
-// embedded key file is malformed, which the package tests rule out.
-func ReleasePublicKeys() []ed25519.PublicKey {
-	keys := mustReleaseKeys()
+// later key stays trusted only while the signing key changes. A key stays
+// trusted by a built program for as long as that program runs; it cannot be
+// revoked there. The error reports a malformed embedded key file.
+func ReleasePublicKeys() ([]ed25519.PublicKey, error) {
+	keys, err := releaseKeys()
+	if err != nil {
+		return nil, err
+	}
 	copies := make([]ed25519.PublicKey, len(keys))
 	for i, key := range keys {
 		copies[i] = bytes.Clone(key)
 	}
-	return copies
+	return copies, nil
 }
 
-// ParseReleaseManifest parses manifest.json of a release like [ParseManifest]
-// and requires that signature, the 64 raw bytes of manifest.json.sig, is an
-// Ed25519 signature of the exact data by one of [ReleasePublicKeys]. The
-// returned manifest reports [Manifest.SignatureVerified], so it satisfies
-// [Options.RequireSignature].
-func ParseReleaseManifest(data, signature []byte) (Manifest, error) {
-	return parseSignedManifest(mustReleaseKeys(), data, signature)
+// ParseReleaseManifest parses manifest.json of a release like [ParseManifest].
+// It requires that signature, the 64 raw bytes of manifest.json.sig, is an
+// Ed25519 signature of the exact data by one of [ReleasePublicKeys], and that
+// every artifact has exactly the version the program expects, such as
+// "v0.2.0". The version check refuses an older signed release that someone
+// serves in place of the expected one. The returned manifest reports
+// [Manifest.ReleaseSignatureVerified], which [Options.RequireReleaseSignature]
+// requires.
+func ParseReleaseManifest(data, signature []byte, version string) (Manifest, error) {
+	keys, err := releaseKeys()
+	if err != nil {
+		return Manifest{}, err
+	}
+	return parseReleaseManifest(keys, data, signature, version)
 }
 
-func parseSignedManifest(keys []ed25519.PublicKey, data, signature []byte) (Manifest, error) {
+func parseReleaseManifest(keys []ed25519.PublicKey, data, signature []byte, version string) (Manifest, error) {
+	if version == "" {
+		return Manifest{}, errors.New("bootstrap: expected release version required")
+	}
 	if len(data) == 0 || len(data) > maxManifestBytes {
 		return Manifest{}, errManifestSize
 	}
@@ -89,10 +95,21 @@ func parseSignedManifest(keys []ed25519.PublicKey, data, signature []byte) (Mani
 		return Manifest{}, errManifestSignature
 	}
 	for _, key := range keys {
-		if ed25519.Verify(key, data, signature) {
-			// ParseManifest verifies its own snapshot of data again.
-			return ParseManifest(data, key, signature)
+		if !ed25519.Verify(key, data, signature) {
+			continue
 		}
+		// ParseManifest verifies its own snapshot of data again.
+		manifest, err := ParseManifest(data, key, signature)
+		if err != nil {
+			return Manifest{}, err
+		}
+		for i := range manifest.Artifacts {
+			if found := manifest.Artifacts[i].Version; found != version {
+				return Manifest{}, fmt.Errorf("bootstrap: release manifest is for version %q, not %q", found, version)
+			}
+		}
+		manifest.releaseKey = true
+		return manifest, nil
 	}
 	return Manifest{}, errManifestSignature
 }
