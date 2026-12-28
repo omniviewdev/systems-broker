@@ -53,7 +53,6 @@ jobs:
             Native lint (macos-15)
             Native lint (windows-2025)
             Protobuf quality (ubuntu-24.04)
-            Protobuf quality (macos-15)
             Protobuf quality (windows-2025)
             Protobuf compatibility with the latest public release
             Native Windows amd64 and real loopback SSH
