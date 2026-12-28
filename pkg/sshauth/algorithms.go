@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshalgorithms"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
 
@@ -21,16 +22,9 @@ type algorithmPolicy struct {
 func newAlgorithmPolicy(target *sshtarget.Target) (*algorithmPolicy, error) {
 	policy := &algorithmPolicy{requiredRSASize: target.RequiredRSASize}
 	if len(target.PublicKeyAlgorithms) != 0 {
-		auths := ssh.SupportedAlgorithms().PublicKeyAuths
-		accepted := slices.Clone(auths)
-		for _, algorithm := range auths {
-			if certificate := certificateAlgorithm(algorithm); certificate != "" {
-				accepted = append(accepted, certificate)
-			}
-		}
 		var err error
 		if policy.publicKeys, err = restrictAlgorithms(
-			"PubkeyAcceptedAlgorithms", accepted, target.PublicKeyAlgorithms,
+			"PubkeyAcceptedAlgorithms", sshalgorithms.PublicKeys(), target.PublicKeyAlgorithms,
 		); err != nil {
 			return nil, err
 		}
@@ -85,16 +79,15 @@ func filterAlgorithms(option string, allowed, configured []string) ([]string, er
 }
 
 func applyAlgorithmLists(client *ssh.ClientConfig, target *sshtarget.Target) error {
-	supported := ssh.SupportedAlgorithms()
 	var err error
-	if client.Ciphers, err = restrictAlgorithms("Ciphers", supported.Ciphers, target.Ciphers); err != nil {
+	if client.Ciphers, err = restrictAlgorithms("Ciphers", sshalgorithms.Ciphers(), target.Ciphers); err != nil {
 		return err
 	}
-	if client.MACs, err = restrictAlgorithms("MACs", supported.MACs, target.MACs); err != nil {
+	if client.MACs, err = restrictAlgorithms("MACs", sshalgorithms.MACs(), target.MACs); err != nil {
 		return err
 	}
 	if client.KeyExchanges, err = restrictAlgorithms(
-		"KexAlgorithms", supported.KeyExchanges, target.KeyExchanges,
+		"KexAlgorithms", sshalgorithms.KeyExchanges(), target.KeyExchanges,
 	); err != nil {
 		return err
 	}
@@ -160,7 +153,7 @@ func (p *algorithmPolicy) signers(signers []ssh.Signer) ([]ssh.Signer, []string)
 		_, certified := signer.PublicKey().(*ssh.Certificate)
 		algorithms := slices.DeleteFunc(slices.Clone(multi.Algorithms()), func(algorithm string) bool {
 			if certified {
-				algorithm = certificateAlgorithm(algorithm)
+				algorithm = sshalgorithms.Certificate(algorithm)
 			}
 			return !slices.Contains(p.publicKeys, algorithm)
 		})
@@ -185,33 +178,3 @@ type restrictedSigner struct {
 }
 
 func (s *restrictedSigner) Algorithms() []string { return s.algorithms }
-
-// certificateAlgorithm names the certificate form of a signature algorithm.
-func certificateAlgorithm(algorithm string) string {
-	switch algorithm {
-	case ssh.KeyAlgoRSASHA256:
-		return ssh.CertAlgoRSASHA256v01
-	case ssh.KeyAlgoRSASHA512:
-		return ssh.CertAlgoRSASHA512v01
-	case ssh.KeyAlgoECDSA256:
-		return ssh.CertAlgoECDSA256v01
-	case ssh.KeyAlgoECDSA384:
-		return ssh.CertAlgoECDSA384v01
-	case ssh.KeyAlgoECDSA521:
-		return ssh.CertAlgoECDSA521v01
-	case ssh.KeyAlgoSKECDSA256:
-		return ssh.CertAlgoSKECDSA256v01
-	case ssh.KeyAlgoED25519:
-		return ssh.CertAlgoED25519v01
-	case ssh.KeyAlgoSKED25519:
-		return ssh.CertAlgoSKED25519v01
-	case ssh.KeyAlgoMLDSA44:
-		return ssh.CertAlgoMLDSA44v01Go
-	case ssh.KeyAlgoMLDSA65:
-		return ssh.CertAlgoMLDSA65v01Go
-	case ssh.KeyAlgoMLDSA87:
-		return ssh.CertAlgoMLDSA87v01Go
-	default:
-		return ""
-	}
-}

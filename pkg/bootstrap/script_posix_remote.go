@@ -148,6 +148,14 @@ own_session() {
 cleanup() {
     result=$?
     trap - EXIT HUP INT TERM
+    # A status line written to a closed channel fails, and bash 3.2, which is
+    # sh on macOS, keeps its bytes in the stdout buffer. A later command
+    # substitution then receives them too, so the ownership check below would
+    # fail and leave the directory behind. Nothing reaches stdout after this
+    # point: flush the buffer into /dev/null. An empty printf writes nothing
+    # and would leave the buffer as it is; echo writes and flushes.
+    exec >/dev/null
+    echo
     if [ -n "$child" ]; then
         kill -TERM "$child" 2>/dev/null || :
         wait "$child" 2>/dev/null || :

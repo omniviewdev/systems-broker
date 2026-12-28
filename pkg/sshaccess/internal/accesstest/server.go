@@ -492,6 +492,19 @@ func EncryptedKey(t *testing.T, dir string) (ssh.Signer, string) {
 	return signer, path
 }
 
+// socketDir returns a private directory with a short path. A test's own
+// temporary directory carries the test name, and on macOS it lies below
+// /var/folders: the socket path then exceeds the 104 bytes of sun_path.
+func socketDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "sock") //nolint:usetesting // t.TempDir is the long path this avoids.
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 // Agent serves an ssh-agent with n fresh keys on a socket in a private
 // directory, and points SSH_AUTH_SOCK at it for the test. It never touches
 // the agent of the person running the tests.
@@ -507,7 +520,7 @@ func Agent(t *testing.T, n int) string {
 			t.Fatal(addErr)
 		}
 	}
-	socket := filepath.Join(PrivateDir(t), "agent.sock")
+	socket := filepath.Join(socketDir(t), "agent.sock")
 	listener, err := listen(t, "unix", socket)
 	if err != nil {
 		t.Fatal(err)

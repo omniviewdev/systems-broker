@@ -107,10 +107,9 @@ func (api *darwinAPI) inventoryFDs(ctx context.Context, pid int32) ([]darwinFDIn
 		return nil, false, unix.EIO
 	}
 	fds = fds[:int(read)/darwinFDSize]
+	// A negative entry is not a descriptor. The section readers skip and count
+	// it, so one bad entry marks the list partial and does not fail it.
 	slices.SortFunc(fds, func(a, b darwinFDInfo) int { return cmp.Compare(a.fd, b.fd) })
-	if len(fds) > 0 && fds[0].fd < 0 {
-		return nil, false, unix.EIO
-	}
 	// A full buffer can also mean the table grew after the size hint.
 	return fds[:min(len(fds), darwinInventoryFDLimit)], read == bytes, nil
 }
