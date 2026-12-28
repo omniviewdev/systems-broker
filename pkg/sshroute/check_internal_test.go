@@ -537,11 +537,20 @@ func TestFailureNamesEveryRefusal(t *testing.T) {
 
 func TestRefuseThisComputer(t *testing.T) {
 	t.Parallel()
-	own := func() ([]netip.Addr, error) {
-		return []netip.Addr{
-			netip.MustParseAddr("192.0.2.99"), netip.MustParseAddr("2001:db8::99"),
-			netip.MustParseAddr("fe80::99%eth0"), netip.MustParseAddr("fe80::99%2"),
-		}, nil
+	// fe80::99 is on eth0, index 2; eth1, index 3, has fe80::98.
+	own := func(zone string) ([]netip.Addr, error) {
+		switch zone {
+		case "eth0", "2":
+			return []netip.Addr{netip.MustParseAddr("fe80::99")}, nil
+		case "eth1", "3":
+			return []netip.Addr{netip.MustParseAddr("fe80::98")}, nil
+		case "":
+			return []netip.Addr{
+				netip.MustParseAddr("192.0.2.99"), netip.MustParseAddr("2001:db8::99"),
+				netip.MustParseAddr("fe80::99"), netip.MustParseAddr("fe80::98"),
+			}, nil
+		}
+		return nil, errors.New("no such network interface")
 	}
 	for address, want := range map[string]string{
 		"127.0.0.1": "loopback", "127.1.2.3": "loopback", "[::1]": "loopback", "[::ffff:127.0.0.1]": "loopback",
@@ -560,7 +569,7 @@ func TestRefuseThisComputer(t *testing.T) {
 			t.Errorf("%s: %v, want %q", address, err, want)
 		}
 	}
-	broken := func() ([]netip.Addr, error) { return nil, errors.New("no interfaces") }
+	broken := func(string) ([]netip.Addr, error) { return nil, errors.New("no interfaces") }
 	if err := refuseThisComputer(
 		netip.MustParseAddrPort("192.0.2.10:22"),
 		broken,
@@ -573,16 +582,36 @@ func TestRefuseThisComputer(t *testing.T) {
 	if err := RefuseThisComputer(context.Background(), netip.MustParseAddrPort("127.0.0.1:22")); err == nil {
 		t.Error("RefuseThisComputer allows a loopback address")
 	}
-	mine, err := interfaceAddresses()
+}
+
+// Every address of this computer's interfaces is refused, a link-local one
+// with its interface's name or index as zone.
+func TestRefuseThisComputerOnItsOwnInterfaces(t *testing.T) {
+	t.Parallel()
+	interfaces, err := net.Interfaces()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range mine {
-		if zoned(a) && a.Zone() == "" {
-			t.Errorf("%s has no zone", a)
+	for _, iface := range interfaces {
+		addrs, addrsErr := iface.Addrs()
+		if addrsErr != nil {
+			t.Fatal(addrsErr)
 		}
-		if RefuseThisComputer(context.Background(), netip.AddrPortFrom(a, 22)) == nil {
-			t.Errorf("an own address is allowed: %s", a)
+		for _, a := range addrs {
+			prefix, parseErr := netip.ParsePrefix(a.String())
+			if parseErr != nil {
+				continue
+			}
+			mine := prefix.Addr()
+			forms := []netip.Addr{mine}
+			if zoned(mine) {
+				forms = []netip.Addr{mine.WithZone(iface.Name), mine.WithZone(strconv.Itoa(iface.Index))}
+			}
+			for _, f := range forms {
+				if RefuseThisComputer(context.Background(), netip.AddrPortFrom(f, 22)) == nil {
+					t.Errorf("an own address is allowed: %s", f)
+				}
+			}
 		}
 	}
 }

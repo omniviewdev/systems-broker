@@ -120,7 +120,7 @@ func RefuseThisComputer(_ context.Context, address netip.AddrPort) error {
 
 // refuseThisComputer is RefuseThisComputer with the addresses of this
 // computer from own.
-func refuseThisComputer(address netip.AddrPort, own func() ([]netip.Addr, error)) error {
+func refuseThisComputer(address netip.AddrPort, own func(zone string) ([]netip.Addr, error)) error {
 	addr := address.Addr().Unmap()
 	if !zoned(addr) {
 		addr = addr.WithZone("")
@@ -131,12 +131,12 @@ func refuseThisComputer(address netip.AddrPort, own func() ([]netip.Addr, error)
 	case addr.IsUnspecified():
 		return &ThisComputerError{Address: addr, Reason: "is the unspecified address, which reaches this computer"}
 	}
-	mine, err := own()
+	mine, err := own(addr.Zone())
 	if err != nil {
 		return fmt.Errorf("%w, so %s is not dialled: %w", ErrOwnAddressesUnknown, addr, err)
 	}
 	for _, m := range mine {
-		if m == addr || addr.Zone() == "" && m.WithZone("") == addr {
+		if m == addr.WithZone("") {
 			return &ThisComputerError{Address: addr, Reason: "is an address of a network interface of this computer"}
 		}
 	}
@@ -148,38 +148,41 @@ func zoned(a netip.Addr) bool {
 	return a.Is6() && (a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast())
 }
 
-// interfaceAddresses lists the addresses of this computer's interfaces. An
-// address that needs a zone is listed with the interface's name and with
-// its index as zone, the two forms a dialled address can have.
-func interfaceAddresses() ([]netip.Addr, error) {
-	interfaces, err := net.Interfaces()
+// interfaceAddresses lists the addresses, without zones, of the interface
+// that zone names, by name or index, or of every interface when zone is
+// empty. Every interface is read in one call.
+func interfaceAddresses(zone string) ([]netip.Addr, error) {
+	var (
+		addrs []net.Addr
+		err   error
+	)
+	if zone == "" {
+		addrs, err = net.InterfaceAddrs()
+	} else {
+		var iface *net.Interface
+		if index, numeric := strconv.Atoi(zone); numeric == nil {
+			iface, err = net.InterfaceByIndex(index)
+		} else {
+			iface, err = net.InterfaceByName(zone)
+		}
+		if err == nil {
+			addrs, err = iface.Addrs()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	var out []netip.Addr
-	for _, iface := range interfaces {
-		addrs, addrsErr := iface.Addrs()
-		if addrsErr != nil {
-			return nil, addrsErr
+	out := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
 		}
-		for _, a := range addrs {
-			var ip net.IP
-			switch v := a.(type) {
-			case *net.IPNet:
-				ip = v.IP
-			case *net.IPAddr:
-				ip = v.IP
-			}
-			addr, ok := netip.AddrFromSlice(ip)
-			if !ok {
-				continue
-			}
-			addr = addr.Unmap()
-			if zoned(addr) {
-				out = append(out, addr.WithZone(iface.Name), addr.WithZone(strconv.Itoa(iface.Index)))
-				continue
-			}
-			out = append(out, addr)
+		if addr, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, addr.Unmap().WithZone(""))
 		}
 	}
 	return out, nil
