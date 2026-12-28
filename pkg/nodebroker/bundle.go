@@ -51,8 +51,12 @@ type Source struct {
 // NewSource reads the broker from fsys, whose root holds manifest.json and
 // the artifact it names. cache names the program's directory below the user
 // cache directory, as "example-program"; a start writes the broker to
-// cache/broker there.
+// cache/broker there. It panics when cache is not one plain directory name.
 func NewSource(fsys fs.FS, cache string) *Source {
+	// The cleanup of old builds deletes below this directory.
+	if cache == "" || cache == "." || !filepath.IsLocal(cache) || filepath.Base(cache) != cache {
+		panic(fmt.Sprintf("nodebroker: cache %q is not the name of one directory", cache))
+	}
 	s := &Source{fsys: fsys, cache: cache}
 	s.bundled = sync.OnceValue(func() error {
 		_, _, _, err := read(s.fsys, moduleVersion())

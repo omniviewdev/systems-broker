@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -129,11 +130,33 @@ type Config struct {
 	Log *slog.Logger
 	// Owner names the program in its broker sessions, as "example-program";
 	// bootstrap's cleanup of stale sessions never touches another owner's.
+	// It has 1 to 39 ASCII letters, digits, hyphens or underscores.
 	Owner string
 	// Cluster names the cluster in the owner of its sessions.
 	Cluster string
-	Texts   Texts
-	Grants  Grants
+	// Texts are the program's sentences; none may be empty.
+	Texts  Texts
+	Grants Grants
+}
+
+// maxOwnerBytes leaves room for the hash that OwnerID adds, within the 64
+// bytes that bootstrap permits.
+const maxOwnerBytes = 39
+
+// check refuses what a program can only get wrong in its source code.
+func (c *Config) check() error {
+	valid := func(r rune) bool {
+		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+	}
+	if c.Owner == "" || len(c.Owner) > maxOwnerBytes ||
+		strings.ContainsFunc(c.Owner, func(r rune) bool { return !valid(r) }) {
+		return fmt.Errorf("nodebroker: Owner %q needs 1 to %d ASCII letters, digits, hyphens or underscores",
+			c.Owner, maxOwnerBytes)
+	}
+	if c.Texts.Enable == "" || c.Texts.Install == "" || c.Texts.Closed == "" || c.Texts.Reconnect == "" {
+		return errors.New("nodebroker: every sentence of Texts is required")
+	}
+	return nil
 }
 
 // conn is a running broker: its client, and its end.
@@ -207,8 +230,12 @@ type start struct {
 	canceled bool
 }
 
-// New builds the brokers of a cluster. It starts nothing.
+// New builds the brokers of a cluster. It starts nothing. It panics when Owner
+// or Texts are not valid: a program sets them in its source code.
 func New(c *Config) *Brokers {
+	if err := c.check(); err != nil {
+		panic(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	log := c.Log
 	if log == nil {
