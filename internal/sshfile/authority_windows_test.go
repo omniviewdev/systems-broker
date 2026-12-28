@@ -15,6 +15,10 @@ const (
 	// what they create (inherit-only).
 	systemDriveRoot = "D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)" +
 		"(A;OICIIO;SDGXGWGR;;;AU)(A;;0x4;;;AU)"
+	// programData is the DACL of C:\ProgramData on a default install: Users
+	// may create files and folders and write attributes and EAs (CI).
+	programData = "D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)" +
+		"(A;OICI;0x1200a9;;;BU)(A;CI;DCLCRPCR;;;BU)"
 	// modify is FILE_GENERIC_READ|FILE_GENERIC_WRITE|FILE_GENERIC_EXECUTE|DELETE.
 	modify = "0x1301bf"
 )
@@ -25,7 +29,7 @@ func TestTrustDescriptorRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const directory windows.ACCESS_MASK = untrustedWriteAccess &^ directoryEntryCreation
+	const directory windows.ACCESS_MASK = untrustedWriteAccess &^ directorySharedRights
 	for _, test := range []struct {
 		name       string
 		descriptor string
@@ -36,8 +40,14 @@ func TestTrustDescriptorRules(t *testing.T) {
 		// an existing entry, or change this object's owner or DACL.
 		{name: "system drive root as a directory", untrusted: directory, accepted: true,
 			descriptor: "O:" + trustedInstallerSID + systemDriveRoot},
+		{name: "ProgramData as a directory", untrusted: directory, accepted: true,
+			descriptor: "O:SY" + programData},
 		{name: "others create files in a directory", untrusted: directory, accepted: true,
 			descriptor: "O:SYD:P(A;;FA;;;SY)(A;;0x2;;;AU)"},
+		{name: "others change attributes of a directory", untrusted: directory, accepted: true,
+			descriptor: "O:SYD:P(A;;0x104;;;AU)"},
+		{name: "others change extended attributes of a directory", untrusted: directory, accepted: true,
+			descriptor: "O:SYD:P(A;;0x14;;;AU)"},
 		{name: "inherit-only Modify applies to new children only", untrusted: untrustedWriteAccess, accepted: true,
 			descriptor: "O:BAD:P(A;OICIIO;" + modify + ";;;AU)"},
 		{name: "owned by the user", untrusted: untrustedWriteAccess, accepted: true,
@@ -47,6 +57,10 @@ func TestTrustDescriptorRules(t *testing.T) {
 		// names, or to grant that to itself.
 		{name: "system drive root as a file", untrusted: untrustedWriteAccess,
 			descriptor: "O:" + trustedInstallerSID + systemDriveRoot},
+		{name: "ProgramData as a file", untrusted: untrustedWriteAccess,
+			descriptor: "O:SY" + programData},
+		{name: "others change attributes of a file", untrusted: untrustedWriteAccess,
+			descriptor: "O:SYD:P(A;;0x100;;;AU)"},
 		{name: "others delete children", untrusted: directory,
 			descriptor: "O:SYD:P(A;;0x44;;;AU)"},
 		{name: "others delete the directory", untrusted: directory,
@@ -55,10 +69,6 @@ func TestTrustDescriptorRules(t *testing.T) {
 			descriptor: "O:SYD:P(A;;0x40004;;;AU)"},
 		{name: "others take ownership", untrusted: directory,
 			descriptor: "O:SYD:P(A;;0x80004;;;AU)"},
-		{name: "others change attributes", untrusted: directory,
-			descriptor: "O:SYD:P(A;;0x104;;;AU)"},
-		{name: "others change extended attributes", untrusted: directory,
-			descriptor: "O:SYD:P(A;;0x14;;;AU)"},
 		{name: "others get generic write", untrusted: directory,
 			descriptor: "O:SYD:P(A;;GW;;;AU)"},
 		{name: "others get generic all", untrusted: directory,

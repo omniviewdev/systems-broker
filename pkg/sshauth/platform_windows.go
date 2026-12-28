@@ -199,7 +199,6 @@ func trustedDirectoryComponent(path string, info os.FileInfo) bool {
 func describeDirectory(path string, _ os.FileInfo) error {
 	return &PermissionError{
 		Path: path, Problem: "has an owner or access control list that lets other users change SSH trust",
-		Fix: `icacls "` + path + `" to list the entries, then icacls "` + path +
-			`" /remove:g <name> for each other user or group with write access`,
+		Fix: sshfile.ACLFix(path),
 	}
 }
