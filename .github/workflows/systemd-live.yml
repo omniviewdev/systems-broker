@@ -3,16 +3,8 @@ name: Native systemd integration
 on:
   workflow_dispatch:
   push:
+    # No path filter: a release needs this result for the exact commit of its tag.
     branches: [main]
-    paths:
-      - '.github/workflows/systemd-live.yml'
-      - 'tests/systemd/**'
-      - 'api/**'
-      - 'cmd/broker/**'
-      - 'internal/**'
-      - 'pkg/**'
-      - 'go.mod'
-      - 'go.sum'
 
 permissions:
   contents: read
