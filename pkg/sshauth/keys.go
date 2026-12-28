@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/omniviewdev/systems-broker/internal/sshfile"
 )
 
 const (
@@ -313,7 +315,7 @@ func fileFailure(ctx context.Context, message, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return fmt.Errorf("sshauth: %s %q", message, path)
+	return fmt.Errorf("sshauth: %s %s", message, sshfile.QuotePath(path))
 }
 
 type contextSigner struct {

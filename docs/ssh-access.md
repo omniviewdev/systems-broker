@@ -61,6 +61,8 @@ A node's address comes from, in order:
 3. the caller's `Resolver`;
 4. the node name itself.
 
+Only an `alias` node reads its own settings from ssh_config. A node without `alias` never looks itself up in ssh_config: its `Ciphers`, `KexAlgorithms`, `HostKeyAlgorithms` and the other settings there do not apply to it. They apply only to the jump hosts, which are always resolved in ssh_config, as `ssh -J` resolves them. The section's own keys, trust files and pins govern every hop.
+
 The `Resolver` returns a `Directory`:
 
 - `Nodes` maps node names to an `Address` with its source in words.

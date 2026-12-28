@@ -646,6 +646,10 @@ func TestSSHTransportReportsLostConnection(t *testing.T) {
 	case <-time.After(sharedTimeout):
 		t.Fatal("broker wait did not end after the connection dropped")
 	}
+	// The server ends the deployment on its own once the connection is gone;
+	// the test directory goes away only after that cleanup.
+	shared.server.WaitSessions(t, 0)
+	requireEmpty(t, release.remote)
 }
 
 func TestSSHTransportPassesDriveGrants(t *testing.T) {

@@ -506,40 +506,51 @@ func (m *Manager) start(n *node) *flight {
 			err = closedError(n.name)
 		case err != nil && m.closed:
 			err = closedError(n.name)
+		case err != nil && f.canceled:
+			// Every waiter left before the dial ended, so its failure is
+			// nobody's: a dial can fail after its last caller canceled and
+			// before it sees that cancel.
+			err = context.Canceled
 		}
 		f.err = err
-		var failure *Error
-		switch {
-		case err == nil:
-			c := &connection{
-				conn:     conn,
-				lastUsed: m.now(),
-				alive:    m.now(),
-				received: conn.Received(),
-				ended:    make(chan struct{}),
-			}
-			n.current, n.state, n.failure, n.pending = c, StateConnected, nil, nil
-			m.idleLater(n, c)
-			m.wg.Go(func() { m.watch(n, c) })
-			m.log.Info("ssh connected", "node", n.name, "duration_ms", m.now().Sub(started).Milliseconds())
-		case errors.As(err, &failure):
-			n.failure, n.state = failure, StateFailed
-			if failure.Class == ClassClosed {
-				n.state = StateIdle
-			}
-			var unknown *sshauth.UnknownHostError
-			if failure.Class == ClassHostKeyUnknown && failure.HostKey != nil && errors.As(err, &unknown) {
-				n.state = StateHostKeyUnknown
-				n.pending = &pendingKey{unknown: unknown, key: *failure.HostKey, at: m.now()}
-			}
-			m.log.Warn("ssh connect failed", "node", n.name, "error_class", string(failure.Class))
-		default:
-			// The dial stopped because every waiter left.
-			n.state = StateIdle
-			m.log.Debug("ssh connect canceled", "node", n.name)
-		}
+		m.record(n, conn, err, started)
 	})
 	return f
+}
+
+// record sets the state of n after its dial ended with conn or err. The
+// caller holds m.mu.
+func (m *Manager) record(n *node, conn *sshroute.Conn, err error, started time.Time) {
+	var failure *Error
+	switch {
+	case err == nil:
+		c := &connection{
+			conn:     conn,
+			lastUsed: m.now(),
+			alive:    m.now(),
+			received: conn.Received(),
+			ended:    make(chan struct{}),
+		}
+		n.current, n.state, n.failure, n.pending = c, StateConnected, nil, nil
+		m.idleLater(n, c)
+		m.wg.Go(func() { m.watch(n, c) })
+		m.log.Info("ssh connected", "node", n.name, "duration_ms", m.now().Sub(started).Milliseconds())
+	case errors.As(err, &failure):
+		n.failure, n.state = failure, StateFailed
+		if failure.Class == ClassClosed {
+			n.state = StateIdle
+		}
+		var unknown *sshauth.UnknownHostError
+		if failure.Class == ClassHostKeyUnknown && failure.HostKey != nil && errors.As(err, &unknown) {
+			n.state = StateHostKeyUnknown
+			n.pending = &pendingKey{unknown: unknown, key: *failure.HostKey, at: m.now()}
+		}
+		m.log.Warn("ssh connect failed", "node", n.name, "error_class", string(failure.Class))
+	default:
+		// The dial stopped because every waiter left.
+		n.state = StateIdle
+		m.log.Debug("ssh connect canceled", "node", n.name)
+	}
 }
 
 // watch records the end of c: a keepalive timeout, a lost connection, or

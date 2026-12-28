@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
+	"github.com/omniviewdev/systems-broker/internal/sshalgorithms"
 	"github.com/omniviewdev/systems-broker/pkg/sshconfig"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
@@ -303,7 +304,7 @@ func recorded(database ssh.HostKeyCallback, lookup string, probe ssh.PublicKey) 
 // already recorded for the host, then Ed25519 and the remaining defaults.
 // The server then presents a key that can be checked against the records.
 func (d *trustDatabase) algorithms(names lookupNames) []string {
-	supported := ssh.SupportedAlgorithms().HostKeys
+	supported := sshalgorithms.HostKeys()
 	var certificates, plain []string
 	for _, algorithm := range supported {
 		if strings.Contains(algorithm, "-cert-") {

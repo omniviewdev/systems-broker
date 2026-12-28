@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,15 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/sshaccess/internal/accesstest"
 	"github.com/omniviewdev/systems-broker/pkg/sshsection"
 )
+
+// skipUnixAgentOnWindows skips a test whose agent is accesstest.Agent: it
+// listens on a Unix socket, and a Windows SSH agent is a named pipe.
+func skipUnixAgentOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip(`the test agent listens on a Unix socket; Windows SSH agents are \\.\pipe\ named pipes`)
+	}
+}
 
 func errorOf(t *testing.T, err error) *Error {
 	t.Helper()
@@ -28,6 +38,7 @@ func errorOf(t *testing.T, err error) *Error {
 //
 //nolint:paralleltest // It sets SSH_AUTH_SOCK, which is the whole process's.
 func TestTooManyAgentKeysNameTheCountAndTheFix(t *testing.T) {
+	skipUnixAgentOnWindows(t)
 	e := newEnv(t, true)
 	accesstest.Agent(t, 50)
 	e.ssh.Agent, e.ssh.IdentityFiles = nil, []string{}
@@ -44,6 +55,7 @@ func TestTooManyAgentKeysNameTheCountAndTheFix(t *testing.T) {
 //
 //nolint:paralleltest // It sets SSH_AUTH_SOCK, which is the whole process's.
 func TestIdentityFilesAreOfferedBeforeTheAgentKeys(t *testing.T) {
+	skipUnixAgentOnWindows(t)
 	e := newEnv(t, true)
 	accesstest.Agent(t, 50)
 	e.ssh.Agent = nil

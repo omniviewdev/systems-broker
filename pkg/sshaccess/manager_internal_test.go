@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 	"github.com/omniviewdev/systems-broker/pkg/sshshell"
 
 	"github.com/omniviewdev/systems-broker/pkg/sshaccess/internal/accesstest"
@@ -59,9 +61,8 @@ func newEnv(t *testing.T, trusted bool) *env {
 	if trusted {
 		content = srv.KnownHostsLine() + "\n"
 	}
-	if err := os.WriteFile(knownHosts, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Approval appends to this file, so it must be private, as on Windows its DACL shows.
+	sshtest.WritePrivateFile(t, knownHosts, []byte(content))
 	cfg := &sshsection.Section{
 		User: "root", Agent: new(false), IdentityFiles: []string{keyPath}, KnownHostsFiles: []string{knownHosts},
 		Nodes: map[string]sshsection.Node{"pve1": {Address: "127.0.0.1", Port: srv.Port}},
@@ -740,48 +741,74 @@ func publicKeyLine(t *testing.T) string {
 }
 
 // cancelingAPI cancels the caller, as a person closing the tab while the API
-// answers, and then answers.
+// answers, and then answers in one of two orders. With lateFailure unset it
+// answers once the dial has seen the cancel. With lateFailure set it holds the
+// manager's lock while the dial goes on and fails at the refused jump host;
+// the waiting caller, queued first for the lock, then gets it before the dial
+// can record its end. This forces the order in which the failure of a dial
+// that every waiter left could be recorded.
 type cancelingAPI struct {
-	cancel context.CancelFunc
-	dir    Directory
+	cancel      context.CancelFunc
+	m           *Manager
+	dir         Directory
+	lateFailure bool
+	asked       atomic.Bool
 }
 
-func (a *cancelingAPI) Directory(context.Context) (Directory, error) {
+func (a *cancelingAPI) Directory(ctx context.Context) (Directory, error) {
+	// Only the dial's lookup cancels; State asks again later.
+	if a.asked.Swap(true) {
+		return a.dir, nil
+	}
+	if !a.lateFailure {
+		a.cancel()
+		<-ctx.Done()
+		return a.dir, nil
+	}
+	a.m.mu.Lock()
 	a.cancel()
+	// The refused dial ends within milliseconds; a lock held this long is
+	// handed to the goroutine that has waited longest, the caller.
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		a.m.mu.Unlock()
+	}()
 	return a.dir, nil
 }
 
 func TestCancelDuringTheAddressLookupIsNotAConfigurationFailure(t *testing.T) {
 	t.Parallel()
-	dir := accesstest.PrivateDir(t)
-	config := filepath.Join(dir, "config")
-	if err := os.WriteFile(config, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	section := &sshsection.Section{User: "root", Agent: new(false), SSHConfig: config,
-		KnownHostsFiles: []string{filepath.Join(dir, "known_hosts")},
-		Nodes:           map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
-	m := newManager(t,
-		&Config{
-			Texts:   testTexts(),
-			Section: section,
-			Resolver: &cancelingAPI{
-				cancel: cancel,
-				dir:    Directory{Nodes: map[string]Address{"pve1": {Host: "127.0.0.1"}}},
-			},
-		},
-	)
-	defer m.Close()
-	if _, err := m.Acquire(ctx, "pve1"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Acquire = %v, want canceled", err)
-	}
-	waitFor(t, func() bool {
-		state, _ := m.State(context.Background(), "pve1")
-		return state.State == StateIdle
-	})
-	if state, _ := m.State(context.Background(), "pve1"); state.Failure != nil {
-		t.Fatalf("a canceled shell left the failure %v", state.Failure)
+	for _, lateFailure := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late-failure=%v", lateFailure), func(t *testing.T) {
+			t.Parallel()
+			dir := accesstest.PrivateDir(t)
+			config := filepath.Join(dir, "config")
+			if err := os.WriteFile(config, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			section := &sshsection.Section{User: "root", Agent: new(false), SSHConfig: config,
+				KnownHostsFiles: []string{filepath.Join(dir, "known_hosts")},
+				Nodes:           map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
+			api := &cancelingAPI{
+				cancel:      cancel,
+				dir:         Directory{Nodes: map[string]Address{"pve1": {Host: "127.0.0.1"}}},
+				lateFailure: lateFailure,
+			}
+			m := newManager(t, &Config{Texts: testTexts(), Section: section, Resolver: api})
+			api.m = m
+			defer m.Close()
+			if _, err := m.Acquire(ctx, "pve1"); !errors.Is(err, context.Canceled) {
+				t.Fatalf("Acquire = %v, want canceled", err)
+			}
+			waitFor(t, func() bool {
+				state, _ := m.State(context.Background(), "pve1")
+				return state.State == StateIdle
+			})
+			if state, _ := m.State(context.Background(), "pve1"); state.Failure != nil {
+				t.Fatalf("a canceled shell left the failure %v", state.Failure)
+			}
+		})
 	}
 }
 

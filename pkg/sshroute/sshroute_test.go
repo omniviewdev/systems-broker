@@ -42,18 +42,14 @@ func newEndpoint(t *testing.T, name string, user ssh.Signer) *endpoint {
 // the test directory is made private regardless of the umask.
 func (e *endpoint) knownHosts(t *testing.T, key ssh.PublicKey) string {
 	t.Helper()
-	directory := t.TempDir()
-	if err := os.Chmod(directory, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	// Enrollment writes into this directory, so it must be private.
+	directory := sshtest.PrivateDir(t)
 	var data []byte
 	if key != nil {
 		data = []byte(knownhosts.Line([]string{e.server.Address()}, key) + "\n")
 	}
 	path := filepath.Join(directory, "known_hosts")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	sshtest.WritePrivateFile(t, path, data)
 	return path
 }
 
@@ -173,8 +169,12 @@ func pinnedTargetKey(t *testing.T) {
 	t.Helper()
 	user := sshtest.NewSigner(t)
 	jump, target := newEndpoint(t, "jump", user), newEndpoint(t, "target", user)
-	// Pins replace trust files, so an unsafe path is never read.
-	pinned := target.hop(t, user, "/nonexistent/known_hosts", sshauth.WithPinnedHostKeys(target.host.PublicKey()))
+	// Pins replace trust records; the trust file is still read for @revoked
+	// entries, and a missing one has none. It lies in a private directory:
+	// "/nonexistent" is below the current drive's root on Windows, whose DACL
+	// may let other users replace it.
+	missing := filepath.Join(sshtest.PrivateDir(t), "known_hosts")
+	pinned := target.hop(t, user, missing, sshauth.WithPinnedHostKeys(target.host.PublicKey()))
 	conn, err := sshroute.Dial(t.Context(), &sshroute.Route{
 		Jumps: []sshroute.Hop{jump.trusted(t, user)}, Target: pinned,
 	})
@@ -183,8 +183,7 @@ func pinnedTargetKey(t *testing.T) {
 	}
 	requireLive(t, conn.Client(), target.server)
 	_ = conn.Close()
-	mismatch := target.hop(t, user, "/nonexistent/known_hosts",
-		sshauth.WithPinnedHostKeys(sshtest.NewSigner(t).PublicKey()))
+	mismatch := target.hop(t, user, missing, sshauth.WithPinnedHostKeys(sshtest.NewSigner(t).PublicKey()))
 	_, err = sshroute.Dial(t.Context(), &sshroute.Route{
 		Jumps: []sshroute.Hop{jump.trusted(t, user)}, Target: mismatch,
 	})

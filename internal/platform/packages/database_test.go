@@ -40,6 +40,7 @@ func collectOpenedFixture(t *testing.T, database *packages.HeldDatabaseForTest) 
 
 func TestPathReplacementKeepsHeldFileAsPartialEvidence(t *testing.T) {
 	t.Parallel()
+	skipHeldReplacementOnWindows(t)
 	p, path := fixtureProbe(t, "Package: old-package\nStatus: deinstall ok config-files\nArchitecture: amd64\n\n")
 	before := collectFixture(t, p, nil)
 	database := openedFixture(t, p)

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -417,9 +416,9 @@ func (m *Manager) routeFailure(f *failure) error {
 			"The jump host's sshd must allow TCP forwarding (AllowTcpForwarding) to that address.", true, err)
 	case errors.Is(err, sshroute.ErrDialTimeout) || errors.As(err, &netErr) && netErr.Timeout():
 		return m.networkError(node, p, label, jump, "did not answer in time", err)
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case connectionRefused(err):
 		return m.networkError(node, p, label, jump, "refused the connection", err)
-	case errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH):
+	case unreachable(err):
 		return m.networkError(node, p, label, jump, "cannot be reached from this computer", err)
 	case isDNS(err):
 		return m.networkError(node, p, label, jump, "has a name this computer cannot resolve", err)

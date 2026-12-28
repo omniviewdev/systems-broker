@@ -311,7 +311,10 @@ func TestFilesystemSortedDirectoryElapsedBudgetNeverReturnsPrefix(t *testing.T) 
 		t.Fatalf("elapsed bound = %+v, %v", page, err)
 	}
 	requireFilesystemCode(t, err, v1.Code_RESOURCE_EXHAUSTED)
-	if closed.Load() != listed.Load() {
+	// The deadline is observed only after its timer fires: before the first
+	// list, or after more than one on a coarse clock. Each list consumes the
+	// previous cursor, so exactly the one remaining cursor, if any, is closed.
+	if closed.Load() != min(listed.Load(), 1) {
 		t.Fatalf("elapsed bound left native ownership: lists=%d closes=%d", listed.Load(), closed.Load())
 	}
 }

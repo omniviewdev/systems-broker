@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 
@@ -47,11 +48,15 @@ func approveAlongTheRoute(t *testing.T, rekey uint64, jumpTrusted bool, run int)
 	if jumpTrusted {
 		trusted = jump.KnownHostsLine(run%len(jump.Keys)) + "\n"
 	}
-	if err := os.WriteFile(knownHosts, []byte(trusted), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// Approval appends to this file, so it must be private, as on Windows its DACL shows.
+	sshtest.WritePrivateFile(t, knownHosts, []byte(trusted))
+	// The jump is resolved in this empty ssh_config, not in the machine's
+	// own ~/.ssh/config and system ssh_config.
+	config := filepath.Join(dir, "ssh_config")
+	sshtest.WritePrivateFile(t, config, nil)
 	section := &sshsection.Section{
 		User:            "root",
+		SSHConfig:       config,
 		Agent:           new(false),
 		IdentityFiles:   []string{keyPath},
 		KnownHostsFiles: []string{knownHosts},

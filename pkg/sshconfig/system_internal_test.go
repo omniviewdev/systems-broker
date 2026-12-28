@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
@@ -55,7 +56,7 @@ func sprintfInclude(systemPath string) string {
 
 func TestSystemOptionsThatApplyAreRefusedByName(t *testing.T) {
 	t.Parallel()
-	for _, option := range []string{"ProxyCommand nc %h %p", "RevokedHostKeys /etc/ssh/revoked", "HostKeyAlgorithms +ssh-rsa"} {
+	for _, option := range []string{"ProxyCommand nc %h %p", "RevokedHostKeys /etc/ssh/revoked", "HostKeyAlgorithms -*"} {
 		sources := writeSystemTree(t, "Host node\n HostName node.example\n", "Host *\n "+option+"\n")
 		_, err := resolveAlias(t.Context(), sources, "node")
 		incompatible, found := errors.AsType[*IncompatibilityError](err)
@@ -140,18 +141,6 @@ func TestMatchFinalAppliesInTheFinalPass(t *testing.T) {
 	}
 }
 
-func TestAlgorithmListModifiersAreRefused(t *testing.T) {
-	t.Parallel()
-	for _, list := range []string{"+ssh-rsa", "-aes128-ctr", "^aes256-ctr"} {
-		sources := writeSystemTree(t, "Host node\n Ciphers "+list+"\n", "")
-		_, err := resolveAlias(t.Context(), sources, "node")
-		incompatible, found := errors.AsType[*IncompatibilityError](err)
-		if !found || incompatible.Directive != "ciphers" {
-			t.Fatalf("Ciphers %s: %v", list, err)
-		}
-	}
-}
-
 // systemdSSHProxy is systemd's 20-systemd-ssh-proxy.conf as Fedora, Debian,
 // and Arch ship it.
 const systemdSSHProxy = `# SPDX-License-Identifier: LGPL-2.1-or-later
@@ -194,5 +183,35 @@ func TestSystemdProxyPatternsOnlyRefuseTheirOwnHosts(t *testing.T) {
 	incompatible, ok := errors.AsType[*IncompatibilityError](err)
 	if !ok || incompatible.Directive != "proxycommand" {
 		t.Fatalf(".host was not refused by its ProxyCommand: %v", err)
+	}
+}
+
+// An unreadable system file is an error, not a missing one, even when the
+// user file is missing too: defaults would silently drop its settings.
+func TestUnreadableSystemConfigIsNotMissing(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture is a path through a file (ENOTDIR); Windows reports it as a missing path")
+	}
+	directory := t.TempDir()
+	blocker := filepath.Join(directory, "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	roots := []configSource{
+		{path: filepath.Join(directory, "missing")},
+		{path: filepath.Join(blocker, "ssh_config"), system: true, includeDir: directory},
+	}
+	local, err := selectedLocalIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := loadSources(t.Context(), roots, local)
+	if tree != nil || err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unreadable system configuration passed as missing: %v, %v", tree, err)
+	}
+	roots[1].path = filepath.Join(directory, "also-missing")
+	if _, err = loadSources(t.Context(), roots, local); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("two missing files are not missing: %v", err)
 	}
 }

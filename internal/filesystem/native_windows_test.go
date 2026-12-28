@@ -229,7 +229,7 @@ func TestWindowsNativeLosslessPagesAndRead(t *testing.T) {
 	if !errors.Is(err, io.EOF) || string(data[:count]) != "native bytes" {
 		t.Fatalf("wrong held regular-file range: data=%q error=%v", data[:count], err)
 	}
-	var identity [windowsIdentityBytes]byte
+	identity := windowsInformationBuffer(windowsIdentityBytes)
 	err = windows.GetFileInformationByHandleEx(windows.Handle(fixture.Fd()), windows.FileIdInfo,
 		&identity[0], uint32(len(identity)))
 	switch {
@@ -237,7 +237,7 @@ func TestWindowsNativeLosslessPagesAndRead(t *testing.T) {
 		if len(metadata.GetIdentity()) != 0 {
 			t.Fatal("unavailable full-width identity was invented")
 		}
-	case err != nil || !bytes.Equal(metadata.GetIdentity(), identity[:]):
+	case err != nil || !bytes.Equal(metadata.GetIdentity(), identity):
 		t.Fatalf("full 64-bit volume and 128-bit file ID not retained: metadata=%x native=%x error=%v",
 			metadata.GetIdentity(), identity, err)
 	}
@@ -292,11 +292,11 @@ func TestWindowsNativeMetadataTimesStayDistinct(t *testing.T) {
 	t.Parallel()
 	root := windowsTestRoot(t, t.TempDir())
 	file := windowsTestCreateFile(t, root.handle, windowsRawName("times"), "content")
-	var basic [windowsBasicInfoBytes]byte
+	basic := windowsInformationBuffer(windowsBasicInfoBytes)
 	creation := uint64((windowsEpochSeconds+100)*windowsTicksPerSecond + 1_234_567)
 	modified := uint64((windowsEpochSeconds+200)*windowsTicksPerSecond + 2_345_678)
 	changed := uint64((windowsEpochSeconds+300)*windowsTicksPerSecond + 3_456_789)
-	binary.LittleEndian.PutUint64(basic[:], creation)
+	binary.LittleEndian.PutUint64(basic, creation)
 	binary.LittleEndian.PutUint64(basic[16:], modified)
 	binary.LittleEndian.PutUint64(basic[24:], changed)
 	handle := windows.Handle(file.Fd())
@@ -318,7 +318,7 @@ func TestWindowsNativeMetadataTimesStayDistinct(t *testing.T) {
 		stamp *v1.FilesystemTimestamp
 		ticks uint64
 	}{
-		{name: "created", stamp: metadata.GetCreated(), ticks: binary.LittleEndian.Uint64(basic[:])},
+		{name: "created", stamp: metadata.GetCreated(), ticks: binary.LittleEndian.Uint64(basic)},
 		{name: "modified", stamp: metadata.GetModified(), ticks: binary.LittleEndian.Uint64(basic[16:])},
 		{name: "changed", stamp: metadata.GetChanged(), ticks: binary.LittleEndian.Uint64(basic[24:])},
 	} {
@@ -419,13 +419,14 @@ func TestWindowsNativeReparseDoesNotEscape(t *testing.T) {
 func TestWindowsNativeCaseSensitiveDirectory(t *testing.T) {
 	t.Parallel()
 	root := windowsTestRoot(t, t.TempDir())
-	handle, err := windowsOpenAt(root.handle, []byte{'.', 0},
-		windowsListAccess|windows.FILE_WRITE_ATTRIBUTES, 0)
+	// NT has no "." component: an empty name reopens the held directory itself.
+	handle, err := windowsOpenAt(root.handle, nil, windowsListAccess|windows.FILE_WRITE_ATTRIBUTES, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var flags [4]byte
-	binary.LittleEndian.PutUint32(flags[:], windows.FILE_CS_FLAG_CASE_SENSITIVE_DIR)
+	// FILE_CASE_SENSITIVE_INFORMATION is a ULONG: the buffer needs 4-byte alignment.
+	flags := windowsInformationBuffer(4)
+	binary.LittleEndian.PutUint32(flags, windows.FILE_CS_FLAG_CASE_SENSITIVE_DIR)
 	err = windows.SetFileInformationByHandle(handle, windows.FileCaseSensitiveInfo, &flags[0], uint32(len(flags)))
 	closeErr := windows.CloseHandle(handle)
 	if windowsUnsupportedInformation(err) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
