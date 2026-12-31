@@ -284,9 +284,9 @@ func TestALostBrokerIsShownAndStartedAgain(t *testing.T) {
 
 	e.srv.Drop()
 	waitUntil(t, func() bool { return e.b.Status("node1").State == Lost })
-	if !e.last().closed.Load() {
-		t.Fatal("the broker of an ended SSH connection was not closed")
-	}
+	// The status turns Lost first and the broker is closed after it, on its
+	// own goroutine: wait for the close, do not assume it happened.
+	waitUntil(t, func() bool { return e.last().closed.Load() })
 	acquireBroker(t, e.b, "node1").Release()
 	if e.opens.Load() != 3 {
 		t.Fatalf("opens %d", e.opens.Load())

@@ -677,3 +677,53 @@ func TestPOSIXKeptIsLinuxOnly(t *testing.T) {
 		t.Fatalf("the home holds %v (%v)", entries, err)
 	}
 }
+
+// In stream mode (no exact reader) the node has a limit of its own, the
+// absolute upload limit and a little more: a client that went silent does not
+// leave the script and its directory behind. The head here sleeps for a long
+// read, as a read from a cut network does.
+func TestLinuxStreamModeHasTheNodesAbsoluteLimit(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("target-side limit uses Linux timeout")
+	}
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Skip("no head")
+	}
+	dd, err := exec.LookPath("dd")
+	if err != nil {
+		t.Skip("no dd")
+	}
+	shims := t.TempDir()
+	headShim := "#!/bin/sh\nif [ \"$1\" = -c ] && [ \"$#\" -eq 2 ]; then\n" +
+		"  if [ \"$2\" -gt 262144 ]; then exec sleep 60; fi\n" +
+		"  if [ \"$2\" -le 4096 ]; then\n    f=\"$0.$$\"\n    " + dd + " bs=4096 count=1 of=\"$f\" 2>/dev/null\n" +
+		"    " + head + " -c \"$2\" \"$f\"; rc=$?; rm -f \"$f\"; exit $rc\n  fi\nfi\nexec " + head + " \"$@\"\n"
+	for name, text := range map[string]string{"head": headShim, "dd": "#!/bin/sh\nexit 1\n"} {
+		if err = os.WriteFile(filepath.Join(shims, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := trustedTempDir(t)
+	if err = os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := localOptions(t, base)
+	o.UploadTimeout = time.Second
+	token := strings.Repeat("e", 64)
+	fixture := bytes.Repeat([]byte("x"), 300_000)
+	d := prepareLocalScript(t, o, token, fixture, 0, "PATH="+shellQuote(shims)+":$PATH\nexport PATH\n")
+	status, err := statusLine(d.stdout)
+	if err != nil || status != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture))+" stream" {
+		t.Fatalf("expected a stream upload: %q %v", status, err)
+	}
+	began := time.Now()
+	waitErr := d.cmd.Wait() // stdin stays open: the node's own limit ends it
+	d.waited = true
+	text, _ := d.stderr.snapshot()
+	if waitErr == nil || !strings.Contains(text, "no data from the client before the upload limit") ||
+		time.Since(began) > 9*time.Second {
+		t.Fatalf("the script ended after %s with %v: %s", time.Since(began), waitErr, text)
+	}
+}

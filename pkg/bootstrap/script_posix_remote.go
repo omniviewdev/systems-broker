@@ -36,6 +36,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 		receiveSeconds = int64(o.receiveTimeout() / time.Second)
 	}
 	assign("receive_timeout", strconv.FormatInt(receiveSeconds, 10))
+	assign("upload_timeout", strconv.FormatInt(int64((o.UploadTimeout+time.Second-1)/time.Second), 10))
 	assign("min_rate", strconv.FormatInt(o.MinLinkRate, 10))
 	assign("gzip_size", strconv.FormatInt(gzipSize, 10))
 	assign("max_lifetime", o.MaxSessionDuration.String())
@@ -360,12 +361,24 @@ receive() {
 # reports no progress: the client's limits stand (a node whose readers cannot
 # be proven exact).
 receive_stream() {
-    : > "$1" || write_failed
+    stream_to=$1
+    stream_total=$2
+    : > "$stream_to" || write_failed
+    # The node's own limit is the absolute upload limit and a little more, so
+    # that a cut network does not leave this script and its directory behind.
+    # Where timeout does not work (macOS) there is none.
+    stream_limit=$((upload_timeout + 5))
+    set -- head -c "$stream_total"
+    if [ "$receive_timeout" -gt 0 ]; then set -- timeout $tmo_flag "$stream_limit" "$@"; fi
     status=0
-    LC_ALL=C head -c "$2" 2>"$session/.err" > "$1" || status=$?
-    [ "$status" -eq 0 ] || write_failed "$(head -c 200 "$session/.err" 2>/dev/null)"
-    have=$(wc -c < "$1") || fail WRITE 'cannot measure the received data'
-    [ "$((have))" -eq "$2" ] || fail CLOSED 'the upload ended early'
+    LC_ALL=C "$@" 2>"$session/.err" > "$stream_to" || status=$?
+    case "$status" in
+        0) ;;
+        124|137|143) fail "STALL $stream_limit $stream_total" 'no data from the client before the upload limit' ;;
+        *) write_failed "$(head -c 200 "$session/.err" 2>/dev/null)" ;;
+    esac
+    have=$(wc -c < "$stream_to") || fail WRITE 'cannot measure the received data'
+    [ "$((have))" -eq "$stream_total" ] || fail CLOSED 'the upload ended early'
 }
 @KEPT@
 cache_hit=false

@@ -194,7 +194,7 @@ func removalProblem(scope RemoveScope, r *bootstrap.KeptRemoval) string {
 	case r.Dir == bootstrap.KeptDirPlatform:
 		return "Only Linux nodes keep the broker."
 	case r.Left > 0:
-		return "Some of the kept files could not be removed: a directory or a mount point is inside the directory that the broker is kept in, and it was left alone."
+		return "Some of the kept files could not be removed: a directory, a mount point or a file that is in use is in the way, and it was left alone."
 	case scope == RemoveOwn && !r.OwnReference && r.CopiesRemoved == 0 && r.Dir == bootstrap.KeptDirOK:
 		return "This installation keeps nothing on the node: it has no reference there."
 	}

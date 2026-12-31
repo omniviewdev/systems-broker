@@ -241,7 +241,13 @@ kept_count() {
     for sha in $(kept_bins); do
         # A copy is a regular file: a directory or a symlink of that name is not one.
         if [ ! -f "./bin-$sha" ] || [ -L "./bin-$sha" ]; then continue; fi
-        if [ "$sha" = "$digest" ]; then kept_ours=1; else kept_others=$((kept_others + 1)); fi
+        # A copy of this version has this version's size: another size is no copy of it
+        # (a file that cannot be removed or replaced, as a mount), as a check says.
+        if [ "$sha" = "$digest" ] && [ "$(($(wc -c < "./bin-$sha")))" -eq "$size" ]; then
+            kept_ours=1
+        else
+            kept_others=$((kept_others + 1))
+        fi
     done
 }
 `
@@ -264,7 +270,7 @@ kept_notstored() {
 # for group or others, and no other name for it.
 kept_usable() {
     [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] &&
-    [ "$(find "$1" -prune -type f ! -perm -0022 -links 1 -print 2>/dev/null)" = "$1" ]
+    [ "$(find "$1" -prune -type f ! -perm -0020 ! -perm -0002 -links 1 -print 2>/dev/null)" = "$1" ]
 }
 # kept_try writes this installation's reference, then reuses the copy of this
 # version when it is usable and its private copy in the session directory
@@ -274,17 +280,23 @@ kept_usable() {
 # removed). Exit 20: not kept.
 kept_try() {
     set +e
-    kept_create=true
+    kept_create=false
     kept_repair=true
-    if ! kept_enter; then kept_note notstored "$kept_fail" 0 0; exit 20; fi
-    ref_ok=true
-    kept_ref_write || ref_ok=false
+    if ! kept_enter; then
+        # No directory yet: there is no copy, and nothing is made until one is stored.
+        if [ "$kept_fail" = ABSENT ]; then kept_note pending - 0 0; exit 10; fi
+        kept_note notstored "$kept_fail" 0 0
+        exit 20
+    fi
     replaced=-
     if [ -e "bin-$digest" ] || [ -L "bin-$digest" ]; then
         if kept_usable "bin-$digest" &&
             head -c "$((size + 1))" "bin-$digest" > "$artifact_path" 2>/dev/null &&
             valid_artifact "$artifact_path"; then
-            if [ "$ref_ok" = true ]; then kept_prune; fi
+            # The reference is written for a copy that is there and verified; a
+            # reference that cannot be written does not stop it, but then
+            # nothing is pruned.
+            if kept_ref_write; then kept_prune; fi
             kept_count
             kept_note reused "${prune_note:--}" "$kept_ours" "$kept_others"
             exit 0
@@ -295,28 +307,30 @@ kept_try() {
         if [ -e "bin-$digest" ] || [ -L "bin-$digest" ]; then kept_notstored UNSAFE; exit 20; fi
         replaced=BADCOPY
     fi
-    if [ "$ref_ok" != true ]; then
-        kept_notstored "$(kept_ref_reason)"
-        exit 20
-    fi
-    kept_prune
     kept_note pending "$replaced" 0 0
     exit 10
-}
-# kept_ref_reason is the word for a reference that could not be written.
-kept_ref_reason() {
-    if [ "$ref_err" = ISDIR ]; then printf UNSAFE; else kept_why . "$ref_err"; fi
 }
 # kept_ref_write moves this installation's reference to this version, through a
 # file on its way and a rename. A reference name that is a symlink or a
 # directory is removed first, so that the rename never follows it.
+# kept_ref_reason is the word for a reference that could not be written.
+kept_ref_reason() {
+    if [ "$ref_err" = ISDIR ]; then printf UNSAFE; else kept_why . "$ref_err"; fi
+}
 kept_ref_write() {
+    kept_ref_stage && kept_ref_place
+}
+# kept_ref_stage writes the reference to a file on its way.
+kept_ref_stage() {
     ref_err=''
     kept_valid_id "$keep_ref" || return 1
     if ! ref_err=$( { printf 'SB_REF_V1 %s %s\n' "$digest" "$client_now" > ".new.$token.ref"; } 2>&1 ); then
         rm -f -- ".new.$token.ref"
         return 1
     fi
+}
+# kept_ref_place renames the staged reference over the reference's name.
+kept_ref_place() {
     if [ -L "ref-$keep_ref" ]; then rm -f -- "ref-$keep_ref"; fi
     if [ -d "ref-$keep_ref" ] && ! rmdir -- "ref-$keep_ref" 2>/dev/null; then
         # Never move a file into a directory that holds the name.
@@ -329,6 +343,21 @@ kept_ref_write() {
         return 1
     fi
 }
+# kept_tidy removes a kept directory that holds nothing but its marker: a start
+# that kept nothing leaves nothing.
+kept_tidy() {
+    [ -z "$(find . ! -name . -prune ! -name .marker -print 2>/dev/null | head -n 1)" ] || return 0
+    rm -f -- .marker
+    cd /
+    rmdir -- "$kept_dir" 2>/dev/null || :
+}
+# kept_giveup ends a store that kept nothing, with the reason $1.
+kept_giveup() {
+    rm -f -- ".new.$token.bin" ".new.$token.ref"
+    kept_notstored "$1"
+    kept_tidy
+    exit 20
+}
 # kept_store keeps the verified artifact: it re-enters the directory, because
 # a long upload may have changed it, writes the reference again, copies the
 # artifact to a file on its way, and renames that over the copy's name.
@@ -337,31 +366,27 @@ kept_store() {
     kept_create=true
     kept_repair=true
     if ! kept_enter; then kept_note notstored "$kept_fail" 0 0; exit 20; fi
-    if ! kept_ref_write; then kept_notstored "$(kept_ref_reason)"; exit 20; fi
+    if ! kept_ref_stage; then kept_giveup "$(kept_ref_reason)"; fi
     if [ -L "bin-$digest" ]; then kept_remove_entry "bin-$digest"; fi
-    if [ -d "bin-$digest" ]; then kept_notstored UNSAFE; exit 20; fi
+    if [ -d "bin-$digest" ]; then kept_giveup UNSAFE; fi
     # Keep a margin: filling the home of the account is not what a kept copy is for.
     free=$(df -Pk . 2>/dev/null | { read -r _; read -r _ _ _ left _; printf '%s' "$left"; }) || free=''
     case "$free" in
         ''|*[!0-9]*) ;;
-        *) if [ "$free" -lt "$((size / 1024 + 1024))" ]; then kept_notstored NOSPACE; exit 20; fi ;;
+        *) if [ "$free" -lt "$((size / 1024 + 1024))" ]; then kept_giveup NOSPACE; fi ;;
     esac
     if ! err=$(LC_ALL=C head -c "$((size + 1))" "$artifact_path" 2>&1 > ".new.$token.bin"); then
-        reason=$(kept_why . "$err")
-        rm -f -- ".new.$token.bin"
-        kept_notstored "$reason"
-        exit 20
+        kept_giveup "$(kept_why . "$err")"
     fi
-    if [ "$(($(wc -c < ".new.$token.bin")))" -ne "$size" ] 2>/dev/null; then
-        rm -f -- ".new.$token.bin"
-        kept_notstored WRITE
-        exit 20
-    fi
+    if [ "$(($(wc -c < ".new.$token.bin")))" -ne "$size" ] 2>/dev/null; then kept_giveup WRITE; fi
     chmod 700 ".new.$token.bin" 2>/dev/null
+    # The reference goes in place only now, when the copy is whole, and just
+    # before the copy: a reference that names a copy is never missing, and a
+    # copy that is just stored is never without one. A failure takes it back.
+    if ! kept_ref_place; then kept_giveup "$(kept_ref_reason)"; fi
     if ! mv -f -- ".new.$token.bin" "bin-$digest" 2>/dev/null; then
-        rm -f -- ".new.$token.bin"
-        kept_notstored WRITE
-        exit 20
+        rm -f -- "ref-$keep_ref"
+        kept_giveup WRITE
     fi
     kept_prune
     kept_count
@@ -479,6 +504,17 @@ case "$scope" in
             if [ -e "ref-$keep_ref" ] || [ -L "ref-$keep_ref" ]; then left=1; fi
         fi
         kept_prune
+        # A copy that no reference names and that is still there could not be
+        # removed (in use, mounted): it is counted, not called removed.
+        stay=$(kept_refs)
+        case "$stay" in
+            *TRUNCATED*|*UNKNOWNREF*) ;;
+            *)
+                for sha in $(kept_bins); do
+                    case "$stay" in *"$sha"*) continue ;; esac
+                    left=$((left + 1))
+                done ;;
+        esac
         ;;
     all)
         # Files and symlinks only, by name, and never into a directory: a mount

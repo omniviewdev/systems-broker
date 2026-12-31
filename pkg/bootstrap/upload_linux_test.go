@@ -49,7 +49,7 @@ func nodePathWithout(t *testing.T, shims map[string]string, leave ...string) str
 	dir := t.TempDir()
 	for _, tool := range []string{
 		"sh", "uname", "find", "mkdir", "chmod", "mv", "rm", "wc", "head", "timeout", "ps", "sha256sum", "cat",
-		"df", "sleep", "ln", "gzip", "date", "dd",
+		"df", "sleep", "ln", "gzip", "date", "dd", "rmdir",
 	} {
 		if text, shimmed := shims[tool]; shimmed {
 			if err := os.WriteFile(filepath.Join(dir, tool), []byte(text), 0o755); err != nil {
@@ -144,6 +144,7 @@ func TestUploadSlowButSteadyPasses(t *testing.T) {
 
 func TestUploadIsGzipWhenTheNodeHasGzip(t *testing.T) {
 	t.Parallel()
+	requireLocalGzip(t)
 	e := newUploadEnv(t, nil)
 	big := e.large()
 	var progress []bootstrap.Progress
@@ -354,6 +355,7 @@ func TestUploadNoCompressionSendsTheRawBytes(t *testing.T) {
 // The writer hook sees the artifact stream and nothing else, and can pace it.
 func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	t.Parallel()
+	requireLocalGzip(t)
 	e := newUploadEnv(t, nil)
 	big := e.large()
 	var seen atomic.Int64
@@ -710,5 +712,13 @@ func TestUploadAdaptsToTheNodesTimeout(t *testing.T) {
 			}
 			e.check()
 		})
+	}
+}
+
+// requireLocalGzip skips a test that needs a gzip on the machine that plays the node.
+func requireLocalGzip(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("gzip"); err != nil {
+		t.Skip("no gzip on this machine")
 	}
 }

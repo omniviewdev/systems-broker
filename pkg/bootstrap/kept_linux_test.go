@@ -580,6 +580,11 @@ func TestKeptShortWriteIsNotReportedAsStored(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(e.cacheDir(), "bin-"+e.good.digest)); err == nil {
 		t.Fatal("a short copy was kept")
 	}
+	// A start that kept nothing leaves nothing: no reference, no directory.
+	if _, err := os.Lstat(e.cacheDir()); err == nil {
+		entries, _ := os.ReadDir(e.cacheDir())
+		t.Fatalf("a start that kept nothing left the kept directory: %v", entries)
+	}
 	e.check()
 }
 
@@ -652,9 +657,14 @@ func TestKeptExpiredReferencesAreRemovedBeforeTheCapAndInOneCall(t *testing.T) {
 		t.Fatalf("kept %+v", conn.Kept)
 	}
 	entries, _ := filepath.Glob(filepath.Join(e.cacheDir(), "ref-*"))
-	// Only our own reference stays (the start prunes twice, 1000 and then 100).
-	if len(entries) != 1 || conn.Kept.TooManyRefs {
+	// Our own reference and the 100 that this start did not judge: the cap
+	// holds only for references still in use, and the rest goes at the next start.
+	if len(entries) != 101 || conn.Kept.TooManyRefs {
 		t.Errorf("%d references stayed, too many %v", len(entries), conn.Kept.TooManyRefs)
+	}
+	startKept(t, e, e.good)
+	if entries, _ = filepath.Glob(filepath.Join(e.cacheDir(), "ref-*")); len(entries) != 1 {
+		t.Errorf("%d references stayed after the next start, want 1", len(entries))
 	}
 	if calls, _ := os.ReadFile(logPath); strings.Count(string(calls), "x") > 30 {
 		t.Errorf("rm ran %d times for 1000 expired references", strings.Count(string(calls), "x"))
@@ -704,5 +714,90 @@ func TestKeptRemovalOfOwnLeavesADirectoryOfThatNameAndCountsIt(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(dir, "inside")); err != nil {
 		t.Error("a file inside the directory was removed")
+	}
+}
+
+// A start that fails before the copy is stored (here the link is cut) leaves
+// no reference and no directory: the reference is written once the copy is
+// whole.
+func TestKeptFailedUploadLeavesNothing(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	tr := e.transport()
+	tr.through = 20 << 10
+	e.options = func(o *bootstrap.ExecOptions) { o.UploadIdleTimeout = time.Second }
+	got := e.runOnce(tr, e.large())
+	if got != outcomeRefused {
+		t.Fatalf("outcome %s", got)
+	}
+	if _, err := os.Lstat(e.cacheDir()); err == nil {
+		entries, _ := os.ReadDir(e.cacheDir())
+		t.Fatalf("a failed start left the kept directory with %v", entries)
+	}
+	e.check()
+}
+
+// A reference exists only with its copy, and a copy that was just stored has
+// its reference: after a start that stored, both are there.
+func TestKeptReferenceAndCopyArriveTogether(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	conn := startKept(t, e, e.good)
+	if conn.Kept.Outcome != bootstrap.KeptStored {
+		t.Fatalf("kept %+v", conn.Kept)
+	}
+	for _, name := range []string{"bin-" + e.good.digest, "ref-" + hostileReference} {
+		if _, err := os.Lstat(filepath.Join(e.cacheDir(), name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	e.check()
+}
+
+// A copy that others can write, by the group or by anyone, is not reused:
+// either bit alone is enough.
+func TestKeptCopyWritableByGroupOrOthersIsNotReused(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []os.FileMode{0o720, 0o702, 0o770, 0o707, 0o722} {
+		e := newUploadEnv(t, nil)
+		e.seedEntry(e.good.data, 0o700)
+		path := filepath.Join(e.cacheDir(), "bin-"+e.good.digest)
+		e.must(os.Chmod(path, mode))
+		conn := startKept(t, e, e.good)
+		if conn.Cached || conn.Kept.Outcome != bootstrap.KeptStored || !conn.Kept.Replaced {
+			t.Errorf("mode %o: cached %v, kept %+v", mode, conn.Cached, conn.Kept)
+		}
+	}
+}
+
+// A copy of this version's name that cannot be removed or replaced (a mount
+// that is in use) with another size is no copy of this version, as a check
+// says; a removal of own files counts it as left.
+func TestKeptFileThatCannotBeRemovedIsNotCountedAsACopy(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.nodePath = shimPath(t, map[string]string{
+		"rm": `case "$*" in *bin-*) exit 1;; esac`,
+		"mv": `case "$*" in *bin-*) exit 1;; esac`,
+	})
+	e.must(e.layout.seed(e.cacheDir()))
+	e.keptFile("bin-"+e.good.digest, "not the broker", 0o700)
+	conn := startKept(t, e, e.good)
+	if conn.Kept.ThisVersion || conn.Kept.OtherVersions != 1 {
+		t.Errorf("start: kept %+v", conn.Kept)
+	}
+	listing, err := bootstrap.CheckKept(
+		context.Background(),
+		e.transport(),
+		bootstrap.KeptQuery{Reference: hostileReference},
+	)
+	if err != nil || len(listing.Copies) != 1 || listing.Copies[0].Size == int64(len(e.good.data)) {
+		t.Fatalf("check %+v, %v", listing, err)
+	}
+	e.keptFile("ref-"+hostileReference, refText(e.good.digest, time.Now().Unix()), 0o600)
+	removal, err := bootstrap.RemoveKept(context.Background(), e.transport(), bootstrap.KeptScopeOwn,
+		bootstrap.KeptQuery{Reference: hostileReference})
+	if err != nil || removal.Left != 1 {
+		t.Fatalf("removal %+v, %v", removal, err)
 	}
 }
