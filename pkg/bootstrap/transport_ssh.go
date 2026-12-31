@@ -41,6 +41,10 @@ type Options struct {
 	DisableReconcile      bool
 	StaleLimit            int
 	BootstrapTimeout      time.Duration
+	UploadIdleTimeout     time.Duration
+	UploadTimeout         time.Duration
+	OnProgress            func(Progress)
+	UploadWriter          func(io.Writer) io.Writer
 	CleanupTimeout        time.Duration
 	MaxSessionDuration    time.Duration
 	MaxArtifactBytes      int64
@@ -115,6 +119,8 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		RequireReleaseSignature: options.RequireReleaseSignature,
 		RemoteDirs:              options.RemoteDirs, DisableReconcile: options.DisableReconcile,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
+		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
+		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
 		FilesystemRoots: options.FilesystemRoots, ServiceGrants: options.ServiceGrants,

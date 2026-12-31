@@ -1,0 +1,352 @@
+package bootstrap
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func gzipBytes(t *testing.T, data []byte) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := gzip.NewWriter(&buffer)
+	if _, err := writer.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+// runGzipUpload sends payload as the gzip form that the node asked for, and
+// returns the status lines until the script ends, with its exit error.
+func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) (lines []string, base string, exit error) {
+	t.Helper()
+	base = trustedTempDir(t)
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := localOptions(t, base)
+	token := strings.Repeat("a", 64)
+	d := prepareLocalScript(t, o, token, fixture, int64(len(payload)), prefix)
+	line, err := statusLine(d.stdout)
+	want := "SB1 UPLOAD " + token + " gzip " + strconv.Itoa(len(payload))
+	if err != nil || line != want {
+		text, _ := d.stderr.snapshot()
+		t.Fatalf("status %q, want %q: %v %s", line, want, err, text)
+	}
+	lines = append(lines, line)
+	go func() {
+		_, _ = d.stdin.Write(payload)
+		_ = d.stdin.Close()
+	}()
+	for {
+		line, err = statusLine(d.stdout)
+		if err != nil {
+			break
+		}
+		lines = append(lines, line)
+	}
+	exit = d.cmd.Wait()
+	d.waited = true
+	return lines, base, exit
+}
+
+func requireNoStage(t *testing.T, base string) {
+	t.Helper()
+	entries, err := os.ReadDir(base)
+	if err != nil || len(entries) != 0 {
+		t.Errorf("the node left %v in its deployment directory (%v)", entries, err)
+	}
+}
+
+// A decompression bomb stops at the artifact's size: the file system limit of
+// the script's shell would kill an unbounded writer, so the failure must be the
+// checksum, not a write error.
+func TestScriptStopsADecompressionBomb(t *testing.T) {
+	t.Parallel()
+	zeros := make([]byte, 64<<20)
+	bomb := gzipBytes(t, zeros)
+	if len(bomb) > 200<<10 {
+		t.Fatalf("test bomb too big: %d", len(bomb))
+	}
+	lines, base, exit := runGzipUpload(t, []byte(echoFixture), bomb, "ulimit -f 512\n")
+	token := strings.Repeat("a", 64)
+	if exit == nil || lines[len(lines)-1] != "SB1 FAIL "+token+" INTEGRITY" {
+		t.Errorf("a bomb ended as %v after %q, want an integrity failure", exit, lines)
+	}
+	requireNoStage(t, base)
+}
+
+func TestScriptRefusesATruncatedGzipStream(t *testing.T) {
+	t.Parallel()
+	data := bytes.Repeat([]byte("# padding of the stand-in broker\n"), 2000)
+	fixture := append([]byte(echoFixture), data...)
+	whole := gzipBytes(t, fixture)
+	lines, base, exit := runGzipUpload(t, fixture, whole[:len(whole)/2], "")
+	token := strings.Repeat("a", 64)
+	if exit == nil || lines[len(lines)-1] != "SB1 FAIL "+token+" INTEGRITY" {
+		t.Errorf("a cut stream ended as %v after %q, want an integrity failure", exit, lines)
+	}
+	requireNoStage(t, base)
+}
+
+// The artifact's SHA-256 is of the unpacked bytes: another program's gzip
+// stream of the same size is refused.
+func TestScriptRefusesAnotherUnpackedArtifact(t *testing.T) {
+	t.Parallel()
+	other := bytes.Repeat([]byte("x"), len(echoFixture))
+	lines, base, exit := runGzipUpload(t, []byte(echoFixture), gzipBytes(t, other), "")
+	token := strings.Repeat("a", 64)
+	if exit == nil || lines[len(lines)-1] != "SB1 FAIL "+token+" INTEGRITY" {
+		t.Errorf("another artifact ended as %v after %q", exit, lines)
+	}
+	requireNoStage(t, base)
+}
+
+// Concatenated members that unpack to the artifact are the artifact.
+func TestScriptAcceptsConcatenatedGzipMembers(t *testing.T) {
+	t.Parallel()
+	fixture := []byte(echoFixture)
+	payload := append(gzipBytes(t, fixture[:10]), gzipBytes(t, fixture[10:])...)
+	lines, _, _ := runGzipUpload(t, fixture, payload, "")
+	token := strings.Repeat("a", 64)
+	if len(lines) < 2 || lines[len(lines)-1] != "SB1 RUN "+token {
+		t.Errorf("concatenated members ended after %q, want the start", lines)
+	}
+}
+
+// A progress line is only sent for bytes that are in the file on the node.
+func TestScriptReportsProgressByChunk(t *testing.T) {
+	t.Parallel()
+	data := make([]byte, 3*uploadChunkBytes+100)
+	for i := range data {
+		data[i] = byte(i*7 + i>>8)
+	}
+	fixture := append([]byte(echoFixture), data...)
+	base := trustedTempDir(t)
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("c", 64)
+	d := prepareLocalScript(t, localOptions(t, base), token, fixture, 0, "")
+	if line, err := statusLine(d.stdout); err != nil ||
+		line != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture)) {
+		t.Fatalf("status %q: %v", line, err)
+	}
+	// Half a chunk is sent: nothing is reported.
+	if _, err := d.stdin.Write(fixture[:uploadChunkBytes/2]); err != nil {
+		t.Fatal(err)
+	}
+	reported := make(chan string, 16)
+	go func() {
+		for {
+			line, err := statusLine(d.stdout)
+			if err != nil {
+				close(reported)
+				return
+			}
+			reported <- line
+		}
+	}()
+	select {
+	case line := <-reported:
+		t.Fatalf("progress %q for half a chunk", line)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := d.stdin.Write(fixture[uploadChunkBytes/2:]); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(uploadChunkBytes),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(2*uploadChunkBytes),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(3*uploadChunkBytes),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(len(fixture)),
+		"SB1 RUN " + token,
+	}
+	for _, line := range want {
+		select {
+		case got := <-reported:
+			if got != line {
+				t.Fatalf("status %q, want %q", got, line)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no %q within 5s", line)
+		}
+	}
+	_ = d.stdin.Close()
+}
+
+// A frozen process (suspended computer, SIGSTOP) is not a stalled link: the
+// time it was frozen is forgiven. A stall of the same length with the watchdog
+// running is not.
+func TestWatchdogForgivesAFrozenProcess(t *testing.T) {
+	t.Parallel()
+	base := time.Now()
+	var shift atomic.Int64
+	now := func() time.Time { return base.Add(time.Duration(shift.Load())).Add(time.Since(base)) }
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	watch := newWatchdog(cancel, now, 5*time.Millisecond)
+	defer watch.close()
+	errStalled := errors.New("stalled")
+	watch.arm(200*time.Millisecond, func() error { return errStalled })
+	time.Sleep(30 * time.Millisecond)
+	shift.Store(int64(time.Hour)) // the clock jumps: the process was frozen
+	time.Sleep(80 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatalf("a frozen process ended the upload: %v", context.Cause(ctx))
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("a real stall after the freeze did not end the upload")
+	}
+	if !errors.Is(context.Cause(ctx), errStalled) {
+		t.Errorf("cause %v", context.Cause(ctx))
+	}
+}
+
+func TestWatchdogProgressRenewsTheIdleLimitButNotTheAbsoluteOne(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	watch := newWatchdog(cancel, time.Now, 5*time.Millisecond)
+	defer watch.close()
+	errIdle, errAbsolute := errors.New("idle"), errors.New("absolute")
+	watch.arm(150*time.Millisecond, func() error { return errIdle })
+	watch.absolute(500*time.Millisecond, func() error { return errAbsolute })
+	began := time.Now()
+	for time.Since(began) < 400*time.Millisecond {
+		watch.touch()
+		time.Sleep(20 * time.Millisecond)
+		if ctx.Err() != nil {
+			t.Fatalf("progress did not renew the idle limit: %v", context.Cause(ctx))
+		}
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("the absolute limit did not end a steady upload")
+	}
+	if !errors.Is(context.Cause(ctx), errAbsolute) || time.Since(began) > time.Second {
+		t.Errorf("cause %v after %s", context.Cause(ctx), time.Since(began))
+	}
+}
+
+// The compressed form is made once, kept next to the artifact, and used only
+// while it unpacks to the artifact.
+func TestCompressedArtifactIsKeptAndChecked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("# the broker\n"), 5000)
+	manifest := testManifest(data)
+	artifact := &manifest.Artifacts[0]
+	if err := os.WriteFile(filepath.Join(dir, artifact.Name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.Open(filepath.Join(dir, artifact.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	first, err := compressedArtifact(t.Context(), dir, artifact, raw)
+	if err != nil || len(first) == 0 || len(first) >= len(data) || !unpacksTo(first, artifact) {
+		t.Fatalf("compressed form: %d bytes, %v", len(first), err)
+	}
+	kept := filepath.Join(dir, gzipCacheName+artifact.SHA256)
+	if info, statErr := os.Stat(kept); statErr != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("kept form: %v %v", info, statErr)
+	}
+	// A crash that cut the kept file, and a file that another program wrote.
+	for name, damage := range map[string][]byte{
+		"truncated":  first[:len(first)/2],
+		"other data": gzipBytes(t, bytes.Repeat([]byte("x"), len(data))),
+		"empty":      nil,
+	} {
+		if err = os.WriteFile(kept, damage, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		again, againErr := compressedArtifact(t.Context(), dir, artifact, raw)
+		if againErr != nil || !unpacksTo(again, artifact) {
+			t.Errorf("%s: the damaged kept form was used: %v", name, againErr)
+		}
+		if healed, _ := os.ReadFile(kept); !unpacksTo(healed, artifact) {
+			t.Errorf("%s: the kept form was not made anew", name)
+		}
+	}
+	// A kept form that others can write is not trusted.
+	if err = os.Chmod(kept, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readKeptGzip(mustRoot(t, dir), gzipCacheName+artifact.SHA256, artifact); ok {
+		t.Error("a world-writable kept form was used")
+	}
+	// A directory that cannot take it still gives the form, in memory.
+	if err = os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(dir, 0o700) }()
+	if err = os.Remove(kept); err == nil {
+		t.Skip("directory permissions do not bind this user")
+	}
+	memory, err := compressedArtifact(t.Context(), dir, artifact, raw)
+	if err != nil || !unpacksTo(memory, artifact) {
+		t.Errorf("no form from a read-only directory: %v", err)
+	}
+}
+
+func mustRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
+// Data that does not shrink is sent as it is.
+func TestCompressedArtifactSkipsWhatDoesNotShrink(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	data := make([]byte, 64<<10)
+	state := uint64(88172645463325252)
+	for i := range data {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		data[i] = byte(state)
+	}
+	manifest := testManifest(data)
+	artifact := &manifest.Artifacts[0]
+	path := filepath.Join(dir, artifact.Name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	packed, err := compressedArtifact(t.Context(), dir, artifact, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packed != nil {
+		t.Errorf("a form of %d of %d bytes was offered", len(packed), artifact.Size)
+	}
+	if _, err = raw.Seek(0, io.SeekCurrent); err != nil {
+		t.Errorf("raw file closed: %v", err)
+	}
+}

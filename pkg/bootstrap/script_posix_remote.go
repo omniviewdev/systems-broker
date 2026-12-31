@@ -41,7 +41,7 @@ func cacheSlot(digest string, count int) (int, error) {
 	return int(slot), nil
 }
 
-func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (string, error) {
+func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzipSize int64) (string, error) {
 	slot, err := cacheSlot(artifact.SHA256, o.Cache.MaxEntries)
 	if err != nil {
 		return "", err
@@ -52,11 +52,15 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string) (str
 	assign("token", token)
 	assign("digest", artifact.SHA256)
 	assign("size", strconv.FormatInt(artifact.Size, 10))
-	var uploadSeconds int64
+	// The node waits twice the client's idle limit for one chunk, so that the
+	// client's own limit, which it words, always ends a stalled upload first.
+	// The node's timeout only ends what a vanished client leaves behind.
+	var receiveSeconds int64
 	if artifact.Platform == platformLinux {
-		uploadSeconds = int64((o.BootstrapTimeout + time.Second - 1) / time.Second)
+		receiveSeconds = int64((2*o.UploadIdleTimeout + time.Second - 1) / time.Second)
 	}
-	assign("upload_timeout", strconv.FormatInt(uploadSeconds, 10))
+	assign("receive_timeout", strconv.FormatInt(receiveSeconds, 10))
+	assign("gzip_size", strconv.FormatInt(gzipSize, 10))
 	assign("max_lifetime", o.MaxSessionDuration.String())
 	assign("stale_limit", strconv.Itoa(o.StaleLimit))
 	assign("cache_enabled", strconv.FormatBool(o.Cache.Enabled))
@@ -94,16 +98,22 @@ session=''
 child=''
 artifact_path=''
 die() { printf 'systems-broker bootstrap: %s\n' "$1" >&2; exit 1; }
+# fail names the cause to the client by a code the client knows, then dies. The
+# client never uses the text of the message.
+fail() {
+    printf 'SB1 FAIL %s %s\n' "$token" "$1"
+    die "$2"
+}
 require() {
     for utility; do
-        command -v "$utility" >/dev/null 2>&1 || die "$utility is required for remote deployment"
+        command -v "$utility" >/dev/null 2>&1 || fail "TOOL $utility" "$utility is required for remote deployment"
     done
 }
 require find mkdir chmod mv rm wc head
-head -c 1 </dev/null >/dev/null 2>&1 || die 'head -c is required for binary transfer'
-if [ "$upload_timeout" -gt 0 ]; then require timeout; fi
+head -c 1 </dev/null >/dev/null 2>&1 || fail 'TOOL head' 'head -c is required for binary transfer'
+if [ "$receive_timeout" -gt 0 ]; then require timeout; fi
 if [ "$stale_limit" -gt 0 ]; then
-    ps -p "$$" >/dev/null 2>&1 || die 'ps -p is required for stale reconciliation; configure DisableReconcile'
+    ps -p "$$" >/dev/null 2>&1 || fail 'TOOL ps' 'ps -p is required for stale reconciliation; configure DisableReconcile'
 fi
 if [ "$cache_enabled" = true ]; then require ln cat sleep; fi
 if command -v sha256sum >/dev/null 2>&1; then
@@ -111,7 +121,7 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
     hash_tool=shasum
 else
-    die 'sha256sum or shasum is required for remote integrity verification'
+    fail 'TOOL sha256sum' 'sha256sum or shasum is required for remote integrity verification'
 fi
 private_dir() {
     [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] &&
@@ -209,7 +219,7 @@ for base in @BASES@; do
     if ! mkdir -m 700 -- "$candidate" 2>/dev/null; then continue; fi
     session="$candidate"
     write_marker staging 0
-    private_dir "$session" || die 'temporary directory is not private'
+    private_dir "$session" || fail UNSAFE 'temporary directory is not private'
     printf '#!/bin/sh\nexit 0\n' > "$session/.exec-check"
     chmod 700 "$session/.exec-check"
     if "$session/.exec-check" >/dev/null 2>&1; then
@@ -219,7 +229,7 @@ for base in @BASES@; do
     rm -rf -- "$session"
     session=''
 done
-[ -n "$session" ] || die 'no trusted writable executable deployment directory; configure RemoteDirs for noexec mounts'
+[ -n "$session" ] || fail NODIR 'no trusted writable executable deployment directory; configure RemoteDirs for noexec mounts'
 artifact_path="$session/broker"
 valid_artifact() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -231,23 +241,60 @@ valid_artifact() {
     fi
     [ "${checksum%% *}" = "$digest" ]
 }
+# write_failed names why a write to the session directory failed: no space
+# left, when df says that the directory's file system has none, else a refusal.
+write_failed() {
+    avail=$(df -Pk "$session" 2>/dev/null | { read -r _; read -r _ _ _ free _; printf '%s' "$free"; }) || avail=''
+    case "$avail" in
+        ''|*[!0-9]*) ;;
+        *) if [ "$avail" -lt 64 ]; then fail NOSPACE 'no space left for the artifact'; fi ;;
+    esac
+    fail WRITE 'writing the artifact failed'
+}
+# receive reads exactly $2 bytes of stdin into the file $1, in chunks, and says
+# after each chunk how many bytes are in the file: bytes that ARRIVED, not
+# bytes that the client sent. A chunk that does not arrive within the receive
+# timeout, or a stdin that ends early, ends the script with a code.
+receive() {
+    destination=$1
+    total=$2
+    received=0
+    : > "$destination" || write_failed
+    while [ "$received" -lt "$total" ]; do
+        want=$((total - received))
+        [ "$want" -le 32768 ] || want=32768
+        set -- head -c "$want"
+        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
+        status=0
+        "$@" >> "$destination" || status=$?
+        case "$status" in
+            0) ;;
+            124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
+            *) write_failed ;;
+        esac
+        have=$(wc -c < "$destination") || fail WRITE 'cannot measure the received data'
+        [ "$((have))" -eq "$((received + want))" ] || fail CLOSED 'the upload ended early'
+        received=$((received + want))
+        printf 'SB1 PROGRESS %s %s\n' "$token" "$received"
+    done
+}
 cache_hit=false
 if [ "$cache_enabled" = true ]; then
     cache_dir="$cache_requested"
     if [ -z "$cache_dir" ]; then
-        [ -n "${HOME:-}" ] || die 'HOME is required for the default cache directory'
+        [ -n "${HOME:-}" ] || fail CACHE 'HOME is required for the default cache directory'
         cache_dir="$HOME/.systems-broker-cache-v1"
     fi
-    case "$cache_dir" in /*) ;; *) die 'cache directory must be absolute' ;; esac
+    case "$cache_dir" in /*) ;; *) fail CACHE 'cache directory must be absolute' ;; esac
     case "$cache_dir" in *'
-'*) die 'cache directory contains a newline' ;; esac
+'*) fail CACHE 'cache directory contains a newline' ;; esac
     cache_parent=${cache_dir%/*}
     [ -n "$cache_parent" ] || cache_parent=/
-    cache_parent=$(CDPATH= cd -- "$cache_parent" 2>/dev/null && pwd -P) || die 'cache parent does not exist'
-    trusted_chain "$cache_parent" || die 'cache parent directory chain is not trusted'
+    cache_parent=$(CDPATH= cd -- "$cache_parent" 2>/dev/null && pwd -P) || fail CACHE 'cache parent does not exist'
+    trusted_chain "$cache_parent" || fail CACHE 'cache parent directory chain is not trusted'
     cache_dir="$cache_parent/${cache_dir##*/}"
     if mkdir -m 700 -- "$cache_dir" 2>/dev/null; then
-        private_dir "$cache_dir" || die 'cache directory is not private'
+        private_dir "$cache_dir" || fail CACHE 'cache directory is not private'
         printf '%s\n' "$cache_marker" > "$cache_dir/.cache-owner.$token"
         mv -- "$cache_dir/.cache-owner.$token" "$cache_dir/.cache-owner"
     fi
@@ -256,11 +303,11 @@ if [ "$cache_enabled" = true ]; then
         sleep 0.05
         attempt=$((attempt + 1))
     done
-    private_dir "$cache_dir" || die 'existing cache directory is not private'
-    [ -f "$cache_dir/.cache-owner" ] && [ ! -L "$cache_dir/.cache-owner" ] || die 'cache ownership marker missing'
-    [ "$(head -c 128 "$cache_dir/.cache-owner")" = "$cache_marker" ] || die 'cache ownership or limits mismatch'
+    private_dir "$cache_dir" || fail CACHE 'existing cache directory is not private'
+    [ -f "$cache_dir/.cache-owner" ] && [ ! -L "$cache_dir/.cache-owner" ] || fail CACHE 'cache ownership marker missing'
+    [ "$(head -c 128 "$cache_dir/.cache-owner")" = "$cache_marker" ] || fail CACHE 'cache ownership or limits mismatch'
     slot="$cache_dir/slot-$cache_slot"
-    if [ -L "$slot" ] || [ -d "$slot" ]; then die 'unsafe cache slot'; fi
+    if [ -L "$slot" ] || [ -d "$slot" ]; then fail CACHE 'unsafe cache slot'; fi
     if [ -f "$slot" ] && [ ! -L "$slot" ] && [ -O "$slot" ]; then
         head -c "$((size + 1))" "$slot" > "$artifact_path" || :
         if valid_artifact "$artifact_path"; then cache_hit=true; fi
@@ -269,17 +316,34 @@ fi
 if [ "$cache_hit" = true ]; then
     printf 'SB1 CACHE %s\n' "$token"
 else
-    printf 'SB1 UPLOAD %s\n' "$token"
-    set -- head -c "$size"
-    if [ "$upload_timeout" -gt 0 ]; then set -- timeout "$upload_timeout" "$@"; fi
-    "$@" > "$artifact_path" || die 'artifact upload failed or exceeded target deadline'
+    # The client sends gzip when it holds a smaller form and this node has a
+    # gzip that works; else the artifact itself. The SHA-256 and size are of the
+    # unpacked bytes, and unpacking writes at most size+1 bytes.
+    encoding=raw
+    wire=$size
+    if [ "$gzip_size" -gt 0 ] && command -v gzip >/dev/null 2>&1 &&
+        [ "$(printf 'sb' | gzip -c 2>/dev/null | gzip -dc 2>/dev/null)" = sb ]; then
+        encoding=gzip
+        wire=$gzip_size
+    fi
+    printf 'SB1 UPLOAD %s %s %s\n' "$token" "$encoding" "$wire"
+    if [ "$encoding" = gzip ]; then
+        packed_path="$session/broker.gz"
+        receive "$packed_path" "$wire"
+        status=0
+        gzip -dc < "$packed_path" 2>/dev/null | head -c "$((size + 1))" > "$artifact_path" || status=$?
+        rm -f -- "$packed_path"
+        [ "$status" -eq 0 ] || write_failed
+    else
+        receive "$artifact_path" "$wire"
+    fi
 fi
-valid_artifact "$artifact_path" || die 'remote artifact size or SHA256 mismatch'
+valid_artifact "$artifact_path" || fail INTEGRITY 'remote artifact size or SHA256 mismatch'
 chmod 700 "$artifact_path"
 if [ "$cache_enabled" = true ] && [ "$cache_hit" = false ]; then
-    if [ -L "$slot" ] || [ -d "$slot" ]; then die 'unsafe cache slot'; fi
+    if [ -L "$slot" ] || [ -d "$slot" ]; then fail CACHE 'unsafe cache slot'; fi
     if [ -f "$slot" ] && [ ! -L "$slot" ] && [ -O "$slot" ]; then
-        rm -f -- "$slot" || die 'cannot evict cache slot'
+        rm -f -- "$slot" || fail CACHE 'cannot evict cache slot'
     fi
     if ! ln "$artifact_path" "$slot" 2>/dev/null; then
         if ! (set -C; cat "$artifact_path" > "$slot") 2>/dev/null; then

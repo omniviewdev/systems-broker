@@ -1,13 +1,13 @@
 //go:build slowlink && linux
 
-// The slow-link upload test. It documents a bug and is skipped by default:
-// it builds only with the slowlink tag. Today it fails after about 30 s,
-// because bootstrap's default deadline of 30 s bounds the whole upload and
-// deploy sets none, and the words then advise to check noexec and free space.
-// It becomes the acceptance test of the fix: it passes when a start over this
-// link finishes, within the absolute limit of 15 minutes.
+// The slow-link upload test. It is the acceptance test of the upload by
+// progress: it passes when a start over this link finishes, within the
+// absolute limit of 15 minutes. Before the fix it failed after about 30 s,
+// because bootstrap's default deadline of 30 s bounded the whole upload, and
+// the words then advised to check noexec and free space. It builds only with
+// the slowlink tag, because a passing run takes about a minute.
 //
-// Run (about 35 s today; a passing run takes minutes):
+// Run:
 //
 //	go test -tags slowlink ./pkg/nodebroker/ -run SlowLink -v -timeout 20m
 //
@@ -65,21 +65,15 @@ func TestSlowLinkUploadFinishes(t *testing.T) {
 	dir, manifest := slowLinkArtifact(t, root)
 	link := &slowLinkTransport{home: home}
 	t.Cleanup(link.kill)
-	// The options deploy (brokers.go) gives ConnectExec, field for field,
-	// with one change: RemoteDirs keeps the session directory in the test's
-	// temporary directory instead of the node's /tmp. A fix that changes
-	// deploy's options must change them here too, or let deploy build them
-	// in a function that this test calls.
-	options := &bootstrap.ExecOptions{
-		Open:         func(context.Context) (bootstrap.ExecTransport, error) { return link, nil },
-		Manifest:     manifest,
-		ArtifactDir:  dir,
-		Protocol:     Protocol(),
-		ExpectedOS:   Platform,
-		ExpectedArch: Arch,
-		OwnerID:      OwnerID("slowlink", "cluster", "node-a", "user"),
-		RemoteDirs:   []string{stage},
-	}
+	// The options deploy (brokers.go) gives ConnectExec, from the same
+	// function, with one change: RemoteDirs keeps the session directory in
+	// the test's temporary directory instead of the node's /tmp.
+	options := execOptions(
+		&Bundle{Manifest: manifest, Artifact: manifest.Artifacts[0], Dir: dir},
+		OwnerID("slowlink", "cluster", "node-a", "user"), Grants{},
+		func(context.Context) (bootstrap.ExecTransport, error) { return link, nil }, nil,
+	)
+	options.RemoteDirs = []string{stage}
 	began := time.Now()
 	conn, err := bootstrap.ConnectExec(t.Context(), options)
 	took := time.Since(began)

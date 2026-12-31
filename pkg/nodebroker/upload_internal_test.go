@@ -1,0 +1,244 @@
+package nodebroker
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
+	"github.com/omniviewdev/systems-broker/pkg/sshaccess"
+)
+
+func uploadFailure(kind bootstrap.FailureKind, sent int64) error {
+	return startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
+		Kind: kind, Sent: sent, Total: 6_200_000, Elapsed: 62 * time.Second, Limit: 30 * time.Second,
+	}})
+}
+
+// The words follow the cause that was proved. Advice about noexec or free
+// space is given only for the causes where the node said so, and no text of
+// the node reaches the person.
+func TestFailureWordsFollowTheProvedCause(t *testing.T) {
+	t.Parallel()
+	const hostile = "noexec free space no space left on device"
+	cases := []struct {
+		name         string
+		err          error
+		want         []string
+		noexec, room bool
+	}{
+		{
+			name: "stalled link", err: uploadFailure(bootstrap.FailStalled, 1_900_000),
+			want: []string{"stalled", "30s", "1.9 MB of 6.2 MB", "1m2s", "slow or was interrupted"},
+		},
+		{
+			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
+			want: []string{"did not finish within 30s", "5.0 MB of 6.2 MB"},
+		},
+		{
+			name: "connection lost", err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
+				Kind: bootstrap.FailConnectionLost, Sent: 100, Total: 6_200_000, Elapsed: time.Second, Err: errors.New(hostile),
+			}}),
+			want: []string{"connection to node1 ended", "100 B of 6.2 MB"},
+		},
+		{name: "no exec directory", err: uploadFailure(bootstrap.FailNoDeployDir, 0), noexec: true, want: []string{"run programs"}},
+		{name: "no space", err: uploadFailure(bootstrap.FailNoSpace, 3_000_000), room: true, want: []string{"no space left", "3.0 MB of 6.2 MB"}},
+		{name: "integrity", err: uploadFailure(bootstrap.FailIntegrity, 6_200_000), want: []string{"checksum"}},
+		{
+			name: "missing tool",
+			err:  startFailure("node1", &bootstrap.Error{Stage: "prepare", Err: &bootstrap.Failure{Kind: bootstrap.FailMissingTool, Tool: "wc"}}),
+			want: []string{"lacks a tool", "wc"},
+		},
+		{
+			// Without a proved cause there is no advice about either.
+			name: "unknown end of the script",
+			err:  startFailure("node1", &bootstrap.Error{Stage: "prepare", Err: errors.New("EOF"), Stderr: hostile}),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			failure, _ := errors.AsType[*sshaccess.Error](tc.err)
+			text := failure.Message + "\n" + failure.Suggestion
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in:\n%s", want, text)
+				}
+			}
+			if got := strings.Contains(text, "noexec"); got != tc.noexec {
+				t.Errorf("noexec advice %v, want %v in:\n%s", got, tc.noexec, text)
+			}
+			if got := strings.Contains(strings.ToLower(text), "free space") ||
+				strings.Contains(text, "no space"); got != tc.room {
+				t.Errorf("space words %v, want %v in:\n%s", got, tc.room, text)
+			}
+			if strings.Contains(text, hostile) {
+				t.Errorf("the node's text reached the person:\n%s", text)
+			}
+		})
+	}
+}
+
+// Link failures pass by the back-off; every refusal that a retry would only
+// repeat waits for the person, the cache budget and the local integrity check
+// included.
+func TestLinkFailuresPassAndDeterministicRefusalsWait(t *testing.T) {
+	t.Parallel()
+	passes := []error{
+		uploadFailure(bootstrap.FailStalled, 1),
+		uploadFailure(bootstrap.FailTooSlow, 1),
+		uploadFailure(bootstrap.FailConnectionLost, 1),
+		startFailure("node1", &bootstrap.Error{Stage: "start", Err: errors.New("closed")}),
+		startFailure("node1", &bootstrap.Error{Stage: "transport", Err: errors.New("closed")}),
+		startFailure("node1", &bootstrap.Error{Stage: "remote integrity", Err: context.DeadlineExceeded}),
+	}
+	waits := []error{
+		uploadFailure(bootstrap.FailNoDeployDir, 0),
+		uploadFailure(bootstrap.FailNoSpace, 1),
+		uploadFailure(bootstrap.FailIntegrity, 1),
+		uploadFailure(bootstrap.FailWrite, 1),
+		uploadFailure(bootstrap.FailMissingTool, 0),
+		startFailure("node1", &bootstrap.Error{Stage: "cache", Err: errors.New("artifact exceeds per-slot cache byte budget")}),
+		startFailure("node1", &bootstrap.Error{Stage: "local integrity", Err: errors.New("local artifact SHA256 mismatch")}),
+		startFailure("node1", &bootstrap.Error{Stage: "artifact", Err: errors.New("artifact exceeds MaxArtifactBytes")}),
+	}
+	for _, err := range passes {
+		if !passing(err) {
+			t.Errorf("waits for the person: %v", err)
+		}
+	}
+	for _, err := range waits {
+		if passing(err) {
+			t.Errorf("tried again by itself: %v", err)
+		}
+	}
+}
+
+// A page must not start a large upload again and again: after two failed
+// uploads in a row the node waits for the person, though each failure was the
+// link's. Another node is not blocked, a failure before the upload does not
+// count, and the person's Retry starts at once.
+func TestTwoFailedUploadsWaitForThePerson(t *testing.T) {
+	t.Parallel()
+	e, c := failingEnv(t, uploadFailure(bootstrap.FailStalled, 1_000_000))
+	acquire := func(node string) {
+		_, _ = e.b.Acquire(context.Background(), node)
+	}
+	acquire("node1")
+	if s := e.b.Status("node1"); s.NeedsRetry || s.RetryAt.IsZero() {
+		t.Fatalf("after one failed upload: %+v, want a retry by the back-off", s)
+	}
+	c.Add(10 * time.Second)
+	acquire("node1")
+	if s := e.b.Status("node1"); !s.NeedsRetry {
+		t.Fatalf("after two failed uploads: %+v, want the person's retry", s)
+	}
+	opens := e.opens.Load()
+	for range 3 {
+		c.Add(time.Hour)
+		acquire("node1")
+	}
+	if e.opens.Load() != opens {
+		t.Fatalf("%d more starts after the wait began", e.opens.Load()-opens)
+	}
+	acquire("node2")
+	if s := e.b.Status("node2"); s.NeedsRetry || e.opens.Load() != opens+1 {
+		t.Fatalf("another node: %+v with %d starts", s, e.opens.Load()-opens)
+	}
+	e.b.Retry("node1")
+	acquire("node1")
+	if e.opens.Load() != opens+2 {
+		t.Fatal("the person's Retry did not start at once")
+	}
+	if s := e.b.Status("node1"); s.NeedsRetry {
+		t.Fatalf("Retry did not reset the count: %+v", s)
+	}
+}
+
+func TestFailuresBeforeTheUploadDoNotCountAsFailedUploads(t *testing.T) {
+	t.Parallel()
+	e, c := failingEnv(t, startFailure("node1", &bootstrap.Error{Stage: "transport", Err: errors.New("closed")}))
+	for range 4 {
+		_, _ = e.b.Acquire(context.Background(), "node1")
+		if s := e.b.Status("node1"); s.NeedsRetry {
+			t.Fatalf("a failure before any upload waits for the person: %+v", s)
+		}
+		c.Add(time.Hour)
+	}
+}
+
+// The start's own deadline no longer bounds the upload: a start that makes
+// progress runs on past startTimeout, and only its steps have limits.
+func TestAStartThatMakesProgressIsNotCutByStartTimeout(t *testing.T) {
+	t.Parallel()
+	e := newBrokerEnv(t)
+	e.b.startLimit = 100 * time.Millisecond
+	e.b.open = func(ctx, _ context.Context, _ string, _ *sshaccess.Lease) (conn, string, error) {
+		if _, limited := ctx.Deadline(); limited {
+			return nil, "", errors.New("the start has a deadline")
+		}
+		for sent := int64(1); sent <= 5; sent++ {
+			reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseUploading), Sent: sent, Total: 5})
+			select {
+			case <-time.After(80 * time.Millisecond):
+			case <-ctx.Done():
+			}
+		}
+		return newFakeBroker(), "v-test", nil
+	}
+	lease := acquireBroker(t, e.b, "node1")
+	defer lease.Release()
+	if s := e.b.Status("node1"); s.State != Ready || s.Phase != "" || s.BytesSent != 0 || s.BytesTotal != 0 {
+		t.Fatalf("status after the start: %+v", s)
+	}
+}
+
+// Status shows the phase and the bytes that arrived while a start runs, and
+// the estimate follows; it can be read while the upload reports.
+func TestStatusShowsTheProgressOfAStart(t *testing.T) {
+	t.Parallel()
+	e := newBrokerEnv(t)
+	reported, release := make(chan struct{}), make(chan struct{})
+	e.b.open = func(ctx, _ context.Context, _ string, _ *sshaccess.Lease) (conn, string, error) {
+		reportProgress(ctx, bootstrap.Progress{
+			Phase: bootstrap.Phase(PhaseUploading), Sent: 2_000_000, Total: 6_000_000, Rate: 500_000, Compressed: true,
+		})
+		close(reported)
+		var wg sync.WaitGroup
+		for i := range 4 {
+			wg.Go(func() {
+				for j := range 200 {
+					reportProgress(ctx, bootstrap.Progress{
+						Phase: bootstrap.Phase(PhaseUploading), Sent: 2_000_000 + int64(i*200+j), Total: 6_000_000, Rate: 500_000,
+					})
+				}
+			})
+		}
+		wg.Wait()
+		<-release
+		return newFakeBroker(), "v-test", nil
+	}
+	done := make(chan *Lease, 1)
+	go func() { done <- acquireBroker(t, e.b, "node1") }()
+	<-reported
+	var s Status
+	for range 50 {
+		if s = e.b.Status("node1"); s.State != Starting || s.Phase != PhaseUploading {
+			t.Fatalf("status during the start: %+v", s)
+		}
+	}
+	if s.BytesTotal != 6_000_000 || s.BytesSent < 2_000_000 || s.BytesSent > 2_000_800 {
+		t.Fatalf("bytes %d of %d", s.BytesSent, s.BytesTotal)
+	}
+	if got := s.Estimate(); got < 7*time.Second || got > 9*time.Second {
+		t.Fatalf("estimate %v for %d bytes at %.0f B/s", got, s.BytesTotal-s.BytesSent, s.Rate)
+	}
+	close(release)
+	(<-done).Release()
+	if s = e.b.Status("node1"); s.State != Ready || s.Estimate() != 0 || s.BytesTotal != 0 {
+		t.Fatalf("status after the start: %+v", s)
+	}
+}

@@ -548,7 +548,7 @@ func TestWindowsArgumentLimitRetainsAuthorityError(t *testing.T) {
 				reader: bufio.NewReader(strings.NewReader(test.status)),
 				stderr: newBoundedBuffer(stderrLimit),
 			}
-			err := connection.transfer(t.Context(), nil, "token")
+			err := connection.transfer(t.Context(), &normalizedOptions{}, nil, nil, "token")
 			var status *Error
 			if !errors.Is(err, os.ErrInvalid) || !errors.As(err, &status) || status.Stage != "authority" {
 				t.Fatalf("Windows argument budget lost its structured startup error: %v", err)

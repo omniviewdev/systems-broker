@@ -1,0 +1,569 @@
+package bootstrap
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+const (
+	defaultUploadIdle    = 30 * time.Second
+	defaultUploadTimeout = 15 * time.Minute
+	minUploadIdle        = 50 * time.Millisecond
+	maxUploadIdle        = 10 * time.Minute
+	maxUploadTimeout     = time.Hour
+	// pauseTicks is how many watchdog intervals late a tick must come before
+	// the process is taken to have been frozen (suspended, stopped).
+	pauseTicks = 10
+	// rateWindow is the span that Progress.Rate averages over.
+	rateWindow = 10 * time.Second
+	// gzipCacheName prefixes the compressed form kept next to the artifact.
+	gzipCacheName = ".sb-gzip-v1-"
+	// gzipWorthwhilePercent: a compressed form of at least this share of the
+	// artifact is not worth the node's work; the raw bytes go instead.
+	gzipWorthwhilePercent = 95
+)
+
+// Phase is a step of a deployment that [Progress] reports.
+type Phase string
+
+const (
+	// PhaseConnecting covers the exec lane, discovery and the node's checks.
+	PhaseConnecting Phase = "connecting"
+	// PhaseUploading is the artifact on its way; Sent counts the bytes that
+	// arrived on the node.
+	PhaseUploading Phase = "uploading"
+	// PhaseVerifying is the node unpacking and checking the artifact.
+	PhaseVerifying Phase = "verifying"
+)
+
+// Progress is what [ExecOptions.OnProgress] receives. Sent counts bytes that
+// ARRIVED on the node, as the node reported them, never bytes that only
+// entered the local send window. It never exceeds Total.
+type Progress struct {
+	Phase Phase
+	// Sent and Total are bytes of the upload form: the gzip stream when
+	// Compressed, else the artifact itself.
+	Sent, Total int64
+	// Rate is bytes per second that arrived over the last seconds.
+	Rate       float64
+	Compressed bool
+}
+
+// FailureKind names a true cause of a failed deployment. The node only ever
+// supplies a short code, which is mapped here; its text is never used.
+type FailureKind string
+
+const (
+	// FailStalled: no byte arrived on the node within the idle limit.
+	FailStalled FailureKind = "stalled"
+	// FailTooSlow: the upload kept going but did not end within its absolute limit.
+	FailTooSlow FailureKind = "too_slow"
+	// FailConnectionLost: the exec lane ended while the deployment ran.
+	FailConnectionLost FailureKind = "connection_lost"
+	// FailNoDeployDir: no directory that the account owns, that is trusted and
+	// that allows running programs (for instance every one is mounted noexec).
+	FailNoDeployDir FailureKind = "no_deploy_dir"
+	// FailNoSpace: the node reported that writing the broker found no space.
+	FailNoSpace FailureKind = "no_space"
+	// FailWrite: the node could not write the broker, and not for lack of space.
+	FailWrite FailureKind = "write_failed"
+	// FailIntegrity: the node's copy differs in size or SHA-256 from the manifest.
+	FailIntegrity FailureKind = "integrity"
+	// FailMissingTool: a utility that the deployment needs is not on the node.
+	FailMissingTool FailureKind = "missing_tool"
+	// FailUnsafe: a directory the deployment would use is not private to the account.
+	FailUnsafe FailureKind = "unsafe_directory"
+	// FailCache: the node refused the optional cache directory.
+	FailCache FailureKind = "cache"
+	// FailRemote: the node's script stopped with a code that has no kind here.
+	FailRemote FailureKind = "remote"
+)
+
+// Failure is a deployment failure with a true cause. It is the Err of an
+// [*Error]. Sent and Total are upload bytes (see [Progress]); both are zero
+// when the failure came before an upload began.
+type Failure struct {
+	Kind FailureKind
+	// Tool names the missing utility for FailMissingTool, from a fixed list.
+	Tool        string
+	Sent, Total int64
+	Elapsed     time.Duration
+	// Limit is the idle or absolute limit that ended the upload.
+	Limit time.Duration
+	Err   error
+}
+
+func (f *Failure) Error() string {
+	progress := ""
+	if f.Total > 0 {
+		progress = fmt.Sprintf(" (%d of %d bytes in %s)", f.Sent, f.Total, f.Elapsed.Round(time.Millisecond))
+	}
+	switch f.Kind {
+	case FailStalled:
+		return fmt.Sprintf("upload stalled: no byte reached the node for %s%s", f.Limit, progress)
+	case FailTooSlow:
+		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)
+	case FailConnectionLost:
+		text := "connection to the node ended" + progress
+		if f.Err != nil {
+			text += ": " + f.Err.Error()
+		}
+		return text
+	case FailNoDeployDir:
+		return "no trusted writable deployment directory that allows running programs"
+	case FailNoSpace:
+		return "no space left on the node" + progress
+	case FailWrite:
+		return "the node could not write the broker" + progress
+	case FailIntegrity:
+		return "remote artifact size or SHA256 mismatch" + progress
+	case FailMissingTool:
+		return "a utility the deployment needs is missing on the node: " + f.Tool
+	case FailUnsafe:
+		return "a deployment directory on the node is not private to the account"
+	case FailCache:
+		return "the node refused the cache directory"
+	default:
+		return "the node's deployment stopped" + progress
+	}
+}
+
+func (f *Failure) Unwrap() error { return f.Err }
+
+// Link reports whether the failure is of the network (stalled, too slow, lost):
+// a later try over a better link may pass. Every other kind repeats.
+func (f *Failure) Link() bool {
+	return f.Kind == FailStalled || f.Kind == FailTooSlow || f.Kind == FailConnectionLost
+}
+
+// nodeTools are the utilities that the deployment script names in a TOOL
+// failure; any other name from the node is dropped.
+var nodeTools = map[string]bool{
+	"find": true, "mkdir": true, "chmod": true, "mv": true, "rm": true, "wc": true, "head": true,
+	"timeout": true, "ps": true, "ln": true, "cat": true, "sleep": true, "sha256sum": true,
+	"shasum": true, "df": true,
+}
+
+var nodeFailureKinds = map[string]FailureKind{
+	"NODIR": FailNoDeployDir, "NOSPACE": FailNoSpace, "WRITE": FailWrite, "INTEGRITY": FailIntegrity,
+	"TOOL": FailMissingTool, "UNSAFE": FailUnsafe, "CACHE": FailCache, "STALL": FailStalled,
+	"CLOSED": FailConnectionLost,
+}
+
+// parseFailure reads "SB1 FAIL <token> <CODE> [<tool>]". ok is false for a line
+// that is not a failure of this session or is malformed.
+func parseFailure(line, token string) (failure *Failure, ok bool) {
+	rest, found := strings.CutPrefix(line, "SB1 FAIL "+token+" ")
+	if !found {
+		return nil, false
+	}
+	fields := strings.Split(rest, " ")
+	if len(fields) < 1 || len(fields) > 2 || len(fields[0]) < 3 || len(fields[0]) > 12 {
+		return nil, false
+	}
+	for _, r := range fields[0] {
+		if r < 'A' || r > 'Z' {
+			return nil, false
+		}
+	}
+	kind, known := nodeFailureKinds[fields[0]]
+	if !known {
+		kind = FailRemote
+	}
+	failure = &Failure{Kind: kind}
+	if len(fields) == 2 {
+		if kind != FailMissingTool || !nodeTools[fields[1]] {
+			return nil, false
+		}
+		failure.Tool = fields[1]
+	}
+	if kind == FailMissingTool && failure.Tool == "" {
+		return nil, false
+	}
+	return failure, true
+}
+
+// watchdog ends a deployment whose limits ran out. One limit is an idle limit
+// that progress renews; the other is absolute. It reads a monotonic clock, and
+// a tick that comes far later than due means that the process was frozen: the
+// frozen time is forgiven, so a suspended computer does not read as a stalled link.
+type watchdog struct {
+	cancel   context.CancelCauseFunc
+	now      func() time.Time
+	interval time.Duration
+	stop     chan struct{}
+	once     sync.Once
+
+	mu        sync.Mutex
+	limit     time.Duration
+	cause     func() error
+	since     time.Time
+	hardAt    time.Time
+	hardCause func() error
+}
+
+func newWatchdog(cancel context.CancelCauseFunc, now func() time.Time, interval time.Duration) *watchdog {
+	w := &watchdog{cancel: cancel, now: now, interval: interval, stop: make(chan struct{})}
+	go w.run()
+	return w
+}
+
+func (w *watchdog) run() {
+	ticker := time.NewTicker(w.interval)
+	defer ticker.Stop()
+	last := w.now()
+	for {
+		select {
+		case <-w.stop:
+			return
+		case <-ticker.C:
+		}
+		now := w.now()
+		w.mu.Lock()
+		if frozen := now.Sub(last) - w.interval; frozen > pauseTicks*w.interval {
+			w.since = w.since.Add(frozen)
+			if !w.hardAt.IsZero() {
+				w.hardAt = w.hardAt.Add(frozen)
+			}
+		}
+		last = now
+		var cause func() error
+		switch {
+		case w.limit > 0 && now.Sub(w.since) >= w.limit:
+			cause = w.cause
+		case !w.hardAt.IsZero() && !now.Before(w.hardAt):
+			cause = w.hardCause
+		}
+		w.mu.Unlock()
+		if cause != nil {
+			w.cancel(cause())
+			return
+		}
+	}
+}
+
+// arm starts an idle limit now; zero removes it.
+func (w *watchdog) arm(limit time.Duration, cause func() error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.limit, w.cause, w.since = limit, cause, w.now()
+}
+
+// touch renews the idle limit: progress was seen.
+func (w *watchdog) touch() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.since = w.now()
+}
+
+// absolute sets the limit on the whole upload from now; zero removes it.
+func (w *watchdog) absolute(limit time.Duration, cause func() error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if limit <= 0 {
+		w.hardAt, w.hardCause = time.Time{}, nil
+		return
+	}
+	w.hardAt, w.hardCause = w.now().Add(limit), cause
+}
+
+func (w *watchdog) close() { w.once.Do(func() { close(w.stop) }) }
+
+func deadlineCause() error { return context.DeadlineExceeded }
+
+// rateMeter averages arrival over the last rateWindow.
+type rateMeter struct {
+	times []time.Time
+	bytes []int64
+}
+
+func (m *rateMeter) add(now time.Time, sent int64) float64 {
+	m.times, m.bytes = append(m.times, now), append(m.bytes, sent)
+	drop := 0
+	for drop+1 < len(m.times) && now.Sub(m.times[drop+1]) >= rateWindow {
+		drop++
+	}
+	if drop > 0 {
+		m.times, m.bytes = m.times[drop:], m.bytes[drop:]
+	}
+	span := now.Sub(m.times[0])
+	if span < 100*time.Millisecond {
+		return 0
+	}
+	return float64(sent-m.bytes[0]) / span.Seconds()
+}
+
+// upload is the state of one artifact upload.
+type upload struct {
+	c           *Connection
+	o           *normalizedOptions
+	total       int64
+	progressive bool
+	compressed  bool
+	began       time.Time
+	entered     atomic.Int64
+	arrived     atomic.Int64
+	copyDone    chan error
+
+	mu        sync.Mutex
+	meter     rateMeter
+	verifying bool
+}
+
+func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Failure {
+	return &Failure{
+		Kind: kind, Sent: u.arrived.Load(), Total: u.total, Elapsed: time.Since(u.began),
+		Limit: limit, Err: err,
+	}
+}
+
+func (u *upload) report(phase Phase, sent int64, rate float64) {
+	if u.o.OnProgress != nil {
+		u.o.OnProgress(Progress{Phase: phase, Sent: sent, Total: u.total, Rate: rate, Compressed: u.compressed})
+	}
+}
+
+// begin starts the clocks of an upload.
+func (u *upload) begin() {
+	u.began = time.Now()
+	idle := u.o.UploadIdleTimeout
+	u.c.wd.arm(idle, func() error { return u.failure(FailStalled, idle, nil) })
+	limit := u.o.UploadTimeout
+	u.c.wd.absolute(limit, func() error { return u.failure(FailTooSlow, limit, nil) })
+	u.mu.Lock()
+	u.meter.add(u.began, 0)
+	u.mu.Unlock()
+	u.report(PhaseUploading, 0, 0)
+}
+
+// advance takes a count of bytes that arrived on the node. It returns false for
+// a count that cannot be true: smaller than before, above the total, or above
+// the bytes that the client has handed to the channel.
+func (u *upload) advance(sent int64) bool {
+	last := u.arrived.Load()
+	if sent < last || sent > u.total || sent > u.entered.Load() {
+		return false
+	}
+	if sent == last {
+		return true
+	}
+	u.arrived.Store(sent)
+	u.c.wd.touch()
+	u.mu.Lock()
+	rate := u.meter.add(time.Now(), sent)
+	u.mu.Unlock()
+	if sent == u.total {
+		u.finish()
+		return true
+	}
+	u.report(PhaseUploading, sent, rate)
+	return true
+}
+
+// finish ends the upload's own limits: the node checks what it got.
+func (u *upload) finish() {
+	u.mu.Lock()
+	u.verifying = true
+	u.mu.Unlock()
+	u.c.wd.absolute(0, nil)
+	u.c.wd.arm(u.o.BootstrapTimeout, deadlineCause)
+	u.report(PhaseVerifying, u.total, 0)
+}
+
+func (u *upload) isVerifying() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.verifying
+}
+
+// enteredWriter counts bytes handed to the exec channel: an upper bound of
+// what can have arrived on the node.
+type enteredWriter struct {
+	w io.Writer
+	u *upload
+}
+
+func (e *enteredWriter) Write(p []byte) (int, error) {
+	e.u.entered.Add(int64(len(p)))
+	return e.w.Write(p)
+}
+
+// acceptedWriter stands in for node progress when the node reports none
+// (Windows): a byte counts as arrived once the channel took it.
+type acceptedWriter struct {
+	w io.Writer
+	u *upload
+}
+
+func (a *acceptedWriter) Write(p []byte) (int, error) {
+	n, err := a.w.Write(p)
+	if n > 0 {
+		a.u.arrived.Add(int64(n))
+		a.u.c.wd.touch()
+		a.u.mu.Lock()
+		rate := a.u.meter.add(time.Now(), a.u.arrived.Load())
+		a.u.mu.Unlock()
+		a.u.report(PhaseUploading, a.u.arrived.Load(), rate)
+	}
+	return n, err
+}
+
+// compressing serializes the making of the compressed form within a process.
+var compressing sync.Mutex
+
+// compressedArtifact returns the gzip form of the artifact, made once and kept
+// next to it, or nil when it would not save enough. The kept file is used only
+// when it unpacks to exactly the manifest's size and SHA-256, so a file that a
+// crash cut or another program replaced is made anew. When the directory cannot
+// take the file, the form is made in memory.
+func compressedArtifact(ctx context.Context, directory string, artifact *Artifact, raw *os.File) ([]byte, error) {
+	root, err := os.OpenRoot(directory)
+	if err == nil {
+		defer root.Close()
+	} else {
+		root = nil
+	}
+	name := gzipCacheName + artifact.SHA256
+	if data, ok := readKeptGzip(root, name, artifact); ok {
+		return data, nil
+	}
+	compressing.Lock()
+	defer compressing.Unlock()
+	if data, ok := readKeptGzip(root, name, artifact); ok {
+		return data, nil
+	}
+	if _, err = raw.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	writer := gzip.NewWriter(&buffer)
+	if _, err = io.Copy(writer, &contextReader{ctx: ctx, reader: io.LimitReader(raw, artifact.Size)}); err != nil {
+		return nil, err
+	}
+	if err = writer.Close(); err != nil {
+		return nil, err
+	}
+	if _, err = raw.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if int64(buffer.Len())*100 >= artifact.Size*gzipWorthwhilePercent {
+		return nil, nil
+	}
+	storeGzip(root, name, buffer.Bytes())
+	return buffer.Bytes(), nil
+}
+
+func readKeptGzip(root *os.Root, name string, artifact *Artifact) ([]byte, bool) {
+	if root == nil {
+		return nil, false
+	}
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > artifact.Size {
+		return nil, false
+	}
+	data, err := root.ReadFile(name)
+	if err != nil || int64(len(data)) != info.Size() || !unpacksTo(data, artifact) {
+		return nil, false
+	}
+	return data, true
+}
+
+// unpacksTo reports whether the gzip stream data unpacks to exactly the
+// artifact's size and SHA-256.
+func unpacksTo(data []byte, artifact *Artifact) bool {
+	reader, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return false
+	}
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.LimitReader(reader, artifact.Size+1))
+	return err == nil && count == artifact.Size && hex.EncodeToString(hash.Sum(nil)) == artifact.SHA256
+}
+
+// storeGzip writes the kept form through a private temporary name and a
+// rename, so that no reader sees half a file. A failure costs only the next
+// start its compression.
+func storeGzip(root *os.Root, name string, data []byte) {
+	if root == nil {
+		return
+	}
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return
+	}
+	temp := gzipCacheName + "tmp-" + hex.EncodeToString(suffix[:])
+	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = root.Rename(temp, name)
+	}
+	if err != nil {
+		_ = root.Remove(temp)
+	}
+}
+
+// parseUpload reads the node's upload request. A bare "SB1 UPLOAD <token>" asks
+// for the raw artifact and reports no progress (the Windows script); the full
+// form is "SB1 UPLOAD <token> raw|gzip <bytes>". ok is false for anything else.
+func parseUpload(line, token string) (gzipped bool, wire int64, progressive, ok bool) {
+	if line == "SB1 UPLOAD "+token {
+		return false, -1, false, true
+	}
+	rest, found := strings.CutPrefix(line, "SB1 UPLOAD "+token+" ")
+	if !found {
+		return false, 0, false, false
+	}
+	encoding, count, cut := strings.Cut(rest, " ")
+	if !cut || len(count) == 0 || len(count) > 12 {
+		return false, 0, false, false
+	}
+	for _, r := range count {
+		if r < '0' || r > '9' {
+			return false, 0, false, false
+		}
+	}
+	wire, err := strconv.ParseInt(count, 10, 64)
+	if err != nil || encoding != "raw" && encoding != "gzip" {
+		return false, 0, false, false
+	}
+	return encoding == "gzip", wire, true, true
+}
+
+// parseProgress reads "SB1 PROGRESS <token> <bytes>".
+func parseProgress(line, token string) (int64, bool) {
+	rest, found := strings.CutPrefix(line, "SB1 PROGRESS "+token+" ")
+	if !found || len(rest) == 0 || len(rest) > 12 {
+		return 0, false
+	}
+	for _, r := range rest {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	sent, err := strconv.ParseInt(rest, 10, 64)
+	return sent, err == nil
+}
+
+var errUnexpectedStatus = errors.New("unexpected bootstrap status")

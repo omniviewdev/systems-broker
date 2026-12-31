@@ -148,7 +148,7 @@ func requireLocalDeploymentFailure(t *testing.T, options *normalizedOptions, dia
 	t.Helper()
 	manifest := testManifest([]byte(echoFixture))
 	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(options, &manifest.Artifacts[0], strings.Repeat("b", 64))
+	script, err := posixLifecycle(options, &manifest.Artifacts[0], strings.Repeat("b", 64), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

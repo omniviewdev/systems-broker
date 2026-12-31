@@ -35,6 +35,8 @@ const (
 	maxOwnerIDBytes         = 64
 	ownerDigestBytes        = 16
 	defaultBootstrapTimeout = 30 * time.Second
+	// uploadChunkBytes is the node's receive step; see posixLifecycleBody.
+	uploadChunkBytes        = 32 << 10
 	maxBootstrapTimeout     = 10 * time.Minute
 	maxBrokerLifetime       = 7 * 24 * time.Hour
 	defaultCleanupTimeout   = 5 * time.Second
@@ -117,8 +119,23 @@ type ExecOptions struct {
 	OwnerID          string
 	DisableReconcile bool
 	StaleLimit       int
+	// BootstrapTimeout bounds each step that is not the upload: opening the
+	// lane through the node's discovery and checks, and the node's unpacking
+	// and verifying after the last byte. It defaults to 30 s.
 	BootstrapTimeout time.Duration
-	CleanupTimeout   time.Duration
+	// UploadIdleTimeout ends an upload when no byte ARRIVES on the node for
+	// this long; bytes that only entered the local send window do not count.
+	// It defaults to 30 s.
+	UploadIdleTimeout time.Duration
+	// UploadTimeout is the absolute limit of one upload. It defaults to 15 min.
+	UploadTimeout time.Duration
+	// OnProgress, when set, receives the phase and the bytes that arrived on
+	// the node. It runs on the deployment's goroutine and must return quickly.
+	OnProgress func(Progress)
+	// UploadWriter, when set, wraps the writer that carries the upload bytes,
+	// for instance to pace them. It sees only the artifact stream.
+	UploadWriter   func(io.Writer) io.Writer
+	CleanupTimeout time.Duration
 	// MaxSessionDuration caps a healthy session too. Zero uses the broker default.
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
@@ -176,6 +193,10 @@ type normalizedOptions struct {
 	OwnerID            string
 	StaleLimit         int
 	BootstrapTimeout   time.Duration
+	UploadIdleTimeout  time.Duration
+	UploadTimeout      time.Duration
+	OnProgress         func(Progress)
+	UploadWriter       func(io.Writer) io.Writer
 	CleanupTimeout     time.Duration
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
@@ -235,9 +256,15 @@ func (e *Error) Unwrap() error { return e.Err }
 // Wait reports broker exit; it is safe to call concurrently with Close.
 // Call Close to release the owned transport, even after a natural broker exit.
 type Connection struct {
-	Artifact       Artifact
-	Platform       Platform
-	Cached         bool
+	Artifact Artifact
+	Platform Platform
+	Cached   bool
+	// Uploaded is the bytes that arrived on the node for this start, zero when
+	// the node had a copy; Compressed says they were a gzip stream.
+	Uploaded       int64
+	Compressed     bool
+	wd             *watchdog
+	abort          context.CancelCauseFunc
 	reader         *bufio.Reader
 	stdin          io.WriteCloser
 	session        ExecSession
@@ -270,12 +297,18 @@ func connect(ctx context.Context, o *normalizedOptions) (*Connection, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	bootCtx, cancel := context.WithTimeout(ctx, o.BootstrapTimeout)
-	defer cancel()
+	bootCtx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	wd := newWatchdog(abort, time.Now, o.watchInterval())
+	defer wd.close()
+	wd.arm(o.BootstrapTimeout, deadlineCause)
+	if o.OnProgress != nil {
+		o.OnProgress(Progress{Phase: PhaseConnecting})
+	}
 	transport, err := o.open(bootCtx)
 	if err != nil {
 		if bootCtx.Err() != nil {
-			err = bootCtx.Err()
+			err = context.Cause(bootCtx)
 		}
 		return nil, &Error{Stage: "transport", Err: err}
 	}
@@ -287,6 +320,7 @@ func connect(ctx context.Context, o *normalizedOptions) (*Connection, error) {
 	connection := &Connection{
 		transport: transport, stderr: newBoundedBuffer(stderrLimit),
 		done: make(chan struct{}), cleanupTimeout: o.CleanupTimeout,
+		wd: wd, abort: abort,
 	}
 	stageErr := connection.deploy(bootCtx, o)
 	if stageErr == nil && (!stopBootstrap() || bootCtx.Err() != nil) {
@@ -337,25 +371,36 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 		return failedStage(ctx, "local integrity", err)
 	}
 	defer file.Close()
+	var packed []byte
+	if platform.OS != platformWindows {
+		// Local work is not the node's or the link's delay: the next step
+		// starts its limit afresh.
+		if packed, err = compressedArtifact(ctx, o.ArtifactDir, artifact, file); err != nil {
+			return failedStage(ctx, "local integrity", err)
+		}
+	}
+	c.wd.arm(o.BootstrapTimeout, deadlineCause)
 	c.Artifact = *artifact
-	return c.launch(ctx, o, file)
+	return c.launch(ctx, o, file, packed)
 }
 
+// failedStage words a failure. A cancelled context gives its cause: the limit
+// that ended it, or the cancellation.
 func failedStage(ctx context.Context, stage string, cause error) *Error {
 	// A possibly sent command keeps its unknown outcome next to the cancellation.
 	if ctx.Err() != nil && !errors.Is(cause, ErrOutcomeUnknown) {
-		cause = ctx.Err()
+		cause = context.Cause(ctx)
 	}
 	return &Error{Stage: stage, Err: cause}
 }
 
-func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.File) *Error {
+func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.File, packed []byte) *Error {
 	var nonce [32]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return failedStage(ctx, "randomness", err)
 	}
 	token := hex.EncodeToString(nonce[:])
-	command, input, err := lifecycleCommand(o, &c.Artifact, c.Platform.OS, token)
+	command, input, err := lifecycleCommand(o, &c.Artifact, c.Platform.OS, token, int64(len(packed)))
 	if err != nil {
 		return failedStage(ctx, "script", err)
 	}
@@ -374,7 +419,7 @@ func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.
 			return failedStage(ctx, "script upload", err)
 		}
 	}
-	return c.transfer(ctx, file, token)
+	return c.transfer(ctx, o, file, packed, token)
 }
 
 func lifecycleCommand(
@@ -382,6 +427,7 @@ func lifecycleCommand(
 	artifact *Artifact,
 	platform string,
 	token string,
+	gzipSize int64,
 ) ([]string, []byte, error) {
 	switch platform {
 	case platformWindows:
@@ -392,7 +438,7 @@ func lifecycleCommand(
 		command, input := powershellStreamCommand(script)
 		return command, input, nil
 	case platformLinux, platformDarwin:
-		script, err := posixLifecycle(o, artifact, token)
+		script, err := posixLifecycle(o, artifact, token, gzipSize)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -402,34 +448,153 @@ func lifecycleCommand(
 	}
 }
 
-func (c *Connection) transfer(ctx context.Context, file *os.File, token string) *Error {
+func (c *Connection) transfer(
+	ctx context.Context,
+	o *normalizedOptions,
+	file *os.File,
+	packed []byte,
+	token string,
+) *Error {
 	line, err := statusLine(c.reader)
 	if err != nil {
 		return failedStage(ctx, "prepare", err)
 	}
-	switch line {
-	case "SB1 CACHE " + token:
-		c.Cached = true
-	case "SB1 ARGUMENT_LIMIT " + token:
-		return failedStage(ctx, "authority", windowsBrokerCommandLineError())
-	case "SB1 UPLOAD " + token:
-		if _, err = io.CopyN(c.stdin, file, c.Artifact.Size); err != nil {
-			return failedStage(ctx, "upload", err)
-		}
-	default:
-		return failedStage(ctx, "prepare", errors.New("unexpected bootstrap status"))
+	if failure, ok := parseFailure(line, token); ok {
+		return failedStage(ctx, "prepare", failure)
 	}
-	line, err = statusLine(c.reader)
-	if err != nil {
-		return failedStage(ctx, "remote integrity", err)
+	if line == "SB1 CACHE "+token {
+		c.Cached = true
+		return c.awaitRun(ctx, token, nil)
 	}
 	if line == "SB1 ARGUMENT_LIMIT "+token {
 		return failedStage(ctx, "authority", windowsBrokerCommandLineError())
 	}
-	if line != "SB1 RUN "+token {
+	gzipped, wire, progressive, ok := parseUpload(line, token)
+	if !ok {
+		return failedStage(ctx, "prepare", errUnexpectedStatus)
+	}
+	// The node names the form and its size, but the client alone decides what
+	// it can send: anything else is refused before a byte leaves.
+	var source io.Reader = file
+	switch {
+	case gzipped && len(packed) != 0 && wire == int64(len(packed)):
+		source = bytes.NewReader(packed)
+	case !gzipped && (wire == c.Artifact.Size || wire == -1):
+		wire = c.Artifact.Size
+	default:
+		return failedStage(ctx, "prepare", errUnexpectedStatus)
+	}
+	u := &upload{
+		c: c, o: o, total: wire, progressive: progressive, compressed: gzipped,
+		copyDone: make(chan error, 1),
+	}
+	u.begin()
+	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
+	if o.UploadWriter != nil {
+		sink = o.UploadWriter(sink)
+	}
+	if !progressive {
+		sink = &acceptedWriter{w: sink, u: u}
+	}
+	go func() {
+		_, copyErr := io.CopyN(sink, source, wire)
+		switch {
+		case copyErr != nil:
+			// Wake the reader below: it may wait on a node that is alive.
+			c.abort(copyErr)
+		case !progressive:
+			u.finish()
+		}
+		u.copyDone <- copyErr
+	}()
+	if failed := c.awaitRun(ctx, token, u); failed != nil {
+		return failed
+	}
+	c.Uploaded, c.Compressed = u.arrived.Load(), gzipped
+	return nil
+}
+
+// awaitRun reads the node's status lines until it starts the broker. During an
+// upload they carry progress: bytes that arrived on the node.
+func (c *Connection) awaitRun(ctx context.Context, token string, u *upload) *Error {
+	stage := func() string {
+		if u != nil && !u.isVerifying() {
+			return "upload"
+		}
+		return "remote integrity"
+	}
+	fail := func(err error) *Error {
+		if u == nil {
+			return failedStage(ctx, stage(), err)
+		}
+		return u.failed(ctx, stage(), err)
+	}
+	for {
+		line, err := statusLine(c.reader)
+		if err != nil {
+			return fail(err)
+		}
+		if failure, ok := parseFailure(line, token); ok {
+			if u != nil {
+				failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
+			}
+			return failedStage(ctx, stage(), failure)
+		}
+		if line == "SB1 ARGUMENT_LIMIT "+token {
+			return failedStage(ctx, "authority", windowsBrokerCommandLineError())
+		}
+		if line == "SB1 RUN "+token {
+			return c.confirmRun(ctx, u, fail)
+		}
+		if sent, ok := parseProgress(line, token); ok && u != nil && u.progressive {
+			if !u.advance(sent) {
+				return failedStage(ctx, "upload", errors.New("unexpected bootstrap progress"))
+			}
+			continue
+		}
+		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+	}
+}
+
+// confirmRun accepts the node's start status only once the whole upload has
+// been written and, when the node reports progress, has arrived.
+func (c *Connection) confirmRun(ctx context.Context, u *upload, fail func(error) *Error) *Error {
+	if u == nil {
+		return nil
+	}
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	select {
+	case err := <-u.copyDone:
+		if err != nil {
+			return fail(err)
+		}
+	case <-timer.C:
+		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+	case <-ctx.Done():
+		return fail(context.Cause(ctx))
+	}
+	if u.progressive && u.arrived.Load() != u.total {
 		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
 	}
 	return nil
+}
+
+// failed words a failure of the upload or of the node's checks after it: the
+// outer cancellation or limit as it is, a failure with its cause as it is, and
+// any other end of the lane as a lost connection, with the bytes sent.
+func (u *upload) failed(ctx context.Context, stage string, err error) *Error {
+	failure := failedStage(ctx, stage, err)
+	switch {
+	case errors.Is(failure.Err, context.Canceled), errors.Is(failure.Err, context.DeadlineExceeded),
+		errors.Is(failure.Err, ErrOutcomeUnknown), errors.Is(failure.Err, bufio.ErrBufferFull),
+		errors.Is(failure.Err, errStatusLimit):
+	default:
+		if _, typed := errors.AsType[*Failure](failure.Err); !typed {
+			failure.Err = u.failure(FailConnectionLost, 0, failure.Err)
+		}
+	}
+	return failure
 }
 
 func windowsBrokerCommandLineError() error {
@@ -594,6 +759,8 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		Manifest: manifest, ArtifactDir: options.ArtifactDir, Protocol: options.Protocol,
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
+		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
+		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
 		FilesystemPolicy: filesystemPolicy,
@@ -648,6 +815,12 @@ func (o *normalizedOptions) defaults() {
 	if o.BootstrapTimeout == 0 {
 		o.BootstrapTimeout = defaultBootstrapTimeout
 	}
+	if o.UploadIdleTimeout == 0 {
+		o.UploadIdleTimeout = defaultUploadIdle
+	}
+	if o.UploadTimeout == 0 {
+		o.UploadTimeout = defaultUploadTimeout
+	}
 	if o.CleanupTimeout == 0 {
 		o.CleanupTimeout = defaultCleanupTimeout
 	}
@@ -665,9 +838,19 @@ func (o *normalizedOptions) defaults() {
 	}
 }
 
+// watchInterval is how often the watchdog looks: a fifth of the shortest limit,
+// at most a second.
+func (o *normalizedOptions) watchInterval() time.Duration {
+	return max(5*time.Millisecond, min(time.Second, o.BootstrapTimeout/5, o.UploadIdleTimeout/5))
+}
+
 func (o *normalizedOptions) validateLimits() error {
 	if o.Protocol.Min == 0 || o.Protocol.Max < o.Protocol.Min {
 		return errors.New("bootstrap: invalid client protocol range")
+	}
+	if o.UploadIdleTimeout < minUploadIdle || o.UploadIdleTimeout > maxUploadIdle ||
+		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout {
+		return errors.New("bootstrap: upload timeout outside limits")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||
 		o.CleanupTimeout < minCleanupTimeout || o.CleanupTimeout > maxCleanupTimeout ||
@@ -833,13 +1016,15 @@ func runCommandInput(
 	return string(output), nil
 }
 
+var errStatusLimit = errors.New("bootstrap status exceeds limit")
+
 func statusLine(reader *bufio.Reader) (string, error) {
 	line, err := reader.ReadSlice('\n')
 	if err != nil {
 		return "", err
 	}
 	if len(line) > statusLineLimit {
-		return "", errors.New("bootstrap status exceeds limit")
+		return "", errStatusLimit
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r"), nil
 }

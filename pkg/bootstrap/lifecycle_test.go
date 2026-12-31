@@ -80,16 +80,26 @@ func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployme
 
 func prepareLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
 	t.Helper()
+	return prepareLocalScript(t, o, token, fixture, 0, "")
+}
+
+// prepareLocalScript runs the deployment script for fixture with a gzip form
+// of gzipSize bytes on offer. A non-empty prefix runs before the script in the
+// same shell, for instance to set a ulimit.
+func prepareLocalScript(
+	t *testing.T, o *normalizedOptions, token string, fixture []byte, gzipSize int64, prefix string,
+) *localDeployment {
+	t.Helper()
 	requirePOSIX(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	manifest := testManifest(fixture)
 	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(o, &manifest.Artifacts[0], token)
+	script, err := posixLifecycle(o, &manifest.Artifacts[0], token, gzipSize)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
-	command := exec.CommandContext(ctx, "sh", "-c", script)
+	command := exec.CommandContext(ctx, "sh", "-c", prefix+script)
 	stderr := newBoundedBuffer(stderrLimit)
 	command.Stderr = stderr
 	stdin, err := command.StdinPipe()
@@ -128,14 +138,20 @@ func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture
 	}
 	d.cached = line == "SB1 CACHE "+token
 	if !d.cached {
-		if line != "SB1 UPLOAD "+token {
+		if line != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture)) {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
 		if _, err = d.stdin.Write(fixture); err != nil {
 			t.Fatal(err)
 		}
 	}
-	line, err = statusLine(d.stdout)
+	for {
+		line, err = statusLine(d.stdout)
+		if err == nil && strings.HasPrefix(line, "SB1 PROGRESS "+token+" ") {
+			continue
+		}
+		break
+	}
 	if err != nil || line != "SB1 RUN "+token {
 		text, _ := d.stderr.snapshot()
 		t.Fatalf("start: %q %v; %s", line, err, text)
@@ -153,17 +169,18 @@ func TestLinuxUploadDeadlineWithOpenInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := localOptions(t, base)
-	o.BootstrapTimeout = time.Second
+	o.UploadIdleTimeout = time.Second
 	token := strings.Repeat("d", 64)
 	d := prepareLocalFixture(t, o, token, []byte(echoFixture))
-	if status, err := statusLine(d.stdout); err != nil || status != "SB1 UPLOAD "+token {
+	if status, err := statusLine(d.stdout); err != nil ||
+		status != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(echoFixture)) {
 		t.Fatalf("expected ready upload before deadline: %q %v", status, err)
 	}
 	// Keep stdin open without sending data, as on a stalled stream behind a proxy.
 	err := d.cmd.Wait()
 	d.waited = true
 	text, _ := d.stderr.snapshot()
-	if err == nil || !strings.Contains(text, "artifact upload failed or exceeded target deadline") {
+	if err == nil || !strings.Contains(text, "no data from the client before the receive deadline") {
 		t.Fatalf("target did not abort the stalled upload: %v, %s", err, text)
 	}
 	entries, err := os.ReadDir(base)
@@ -337,7 +354,7 @@ func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
 	defer cancel()
 	manifest := testManifest([]byte(echoFixture))
 	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("5", 64))
+	script, err := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("5", 64), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

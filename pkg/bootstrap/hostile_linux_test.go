@@ -47,6 +47,7 @@ package bootstrap_test
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -54,6 +55,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -522,7 +524,7 @@ func hostileCases() []hostileCase {
 				var cancelled atomic.Int64
 				tr := e.transport()
 				tr.onUpload = func(sent int64) {
-					if sent >= big.size/2 && cancelled.CompareAndSwap(0, time.Now().UnixNano()) {
+					if sent >= big.wire()/2 && cancelled.CompareAndSwap(0, time.Now().UnixNano()) {
 						cancel()
 					}
 				}
@@ -590,14 +592,14 @@ func killedCases() []hostileCase {
 		client("at-upload-request", outcomeRefused, at("SB1 UPLOAD")),
 		client("mid-upload", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent >= e.large().size/2 {
+				if sent >= e.large().wire()/2 {
 					tr.drop()
 				}
 			}
 		}),
 		client("upload-sent", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent == e.large().size {
+				if sent == e.large().wire() {
 					tr.drop()
 				}
 			}
@@ -673,12 +675,14 @@ type hostileChroot struct {
 }
 
 type hostileArtifact struct {
-	tag    string
-	data   []byte
-	digest string
-	size   int64
-	dir    string
-	man    bootstrap.Manifest
+	wireOnce sync.Once
+	wireSize int64
+	tag      string
+	data     []byte
+	digest   string
+	size     int64
+	dir      string
+	man      bootstrap.Manifest
 }
 
 type hostileEnv struct {
@@ -696,10 +700,12 @@ type hostileEnv struct {
 
 	options          func(*bootstrap.ExecOptions)
 	bootstrapTimeout time.Duration
-	transports       []*hostileTransport
-	snapshot         sync.Once
-	before           map[string]string
-	lastErr          error
+	// nodePath, when set, is the node's PATH, to leave tools out.
+	nodePath   string
+	transports []*hostileTransport
+	snapshot   sync.Once
+	before     map[string]string
+	lastErr    error
 
 	mu         sync.Mutex
 	violations []string
@@ -751,13 +757,34 @@ func hostileScript(tag, log string, size int) []byte {
 	}
 	data := make([]byte, 0, size)
 	data = append(data, head...)
+	// The padding is random, so that a start uploads about what it would for a
+	// real binary (gzip saves a quarter) and a cut at half the upload is
+	// reached.
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	seed := sha256.Sum256([]byte(tag))
+	random := rand.New(rand.NewChaCha8(seed))
 	for len(data) < size {
 		line := min(size-len(data), 80)
 		data = append(data, '#')
-		data = append(data, bytes.Repeat([]byte{'x'}, line-2)...)
+		for range max(line-2, 0) {
+			data = append(data, alphabet[random.IntN(len(alphabet))])
+		}
 		data = append(data, '\n')
 	}
 	return data[:size]
+}
+
+// wire is how many bytes an upload of a sends when the node has gzip: the
+// client's own compressed form.
+func (a *hostileArtifact) wire() int64 {
+	a.wireOnce.Do(func() {
+		var buffer bytes.Buffer
+		writer := gzip.NewWriter(&buffer)
+		_, _ = writer.Write(a.data)
+		_ = writer.Close()
+		a.wireSize = int64(buffer.Len())
+	})
+	return a.wireSize
 }
 
 func (e *hostileEnv) artifact(tag string, size int) *hostileArtifact {
@@ -1189,6 +1216,10 @@ type hostileTransport struct {
 	onStart  func(index int)
 	onLine   func(line string)
 	onUpload func(sent int64)
+	// through, when above zero, is how many upload bytes reach the node; the
+	// rest is accepted and dropped, as a link that has stopped does with what
+	// sits in its send window.
+	through int64
 
 	mu       sync.Mutex
 	sessions []*hostileSession
@@ -1208,6 +1239,9 @@ func (tr *hostileTransport) command(argv []string) *exec.Cmd {
 	if e.chroot == nil {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Env = append(os.Environ(), "HOME="+e.home, "LC_ALL=C")
+		if e.nodePath != "" {
+			cmd.Env = append(cmd.Env, "PATH="+e.nodePath)
+		}
 		return cmd
 	}
 	mounts := ""
@@ -1273,7 +1307,7 @@ func (tr *hostileTransport) Start(ctx context.Context, argv []string, stderr io.
 	}
 	s.stdin, s.stdout = &countingWriter{WriteCloser: stdin}, &lineHook{reader: stdout}
 	if index > 0 {
-		s.stdin.hook, s.stdout.hook = tr.onUpload, tr.onLine
+		s.stdin.hook, s.stdout.hook, s.stdin.through = tr.onUpload, tr.onLine, tr.through
 	}
 	tr.sessions = append(tr.sessions, s)
 	tr.mu.Unlock()
@@ -1364,11 +1398,22 @@ func (s *hostileSession) Close() error {
 type countingWriter struct {
 	io.WriteCloser
 
-	sent atomic.Int64
-	hook func(int64)
+	sent    atomic.Int64
+	hook    func(int64)
+	through int64
 }
 
 func (w *countingWriter) Write(p []byte) (int, error) {
+	if before := w.sent.Load(); w.through > 0 && before+int64(len(p)) > w.through {
+		if pass := w.through - before; pass > 0 {
+			_, _ = w.WriteCloser.Write(p[:pass])
+		}
+		total := w.sent.Add(int64(len(p)))
+		if w.hook != nil {
+			w.hook(total)
+		}
+		return len(p), nil
+	}
 	n, err := w.WriteCloser.Write(p)
 	total := w.sent.Add(int64(n))
 	if w.hook != nil && n > 0 {

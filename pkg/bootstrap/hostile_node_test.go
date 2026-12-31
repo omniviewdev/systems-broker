@@ -12,6 +12,7 @@ package bootstrap_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -21,6 +22,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,8 +52,15 @@ func TestHostileNodeAnswers(t *testing.T) {
 		lifecycle func(token string) io.Reader
 		// stalled makes the node stop reading the upload.
 		stalled bool
-		stage   string
-		words   string
+		// stage is the stage of the failure; "a|b" allows either, where the
+		// start races the upload.
+		stage string
+		words string
+		// idle and absolute set the upload limits; zero keeps the test's.
+		idle, absolute time.Duration
+		// kind is the failure kind that is wanted; sentMax bounds Failure.Sent.
+		kind    bootstrap.FailureKind
+		sentMax int64
 		// sent is the most artifact bytes the client may send; -1 is all.
 		sent     int64
 		accepted bool
@@ -88,18 +98,147 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "start-status-over-limit", sent: -1, stage: "remote integrity", words: "status exceeds limit",
+			name: "start-status-over-limit", sent: -1, stage: "remote integrity|upload", words: "status exceeds limit",
 			lifecycle: func(token string) io.Reader {
 				return strings.NewReader("SB1 UPLOAD " + token + "\nSB1 RUN " + strings.Repeat("b", 8000) + "\n")
 			},
 		},
 		{
-			name: "silent-after-upload", sent: -1, stage: "remote integrity", words: "deadline exceeded",
+			name: "silent-after-upload", sent: -1, stage: "remote integrity|upload", words: "deadline exceeded",
 			lifecycle: func(token string) io.Reader { return strings.NewReader("SB1 UPLOAD " + token + "\n") },
 		},
 		{
-			name: "stops-reading-the-upload", sent: -1, stage: "upload", words: "deadline exceeded", stalled: true,
+			name: "stops-reading-the-upload", sent: -1, stage: "upload", words: "upload stalled", stalled: true,
+			idle: 300 * time.Millisecond, kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader { return strings.NewReader("SB1 UPLOAD " + token + "\n") },
+		},
+		{
+			// A size beyond what the client can send, or that is not its
+			// artifact's, is refused before a byte leaves.
+			name: "claimed-size-beyond-artifact", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 999999999999\n")
+			},
+		},
+		{
+			name: "claimed-size-of-another-artifact", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81921\n")
+			},
+		},
+		{
+			name: "claimed-gzip-size-of-another-stream", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " gzip 5\n")
+			},
+		},
+		{
+			name: "claimed-size-negative", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw -5\n")
+			},
+		},
+		{
+			name: "claimed-size-overflows", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 99999999999999999999\n")
+			},
+		},
+		{
+			name: "claimed-unknown-encoding", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " xz 81920\n")
+			},
+		},
+		{
+			name: "progress-above-total", sent: -1, stage: "upload", words: "unexpected bootstrap progress", stalled: true,
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + token + " 81921\n")
+			},
+		},
+		{
+			// The client has handed the channel at most one buffer: a node
+			// that claims more has made it up.
+			name: "progress-above-what-was-sent", sent: -1, stage: "upload", words: "unexpected bootstrap progress",
+			stalled: true,
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + token + " 81920\n")
+			},
+		},
+		{
+			name: "progress-decreasing", sent: -1, stage: "upload", words: "unexpected bootstrap progress", stalled: true,
+			lifecycle: func(token string) io.Reader {
+				return &paced{gap: 200 * time.Millisecond, lines: []string{
+					"SB1 UPLOAD " + token + " raw 81920",
+					"SB1 PROGRESS " + token + " 20", "SB1 PROGRESS " + token + " 10",
+				}}
+			},
+		},
+		{
+			name: "progress-not-a-number", sent: -1, stage: "remote integrity", words: "unexpected bootstrap start status",
+			stalled: true,
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + token + " 12x\n")
+			},
+		},
+		{
+			name: "progress-of-another-session", sent: -1, stage: "remote integrity",
+			words: "unexpected bootstrap start status", stalled: true,
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + other + " 10\n")
+			},
+		},
+		{
+			name: "start-before-all-arrived", sent: -1, stage: "remote integrity",
+			words: "unexpected bootstrap start status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 RUN " + token + "\n")
+			},
+		},
+		{
+			name: "failure-with-unknown-code", sent: 0, stage: "prepare", words: "the node's deployment stopped",
+			kind: bootstrap.FailRemote,
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 FAIL " + token + " ZZZZ\n")
+			},
+		},
+		{
+			// Text after a code, control bytes, and a tool outside the list
+			// are not failures of a known shape.
+			name: "failure-with-injected-text", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 FAIL " + token + " NOSPACE\x1b[2Jfree your disk\n")
+			},
+		},
+		{
+			name: "failure-with-unlisted-tool", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(token string) io.Reader {
+				return strings.NewReader("SB1 FAIL " + token + " TOOL rm -rf\n")
+			},
+		},
+		{
+			name: "failure-of-another-session", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			lifecycle: func(string) io.Reader { return strings.NewReader("SB1 FAIL " + other + " NOSPACE\n") },
+		},
+		{
+			// A node that reports one byte now and then cannot keep an
+			// upload alive past the absolute limit.
+			name: "progress-trickle-ends-at-the-absolute-limit", sent: -1, stage: "upload",
+			words: "did not finish within", stalled: true, kind: bootstrap.FailTooSlow, sentMax: 1000,
+			idle: 400 * time.Millisecond, absolute: 1200 * time.Millisecond,
+			lifecycle: func(token string) io.Reader {
+				lines := append([]string{"SB1 UPLOAD " + token + " raw 81920"}, progressLines(token, 100)...)
+				return &paced{lines: lines, gap: 100 * time.Millisecond}
+			},
+		},
+		{
+			name: "stall-after-progress", sent: -1, stage: "upload", words: "upload stalled", stalled: true,
+			kind: bootstrap.FailStalled, sentMax: 100, idle: 400 * time.Millisecond,
+			lifecycle: func(token string) io.Reader {
+				return &paced{gap: 100 * time.Millisecond, lines: []string{
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 PROGRESS " + token + " 50",
+				}}
+			},
 		},
 		{
 			// The node account runs the deployment script, so a node that
@@ -122,11 +261,6 @@ func TestHostileNodeAnswers(t *testing.T) {
 			name: "discovery-escape-bytes", sent: 0, stage: "discovery", words: "invalid discovery response",
 			discovery: strings.NewReader("SB_DISCOVERY_V1\nlinux\n" + arch + "\n\x1b]0;owned\x07\n"),
 		},
-		{
-			name: "claimed-size-beyond-limit",
-			skip: "today's protocol has no size from the node; the progress lines of the contract " +
-				"(BytesSent, BytesTotal) must be bounded and checked here once they exist",
-		},
 	}
 	dir, manifest := fakeNodeArtifact(t)
 	for _, tc := range cases {
@@ -144,7 +278,8 @@ func TestHostileNodeAnswers(t *testing.T) {
 				Open:     func(context.Context) (bootstrap.ExecTransport, error) { return node, nil },
 				Manifest: manifest, ArtifactDir: dir, ExpectedOS: "linux", ExpectedArch: arch,
 				OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
-				Cache: bootstrap.CacheOptions{Enabled: true},
+				Cache:             bootstrap.CacheOptions{Enabled: true},
+				UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
 			}
 			began := time.Now()
 			conn, err := bootstrap.ConnectExec(t.Context(), options)
@@ -166,8 +301,18 @@ func TestHostileNodeAnswers(t *testing.T) {
 					t.Fatal("hostile answer accepted")
 				}
 				failure, ok := errors.AsType[*bootstrap.Error](err)
-				if !ok || failure.Stage != tc.stage || !strings.Contains(err.Error(), tc.words) {
+				if !ok || !slices.Contains(strings.Split(tc.stage, "|"), failure.Stage) ||
+					!strings.Contains(err.Error(), tc.words) {
 					t.Errorf("want stage %q with %q, got %v", tc.stage, tc.words, err)
+				}
+				if tc.kind != "" {
+					typed, ok := errors.AsType[*bootstrap.Failure](err)
+					switch {
+					case !ok || typed.Kind != tc.kind:
+						t.Errorf("want failure kind %q, got %v", tc.kind, err)
+					case typed.Total > 0 && (typed.Sent > typed.Total || tc.sentMax > 0 && typed.Sent > tc.sentMax):
+						t.Errorf("failure reports %d of %d bytes sent", typed.Sent, typed.Total)
+					}
 				}
 			}
 			if !node.isClosed() {
@@ -200,6 +345,41 @@ func fakeNodeArtifact(t *testing.T) (string, bootstrap.Manifest) {
 		SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data)),
 		Protocol: bootstrap.ProtocolRange{Min: 1, Max: 1},
 	}}}
+}
+
+// paced sends its first line at once and each next one after gap, then waits
+// for the end of the test.
+type paced struct {
+	lines []string
+	gap   time.Duration
+	buf   []byte
+	first bool
+}
+
+func (t *paced) Read(p []byte) (int, error) {
+	if len(t.buf) == 0 {
+		if len(t.lines) == 0 {
+			time.Sleep(10 * time.Second)
+			return 0, io.EOF
+		}
+		if t.first {
+			time.Sleep(t.gap)
+		}
+		t.first = true
+		t.buf, t.lines = []byte(t.lines[0]+"\n"), t.lines[1:]
+	}
+	n := copy(p, t.buf)
+	t.buf = t.buf[n:]
+	return n, nil
+}
+
+// progressLines are n lines of growing progress, one byte more each.
+func progressLines(token string, n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = "SB1 PROGRESS " + token + " " + strconv.Itoa(i+1)
+	}
+	return lines
 }
 
 type endless byte
@@ -267,7 +447,19 @@ func (n *fakeNode) Start(ctx context.Context, argv []string, _ io.Writer) (boots
 	if n.lifecycle == nil {
 		return nil, errors.New("fake node has no deployment answer")
 	}
-	s.stdout = io.MultiReader(n.lifecycle(token), &blockUntil{closed})
+	// The node's answers reach the client through a pipe that a closed
+	// channel breaks, as a closed SSH channel does, even in a paced answer.
+	reader, writer := io.Pipe()
+	source := io.MultiReader(n.lifecycle(token), &blockUntil{closed})
+	go func() {
+		_, copyErr := io.Copy(writer, source)
+		_ = writer.CloseWithError(copyErr)
+	}()
+	go func() {
+		<-closed
+		_ = reader.CloseWithError(errFakeNodeClosed)
+	}()
+	s.stdout = reader
 	s.stdin = &fakeStdin{session: s, sent: &n.sent, stalled: n.stalled}
 	return s, nil
 }
