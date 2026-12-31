@@ -49,7 +49,7 @@ func nodePathWithout(t *testing.T, shims map[string]string, leave ...string) str
 	dir := t.TempDir()
 	for _, tool := range []string{
 		"sh", "uname", "find", "mkdir", "chmod", "mv", "rm", "wc", "head", "timeout", "ps", "sha256sum", "cat",
-		"df", "sleep", "ln", "gzip",
+		"df", "sleep", "ln", "gzip", "dd",
 	} {
 		if text, shimmed := shims[tool]; shimmed {
 			if err := os.WriteFile(filepath.Join(dir, tool), []byte(text), 0o755); err != nil {
@@ -555,6 +555,111 @@ func TestUploadBlockJustBelowAndJustAboveItsLimit(t *testing.T) {
 			if failure.Kind != bootstrap.FailStalled || failure.Block != 16<<10 ||
 				!strings.Contains(failure.Error(), "no complete block of 16384 bytes arrived within") {
 				t.Fatalf("failure %+v: %v", failure, e.lastErr)
+			}
+			e.check()
+		})
+	}
+}
+
+// readAheadHead is a head that reads ahead on a pipe, as busybox and BSD do:
+// for a small read it takes a whole 4 KiB block that is there and gives back
+// only what was asked for. A big read it does exactly.
+func readAheadHead(t *testing.T) string {
+	t.Helper()
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Skip("no head")
+	}
+	dd, err := exec.LookPath("dd")
+	if err != nil {
+		t.Skip("no dd")
+	}
+	return "#!/bin/sh\nif [ \"$1\" = -c ] && [ \"$#\" -eq 2 ] && [ \"$2\" -le 4096 ]; then\n  f=\"$0.$$\"\n" +
+		"  " + dd + " bs=4096 count=1 of=\"$f\" 2>/dev/null\n" +
+		"  " + head + " -c \"$2\" \"$f\"; rc=$?; rm -f \"$f\"; exit $rc\nfi\nexec " + head + " \"$@\"\n"
+}
+
+// shortDD is a dd that does not know iflag=fullblock and so returns what one
+// read gave, as a dd without the flag does on a pipe.
+func shortDD(t *testing.T) string {
+	t.Helper()
+	dd, err := exec.LookPath("dd")
+	if err != nil {
+		t.Skip("no dd")
+	}
+	return "#!/bin/sh\nn=$#\nwhile [ \"$n\" -gt 0 ]; do a=$1; shift; " +
+		"[ \"$a\" = iflag=fullblock ] || set -- \"$@\" \"$a\"; n=$((n - 1)); done\nexec " + dd + " \"$@\"\n"
+}
+
+// statusLines runs one start and returns the node's status lines.
+func statusLines(t *testing.T, e *hostileEnv) (hostileOutcome, []string) {
+	t.Helper()
+	tr := e.transport()
+	var mu sync.Mutex
+	var lines []string
+	tr.onLine = func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, line)
+	}
+	outcome := e.runOnce(tr, e.large())
+	mu.Lock()
+	defer mu.Unlock()
+	return outcome, slices.Clone(lines)
+}
+
+// A head that reads ahead is not used between frames: the node finds a dd that
+// reads exactly and the upload goes by frames, with progress.
+func TestUploadWithAHeadThatReadsAheadUsesAnExactReader(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.nodePath = nodePathWithout(t, map[string]string{"head": readAheadHead(t)})
+	got, lines := statusLines(t, e)
+	if got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	text := strings.Join(lines, "\n")
+	if strings.Contains(text, " stream") || !strings.Contains(text, "SB1 PROGRESS") {
+		t.Errorf("the upload was not framed:\n%s", text)
+	}
+	e.check()
+}
+
+// With no reader that can be proven exact the node says "stream", and the
+// upload is one unframed stream that one reader takes, as it always was.
+func TestUploadWithNoExactReaderIsOneStream(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.nodePath = nodePathWithout(t, map[string]string{"head": readAheadHead(t), "dd": shortDD(t)})
+	got, lines := statusLines(t, e)
+	if got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	text := strings.Join(lines, "\n")
+	if !strings.Contains(text, " stream") || strings.Contains(text, "SB1 PROGRESS") {
+		t.Errorf("the upload was not a stream:\n%s", text)
+	}
+	e.check()
+}
+
+// A node whose timeout does not work (macOS has none) sets no limit of its
+// own, and one that wants the old busybox order (-t seconds) gets it.
+func TestUploadAdaptsToTheNodesTimeout(t *testing.T) {
+	t.Parallel()
+	realTimeout, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("no timeout")
+	}
+	for name, shim := range map[string]string{
+		"broken":            "#!/bin/sh\nexit 1\n",
+		"old-busybox-order": "#!/bin/sh\n[ \"$1\" = -t ] || exit 1\nshift\nexec " + realTimeout + " \"$@\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newUploadEnv(t, nil)
+			e.nodePath = nodePathWithout(t, map[string]string{"timeout": shim})
+			if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
+				t.Fatalf("outcome %s: %v", got, e.lastErr)
 			}
 			e.check()
 		})

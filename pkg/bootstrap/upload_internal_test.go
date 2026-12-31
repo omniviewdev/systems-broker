@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,7 +204,9 @@ func TestWatchdogForgivesAFrozenProcess(t *testing.T) {
 	watch := newWatchdog(cancel, now, 5*time.Millisecond)
 	defer watch.close()
 	errStalled := errors.New("stalled")
-	watch.arm(200*time.Millisecond, func() error { return errStalled })
+	// A limit well above the sleeps below, so that a loaded or coarse-timer
+	// machine cannot reach it before the clock jumps.
+	watch.arm(time.Second, func() error { return errStalled })
 	time.Sleep(30 * time.Millisecond)
 	shift.Store(int64(time.Hour)) // the clock jumps: the process was frozen
 	time.Sleep(80 * time.Millisecond)
@@ -215,7 +218,7 @@ func TestWatchdogForgivesAFrozenProcess(t *testing.T) {
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("a real stall after the freeze did not end the upload")
 	}
 	if !errors.Is(context.Cause(ctx), errStalled) {
@@ -307,6 +310,30 @@ func TestWatchdogProgressRenewsTheIdleLimitButNotTheAbsoluteOne(t *testing.T) {
 
 // The compressed form is made once, kept next to the artifact, and used only
 // while it unpacks to the artifact.
+// requireKeptMode checks that the kept form is private where there are mode bits.
+func requireKeptMode(t *testing.T, kept string) {
+	t.Helper()
+	info, err := os.Stat(kept)
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("kept form: %v %v", info, err)
+	}
+}
+
+// requireWritableByOthersRefused checks that a kept form that others can write
+// is not trusted. Windows has no such mode bits.
+func requireWritableByOthersRefused(t *testing.T, dir, kept string, artifact *Artifact) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Chmod(kept, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readKeptGzip(mustRoot(t, dir), gzipCacheName+artifact.SHA256, artifact); ok {
+		t.Error("a world-writable kept form was used")
+	}
+}
+
 func TestCompressedArtifactIsKeptAndChecked(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -326,9 +353,7 @@ func TestCompressedArtifactIsKeptAndChecked(t *testing.T) {
 		t.Fatalf("compressed form: %d bytes, %v", len(first), err)
 	}
 	kept := filepath.Join(dir, gzipCacheName+artifact.SHA256)
-	if info, statErr := os.Stat(kept); statErr != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("kept form: %v %v", info, statErr)
-	}
+	requireKeptMode(t, kept)
 	// A crash that cut the kept file, and a file that another program wrote.
 	for name, damage := range map[string][]byte{
 		"truncated":  first[:len(first)/2],
@@ -346,13 +371,7 @@ func TestCompressedArtifactIsKeptAndChecked(t *testing.T) {
 			t.Errorf("%s: the kept form was not made anew", name)
 		}
 	}
-	// A kept form that others can write is not trusted.
-	if err = os.Chmod(kept, 0o666); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := readKeptGzip(mustRoot(t, dir), gzipCacheName+artifact.SHA256, artifact); ok {
-		t.Error("a world-writable kept form was used")
-	}
+	requireWritableByOthersRefused(t, dir, kept, artifact)
 	// A directory that cannot take it still gives the form, in memory.
 	if err = os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
@@ -527,5 +546,21 @@ func TestFrameSizeFollowsTheLink(t *testing.T) {
 	u.sizeNextFrame(maxFrameBytes, now.Add(2*time.Millisecond))
 	if got := u.nextFrame.Load(); got != maxFrameBytes {
 		t.Errorf("limit: %d", got)
+	}
+}
+
+// The limit counts one block, not the whole window that the channel holds: a
+// dead node is noticed within the idle limit and one biggest block's time.
+func TestLimitCountsOneBlockNotTheWindow(t *testing.T) {
+	t.Parallel()
+	watch := newWatchdog(func(error) {}, time.Now, time.Second)
+	defer watch.close()
+	u := &upload{
+		c: &Connection{wd: watch},
+		o: &normalizedOptions{UploadIdleTimeout: 30 * time.Second, MinLinkRate: defaultMinLinkRate},
+	}
+	u.entered.Store(2 << 20)
+	if got, want := u.limitNow(), 30*time.Second+64*time.Second; got != want {
+		t.Errorf("limit %s with 2 MiB in the window, want %s", got, want)
 	}
 }

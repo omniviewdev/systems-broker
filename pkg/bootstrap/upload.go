@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -208,7 +209,7 @@ func parseFailure(line, token string) (*Failure, bool) {
 		return nil, false
 	}
 	fields := strings.Split(rest, " ")
-	if len(fields) < 1 || len(fields) > 2 || len(fields[0]) < 3 || len(fields[0]) > 12 {
+	if len(fields) < 1 || len(fields) > stallFields || len(fields[0]) < 3 || len(fields[0]) > 12 {
 		return nil, false
 	}
 	for _, r := range fields[0] {
@@ -221,6 +222,9 @@ func parseFailure(line, token string) (*Failure, bool) {
 		kind = FailRemote
 	}
 	failure := &Failure{Kind: kind}
+	if len(fields) == stallFields {
+		return parseStall(failure, fields)
+	}
 	if len(fields) == failureFieldsWithTool {
 		if kind != FailMissingTool || !nodeTools[fields[1]] {
 			return nil, false
@@ -231,6 +235,32 @@ func parseFailure(line, token string) (*Failure, bool) {
 		return nil, false
 	}
 	return failure, true
+}
+
+// parseStall reads "STALL <limit seconds> <block bytes>": the node's own limit
+// and the size of the block that did not arrive, as the node knew them.
+func parseStall(failure *Failure, fields []string) (*Failure, bool) {
+	seconds, okLimit := stallNumber(fields[1])
+	block, okBlock := stallNumber(fields[2])
+	if failure.Kind != FailStalled || !okLimit || !okBlock || seconds == 0 {
+		return nil, false
+	}
+	failure.Limit, failure.Block = time.Duration(seconds)*time.Second, block
+	return failure, true
+}
+
+// stallNumber reads up to nine decimal digits.
+func stallNumber(text string) (int64, bool) {
+	if len(text) == 0 || len(text) > stallDigits {
+		return 0, false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	return n, err == nil
 }
 
 // watchdog ends a deployment whose limits ran out. One limit is an idle limit
@@ -398,7 +428,8 @@ func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Fail
 // limitNow is how long what is in flight may take to arrive: the idle limit
 // and the time that the data takes at the slowest link that must not stall.
 func (u *upload) limitNow() time.Duration {
-	flight := max(u.entered.Load()-u.arrived.Load(), 0)
+	// The node takes one block at a time, so a window full of blocks is no longer wait.
+	flight := min(max(u.entered.Load()-u.arrived.Load(), 0), maxFrameBytes)
 	return u.o.UploadIdleTimeout + time.Duration(flight)*time.Second/time.Duration(u.o.MinLinkRate)
 }
 
@@ -525,6 +556,9 @@ const (
 	minFrameBytes    = 4 << 10
 	firstFrameBytes  = 16 << 10
 	maxFrameBytes    = 256 << 10
+	// stallFields: the code, the limit in seconds and the block in bytes.
+	stallFields = 3
+	stallDigits = 9
 	// frameGrowth bounds how much bigger a frame is than the last step.
 	frameGrowth = 4
 	// idleFractionPerFrame: a frame takes at most this fraction of the idle limit.
@@ -535,6 +569,7 @@ const (
 	// failureFieldsWithTool: the code and the name of the missing tool.
 	failureFieldsWithTool = 2
 	privateFileMode       = 0o600
+	groupOtherWrite       = 0o022
 	// defaultMinLinkRate is the slowest link, in bytes per second, that never
 	// stalls falsely: a frame has idle limit + size / rate to arrive.
 	defaultMinLinkRate = 4 << 10
@@ -733,7 +768,12 @@ func readKeptGzip(root *os.Root, name string, artifact *Artifact) ([]byte, bool)
 		return nil, false
 	}
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > artifact.Size {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > artifact.Size {
+		return nil, false
+	}
+	// Windows has no mode bits for others (a file always reads as 0666); its
+	// directory is private by its ACL.
+	if runtime.GOOS != "windows" && info.Mode().Perm()&groupOtherWrite != 0 {
 		return nil, false
 	}
 	data, err := root.ReadFile(name)
@@ -824,7 +864,7 @@ func (u *upload) describe(failure *Failure) {
 	failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
 	failure.Compressed = u.compressed
 	if failure.Kind == FailStalled && failure.Limit == 0 {
-		failure.Block = max(u.entered.Load()-u.arrived.Load(), 0)
+		failure.Block = min(max(u.entered.Load()-u.arrived.Load(), 0), maxFrameBytes)
 		failure.Limit = u.o.receiveTimeout() + time.Duration(failure.Block)*time.Second/time.Duration(u.o.MinLinkRate)
 	}
 	if failure.Kind == FailIntegrity && u.compressed {
@@ -878,7 +918,7 @@ func writeAtomic(root *os.Root, name string, data []byte) bool {
 
 // parseUpload reads the node's upload request. A bare "SB1 UPLOAD <token>" asks
 // for the raw artifact and reports no progress (the Windows script); the full
-// form is "SB1 UPLOAD <token> raw|gzip <bytes>". ok is false for anything else.
+// form is "SB1 UPLOAD <token> raw|gzip <bytes> [stream]". ok is false for anything else.
 func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if line == "SB1 UPLOAD "+token {
 		return false, -1, false, true
@@ -887,6 +927,9 @@ func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if !found {
 		return false, 0, false, false
 	}
+	// A node whose readers cannot be proven exact says "stream": the upload is
+	// one unframed stream and reports no progress.
+	rest, stream := strings.CutSuffix(rest, " stream")
 	encoding, count, cut := strings.Cut(rest, " ")
 	if !cut || len(count) == 0 || len(count) > 12 {
 		return false, 0, false, false
@@ -900,7 +943,7 @@ func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if err != nil || encoding != "raw" && encoding != "gzip" {
 		return false, 0, false, false
 	}
-	return encoding == "gzip", wire, true, true
+	return encoding == "gzip", wire, !stream, true
 }
 
 // parseProgress reads "SB1 PROGRESS <token> <bytes>".

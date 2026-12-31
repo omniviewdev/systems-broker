@@ -124,7 +124,19 @@ require() {
 }
 require find mkdir chmod mv rm wc head cat
 head -c 1 </dev/null >/dev/null 2>&1 || fail 'TOOL head' 'head -c is required for binary transfer'
-if [ "$receive_timeout" -gt 0 ]; then require timeout; fi
+# The node's limit needs a timeout that works here: the order of its arguments
+# differs (old busybox wants -t), and macOS has none. Without one the node sets
+# no limit of its own; the client's limits stand.
+tmo_flag=''
+if [ "$receive_timeout" -gt 0 ]; then
+    if command -v timeout >/dev/null 2>&1 && timeout 5 true >/dev/null 2>&1; then
+        :
+    elif command -v timeout >/dev/null 2>&1 && timeout -t 5 true >/dev/null 2>&1; then
+        tmo_flag=-t
+    else
+        receive_timeout=0
+    fi
+fi
 if [ "$stale_limit" -gt 0 ]; then
     ps -p "$$" >/dev/null 2>&1 || fail 'TOOL ps' 'ps -p is required for stale reconciliation; configure DisableReconcile'
 fi
@@ -273,10 +285,60 @@ write_failed() {
     if space_check "$session" "${1:-}"; then fail NOSPACE 'no space left for the artifact'; fi
     fail WRITE 'writing the artifact failed'
 }
+# read_with reads exactly $2 bytes of stdin with the reader $1 and no more.
+read_with() {
+    case "$1" in
+        head) LC_ALL=C head -c "$2" ;;
+        dd) LC_ALL=C dd "bs=$2" count=1 iflag=fullblock 2>/dev/null ;;
+        *) return 1 ;;
+    esac
+}
+# probe_frame proves the reader $1 on one frame of $2 bytes in a pipe that holds
+# the frame and more after it: the header, the data and the bytes after them
+# must come out exactly, and the bytes after the frame must be left alone.
+# Several tools read ahead (busybox and BSD head) or return short (dd).
+probe_frame() {
+    probe_header=$(printf 'D%07d' "$2")
+    : > "$session/.probe.out" 2>/dev/null || return 1
+    {
+        printf '%s' "$probe_header"
+        if [ "$2" -le 8 ]; then sleep 0.02 2>/dev/null || :; fi
+        head -c "$2" "$session/.probe.data"
+        printf 'TRAILER-K0000000'
+    } | {
+        got=$(read_with "$1" 8) && [ "$got" = "$probe_header" ] || exit 1
+        read_with "$1" "$2" > "$session/.probe.out" || exit 1
+        rest=$(cat) && [ "$rest" = 'TRAILER-K0000000' ] || exit 1
+    } || return 1
+    have=$(wc -c < "$session/.probe.out" 2>/dev/null) || return 1
+    [ "$((have))" -eq "$2" ]
+}
+# probe_reader: the reader $1 is exact for the smallest, a middle and the
+# biggest frame (read ahead can depend on the size).
+probe_reader() {
+    command -v "$1" >/dev/null 2>&1 || return 1
+    probe_frame "$1" 8 && probe_frame "$1" 4096 && probe_frame "$1" 262144
+}
+# choose_reader sets reader to head, dd or none: the first that is proven. With
+# none, the upload is one stream that one reader takes, as it always was.
+choose_reader() {
+    reader=none
+    printf '%0262144d' 0 > "$session/.probe.data" 2>/dev/null || return 0
+    have=$(wc -c < "$session/.probe.data" 2>/dev/null) || have=0
+    if [ "$((have))" -eq 262144 ]; then
+        if probe_reader head; then
+            reader=head
+        elif probe_reader dd; then
+            reader=dd
+        fi
+    fi
+    rm -f -- "$session/.probe.data" "$session/.probe.out"
+}
 # receive reads exactly $2 bytes of stdin into the file $1, in chunks, and says
 # after each chunk how many bytes are in the file: bytes that ARRIVED, not
 # bytes that the client sent. A chunk that does not arrive within the receive
-# timeout, or a stdin that ends early, ends the script with a code.
+# timeout, or a stdin that ends early, ends the script with a code. A node that
+# has no exact reader takes one stream instead (receive_stream).
 receive() {
     destination=$1
     total=$2
@@ -286,13 +348,16 @@ receive() {
         # A frame is an 8 byte header and then its data: D and 7 digits of
         # length, or K and zeros, a sign of life that the client sends while it
         # waits for its place or its pacing.
-        set -- head -c 8
-        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
+        case "$reader" in
+            head) set -- head -c 8 ;;
+            *) set -- dd bs=8 count=1 iflag=fullblock ;;
+        esac
+        if [ "$receive_timeout" -gt 0 ]; then set -- timeout $tmo_flag "$receive_timeout" "$@"; fi
         status=0
         header=$(LC_ALL=C "$@" 2>/dev/null) || status=$?
         case "$status" in
             0) ;;
-            124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
+            124|137|143) fail "STALL $receive_timeout 0" 'no data from the client before the receive deadline' ;;
             *) fail CLOSED 'the upload ended early' ;;
         esac
         case "$header" in
@@ -306,13 +371,17 @@ receive() {
             fail CLOSED 'the upload ended early'
         # A block has the receive limit and the time that it takes at the
         # slowest link that must not stall: the client uses the same rule.
-        set -- head -c "$want"
-        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$((receive_timeout + want / min_rate + 1))" "$@"; fi
+        case "$reader" in
+            head) set -- head -c "$want" ;;
+            *) set -- dd "bs=$want" count=1 iflag=fullblock ;;
+        esac
+        block_limit=$((receive_timeout + want / min_rate + 1))
+        if [ "$receive_timeout" -gt 0 ]; then set -- timeout $tmo_flag "$block_limit" "$@"; fi
         status=0
         LC_ALL=C "$@" 2>"$session/.err" >> "$destination" || status=$?
         case "$status" in
             0) ;;
-            124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
+            124|137|143) fail "STALL $block_limit $want" 'no data from the client before the receive deadline' ;;
             *) write_failed "$(head -c 200 "$session/.err" 2>/dev/null)" ;;
         esac
         received=$((received + want))
@@ -322,6 +391,17 @@ receive() {
     # with CLOSED; the last frame is measured here, once, not once per frame.
     have=$(wc -c < "$destination") || fail WRITE 'cannot measure the received data'
     [ "$((have))" -eq "$total" ] || fail CLOSED 'the upload ended early'
+}
+# receive_stream takes the whole upload as one stream with one reader, and
+# reports no progress: the client's limits stand (a node whose readers cannot
+# be proven exact).
+receive_stream() {
+    : > "$1" || write_failed
+    status=0
+    LC_ALL=C head -c "$2" 2>"$session/.err" > "$1" || status=$?
+    [ "$status" -eq 0 ] || write_failed "$(head -c 200 "$session/.err" 2>/dev/null)"
+    have=$(wc -c < "$1") || fail WRITE 'cannot measure the received data'
+    [ "$((have))" -eq "$2" ] || fail CLOSED 'the upload ended early'
 }
 cache_hit=false
 if [ "$cache_enabled" = true ]; then
@@ -371,7 +451,13 @@ else
         encoding=gzip
         wire=$gzip_size
     fi
-    printf 'SB1 UPLOAD %s %s %s\n' "$token" "$encoding" "$wire"
+    choose_reader
+    if [ "$reader" = none ]; then
+        printf 'SB1 UPLOAD %s %s %s stream\n' "$token" "$encoding" "$wire"
+        receive() { receive_stream "$@"; }
+    else
+        printf 'SB1 UPLOAD %s %s %s\n' "$token" "$encoding" "$wire"
+    fi
     if [ "$encoding" = gzip ]; then
         packed_path="$session/broker.gz"
         receive "$packed_path" "$wire"
