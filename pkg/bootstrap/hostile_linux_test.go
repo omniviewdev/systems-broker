@@ -465,7 +465,14 @@ func hostileCases() []hostileCase {
 				tr := e.transport()
 				tr.onLine = onceAt("SB1 UPLOAD", func() {
 					for _, dir := range e.sessionDirs() {
-						e.must(os.RemoveAll(dir))
+						// The node writes into the directory while it goes.
+						var err error
+						for range 50 {
+							if err = os.RemoveAll(dir); err == nil {
+								break
+							}
+						}
+						e.must(err)
 					}
 				})
 				return e.runOnce(tr, e.good)

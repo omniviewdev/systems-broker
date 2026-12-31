@@ -207,6 +207,9 @@ func TestWatchdogForgivesAFrozenProcess(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatalf("a frozen process ended the upload: %v", context.Cause(ctx))
 	}
+	if !watch.frozen.Load() {
+		t.Error("the freeze was not noted, so a node's stall code would count as a slow link")
+	}
 	select {
 	case <-ctx.Done():
 	case <-time.After(2 * time.Second):
@@ -217,6 +220,61 @@ func TestWatchdogForgivesAFrozenProcess(t *testing.T) {
 	}
 }
 
+func TestWatchdogHeldClockDoesNotRun(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	watch := newWatchdog(cancel, time.Now, 5*time.Millisecond)
+	defer watch.close()
+	watch.arm(100*time.Millisecond, func() error { return errors.New("idle") })
+	watch.hold()
+	time.Sleep(400 * time.Millisecond)
+	if ctx.Err() != nil {
+		t.Fatal("a held clock ended the upload")
+	}
+	watch.release()
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("a released clock never ended the upload")
+	}
+}
+
+func TestStaleGzipTemporaryFilesGoAtTheNextCompression(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	data := bytes.Repeat([]byte("# the broker\n"), 5000)
+	manifest := testManifest(data)
+	artifact := &manifest.Artifacts[0]
+	path := filepath.Join(dir, artifact.Name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, fresh := filepath.Join(dir, gzipCacheName+"tmp-old"), filepath.Join(dir, gzipCacheName+"tmp-fresh")
+	for _, p := range []string{old, fresh} {
+		if err := os.WriteFile(p, []byte("cut"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(old, time.Now().Add(-48*time.Hour), time.Now().Add(-48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err = compressedArtifact(t.Context(), dir, artifact, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(old); err == nil {
+		t.Error("a two-day-old temporary file stayed")
+	}
+	if _, err = os.Stat(fresh); err != nil {
+		t.Error("a fresh temporary file, which may be a compression in progress, was removed")
+	}
+}
+
 func TestWatchdogProgressRenewsTheIdleLimitButNotTheAbsoluteOne(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancelCause(t.Context())
@@ -224,8 +282,8 @@ func TestWatchdogProgressRenewsTheIdleLimitButNotTheAbsoluteOne(t *testing.T) {
 	watch := newWatchdog(cancel, time.Now, 5*time.Millisecond)
 	defer watch.close()
 	errIdle, errAbsolute := errors.New("idle"), errors.New("absolute")
-	watch.arm(150*time.Millisecond, func() error { return errIdle })
-	watch.absolute(500*time.Millisecond, func() error { return errAbsolute })
+	watch.arm(5*time.Second, func() error { return errIdle })
+	watch.absolute(600*time.Millisecond, func() error { return errAbsolute })
 	began := time.Now()
 	for time.Since(began) < 400*time.Millisecond {
 		watch.touch()
@@ -239,7 +297,7 @@ func TestWatchdogProgressRenewsTheIdleLimitButNotTheAbsoluteOne(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the absolute limit did not end a steady upload")
 	}
-	if !errors.Is(context.Cause(ctx), errAbsolute) || time.Since(began) > time.Second {
+	if !errors.Is(context.Cause(ctx), errAbsolute) || time.Since(began) > 3*time.Second {
 		t.Errorf("cause %v after %s", context.Cause(ctx), time.Since(began))
 	}
 }

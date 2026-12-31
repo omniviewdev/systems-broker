@@ -6,6 +6,7 @@ package bootstrap_test
 //	go test ./pkg/bootstrap/ -run Upload -v
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -259,6 +260,93 @@ func TestUploadWithoutAToolNamesIt(t *testing.T) {
 	e.verify()
 }
 
+// A pacing writer's own wait is not the link's silence: a writer that holds
+// the first chunk for longer than the idle limit does not end the upload as
+// stalled, and a cancel ends its wait.
+func TestUploadPacingWaitIsNotAStall(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	big := e.large()
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadIdleTimeout = 500 * time.Millisecond
+		o.UploadTimeout = time.Minute
+		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
+			// Longer than the idle limit, shorter than the node's own
+			// receive limit of twice that.
+			return &pausingWriter{w: w, pause: 800 * time.Millisecond}
+		}
+	}
+	if got := e.runOnce(e.transport(), big); got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	e.verify()
+}
+
+type pausingWriter struct {
+	w     io.Writer
+	pause time.Duration
+	once  atomic.Bool
+}
+
+func (p *pausingWriter) Write(b []byte) (int, error) {
+	if p.once.CompareAndSwap(false, true) {
+		time.Sleep(p.pause)
+	}
+	return p.w.Write(b)
+}
+
+// Every byte arrived and the node's check takes longer than its limit: the
+// words say so, with all bytes sent, and the upload is no stall.
+func TestUploadCheckSlowerThanItsLimitIsNamed(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	real, err := exec.LookPath("sha256sum")
+	if err != nil {
+		t.Skip("no sha256sum")
+	}
+	e.nodePath = nodePathWithout(t, map[string]string{"sha256sum": "#!/bin/sh\nsleep 3\nexec " + real + " \"$@\"\n"})
+	e.options = func(o *bootstrap.ExecOptions) { o.VerifyTimeout = time.Second }
+	big := e.large()
+	if got := e.runOnce(e.transport(), big); got != outcomeRefused {
+		t.Fatalf("outcome %s with a slow check", got)
+	}
+	failure := uploadFailure(t, e.lastErr)
+	if failure.Kind != bootstrap.FailCheckSlow || failure.Sent != failure.Total || failure.Total != big.wire() {
+		t.Errorf("failure %+v: %v", failure, e.lastErr)
+	}
+	e.verify()
+}
+
+// The search for a directory that fails for lack of space says so, not noexec.
+func TestUploadFullDiskInTheSearchIsNoSpace(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, &hostileChroot{size: "4k"})
+	if got := e.runOnce(e.transport(), e.good); got != outcomeRefused {
+		t.Fatalf("outcome %s on a full disk", got)
+	}
+	if failure := uploadFailure(t, e.lastErr); failure.Kind != bootstrap.FailNoSpace {
+		t.Errorf("kind %q, want no_space: %v", failure.Kind, e.lastErr)
+	}
+	e.verify()
+}
+
+func TestUploadNoCompressionSendsTheRawBytes(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.options = func(o *bootstrap.ExecOptions) { o.NoCompression = true }
+	big := e.large()
+	conn, err := e.start(e.t.Context(), e.transport(), big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.expectTag(conn, big)
+	if conn.Compressed || conn.Uploaded != big.size {
+		t.Errorf("uploaded %d bytes (compressed %v), want the %d raw bytes", conn.Uploaded, conn.Compressed, big.size)
+	}
+	e.closeConnection(conn)
+	e.verify()
+}
+
 // The writer hook sees the artifact stream and nothing else, and can pace it.
 func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	t.Parallel()
@@ -266,7 +354,7 @@ func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	big := e.large()
 	var seen atomic.Int64
 	e.options = func(o *bootstrap.ExecOptions) {
-		o.UploadWriter = func(w io.Writer) io.Writer { return countWriter{w: w, n: &seen} }
+		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer { return countWriter{w: w, n: &seen} }
 	}
 	conn, err := e.start(e.t.Context(), e.transport(), big)
 	if err != nil {

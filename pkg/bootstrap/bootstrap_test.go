@@ -544,9 +544,12 @@ func TestWindowsArgumentLimitRetainsAuthorityError(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
+			watch := newWatchdog(func(error) {}, time.Now, time.Second)
+			defer watch.close()
 			connection := &Connection{
 				reader: bufio.NewReader(strings.NewReader(test.status)),
 				stderr: newBoundedBuffer(stderrLimit),
+				wd:     watch,
 			}
 			err := connection.transfer(t.Context(), &normalizedOptions{}, nil, nil, "token")
 			var status *Error

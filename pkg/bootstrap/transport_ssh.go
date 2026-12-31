@@ -44,7 +44,9 @@ type Options struct {
 	UploadIdleTimeout     time.Duration
 	UploadTimeout         time.Duration
 	OnProgress            func(Progress)
-	UploadWriter          func(io.Writer) io.Writer
+	VerifyTimeout         time.Duration
+	NoCompression         bool
+	UploadWriter          func(context.Context, io.Writer) io.Writer
 	CleanupTimeout        time.Duration
 	MaxSessionDuration    time.Duration
 	MaxArtifactBytes      int64

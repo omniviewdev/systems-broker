@@ -104,8 +104,22 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "silent-after-upload", sent: -1, stage: "remote integrity|upload", words: "deadline exceeded",
+			// Every byte arrived and the node says nothing more: the check
+			// after the upload ends with its own words, not as a stalled link.
+			name: "silent-after-upload", sent: -1, stage: "remote integrity|upload",
+			words: "all bytes arrived", kind: bootstrap.FailCheckSlow,
 			lifecycle: func(token string) io.Reader { return strings.NewReader("SB1 UPLOAD " + token + "\n") },
+		},
+		{
+			// The node's own stall code carries the node's own limit, twice
+			// the idle limit, not zero.
+			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "for 2s", stalled: true,
+			kind: bootstrap.FailStalled,
+			lifecycle: func(token string) io.Reader {
+				return &paced{gap: 100 * time.Millisecond, lines: []string{
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 FAIL " + token + " STALL",
+				}}
+			},
 		},
 		{
 			name: "stops-reading-the-upload", sent: -1, stage: "upload", words: "upload stalled", stalled: true,
@@ -221,10 +235,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 			lifecycle: func(string) io.Reader { return strings.NewReader("SB1 FAIL " + other + " NOSPACE\n") },
 		},
 		{
-			// A node that reports one byte now and then cannot keep an
-			// upload alive past the absolute limit.
-			name: "progress-trickle-ends-at-the-absolute-limit", sent: -1, stage: "upload",
-			words: "did not finish within", stalled: true, kind: bootstrap.FailTooSlow, sentMax: 1000,
+			// A node reports once per chunk. One byte at a time is a flood
+			// that cannot keep an upload alive or cost the client its time.
+			name: "progress-in-one-byte-steps", sent: -1, stage: "upload",
+			words: "unexpected bootstrap progress", stalled: true,
 			idle: 400 * time.Millisecond, absolute: 1200 * time.Millisecond,
 			lifecycle: func(token string) io.Reader {
 				lines := append([]string{"SB1 UPLOAD " + token + " raw 81920"}, progressLines(token, 100)...)
@@ -233,10 +247,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 		},
 		{
 			name: "stall-after-progress", sent: -1, stage: "upload", words: "upload stalled", stalled: true,
-			kind: bootstrap.FailStalled, sentMax: 100, idle: 400 * time.Millisecond,
+			kind: bootstrap.FailStalled, sentMax: 32768, idle: 400 * time.Millisecond,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
-					"SB1 UPLOAD " + token + " raw 81920", "SB1 PROGRESS " + token + " 50",
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 PROGRESS " + token + " 32768",
 				}}
 			},
 		},
@@ -280,6 +294,7 @@ func TestHostileNodeAnswers(t *testing.T) {
 				OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
 				Cache:             bootstrap.CacheOptions{Enabled: true},
 				UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
+				VerifyTimeout: deadline,
 			}
 			began := time.Now()
 			conn, err := bootstrap.ConnectExec(t.Context(), options)

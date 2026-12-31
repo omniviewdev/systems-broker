@@ -132,9 +132,17 @@ type ExecOptions struct {
 	// OnProgress, when set, receives the phase and the bytes that arrived on
 	// the node. It runs on the deployment's goroutine and must return quickly.
 	OnProgress func(Progress)
+	// VerifyTimeout bounds the target's unpacking, hashing and start after the
+	// last byte arrived. It defaults to 2 minutes: a busy, slow target needs
+	// seconds for 16 MB, and this is no total limit on an upload.
+	VerifyTimeout time.Duration
+	// NoCompression sends the artifact as it is, though the target has gzip.
+	NoCompression bool
 	// UploadWriter, when set, wraps the writer that carries the upload bytes,
-	// for instance to pace them. It sees only the artifact stream.
-	UploadWriter   func(io.Writer) io.Writer
+	// for instance to pace them. It sees only the artifact stream. Time that
+	// the wrapper spends waiting is not counted against the idle limit; ctx
+	// ends with the deployment, so a waiting writer can stop on cancel.
+	UploadWriter   func(ctx context.Context, w io.Writer) io.Writer
 	CleanupTimeout time.Duration
 	// MaxSessionDuration caps a healthy session too. Zero uses the broker default.
 	MaxSessionDuration time.Duration
@@ -195,8 +203,10 @@ type normalizedOptions struct {
 	BootstrapTimeout   time.Duration
 	UploadIdleTimeout  time.Duration
 	UploadTimeout      time.Duration
+	VerifyTimeout      time.Duration
+	NoCompression      bool
 	OnProgress         func(Progress)
-	UploadWriter       func(io.Writer) io.Writer
+	UploadWriter       func(context.Context, io.Writer) io.Writer
 	CleanupTimeout     time.Duration
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
@@ -372,7 +382,7 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 	}
 	defer file.Close()
 	var packed []byte
-	if platform.OS != platformWindows {
+	if platform.OS != platformWindows && !o.NoCompression {
 		// Local work is not the node's or the link's delay: the next step
 		// starts its limit afresh.
 		if packed, err = compressedArtifact(ctx, o.ArtifactDir, artifact, file); err != nil {
@@ -464,6 +474,8 @@ func (c *Connection) transfer(
 	}
 	if line == "SB1 CACHE "+token {
 		c.Cached = true
+		limit := o.VerifyTimeout
+		c.wd.arm(limit, func() error { return &Failure{Kind: FailCheckSlow, Limit: limit} })
 		return c.awaitRun(ctx, token, nil)
 	}
 	if line == "SB1 ARGUMENT_LIMIT "+token {
@@ -491,7 +503,7 @@ func (c *Connection) transfer(
 	u.begin()
 	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if o.UploadWriter != nil {
-		sink = o.UploadWriter(sink)
+		sink = &heldWriter{w: o.UploadWriter(ctx, sink), u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}
@@ -537,6 +549,13 @@ func (c *Connection) awaitRun(ctx context.Context, token string, u *upload) *Err
 		if failure, ok := parseFailure(line, token); ok {
 			if u != nil {
 				failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
+				failure.Compressed = u.compressed
+				if failure.Kind == FailStalled && failure.Limit == 0 {
+					failure.Limit = u.o.receiveTimeout()
+				}
+				if c.wd.frozen.Load() && (failure.Kind == FailStalled || failure.Kind == FailConnectionLost) {
+					failure.Kind = FailSuspended
+				}
 			}
 			return failedStage(ctx, stage(), failure)
 		}
@@ -591,7 +610,11 @@ func (u *upload) failed(ctx context.Context, stage string, err error) *Error {
 		errors.Is(failure.Err, errStatusLimit):
 	default:
 		if _, typed := errors.AsType[*Failure](failure.Err); !typed {
-			failure.Err = u.failure(FailConnectionLost, 0, failure.Err)
+			kind := FailConnectionLost
+			if u.c.wd.frozen.Load() {
+				kind = FailSuspended
+			}
+			failure.Err = u.failure(kind, 0, failure.Err)
 		}
 	}
 	return failure
@@ -760,6 +783,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
+		VerifyTimeout: options.VerifyTimeout, NoCompression: options.NoCompression,
 		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
@@ -821,6 +845,9 @@ func (o *normalizedOptions) defaults() {
 	if o.UploadTimeout == 0 {
 		o.UploadTimeout = defaultUploadTimeout
 	}
+	if o.VerifyTimeout == 0 {
+		o.VerifyTimeout = defaultVerifyTimeout
+	}
 	if o.CleanupTimeout == 0 {
 		o.CleanupTimeout = defaultCleanupTimeout
 	}
@@ -838,6 +865,12 @@ func (o *normalizedOptions) defaults() {
 	}
 }
 
+// receiveTimeout is the node's own limit for one chunk: twice the idle limit,
+// in whole seconds.
+func (o *normalizedOptions) receiveTimeout() time.Duration {
+	return (2*o.UploadIdleTimeout + time.Second - 1) / time.Second * time.Second
+}
+
 // watchInterval is how often the watchdog looks: a fifth of the shortest limit,
 // at most a second.
 func (o *normalizedOptions) watchInterval() time.Duration {
@@ -849,7 +882,8 @@ func (o *normalizedOptions) validateLimits() error {
 		return errors.New("bootstrap: invalid client protocol range")
 	}
 	if o.UploadIdleTimeout < minUploadIdle || o.UploadIdleTimeout > maxUploadIdle ||
-		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout {
+		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout ||
+		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout {
 		return errors.New("bootstrap: upload timeout outside limits")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||

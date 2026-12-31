@@ -3,6 +3,7 @@ package nodebroker
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -101,6 +102,7 @@ func TestLinkFailuresPassAndDeterministicRefusalsWait(t *testing.T) {
 		uploadFailure(bootstrap.FailIntegrity, 1),
 		uploadFailure(bootstrap.FailWrite, 1),
 		uploadFailure(bootstrap.FailMissingTool, 0),
+		uploadFailure(bootstrap.FailCheckSlow, 6_200_000),
 		startFailure("node1", &bootstrap.Error{Stage: "cache", Err: errors.New("artifact exceeds per-slot cache byte budget")}),
 		startFailure("node1", &bootstrap.Error{Stage: "local integrity", Err: errors.New("local artifact SHA256 mismatch")}),
 		startFailure("node1", &bootstrap.Error{Stage: "artifact", Err: errors.New("artifact exceeds MaxArtifactBytes")}),
@@ -123,7 +125,7 @@ func TestLinkFailuresPassAndDeterministicRefusalsWait(t *testing.T) {
 // count, and the person's Retry starts at once.
 func TestTwoFailedUploadsWaitForThePerson(t *testing.T) {
 	t.Parallel()
-	e, c := failingEnv(t, uploadFailure(bootstrap.FailStalled, 1_000_000))
+	e, c := uploadingEnv(t, uploadFailure(bootstrap.FailStalled, 1_000_000))
 	acquire := func(node string) {
 		_, _ = e.b.Acquire(context.Background(), node)
 	}
@@ -158,6 +160,68 @@ func TestTwoFailedUploadsWaitForThePerson(t *testing.T) {
 	}
 }
 
+// uploadingEnv is a failingEnv whose start has begun to send data when it fails.
+func uploadingEnv(t *testing.T, failure error) (*brokerEnv, *clock) {
+	t.Helper()
+	e, c := failingEnv(t, failure)
+	e.b.open = func(ctx, _ context.Context, _ string, _ *sshaccess.Lease) (conn, string, error) {
+		e.opens.Add(1)
+		reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.PhaseUploading, Total: 100})
+		return nil, "", failure
+	}
+	return e, c
+}
+
+// The rule is one: a start that began to send data and ended in no usable
+// broker is a failed upload, whatever stopped it after the first byte: the
+// node's slow check, or a handshake that failed after a good upload. After two
+// the node waits for the person. A suspended computer does not count.
+func TestEveryEndOfAnUploadingStartCountsAsAFailedUpload(t *testing.T) {
+	t.Parallel()
+	for name, failure := range map[string]error{
+		"check slower than its limit":   uploadFailure(bootstrap.FailCheckSlow, 6_200_000),
+		"handshake after a good upload": startFailure("node1", io.EOF),
+		"handshake deadline":            startFailure("node1", context.DeadlineExceeded),
+		"integrity":                     uploadFailure(bootstrap.FailIntegrity, 6_200_000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, c := uploadingEnv(t, failure)
+			_, _ = e.b.Acquire(context.Background(), "node1")
+			c.Add(time.Hour)
+			_, _ = e.b.Acquire(context.Background(), "node1")
+			if s := e.b.Status("node1"); !s.NeedsRetry {
+				t.Fatalf("after two failed uploads: %+v", s)
+			}
+		})
+	}
+	e, c := uploadingEnv(t, uploadFailure(bootstrap.FailSuspended, 100))
+	for range 4 {
+		_, _ = e.b.Acquire(context.Background(), "node1")
+		c.Add(time.Hour)
+	}
+	if s := e.b.Status("node1"); s.NeedsRetry {
+		t.Fatalf("a suspended computer waits for the person: %+v", s)
+	}
+}
+
+// A node whose gzip broke the upload gets its uploads raw afterwards.
+func TestABrokenGzipMakesLaterUploadsRaw(t *testing.T) {
+	t.Parallel()
+	failure := startFailure("node1", &bootstrap.Error{Stage: "remote integrity", Err: &bootstrap.Failure{
+		Kind: bootstrap.FailIntegrity, Compressed: true, Sent: 6, Total: 6,
+	}})
+	e, _ := uploadingEnv(t, failure)
+	_, _ = e.b.Acquire(context.Background(), "node1")
+	e.b.mu.Lock()
+	raw := e.b.nodes["node1"].raw
+	other := e.b.nodes["node2"] != nil
+	e.b.mu.Unlock()
+	if !raw || other {
+		t.Fatalf("node1 raw %v, node2 touched %v", raw, other)
+	}
+}
+
 func TestFailuresBeforeTheUploadDoNotCountAsFailedUploads(t *testing.T) {
 	t.Parallel()
 	e, c := failingEnv(t, startFailure("node1", &bootstrap.Error{Stage: "transport", Err: errors.New("closed")}))
@@ -175,16 +239,20 @@ func TestFailuresBeforeTheUploadDoNotCountAsFailedUploads(t *testing.T) {
 func TestAStartThatMakesProgressIsNotCutByStartTimeout(t *testing.T) {
 	t.Parallel()
 	e := newBrokerEnv(t)
-	e.b.startLimit = 100 * time.Millisecond
+	// The dial has a limit that is long beside any scheduling delay; the
+	// upload runs past it, by the clock of the test and by no machine speed.
+	e.b.startLimit = time.Second
 	e.b.open = func(ctx, _ context.Context, _ string, _ *sshaccess.Lease) (conn, string, error) {
 		if _, limited := ctx.Deadline(); limited {
 			return nil, "", errors.New("the start has a deadline")
 		}
-		for sent := int64(1); sent <= 5; sent++ {
-			reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseUploading), Sent: sent, Total: 5})
+		began := time.Now()
+		for time.Since(began) < 1500*time.Millisecond {
+			reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseUploading), Sent: 1, Total: 5})
 			select {
-			case <-time.After(80 * time.Millisecond):
+			case <-time.After(50 * time.Millisecond):
 			case <-ctx.Done():
+				return nil, "", ctx.Err()
 			}
 		}
 		return newFakeBroker(), "v-test", nil

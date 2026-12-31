@@ -179,8 +179,9 @@ type Config struct {
 	Grants Grants
 	// UploadWriter, when set, wraps the writer that carries the broker's
 	// bytes to a node, so that a scheduler can pace or count them. It sees
-	// only the upload.
-	UploadWriter func(io.Writer) io.Writer
+	// only the upload; ctx ends with the start, so a pacing wait can stop on
+	// cancel, and time spent in the wrapper is not counted as a stalled link.
+	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
 }
 
 // maxOwnerBytes leaves room for the hash that OwnerID adds, within the 64
@@ -251,9 +252,13 @@ type node struct {
 	name     string
 	status   Status
 	failures int
-	// uploadFailures counts the failed uploads in a row: starts that failed
-	// after the upload began. A success and the person's Retry reset it.
+	// uploadFailures counts the failed uploads in a row: starts that began to
+	// send data and did not end in a usable broker, whatever the cause after
+	// the first byte. A success and the person's Retry reset it.
 	uploadFailures int
+	// raw: a gzip upload to this node ended in a checksum mismatch, so its
+	// gzip is not to be trusted; later uploads are raw.
+	raw bool
 }
 
 type session struct {
@@ -279,6 +284,8 @@ type start struct {
 	canceled bool
 	// progress is the latest report of the start's deployment.
 	progress atomic.Pointer[bootstrap.Progress]
+	// uploading is set when the start began to send the broker.
+	uploading atomic.Bool
 }
 
 type progressKey struct{}
@@ -548,7 +555,12 @@ func (b *Brokers) begin(n *node) *start {
 	// absolute limit), so a start that makes progress is never cut.
 	ctx, cancel := context.WithCancel(b.ctx)
 	f := &start{done: make(chan struct{}), cancel: cancel}
-	ctx = withProgress(ctx, func(p bootstrap.Progress) { f.progress.Store(&p) })
+	ctx = withProgress(ctx, func(p bootstrap.Progress) {
+		if p.Phase == bootstrap.PhaseUploading {
+			f.uploading.Store(true)
+		}
+		f.progress.Store(&p)
+	})
 	n.start, n.status = f, Status{State: Starting, Since: b.now()}
 	b.wg.Go(func() {
 		defer cancel()
@@ -569,7 +581,7 @@ func (b *Brokers) begin(n *node) *start {
 				n.status = Status{State: Idle, Since: b.now()}
 				return
 			}
-			b.failed(n, err)
+			b.failed(n, err, f.uploading.Load())
 			return
 		}
 		n.failure, n.failures, n.uploadFailures = nil, 0, 0
@@ -584,10 +596,17 @@ func (b *Brokers) begin(n *node) *start {
 
 // failed keeps a start's failure and when a view may start again. The
 // caller holds b.mu.
-func (b *Brokers) failed(n *node, err error) {
+func (b *Brokers) failed(n *node, err error, uploaded bool) {
 	n.failures++
-	if uploaded, ok := errors.AsType[*bootstrap.Failure](err); ok && uploaded.Total > 0 {
+	// One rule: a start that began to send data and did not end in a usable
+	// broker is a failed upload, whatever stopped it after the first byte (the
+	// link, the node's check, the handshake). Only a computer that was
+	// suspended does not count.
+	if cause, typed := errors.AsType[*bootstrap.Failure](err); uploaded && (!typed || cause.Kind != bootstrap.FailSuspended) {
 		n.uploadFailures++
+	}
+	if cause, typed := errors.AsType[*bootstrap.Failure](err); typed && cause.Kind == bootstrap.FailIntegrity && cause.Compressed {
+		n.raw = true
 	}
 	failure, _ := errors.AsType[*sshaccess.Error](err)
 	n.failure = err
@@ -632,7 +651,7 @@ func passing(err error) bool {
 			return false
 		}
 		if failure, typed := errors.AsType[*bootstrap.Failure](err); typed {
-			return failure.Link()
+			return failure.Link() || failure.Kind == bootstrap.FailSuspended
 		}
 		stage, staged := errors.AsType[*bootstrap.Error](err)
 		switch {
@@ -787,7 +806,7 @@ func OwnerID(program, cluster, node, user string) string {
 // deploy writes the bundled broker over lease's SSH client and dials it,
 // with grants and no other authority.
 func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *Source, grants Grants,
-	uploadWriter func(io.Writer) io.Writer, lease *sshaccess.Lease,
+	uploadWriter func(context.Context, io.Writer) io.Writer, lease *sshaccess.Lease,
 ) (conn, string, error) {
 	bundle, err := source.Load()
 	if err != nil {
@@ -797,6 +816,9 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 		return bootstrap.NewSSHTransport(lease.Client()), nil
 	}, uploadWriter)
 	options.OnProgress = func(p bootstrap.Progress) { reportProgress(ctx, p) }
+	b.mu.Lock()
+	options.NoCompression = b.nodes[node] != nil && b.nodes[node].raw
+	b.mu.Unlock()
 	c, err := bootstrap.ConnectExec(life, options)
 	if err != nil {
 		return nil, "", startFailure(node, err)
@@ -828,7 +850,7 @@ func execOptions(
 	owner string,
 	grants Grants,
 	open func(context.Context) (bootstrap.ExecTransport, error),
-	uploadWriter func(io.Writer) io.Writer,
+	uploadWriter func(context.Context, io.Writer) io.Writer,
 ) *bootstrap.ExecOptions {
 	return &bootstrap.ExecOptions{
 		Open:                  open,
@@ -946,6 +968,13 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (message, 
 	case bootstrap.FailTooSlow:
 		return "Uploading the broker to " + node + " did not finish within " +
 			f.Limit.Round(time.Second).String() + sent + ".", link
+	case bootstrap.FailCheckSlow:
+		return "All of the broker arrived on " + node + sent + ", but the node needed longer than " +
+				f.Limit.Round(time.Second).String() + " to check the program.",
+			"The node is slow or busy. Press Try again when it is less loaded."
+	case bootstrap.FailSuspended:
+		return "This computer was suspended while the broker was uploaded to " + node + sent + ".",
+			"Press Try again."
 	case bootstrap.FailConnectionLost:
 		return "The connection to " + node + " ended while the broker was uploaded" + sent + ".",
 			"Check that the node is reachable, then press Try again."

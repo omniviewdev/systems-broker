@@ -57,7 +57,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 	// The node's timeout only ends what a vanished client leaves behind.
 	var receiveSeconds int64
 	if artifact.Platform == platformLinux {
-		receiveSeconds = int64((2*o.UploadIdleTimeout + time.Second - 1) / time.Second)
+		receiveSeconds = int64(o.receiveTimeout() / time.Second)
 	}
 	assign("receive_timeout", strconv.FormatInt(receiveSeconds, 10))
 	assign("gzip_size", strconv.FormatInt(gzipSize, 10))
@@ -104,12 +104,24 @@ fail() {
     printf 'SB1 FAIL %s %s\n' "$token" "$1"
     die "$2"
 }
+# space_check sets no_space and succeeds when a failed write was for lack of
+# space or quota: the failed command's own error text is the first source; df
+# is the second, and a file system with less room than the artifact needs is
+# full for it, however much it still shows.
+no_space=false
+space_check() {
+    case "${2:-}" in *'No space left'*|*'uota exceeded'*) no_space=true; return 0 ;; esac
+    free=$(df -Pk "$1" 2>/dev/null | { read -r _; read -r _ _ _ left _; printf '%s' "$left"; }) || free=''
+    case "$free" in ''|*[!0-9]*) return 1 ;; esac
+    if [ "$free" -lt "$((size / 1024 + 64))" ]; then no_space=true; return 0; fi
+    return 1
+}
 require() {
     for utility; do
         command -v "$utility" >/dev/null 2>&1 || fail "TOOL $utility" "$utility is required for remote deployment"
     done
 }
-require find mkdir chmod mv rm wc head
+require find mkdir chmod mv rm wc head cat
 head -c 1 </dev/null >/dev/null 2>&1 || fail 'TOOL head' 'head -c is required for binary transfer'
 if [ "$receive_timeout" -gt 0 ]; then require timeout; fi
 if [ "$stale_limit" -gt 0 ]; then
@@ -216,11 +228,21 @@ for base in @BASES@; do
     trusted_chain "$base" || continue
     reconcile "$base"
     candidate="$base/.systems-broker-$owner-$token"
-    if ! mkdir -m 700 -- "$candidate" 2>/dev/null; then continue; fi
+    if ! err=$(LC_ALL=C mkdir -m 700 -- "$candidate" 2>&1); then space_check "$base" "$err" || :; continue; fi
     session="$candidate"
-    write_marker staging 0
+    if ! err=$(write_marker staging 0 2>&1); then
+        space_check "$base" "$err" || :
+        rm -rf -- "$session"
+        session=''
+        continue
+    fi
     private_dir "$session" || fail UNSAFE 'temporary directory is not private'
-    printf '#!/bin/sh\nexit 0\n' > "$session/.exec-check"
+    if ! err=$(printf '#!/bin/sh\nexit 0\n' | LC_ALL=C cat 2>&1 > "$session/.exec-check"); then
+        space_check "$base" "$err" || :
+        rm -rf -- "$session"
+        session=''
+        continue
+    fi
     chmod 700 "$session/.exec-check"
     if "$session/.exec-check" >/dev/null 2>&1; then
         rm -f -- "$session/.exec-check"
@@ -229,7 +251,10 @@ for base in @BASES@; do
     rm -rf -- "$session"
     session=''
 done
-[ -n "$session" ] || fail NODIR 'no trusted writable executable deployment directory; configure RemoteDirs for noexec mounts'
+if [ -z "$session" ]; then
+    if [ "$no_space" = true ]; then fail NOSPACE 'no space left in any deployment directory'; fi
+    fail NODIR 'no trusted writable executable deployment directory; configure RemoteDirs for noexec mounts'
+fi
 artifact_path="$session/broker"
 valid_artifact() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -244,11 +269,7 @@ valid_artifact() {
 # write_failed names why a write to the session directory failed: no space
 # left, when df says that the directory's file system has none, else a refusal.
 write_failed() {
-    avail=$(df -Pk "$session" 2>/dev/null | { read -r _; read -r _ _ _ free _; printf '%s' "$free"; }) || avail=''
-    case "$avail" in
-        ''|*[!0-9]*) ;;
-        *) if [ "$avail" -lt 64 ]; then fail NOSPACE 'no space left for the artifact'; fi ;;
-    esac
+    if space_check "$session" "${1:-}"; then fail NOSPACE 'no space left for the artifact'; fi
     fail WRITE 'writing the artifact failed'
 }
 # receive reads exactly $2 bytes of stdin into the file $1, in chunks, and says
@@ -266,11 +287,11 @@ receive() {
         set -- head -c "$want"
         if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
         status=0
-        "$@" >> "$destination" || status=$?
+        err=$(LC_ALL=C "$@" 2>&1 >> "$destination") || status=$?
         case "$status" in
             0) ;;
             124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
-            *) write_failed ;;
+            *) write_failed "$err" ;;
         esac
         have=$(wc -c < "$destination") || fail WRITE 'cannot measure the received data'
         [ "$((have))" -eq "$((received + want))" ] || fail CLOSED 'the upload ended early'
@@ -331,9 +352,9 @@ else
         packed_path="$session/broker.gz"
         receive "$packed_path" "$wire"
         status=0
-        gzip -dc < "$packed_path" 2>/dev/null | head -c "$((size + 1))" > "$artifact_path" || status=$?
+        gzip -dc < "$packed_path" 2>/dev/null | LC_ALL=C head -c "$((size + 1))" > "$artifact_path" 2> "$session/.err" || status=$?
         rm -f -- "$packed_path"
-        [ "$status" -eq 0 ] || write_failed
+        [ "$status" -eq 0 ] || write_failed "$(head -c 200 "$session/.err" 2>/dev/null)"
     else
         receive "$artifact_path" "$wire"
     fi

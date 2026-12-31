@@ -21,6 +21,7 @@ import (
 const (
 	defaultUploadIdle    = 30 * time.Second
 	defaultUploadTimeout = 15 * time.Minute
+	defaultVerifyTimeout = 2 * time.Minute
 	minUploadIdle        = 50 * time.Millisecond
 	maxUploadIdle        = 10 * time.Minute
 	maxUploadTimeout     = time.Hour
@@ -90,6 +91,13 @@ const (
 	FailCache FailureKind = "cache"
 	// FailRemote: the node's script stopped with a code that has no kind here.
 	FailRemote FailureKind = "remote"
+	// FailCheckSlow: every byte arrived, and the node did not finish unpacking,
+	// hashing and starting within VerifyTimeout. A node that is busy may need
+	// longer; the same upload again would not help.
+	FailCheckSlow FailureKind = "check_slow"
+	// FailSuspended: this computer was suspended or frozen during the upload,
+	// which is not the link's doing.
+	FailSuspended FailureKind = "suspended"
 )
 
 // Failure is a deployment failure with a true cause. It is the Err of an
@@ -103,7 +111,9 @@ type Failure struct {
 	Elapsed     time.Duration
 	// Limit is the idle or absolute limit that ended the upload.
 	Limit time.Duration
-	Err   error
+	// Compressed says that the upload was a gzip stream.
+	Compressed bool
+	Err        error
 }
 
 func (f *Failure) Error() string {
@@ -116,6 +126,10 @@ func (f *Failure) Error() string {
 		return fmt.Sprintf("upload stalled: no byte reached the node for %s%s", f.Limit, progress)
 	case FailTooSlow:
 		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)
+	case FailCheckSlow:
+		return fmt.Sprintf("all bytes arrived%s but the node needed longer than %s to check the program", progress, f.Limit)
+	case FailSuspended:
+		return "this computer was suspended during the upload" + progress
 	case FailConnectionLost:
 		text := "connection to the node ended" + progress
 		if f.Err != nil {
@@ -207,6 +221,13 @@ type watchdog struct {
 	stop     chan struct{}
 	once     sync.Once
 
+	// frozen is set once a freeze was forgiven: the process was suspended.
+	frozen atomic.Bool
+	// held counts the holders of the idle clock: while the upload's own
+	// writer (a pacing writer of a scheduler) holds it, waiting is not the
+	// link's silence.
+	held atomic.Int32
+
 	mu        sync.Mutex
 	limit     time.Duration
 	cause     func() error
@@ -214,6 +235,11 @@ type watchdog struct {
 	hardAt    time.Time
 	hardCause func() error
 }
+
+// hold stops the idle clock until release; it is for the time that the
+// upload's own writer waits.
+func (w *watchdog) hold()    { w.held.Add(1) }
+func (w *watchdog) release() { w.held.Add(-1) }
 
 func newWatchdog(cancel context.CancelCauseFunc, now func() time.Time, interval time.Duration) *watchdog {
 	w := &watchdog{cancel: cancel, now: now, interval: interval, stop: make(chan struct{})}
@@ -235,9 +261,13 @@ func (w *watchdog) run() {
 		w.mu.Lock()
 		if frozen := now.Sub(last) - w.interval; frozen > pauseTicks*w.interval {
 			w.since = w.since.Add(frozen)
+			w.frozen.Store(true)
 			if !w.hardAt.IsZero() {
 				w.hardAt = w.hardAt.Add(frozen)
 			}
+		}
+		if w.held.Load() > 0 {
+			w.since = w.since.Add(now.Sub(last))
 		}
 		last = now
 		var cause func() error
@@ -326,7 +356,7 @@ type upload struct {
 func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Failure {
 	return &Failure{
 		Kind: kind, Sent: u.arrived.Load(), Total: u.total, Elapsed: time.Since(u.began),
-		Limit: limit, Err: err,
+		Limit: limit, Compressed: u.compressed, Err: err,
 	}
 }
 
@@ -357,6 +387,11 @@ func (u *upload) advance(sent int64) bool {
 	if sent < last || sent > u.total || sent > u.entered.Load() {
 		return false
 	}
+	// The node reports once per chunk and at the end: more lines than bytes
+	// would make a flood of one-byte steps cost the client its time.
+	if sent != last && sent != u.total && sent != last+uploadChunkBytes {
+		return false
+	}
 	if sent == last {
 		return true
 	}
@@ -379,7 +414,8 @@ func (u *upload) finish() {
 	u.verifying = true
 	u.mu.Unlock()
 	u.c.wd.absolute(0, nil)
-	u.c.wd.arm(u.o.BootstrapTimeout, deadlineCause)
+	limit := u.o.VerifyTimeout
+	u.c.wd.arm(limit, func() error { return u.failure(FailCheckSlow, limit, nil) })
 	u.report(PhaseVerifying, u.total, 0)
 }
 
@@ -398,7 +434,24 @@ type enteredWriter struct {
 
 func (e *enteredWriter) Write(p []byte) (int, error) {
 	e.u.entered.Add(int64(len(p)))
+	// Waiting for the channel is the link's; the wrapper that holds the clock
+	// for a pacing writer gives it back here.
+	e.u.c.wd.release()
+	defer e.u.c.wd.hold()
 	return e.w.Write(p)
+}
+
+// heldWriter wraps the program's writer: the time it waits is its own, not
+// the link's, so the idle clock is held, except while the channel takes bytes.
+type heldWriter struct {
+	w io.Writer
+	u *upload
+}
+
+func (h *heldWriter) Write(p []byte) (int, error) {
+	h.u.c.wd.hold()
+	defer h.u.c.wd.release()
+	return h.w.Write(p)
 }
 
 // acceptedWriter stands in for node progress when the node reports none
@@ -442,6 +495,7 @@ func compressedArtifact(ctx context.Context, directory string, artifact *Artifac
 	}
 	compressing.Lock()
 	defer compressing.Unlock()
+	removeStaleGzipTemps(root)
 	if data, ok := readKeptGzip(root, name, artifact); ok {
 		return data, nil
 	}
@@ -491,6 +545,31 @@ func unpacksTo(data []byte, artifact *Artifact) bool {
 	hash := sha256.New()
 	count, err := io.Copy(hash, io.LimitReader(reader, artifact.Size+1))
 	return err == nil && count == artifact.Size && hex.EncodeToString(hash.Sum(nil)) == artifact.SHA256
+}
+
+// removeStaleGzipTemps removes the temporary files of a compression that a
+// crash cut, when they are a day old.
+func removeStaleGzipTemps(root *os.Root) {
+	if root == nil {
+		return
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), gzipCacheName+"tmp-") {
+			continue
+		}
+		if info, infoErr := entry.Info(); infoErr == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > 24*time.Hour {
+			_ = root.Remove(entry.Name())
+		}
+	}
 }
 
 // storeGzip writes the kept form through a private temporary name and a
