@@ -145,7 +145,7 @@ stateDiagram-v2
   - a queue stands (baseline; proposed first rule: the round-trip time is more than twice its lowest value, and more than 100 ms above it).
 - **Decided:** the state goes in quickly and out slowly. It goes in after a few bad samples in a row (baseline; proposed: 3). It goes out only after a longer good time (baseline; first proposal: 60 s). The thresholds for going out are better than those for going in (baseline; proposed: 200 ms and 3 Mbit/s). The state therefore does not flap.
 - **Clarified 2027-01:** a lost or broken connection counts as one bad sample, with the same number of samples in a row as any other bad sample: one in `Unknown`, the number for going in from `Normal`. A sample that is good or between the thresholds ends the run of lost connections. Good samples after a lost connection lead to `Normal` as after any other bad sample.
-- **Clarified 2027-01:** a group leaves `Constrained` when each signal that was bad has good samples again and no sample was bad or between the thresholds for the whole good time; a silence longer than the age limit of a sample starts that time again. The lowest round-trip time is the lowest of the last 10 minutes.
+- **Clarified 2027-01:** a group leaves `Constrained` when each signal that was bad has good samples again and no sample was bad or between the thresholds for the whole good time; a silence longer than the age limit of a sample starts that time again. The lowest round-trip time is the lowest of the last 10 minutes. A sample that is older than the age limit when it arrives is ignored.
 
 ### Age of samples
 
