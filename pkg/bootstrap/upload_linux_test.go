@@ -49,7 +49,7 @@ func nodePathWithout(t *testing.T, shims map[string]string, leave ...string) str
 	dir := t.TempDir()
 	for _, tool := range []string{
 		"sh", "uname", "find", "mkdir", "chmod", "mv", "rm", "wc", "head", "timeout", "ps", "sha256sum", "cat",
-		"df", "sleep", "ln", "gzip", "dd",
+		"df", "sleep", "ln", "gzip", "date", "dd",
 	} {
 		if text, shimmed := shims[tool]; shimmed {
 			if err := os.WriteFile(filepath.Join(dir, tool), []byte(text), 0o755); err != nil {
@@ -390,6 +390,29 @@ func TestUploadPacingLongerThanTheNodesLimitIsNoStall(t *testing.T) {
 	e.check()
 }
 
+// The same for the wait for a place among the uploads, which happens after
+// the node asked for the artifact.
+func TestUploadWaitForAPlaceLongerThanTheNodesLimitIsNoFailure(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadIdleTimeout = 500 * time.Millisecond
+		o.UploadTimeout = time.Minute
+		o.BeforeUpload = func(ctx context.Context) (func(), error) {
+			select {
+			case <-time.After(2500 * time.Millisecond):
+				return func() {}, nil
+			case <-ctx.Done():
+				return nil, context.Cause(ctx)
+			}
+		}
+	}
+	if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	e.check()
+}
+
 // The context that the writer hook gets ends with the start, so that a
 // throttling writer can stop on cancel.
 func TestUploadWriterContextEndsOnCancel(t *testing.T) {
@@ -431,6 +454,29 @@ func TestUploadWriterContextEndsOnCancel(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A slow check of a kept copy has its own kind: no upload was made or lost.
+func TestKeptCopyCheckSlowerThanItsLimitIsNamed(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	realTool, err := exec.LookPath("sha256sum")
+	if err != nil {
+		t.Skip("no sha256sum")
+	}
+	e.seedEntry(e.good.data, 0o700)
+	e.nodePath = nodePathWithout(
+		t,
+		map[string]string{"sha256sum": "#!/bin/sh\nsleep 3\nexec " + realTool + " \"$@\"\n"},
+	)
+	e.options = func(o *bootstrap.ExecOptions) { o.VerifyTimeout = time.Second }
+	if got := e.runOnce(e.transport(), e.good); got != outcomeRefused {
+		t.Fatalf("outcome %s with a slow check", got)
+	}
+	if failure := uploadFailure(t, e.lastErr); failure.Kind != bootstrap.FailKeptSlow || failure.Total != 0 {
+		t.Errorf("failure %+v: %v", failure, e.lastErr)
+	}
+	e.check()
+}
 
 // A slow link gets small frames: with an idle limit of a second and 60 kB/s,
 // one frame of the biggest size would be silent for longer than the limit.

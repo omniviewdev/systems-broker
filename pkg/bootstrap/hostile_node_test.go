@@ -328,7 +328,6 @@ func (tc *hostileNodeCase) run(t *testing.T, dir string, manifest bootstrap.Mani
 		Open:     func(context.Context) (bootstrap.ExecTransport, error) { return node, nil },
 		Manifest: manifest, ArtifactDir: dir, ExpectedOS: "linux", ExpectedArch: arch,
 		OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
-		Cache:             bootstrap.CacheOptions{Enabled: true},
 		UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
 		VerifyTimeout: deadline,
 	}

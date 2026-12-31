@@ -98,11 +98,14 @@ The `Resolver` returns a `Directory`:
 
 ## Brokers on the nodes
 
+With `ssh.broker.keep_broker: true` (default false; no effect and no error while `enabled` is false; Linux nodes only) the broker stays on a node in `$HOME/.systems-broker-kept-v1` between starts: one executable per SHA-256 and one small reference file per program and installation, nothing else. `Status.Kept` says what a node holds (`none`, `kept`, `foreign_version`, `unknown`) and what the last start did (reused, uploaded and kept, uploaded and not kept with the reason, option off); `CheckKept` asks the node and `RemoveKept` removes this installation's share (`RemoveOwn`) or the whole directory (`RemoveAll`), after stopping a broker of the program on that node. A plugin built before the key refuses the whole `ssh` section with the key's line: update every program that reads the file before you add it.
+
 `pkg/nodebroker` keeps at most one broker per node of a cluster. A broker runs on a lease of the node's shared SSH connection. `New` starts nothing. The program gives, in `Config`:
 
 - `SSH` and `Section`: the cluster's manager and its section. Without `broker.enabled`, every `Acquire` fails with `ClassOff` and `Status` says `off`; nothing connects.
 - `Source`: the broker the program embeds (`NewSource`). Each program embeds its own copy, written by `scripts/embed-broker.sh` from the module version its `go.mod` pins. `Load` writes it below the user cache directory, in a directory that the program names. A build without it is `not_bundled`; a cache that cannot take it is `ClassCache`.
-- `Grants`: the broker's only authority, `ProcessInventory` and `DriveTopology`, each off unless set. The broker gets no filesystem roots, no service or process control, no package authority, no enclosure queries and no remote cache.
+- `Grants`: the broker's only authority, `ProcessInventory` and `DriveTopology`, each off unless set. The broker gets no filesystem roots, no service or process control, no package authority, no enclosure queries. A copy of the broker stays on the node only with `broker.keep_broker: true`; see below.
+- `MaxUploads` (default 1) and `UploadWriter`: how many broker uploads run at once in the cluster, and a hook that wraps the writer of an upload so that a scheduler can pace it. An upload gives back its place among the `MaxStarts` at its first byte, so a node that needs no upload does not wait behind one.
 - `Owner` and `Cluster`: `OwnerID` names the program's sessions by cluster, node and account, so bootstrap's cleanup of stale sessions never touches another program's.
 - `Texts`: the program's words for how to turn the broker on, how to get a build with it, and what a stopped connection means.
 

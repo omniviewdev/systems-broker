@@ -97,6 +97,9 @@ const (
 	// hashing and starting within VerifyTimeout. A node that is busy may need
 	// longer; the same upload again would not help.
 	FailCheckSlow FailureKind = "check_slow"
+	// FailKeptSlow means the node needed longer than VerifyTimeout to check its kept
+	// copy. Nothing was uploaded, so trying again costs no upload.
+	FailKeptSlow FailureKind = "kept_check_slow"
 	// FailSuspended means this computer was suspended or frozen during the upload,
 	// which is not the link's doing.
 	FailSuspended FailureKind = "suspended"
@@ -147,6 +150,8 @@ func (f *Failure) Error() string {
 			progress,
 			f.Limit,
 		)
+	case FailKeptSlow:
+		return fmt.Sprintf("the node needed longer than %s to check the broker it kept", f.Limit)
 	case FailSuspended:
 		return "this computer was suspended during the upload" + progress
 	case FailConnectionLost:
@@ -196,8 +201,8 @@ var nodeTools = map[string]bool{
 
 //nolint:gochecknoglobals // Immutable code-to-kind table, read only by parseFailure.
 var nodeFailureKinds = map[string]FailureKind{
-	"NODIR": FailNoDeployDir, "NOSPACE": FailNoSpace, "WRITE": FailWrite, "INTEGRITY": FailIntegrity,
-	"TOOL": FailMissingTool, "UNSAFE": FailUnsafe, "CACHE": FailCache, "STALL": FailStalled,
+	"NODIR": FailNoDeployDir, codeNoSpace: FailNoSpace, codeWrite: FailWrite, "INTEGRITY": FailIntegrity,
+	"TOOL": FailMissingTool, codeUnsafe: FailUnsafe, "CACHE": FailCache, "STALL": FailStalled,
 	"CLOSED": FailConnectionLost,
 }
 
@@ -409,6 +414,8 @@ type upload struct {
 	entered     atomic.Int64
 	arrived     atomic.Int64
 	copyDone    chan error
+	// release gives back the place that BeforeUpload took; it is safe to call twice.
+	release func()
 	// nextFrame is the size of the next frame; lastReport the time of the last report.
 	nextFrame  atomic.Int64
 	lastReport time.Time
@@ -519,6 +526,7 @@ func (u *upload) finish() {
 	u.mu.Lock()
 	u.verifying = true
 	u.mu.Unlock()
+	u.release()
 	u.c.wd.absolute(0, nil)
 	limit := u.o.VerifyTimeout
 	u.c.wd.arm(limit, func() error { return u.failure(FailCheckSlow, limit, nil) })
@@ -570,6 +578,10 @@ const (
 	failureFieldsWithTool = 2
 	privateFileMode       = 0o600
 	groupOtherWrite       = 0o022
+	// codeNoSpace and codeUnsafe are node codes that two tables here and in kept.go name.
+	codeNoSpace = "NOSPACE"
+	codeUnsafe  = "UNSAFE"
+	codeWrite   = "WRITE"
 	// defaultMinLinkRate is the slowest link, in bytes per second, that never
 	// stalls falsely: a frame has idle limit + size / rate to arrive.
 	defaultMinLinkRate = 4 << 10
@@ -857,6 +869,22 @@ func (u *upload) startFramer() (*framer, func()) {
 			<-ended
 		}
 	}
+}
+
+// waitForPlace waits, with the upload's own limits off, for the place that
+// BeforeUpload gives; the node is told that the client is alive meanwhile.
+func (u *upload) waitForPlace(ctx context.Context) *Error {
+	if u.o.BeforeUpload == nil {
+		return nil
+	}
+	u.c.wd.arm(0, nil)
+	release, err := u.o.BeforeUpload(ctx)
+	if err != nil {
+		return failedStage(ctx, "upload", err)
+	}
+	var once sync.Once
+	u.release = func() { once.Do(release) }
+	return nil
 }
 
 // describe adds what the upload knows to a failure that the node reported.

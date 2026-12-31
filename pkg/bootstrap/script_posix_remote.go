@@ -1,10 +1,6 @@
 package bootstrap
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -25,27 +21,7 @@ func shellQuote(value string) string {
 
 func posixCommand(script string) []string { return []string{"sh", "-c", script} }
 
-func cacheSlot(digest string, count int) (int, error) {
-	const digestWordHexBytes = 8
-	if len(digest) != hex.EncodedLen(sha256.Size) || count < 1 || count > maxCacheEntries {
-		return 0, errors.New("bootstrap: invalid cache digest or slot count")
-	}
-	value, err := strconv.ParseUint(digest[:digestWordHexBytes], 16, 32)
-	if err != nil {
-		return 0, fmt.Errorf("bootstrap: cache digest: %w", err)
-	}
-	slot := value % uint64(count)
-	if slot >= maxCacheEntries {
-		return 0, errors.New("bootstrap: cache slot outside bounds")
-	}
-	return int(slot), nil
-}
-
-func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzipSize int64) (string, error) {
-	slot, err := cacheSlot(artifact.SHA256, o.Cache.MaxEntries)
-	if err != nil {
-		return "", err
-	}
+func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzipSize int64) string {
 	var b strings.Builder
 	assign := func(key, value string) { b.WriteString(key + "=" + shellQuote(value) + "\n") }
 	assign("owner", o.OwnerID)
@@ -64,10 +40,9 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 	assign("gzip_size", strconv.FormatInt(gzipSize, 10))
 	assign("max_lifetime", o.MaxSessionDuration.String())
 	assign("stale_limit", strconv.Itoa(o.StaleLimit))
-	assign("cache_enabled", strconv.FormatBool(o.Cache.Enabled))
-	assign("cache_requested", o.Cache.Directory)
-	assign("cache_marker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
-	assign("cache_slot", strconv.Itoa(slot))
+	assign("keep_enabled", strconv.FormatBool(o.Keep.Enabled))
+	assign("keep_ref", o.Keep.Reference)
+	assign("client_now", strconv.FormatInt(o.clientNow().Unix(), 10))
 	assign("filesystem_policy", o.FilesystemPolicy)
 	assign("service_policy", o.ServicePolicy)
 	assign("package_policy", o.PackagePolicy)
@@ -89,8 +64,20 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 		}
 		bases = strings.Join(quoted, " ")
 	}
-	b.WriteString(strings.ReplaceAll(posixLifecycleBody, "@BASES@", bases))
-	return b.String(), nil
+	body := strings.ReplaceAll(posixLifecycleBody, "@BASES@", bases)
+	body = strings.ReplaceAll(body, "@TRUST@", posixTrustFunctions)
+	// With the option off the script holds no word about the kept directory: a
+	// start touches neither it nor the home beyond what it always did.
+	kept := [4]string{}
+	if o.Keep.Enabled {
+		kept = [4]string{posixKeptFunctions + posixKeptLifecycle, posixKeptStart, posixKeptStoreStep, posixKeptSay}
+	}
+	body = strings.ReplaceAll(body, "@KEPT@", kept[0])
+	body = strings.ReplaceAll(body, "@KEPT_START@", kept[1])
+	body = strings.ReplaceAll(body, "@KEPT_STORE@", kept[2])
+	body = strings.ReplaceAll(body, "@KEPT_SAY@", kept[3])
+	b.WriteString(body)
+	return b.String()
 }
 
 const posixLifecycleBody = `set -eu
@@ -104,18 +91,6 @@ die() { printf 'systems-broker bootstrap: %s\n' "$1" >&2; exit 1; }
 fail() {
     printf 'SB1 FAIL %s %s\n' "$token" "$1"
     die "$2"
-}
-# space_check sets no_space and succeeds when a failed write was for lack of
-# space or quota: the failed command's own error text is the first source; df
-# is the second, and a file system with less room than the artifact needs is
-# full for it, however much it still shows.
-no_space=false
-space_check() {
-    case "${2:-}" in *'No space left'*|*'uota exceeded'*) no_space=true; return 0 ;; esac
-    free=$(df -Pk "$1" 2>/dev/null | { read -r _; read -r _ _ _ left _; printf '%s' "$left"; }) || free=''
-    case "$free" in ''|*[!0-9]*) return 1 ;; esac
-    if [ "$free" -lt "$((size / 1024 + 64))" ]; then no_space=true; return 0; fi
-    return 1
 }
 require() {
     for utility; do
@@ -140,7 +115,6 @@ fi
 if [ "$stale_limit" -gt 0 ]; then
     ps -p "$$" >/dev/null 2>&1 || fail 'TOOL ps' 'ps -p is required for stale reconciliation; configure DisableReconcile'
 fi
-if [ "$cache_enabled" = true ]; then require ln cat sleep; fi
 if command -v sha256sum >/dev/null 2>&1; then
     hash_tool=sha256sum
 elif command -v shasum >/dev/null 2>&1; then
@@ -148,21 +122,7 @@ elif command -v shasum >/dev/null 2>&1; then
 else
     fail 'TOOL sha256sum' 'sha256sum or shasum is required for remote integrity verification'
 fi
-private_dir() {
-    [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] &&
-    [ "$(find "$1" -prune -type d -perm 0700 2>/dev/null)" = "$1" ]
-}
-trusted_chain() (
-    chain=$1
-    while :; do
-        [ -d "$chain" ] && [ ! -L "$chain" ] || return 1
-        if [ ! -O "$chain" ] && [ "$(find "$chain" -prune -user 0 2>/dev/null)" != "$chain" ]; then return 1; fi
-        [ "$(find "$chain" -prune -type d \( \( ! -perm -0020 ! -perm -0002 \) -o -perm -1000 \) 2>/dev/null)" = "$chain" ] || return 1
-        [ "$chain" = / ] && return 0
-        chain=${chain%/*}
-        [ -n "$chain" ] || chain=/
-    done
-)
+@TRUST@
 process_live() {
     kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
 }
@@ -407,41 +367,9 @@ receive_stream() {
     have=$(wc -c < "$1") || fail WRITE 'cannot measure the received data'
     [ "$((have))" -eq "$2" ] || fail CLOSED 'the upload ended early'
 }
+@KEPT@
 cache_hit=false
-if [ "$cache_enabled" = true ]; then
-    cache_dir="$cache_requested"
-    if [ -z "$cache_dir" ]; then
-        [ -n "${HOME:-}" ] || fail CACHE 'HOME is required for the default cache directory'
-        cache_dir="$HOME/.systems-broker-cache-v1"
-    fi
-    case "$cache_dir" in /*) ;; *) fail CACHE 'cache directory must be absolute' ;; esac
-    case "$cache_dir" in *'
-'*) fail CACHE 'cache directory contains a newline' ;; esac
-    cache_parent=${cache_dir%/*}
-    [ -n "$cache_parent" ] || cache_parent=/
-    cache_parent=$(CDPATH= cd -- "$cache_parent" 2>/dev/null && pwd -P) || fail CACHE 'cache parent does not exist'
-    trusted_chain "$cache_parent" || fail CACHE 'cache parent directory chain is not trusted'
-    cache_dir="$cache_parent/${cache_dir##*/}"
-    if mkdir -m 700 -- "$cache_dir" 2>/dev/null; then
-        private_dir "$cache_dir" || fail CACHE 'cache directory is not private'
-        printf '%s\n' "$cache_marker" > "$cache_dir/.cache-owner.$token"
-        mv -- "$cache_dir/.cache-owner.$token" "$cache_dir/.cache-owner"
-    fi
-    attempt=0
-    while [ ! -f "$cache_dir/.cache-owner" ] && [ "$attempt" -lt 20 ]; do
-        sleep 0.05
-        attempt=$((attempt + 1))
-    done
-    private_dir "$cache_dir" || fail CACHE 'existing cache directory is not private'
-    [ -f "$cache_dir/.cache-owner" ] && [ ! -L "$cache_dir/.cache-owner" ] || fail CACHE 'cache ownership marker missing'
-    [ "$(head -c 128 "$cache_dir/.cache-owner")" = "$cache_marker" ] || fail CACHE 'cache ownership or limits mismatch'
-    slot="$cache_dir/slot-$cache_slot"
-    if [ -L "$slot" ] || [ -d "$slot" ]; then fail CACHE 'unsafe cache slot'; fi
-    if [ -f "$slot" ] && [ ! -L "$slot" ] && [ -O "$slot" ]; then
-        head -c "$((size + 1))" "$slot" > "$artifact_path" || :
-        if valid_artifact "$artifact_path"; then cache_hit=true; fi
-    fi
-fi
+@KEPT_START@
 if [ "$cache_hit" = true ]; then
     printf 'SB1 CACHE %s\n' "$token"
 else
@@ -472,20 +400,12 @@ else
     else
         receive "$artifact_path" "$wire"
     fi
+    valid_artifact "$artifact_path" || fail INTEGRITY 'remote artifact size or SHA256 mismatch'
+    chmod 700 "$artifact_path"
+@KEPT_STORE@
 fi
-valid_artifact "$artifact_path" || fail INTEGRITY 'remote artifact size or SHA256 mismatch'
 chmod 700 "$artifact_path"
-if [ "$cache_enabled" = true ] && [ "$cache_hit" = false ]; then
-    if [ -L "$slot" ] || [ -d "$slot" ]; then fail CACHE 'unsafe cache slot'; fi
-    if [ -f "$slot" ] && [ ! -L "$slot" ] && [ -O "$slot" ]; then
-        rm -f -- "$slot" || fail CACHE 'cannot evict cache slot'
-    fi
-    if ! ln "$artifact_path" "$slot" 2>/dev/null; then
-        if ! (set -C; cat "$artifact_path" > "$slot") 2>/dev/null; then
-            printf 'systems-broker bootstrap: concurrent cache store skipped\n' >&2
-        fi
-    fi
-fi
+@KEPT_SAY@
 write_marker launching 0
 printf 'SB1 RUN %s\n' "$token"
 exec 3<&0

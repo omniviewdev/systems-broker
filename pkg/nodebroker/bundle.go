@@ -2,6 +2,7 @@ package nodebroker
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,9 +45,11 @@ type Bundle struct {
 // artifact that scripts/embed-broker.sh writes. Each program embeds its own
 // copy; nothing is ever downloaded.
 type Source struct {
-	fsys    fs.FS
-	cache   string
-	bundled func() error
+	fsys  fs.FS
+	cache string
+	info  func() (bootstrap.Artifact, error)
+	idMu  sync.Mutex
+	id    string
 }
 
 // NewSource reads the broker from fsys, whose root holds manifest.json and
@@ -58,16 +62,93 @@ func NewSource(fsys fs.FS, cache string) *Source {
 		panic(fmt.Sprintf("nodebroker: cache %q is not the name of one directory", cache))
 	}
 	s := &Source{fsys: fsys, cache: cache}
-	s.bundled = sync.OnceValue(func() error {
-		_, _, _, err := read(s.fsys, moduleVersion())
-		return err
+	s.info = sync.OnceValues(func() (bootstrap.Artifact, error) {
+		_, artifact, _, err := read(s.fsys, moduleVersion())
+		return artifact, err
 	})
 	return s
 }
 
 // Bundled reports whether this build holds a broker that fits this package,
 // as Load would find it. It writes nothing.
-func (s *Source) Bundled() error { return s.bundled() }
+func (s *Source) Bundled() error {
+	_, err := s.info()
+	return err
+}
+
+// Artifact is the bundled broker's manifest entry: its version, size and
+// SHA-256, which are the program's, never a node's.
+func (s *Source) Artifact() (bootstrap.Artifact, error) { return s.info() }
+
+// reference is this installation's name in the kept directories of nodes: 32
+// hexadecimal digits made once, at random, in the program's own cache
+// directory. It names no host and no user. A copy of the cache directory (a
+// cloned machine) copies it, and the two computers then share one reference.
+func (s *Source) reference() (string, error) {
+	s.idMu.Lock()
+	defer s.idMu.Unlock()
+	if s.id != "" {
+		return s.id, nil
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(cache, s.cache)
+	if err = os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "installation")
+	read := func() string {
+		data, readErr := os.ReadFile(path)
+		if id := strings.TrimSpace(string(data)); readErr == nil && validReference(id) {
+			return id
+		}
+		return ""
+	}
+	if s.id = read(); s.id != "" {
+		return s.id, nil
+	}
+	var raw [16]byte
+	if _, err = rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	id := hex.EncodeToString(raw[:])
+	temp, err := os.CreateTemp(dir, ".installation-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.Remove(temp.Name()) }()
+	if _, err = temp.WriteString(id + "\n"); err == nil {
+		err = temp.Close()
+	}
+	if err != nil {
+		return "", err
+	}
+	// A file that another start made first wins; a damaged one is replaced.
+	if err = os.Link(temp.Name(), path); err != nil {
+		if s.id = read(); s.id != "" {
+			return s.id, nil
+		}
+		if err = os.Rename(temp.Name(), path); err != nil {
+			return "", err
+		}
+	}
+	s.id = id
+	return id, nil
+}
+
+func validReference(id string) bool {
+	if len(id) != referenceLength {
+		return false
+	}
+	for _, r := range id {
+		if r < '0' || r > '9' && r < 'a' || r > 'f' {
+			return false
+		}
+	}
+	return true
+}
 
 // CacheError is a cache directory that cannot take the bundled broker: the
 // build holds it, but this computer cannot write it for a start. Each Load
@@ -249,3 +330,6 @@ func moduleVersion() string {
 	}
 	return ""
 }
+
+// referenceLength is the number of hexadecimal digits of an installation reference.
+const referenceLength = 32

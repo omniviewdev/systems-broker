@@ -362,18 +362,108 @@ func TestDeployOptionsHonourARawNode(t *testing.T) {
 	t.Parallel()
 	e := newBrokerEnv(t)
 	ctx := context.Background()
-	options := e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", Grants{}, nil, nil)
+	options, _ := e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", nil, Grants{}, nil, nil, nil)
 	if options.NoCompression {
 		t.Fatal("compression is off for a node with no failure")
 	}
 	e.b.mu.Lock()
 	e.b.node("node1").raw = true
 	e.b.mu.Unlock()
-	options = e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", Grants{}, nil, nil)
+	options, _ = e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", nil, Grants{}, nil, nil, nil)
 	if !options.NoCompression {
 		t.Fatal("a node whose gzip failed still gets gzip")
 	}
-	if other := e.b.deployOptions(ctx, "node2", &Bundle{}, "owner-owner", Grants{}, nil, nil); other.NoCompression {
+	if other, _ := e.b.deployOptions(
+		ctx,
+		"node2",
+		&Bundle{},
+		"owner-owner",
+		nil,
+		Grants{},
+		nil,
+		nil,
+		nil,
+	); other.NoCompression {
 		t.Fatal("another node got the raw flag")
+	}
+}
+
+// A slow check of a kept copy costs no upload: it passes by the back-off and
+// is not a failed upload.
+func TestSlowCheckOfAKeptCopyMayPass(t *testing.T) {
+	t.Parallel()
+	err := startFailure("node1", &bootstrap.Error{Stage: "remote integrity", Err: &bootstrap.Failure{
+		Kind: bootstrap.FailKeptSlow, Limit: 2 * time.Minute,
+	}})
+	if !passing(err) {
+		t.Fatal("a slow check of a kept copy waits for the person")
+	}
+	failure, _ := errors.AsType[*sshaccess.Error](err)
+	if strings.Contains(failure.Message, "arrived") || !strings.Contains(failure.Message, "kept") {
+		t.Fatalf("words: %s", failure.Message)
+	}
+	e, c := failingEnv(t, err)
+	for range 3 {
+		_, _ = e.b.Acquire(context.Background(), "node1")
+		c.Add(time.Hour)
+	}
+	if s := e.b.Status("node1"); s.NeedsRetry {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// A start that waits for its place among the uploads ends at once when its
+// connection ends, as a passing failure that is not a failed upload.
+func TestWaitForAnUploadPlaceEndsWithTheConnection(t *testing.T) {
+	t.Parallel()
+	e := newBrokerEnv(t)
+	e.b.uploads <- struct{}{} // every place is taken
+	ended := make(chan struct{})
+	options, _ := e.b.deployOptions(
+		context.Background(),
+		"node1",
+		&Bundle{},
+		"owner-owner",
+		nil,
+		Grants{},
+		nil,
+		nil,
+		ended,
+	)
+	done := make(chan error, 1)
+	go func() {
+		_, err := options.BeforeUpload(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the wait ended with no cause: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(ended)
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the wait went on after the connection ended")
+	}
+	failure, ok := errors.AsType[*bootstrap.Failure](err)
+	if !ok || failure.Kind != bootstrap.FailConnectionLost || !failure.Link() {
+		t.Fatalf("%v", err)
+	}
+	// Waiting is not uploading: tried again by the back-off, never counted.
+	lost := startFailure("node1", &bootstrap.Error{Stage: "upload", Err: failure})
+	env, clock := failingEnv(t, lost)
+	env.b.open = func(ctx, _ context.Context, _ string, _ *sshaccess.Lease) (conn, string, error) {
+		env.opens.Add(1)
+		reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseWaiting)})
+		return nil, "", lost
+	}
+	for range 4 {
+		_, _ = env.b.Acquire(context.Background(), "node1")
+		clock.Add(time.Hour)
+	}
+	if s := env.b.Status("node1"); s.NeedsRetry {
+		t.Fatalf("a lost connection while waiting waits for the person: %+v", s)
 	}
 }

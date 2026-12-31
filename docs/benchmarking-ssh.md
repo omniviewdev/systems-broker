@@ -39,7 +39,7 @@ Each invocation creates a pair:
 
 Each file is append-never and created with private permissions. Existing paths and symlinks are refused. Upload and live measurements use separate run IDs and SSH connections; preserve both files as one condition, matching their actual artifact digests and server image ID. Standard output can include Docker, integration, upload, and live output; the two result files are the raw JSON evidence. Do not treat combined standard output as one NDJSON stream.
 
-The upload runs before the SDK controller. Both send real artifact bytes, so later work may see warm filesystem/page caches. Bootstrap's disabled deployment cache does not establish cold OS, disk, SSH-server, or CPU caches. Separate fresh containers isolate session-owned files, not every underlying host cache.
+The upload runs before the SDK controller. Both send real artifact bytes, so later work may see warm filesystem/page caches. Bootstrap's kept broker, which is off here, does not establish cold OS, disk, SSH-server, or CPU caches. Separate fresh containers isolate session-owned files, not every underlying host cache.
 
 ## Environment contract
 

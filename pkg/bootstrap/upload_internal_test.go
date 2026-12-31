@@ -40,7 +40,7 @@ func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) ([]stri
 	}
 	o := localOptions(t, base)
 	token := strings.Repeat("a", 64)
-	d := prepareLocalScript(t, o, token, fixture, int64(len(payload)), prefix)
+	d := prepareLocalScript(t, o, token, fixture, int64(len(payload)), homePrefix(t)+prefix)
 	line, err := statusLine(d.stdout)
 	want := "SB1 UPLOAD " + token + " gzip " + strconv.Itoa(len(payload))
 	if err != nil || line != want {
@@ -62,6 +62,13 @@ func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) ([]stri
 	exit := d.cmd.Wait()
 	d.waited = true
 	return lines, base, exit
+}
+
+// homePrefix sets HOME to an empty private home for the script, so that the
+// home of whoever runs the tests is never read.
+func homePrefix(t *testing.T) string {
+	t.Helper()
+	return "HOME=" + shellQuote(keptHome(t)) + "\nexport HOME\n"
 }
 
 func requireNoStage(t *testing.T, base string) {
@@ -141,7 +148,7 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("c", 64)
-	d := prepareLocalScript(t, localOptions(t, base), token, fixture, 0, "")
+	d := prepareLocalScript(t, localOptions(t, base), token, fixture, 0, homePrefix(t))
 	if line, err := statusLine(d.stdout); err != nil ||
 		line != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture)) {
 		t.Fatalf("status %q: %v", line, err)
@@ -438,9 +445,10 @@ func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
 	watch := newWatchdog(func(error) {}, time.Now, time.Second)
 	defer watch.close()
 	u := &upload{
-		c:     &Connection{wd: watch},
-		o:     &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate},
-		total: 100,
+		c:       &Connection{wd: watch},
+		o:       &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate},
+		total:   100,
+		release: func() {},
 	}
 	u.entered.Store(100)
 	watch.frozen.Store(true)

@@ -111,6 +111,14 @@ type Broker struct {
 	// node's processes. Default false: arguments can hold secrets. Agents
 	// never get them.
 	CommandLines bool `yaml:"command_lines"`
+	// KeepBroker lets the broker stay on a node between starts, as one file
+	// in a private directory of the SSH account ($HOME/.systems-broker-kept-v1),
+	// so that the next start does not upload it again. Default false: with
+	// it off nothing stays on a node after the broker stops. It has no
+	// effect, and is no error, while Enabled is false. A plugin built before
+	// this key refuses the section with the key's line: update the plugins
+	// that read the file before you add it.
+	KeepBroker bool `yaml:"keep_broker"`
 }
 
 // Node says how one node is reached. Alias takes the node from the
@@ -208,6 +216,12 @@ func (s *Section) UnmarshalYAML(node *yaml.Node) error {
 	if broker := mappingValue(node, "broker"); broker != nil {
 		if err := checkKeys(broker, "ssh.broker", yamlKeys(reflect.TypeFor[Broker]())); err != nil {
 			return err
+		}
+		// keep_broker leaves a program on the node, so it is read as exactly
+		// true or false: no null, no yes, no True, no string.
+		if value := mappingValue(broker, "keep_broker"); value != nil &&
+			(value.Kind != yaml.ScalarNode || value.Value != "true" && value.Value != "false") {
+			return fmt.Errorf("line %d: ssh.broker.keep_broker must be true or false", value.Line)
 		}
 	}
 	// plain has the fields of Section and not this method.

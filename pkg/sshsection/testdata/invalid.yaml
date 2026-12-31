@@ -127,3 +127,59 @@ broker:
 user: root
 broker:
   enabled: maybe
+---
+# keep_broker that is not a boolean
+user: root
+broker:
+  enabled: true
+  keep_broker: maybe
+---
+# keep_broker as a string
+user: root
+broker:
+  enabled: true
+  keep_broker: "true"
+---
+# keep_broker as yes
+user: root
+broker:
+  enabled: true
+  keep_broker: yes
+---
+# keep_broker as True
+user: root
+broker:
+  enabled: true
+  keep_broker: True
+---
+# keep_broker as a number
+user: root
+broker:
+  enabled: true
+  keep_broker: 1
+---
+# keep_broker with no value
+user: root
+broker:
+  enabled: true
+  keep_broker:
+---
+# keep_broker given twice
+user: root
+broker:
+  keep_broker: true
+  keep_broker: false
+---
+# keep_broker as a list
+user: root
+broker:
+  keep_broker: [true]
+---
+# keep_broker beside broker, not in it
+user: root
+keep_broker: true
+---
+# a misspelt keep_broker
+user: root
+broker:
+  keep_brokers: true

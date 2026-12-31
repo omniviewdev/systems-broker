@@ -107,40 +107,44 @@ type hostileLayout struct {
 	// program would have left it.
 	seed func(dir string) error
 	// enable turns keeping on in the options of a start.
-	enable func(*bootstrap.ExecOptions)
-	// customDirectory reports that options can place the directory elsewhere.
-	customDirectory bool
-	contract        bool
+	enable   func(*bootstrap.ExecOptions)
+	contract bool
 }
 
-const todayCacheMarker = "SB_CACHE_V1 268435456 4\n"
+// hostileReference is the installation reference of every start of the harness.
+const hostileReference = "00112233445566778899aabbccddeeff"
 
+// keptLayout is the kept directory of ssh.broker.keep_broker: one executable
+// per SHA-256, one reference per installation, and the marker. The removed
+// remote cache (slots by modulo, $HOME/.systems-broker-cache-v1) had these
+// cases too; its two findings (a store that followed a swapped directory, and
+// a FIFO in the slot) are cases here that must pass.
+//
 //nolint:gochecknoglobals // Immutable fixture shared by the parallel cases.
-var todayCache = hostileLayout{
-	name: "today-cache",
-	dir:  ".systems-broker-cache-v1",
+var keptLayout = hostileLayout{
+	name: "kept",
+	dir:  ".systems-broker-kept-v1",
 	entry: func(digest string) string {
-		value, err := strconv.ParseUint(digest[:8], 16, 32)
-		if err != nil {
-			panic(err)
-		}
-		return "slot-" + strconv.FormatUint(value%4, 10)
+		return "bin-" + digest
 	},
 	allowed: func(name string) bool {
-		return name == ".cache-owner" || regexp.MustCompile(`^slot-[0-3]$`).MatchString(name)
+		return name == ".marker" || regexp.MustCompile(`^bin-[0-9a-f]{64}$`).MatchString(name) ||
+			regexp.MustCompile(`^ref-[0-9a-f]{32}$`).MatchString(name)
 	},
 	seed: func(dir string) error {
 		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return err
 		}
-		return os.WriteFile(filepath.Join(dir, ".cache-owner"), []byte(todayCacheMarker), 0o600)
+		return os.WriteFile(filepath.Join(dir, ".marker"), []byte("SB_KEPT_V1\n"), 0o600)
 	},
-	enable:          func(o *bootstrap.ExecOptions) { o.Cache = bootstrap.CacheOptions{Enabled: true} },
-	customDirectory: true,
+	enable: func(o *bootstrap.ExecOptions) {
+		o.Keep = bootstrap.KeepOptions{Enabled: true, Reference: hostileReference}
+	},
+	contract: true,
 }
 
 //nolint:gochecknoglobals // Immutable fixture list shared by the parallel cases.
-var hostileLayouts = []hostileLayout{todayCache}
+var hostileLayouts = []hostileLayout{keptLayout}
 
 type hostileCase struct {
 	name string
@@ -242,7 +246,7 @@ func directoryCases() []hostileCase {
 		{
 			name: "C2-dir.mode-0750", today: outcomeRefused, contract: outcomeUploaded,
 			run: func(e *hostileEnv) hostileOutcome {
-				e.seedEntry(e.evil, 0o700)
+				e.seedEntry(e.good.data, 0o700)
 				e.must(os.Chmod(e.cacheDir(), 0o750))
 				return e.runOnce(e.transport(), e.good)
 			},
@@ -250,23 +254,8 @@ func directoryCases() []hostileCase {
 		{
 			name: "C2-dir.mode-0777", today: outcomeRefused, contract: outcomeUploaded,
 			run: func(e *hostileEnv) hostileOutcome {
-				e.seedEntry(e.evil, 0o700)
+				e.seedEntry(e.good.data, 0o700)
 				e.must(os.Chmod(e.cacheDir(), 0o777))
-				return e.runOnce(e.transport(), e.good)
-			},
-		},
-		{
-			name: "C2-dir.owned-by-root", today: outcomeRefused, contract: outcomeUploaded,
-			skip: func(e *hostileEnv) string {
-				if !e.layout.customDirectory {
-					return "the kept directory has a fixed place; a foreign owner there needs root (see C2-dir.owned-by-other)"
-				}
-				return ""
-			},
-			run: func(e *hostileEnv) hostileOutcome {
-				// /usr exists everywhere, is owned by root and is not writable
-				// here: a directory of another account at the cache path.
-				e.options = func(o *bootstrap.ExecOptions) { o.Cache.Directory = "/usr" }
 				return e.runOnce(e.transport(), e.good)
 			},
 		},
@@ -733,7 +722,9 @@ type hostileEnv struct {
 	options          func(*bootstrap.ExecOptions)
 	bootstrapTimeout time.Duration
 	// nodePath, when set, is the node's PATH, to leave tools out.
-	nodePath   string
+	nodePath string
+	// homeEnv, when set, is the node's HOME instead of the temporary home.
+	homeEnv    *string
 	transports []*hostileTransport
 	snapshot   sync.Once
 	before     map[string]string
@@ -846,6 +837,10 @@ func (e *hostileEnv) artifact(tag string, size int) *hostileArtifact {
 // collidingArtifact returns another version whose stored copy has the same
 // name as the good one's, where the layout maps several versions to one name.
 func (e *hostileEnv) collidingArtifact() *hostileArtifact {
+	if e.layout.contract {
+		// One file per version: another version is another file.
+		return e.artifact("other", hostileSmallPayload)
+	}
 	for i := range 4096 {
 		data := hostileScript("other"+strconv.Itoa(i), e.nodeLog, hostileSmallPayload)
 		sum := sha256.Sum256(data)
@@ -1297,6 +1292,10 @@ func (tr *hostileTransport) command(argv []string) *exec.Cmd {
 	if e.chroot == nil {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Env = append(os.Environ(), "HOME="+e.home, "LC_ALL=C")
+		if e.homeEnv != nil {
+			cmd.Env = append(cmd.Env, "HOME="+*e.homeEnv)
+			cmd.Dir = e.root
+		}
 		if e.nodePath != "" {
 			cmd.Env = append(cmd.Env, "PATH="+e.nodePath)
 		}

@@ -47,11 +47,12 @@ type Options struct {
 	VerifyTimeout         time.Duration
 	MinLinkRate           int64
 	NoCompression         bool
+	BeforeUpload          func(context.Context) (func(), error)
 	UploadWriter          func(context.Context, io.Writer) io.Writer
+	Keep                  KeepOptions
 	CleanupTimeout        time.Duration
 	MaxSessionDuration    time.Duration
 	MaxArtifactBytes      int64
-	Cache                 CacheOptions
 	FilesystemRoots       []filesystem.RootGrant
 	ServiceGrants         []servicecontrol.Grant
 	AllowProcessControl   bool
@@ -125,7 +126,7 @@ func normalize(options *Options) (*normalizedOptions, error) {
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
 		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
-		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
+		MaxArtifactBytes: options.MaxArtifactBytes, Keep: options.Keep,
 		FilesystemRoots: options.FilesystemRoots, ServiceGrants: options.ServiceGrants,
 		AllowProcessControl: options.AllowProcessControl, AllowDeviceDetails: options.AllowDeviceDetails,
 		AllowDriveTopology: options.AllowDriveTopology, AllowEnclosureQueries: options.AllowEnclosureQueries,

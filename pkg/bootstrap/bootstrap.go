@@ -44,21 +44,27 @@ const (
 	defaultMaxArtifactBytes = 128 << 20
 	defaultStaleLimit       = 128
 	maxStaleLimit           = 1024
-	defaultCacheEntries     = 4
-	maxCacheEntries         = 256
-	defaultCacheBytes       = 256 << 20
-	maxCacheBytes           = 16 << 30
 )
 
-// CacheOptions enables a private remote, direct-mapped content-addressed cache.
-// MaxBytes bounds cached binary payload, not active ephemeral session copies.
-// Each of MaxEntries slots has a MaxBytes/MaxEntries byte budget. Collisions
-// evict a slot; every hit is copied and fully verified before execution.
-type CacheOptions struct {
-	Enabled    bool
-	Directory  string
-	MaxBytes   int64
-	MaxEntries int
+// KeepOptions lets the broker stay on a Linux node between starts, in one
+// private directory of the account, $HOME/.systems-broker-kept-v1: one
+// executable per SHA-256, and one small reference file per program and
+// installation. With Enabled false nothing stays after the broker stops, as
+// before. Elsewhere than Linux the start reports that the copy was not kept
+// and runs the broker as usual.
+//
+// A start reuses a copy only after the directory, its parent chain and the
+// file pass the node's checks and a private copy in the session directory
+// matches the manifest's size and SHA-256; the checksum is the program's, never
+// the node's. Otherwise the copy is removed when it is the account's own, and
+// the broker is uploaded as usual.
+type KeepOptions struct {
+	Enabled bool
+	// Reference names this installation of the program: 32 lower-case
+	// hexadecimal digits made once, at random, in the program's own cache
+	// directory on this computer. It is no host or user name. Required when
+	// Enabled; the node keeps a version while a reference names it.
+	Reference string
 }
 
 // ExecTransport owns the resource provider's exec lane for one target lease.
@@ -141,18 +147,27 @@ type ExecOptions struct {
 	VerifyTimeout time.Duration
 	// NoCompression sends the artifact as it is, though the target has gzip.
 	NoCompression bool
+	// BeforeUpload, when set, is called when the target has asked for the
+	// artifact and before the first byte, with no limit of this package running
+	// while it waits (the target waits up to UploadTimeout for the first
+	// byte). It may block, for instance for a place among other uploads, and
+	// returns a release that runs once the last byte has arrived or the
+	// start failed. An error ends the start; ctx's cause is kept.
+	BeforeUpload func(ctx context.Context) (release func(), err error)
 	// UploadWriter, when set, wraps the writer that carries the upload bytes,
 	// for instance to pace them. It sees only the artifact stream. Time that
 	// the wrapper spends waiting is not counted against the idle limit; ctx
 	// ends with the deployment, so a waiting writer can stop on cancel.
-	UploadWriter   func(ctx context.Context, w io.Writer) io.Writer
+	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
+	// Keep leaves the broker on a Linux node for the next start; see
+	// KeepOptions. The zero value leaves nothing.
+	Keep           KeepOptions
 	CleanupTimeout time.Duration
 	// MaxSessionDuration caps a healthy session too. Zero uses the broker default.
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
-	Cache              CacheOptions
 	// FilesystemRoots are explicit native directories granted to the launched
-	// broker. Deployment/cache paths never imply filesystem browsing authority.
+	// broker. Deployment and kept-copy paths never imply filesystem browsing authority.
 	FilesystemRoots []filesystem.RootGrant
 	// ServiceGrants authorize only exact native service actions.
 	// FilesystemRoots and deployment paths never imply service-control authority.
@@ -209,12 +224,14 @@ type normalizedOptions struct {
 	VerifyTimeout      time.Duration
 	MinLinkRate        int64
 	NoCompression      bool
+	BeforeUpload       func(context.Context) (func(), error)
 	OnProgress         func(Progress)
 	UploadWriter       func(context.Context, io.Writer) io.Writer
+	Keep               KeepOptions
+	now                func() time.Time
 	CleanupTimeout     time.Duration
 	MaxSessionDuration time.Duration
 	MaxArtifactBytes   int64
-	Cache              CacheOptions
 	FilesystemPolicy   string
 	ServicePolicy      string
 	PackagePolicy      string
@@ -272,7 +289,13 @@ func (e *Error) Unwrap() error { return e.Err }
 type Connection struct {
 	Artifact Artifact
 	Platform Platform
-	Cached   bool
+	// Cached says that the node already held a verified copy, so that nothing
+	// was uploaded: the kept copy of KeepOptions was reused.
+	Cached bool
+	// Kept is what the start did about a kept copy, from the node's own
+	// answer: reused, uploaded and kept, uploaded and not kept (with the
+	// reason), or the option off.
+	Kept KeptResult
 	// Uploaded is the bytes that arrived on the node for this start, zero when
 	// the node had a copy; Compressed says they were a gzip stream.
 	Uploaded       int64
@@ -377,9 +400,6 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 	if artifact.Size > o.MaxArtifactBytes {
 		return failedStage(ctx, "artifact", errors.New("artifact exceeds MaxArtifactBytes"))
 	}
-	if o.Cache.Enabled && artifact.Size > o.Cache.MaxBytes/int64(o.Cache.MaxEntries) {
-		return failedStage(ctx, "cache", errors.New("artifact exceeds per-slot cache byte budget"))
-	}
 	file, err := openArtifact(ctx, o.ArtifactDir, artifact)
 	if err != nil {
 		return failedStage(ctx, "local integrity", err)
@@ -445,18 +465,10 @@ func lifecycleCommand(
 ) ([]string, []byte, error) {
 	switch platform {
 	case platformWindows:
-		script, err := windowsLifecycle(o, artifact, token)
-		if err != nil {
-			return nil, nil, err
-		}
-		command, input := powershellStreamCommand(script)
+		command, input := powershellStreamCommand(windowsLifecycle(o, artifact, token))
 		return command, input, nil
 	case platformLinux, platformDarwin:
-		script, err := posixLifecycle(o, artifact, token, gzipSize)
-		if err != nil {
-			return nil, nil, err
-		}
-		return posixCommand(script), nil, nil
+		return posixCommand(posixLifecycle(o, artifact, token, gzipSize)), nil, nil
 	default:
 		return nil, nil, errors.New("bootstrap: unsupported deployment platform")
 	}
@@ -469,6 +481,12 @@ func (c *Connection) transfer(
 	packed []byte,
 	token string,
 ) *Error {
+	if o.Keep.Enabled {
+		// The node checks a kept copy before it says anything: a slow check has
+		// its own limit and words.
+		limit := o.VerifyTimeout
+		c.wd.arm(limit, func() error { return &Failure{Kind: FailKeptSlow, Limit: limit} })
+	}
 	line, err := statusLine(c.reader)
 	if err != nil {
 		return failedStage(ctx, "prepare", err)
@@ -499,13 +517,21 @@ func (c *Connection) transfer(
 	}
 	u := &upload{
 		c: c, o: o, total: wire, progressive: progressive, compressed: gzipped,
-		copyDone: make(chan error, 1),
+		copyDone: make(chan error, 1), release: func() {},
+	}
+	var frames *framer
+	if progressive {
+		var stopFrames func()
+		frames, stopFrames = u.startFramer()
+		defer stopFrames()
+	}
+	defer func() { u.release() }()
+	if failed := u.waitForPlace(ctx); failed != nil {
+		return failed
 	}
 	u.begin()
 	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if progressive {
-		frames, stopFrames := u.startFramer()
-		defer stopFrames()
 		out = frames
 	}
 	sink := out
@@ -520,15 +546,8 @@ func (c *Connection) transfer(
 		return failed
 	}
 	c.Uploaded, c.Compressed = u.arrived.Load(), gzipped
+	c.noteKept(o)
 	return nil
-}
-
-// reuse follows a start that the node says runs from a copy that it keeps.
-func (c *Connection) reuse(ctx context.Context, o *normalizedOptions, token string) *Error {
-	c.Cached = true
-	limit := o.VerifyTimeout
-	c.wd.arm(limit, func() error { return &Failure{Kind: FailCheckSlow, Limit: limit} })
-	return c.awaitRun(ctx, token, nil)
 }
 
 // copy writes the upload into sink and says how it ended on copyDone.
@@ -542,6 +561,30 @@ func (u *upload) copy(sink io.Writer, source io.Reader, wire int64) {
 		u.finish()
 	}
 	u.copyDone <- copyErr
+}
+
+// reuse follows a start that the node says runs from a copy that it keeps.
+func (c *Connection) reuse(ctx context.Context, o *normalizedOptions, token string) *Error {
+	c.Cached = true
+	limit := o.VerifyTimeout
+	c.wd.arm(limit, func() error { return &Failure{Kind: FailKeptSlow, Limit: limit} })
+	failed := c.awaitRun(ctx, token, nil)
+	if failed == nil {
+		c.noteKept(o)
+	}
+	return failed
+}
+
+// noteKept sets what the start reports about a kept copy when the node did not
+// say, as on Windows, where only Linux nodes keep one.
+func (c *Connection) noteKept(o *normalizedOptions) {
+	if c.Kept.Outcome == KeptUnknown {
+		if o.Keep.Enabled {
+			c.Kept = KeptResult{Outcome: KeptNotStored, Reason: KeptPlatform}
+		} else {
+			c.Kept = KeptResult{Outcome: KeptOff}
+		}
+	}
 }
 
 // awaitRun reads the node's status lines until it starts the broker. During an
@@ -570,14 +613,13 @@ func (c *Connection) awaitRun(ctx context.Context, token string, u *upload) *Err
 	}
 }
 
-var errStartStatus = errors.New("unexpected bootstrap start status")
-
 // handleStatus acts on one status line of the start. done is false for a line
-// that only informs (progress); failed is nil for a good end.
+// that only informs (progress, the kept result); failed is nil for a good end.
 func (c *Connection) handleStatus(
 	ctx context.Context, token string, u *upload, line, stage string, fail func(error) *Error,
 ) (bool, *Error) {
 	failure, isFailure := parseFailure(line, token)
+	kept, isKept := parseKept(line, token)
 	sent, isProgress := parseProgress(line, token)
 	switch {
 	case isFailure:
@@ -587,6 +629,11 @@ func (c *Connection) handleStatus(
 		return true, failedStage(ctx, stage, failure)
 	case line == "SB1 ARGUMENT_LIMIT "+token:
 		return true, failedStage(ctx, "authority", windowsBrokerCommandLineError())
+	case isKept:
+		if !c.acceptKept(kept, u) {
+			return true, failedStage(ctx, "remote integrity", errStartStatus)
+		}
+		return false, nil
 	case line == "SB1 RUN "+token:
 		return true, c.confirmRun(ctx, u, fail)
 	case isProgress && u != nil && u.progressive:
@@ -597,6 +644,18 @@ func (c *Connection) handleStatus(
 	default:
 		return true, failedStage(ctx, "remote integrity", errStartStatus)
 	}
+}
+
+var errStartStatus = errors.New("unexpected bootstrap start status")
+
+// acceptKept notes what the node said about its kept copy. The node says it
+// once, after it has checked what it holds, and never during an upload.
+func (c *Connection) acceptKept(kept KeptResult, u *upload) bool {
+	if c.Kept.Outcome != KeptUnknown || u != nil && !u.isVerifying() {
+		return false
+	}
+	c.Kept = kept
+	return true
 }
 
 // confirmRun accepts the node's start status only once the whole upload has
@@ -808,9 +867,10 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
 		VerifyTimeout: options.VerifyTimeout, MinLinkRate: options.MinLinkRate, NoCompression: options.NoCompression,
-		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
+		BeforeUpload: options.BeforeUpload,
+		OnProgress:   options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
-		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
+		MaxArtifactBytes: options.MaxArtifactBytes, Keep: options.Keep, now: time.Now,
 		FilesystemPolicy: filesystemPolicy,
 		ServicePolicy:    servicePolicy, ProcessControl: options.AllowProcessControl,
 		PackagePolicy: packagePolicy, DeviceDetails: options.AllowDeviceDetails,
@@ -830,7 +890,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 	if err = o.normalizeDeployment(options.DisableReconcile); err != nil {
 		return nil, err
 	}
-	if err = o.validateCache(); err != nil {
+	if err = o.validateKeep(); err != nil {
 		return nil, err
 	}
 	return o, nil
@@ -884,15 +944,18 @@ func (o *normalizedOptions) defaults() {
 	if o.StaleLimit == 0 {
 		o.StaleLimit = defaultStaleLimit
 	}
-	if o.Cache.MaxEntries == 0 {
-		o.Cache.MaxEntries = defaultCacheEntries
+}
+
+// clientNow is the client's clock: the time that kept references record.
+func (o *normalizedOptions) clientNow() time.Time {
+	if o.now == nil {
+		return time.Now()
 	}
-	if o.Cache.MaxBytes == 0 {
-		o.Cache.MaxBytes = defaultCacheBytes
-	}
+	return o.now()
 }
 
 const (
+	referenceLength  = 32
 	receiveFactor    = 2
 	watchFraction    = 5
 	minWatchInterval = 5 * time.Millisecond
@@ -957,15 +1020,24 @@ func (o *normalizedOptions) normalizeDeployment(disableReconcile bool) error {
 	return nil
 }
 
-func (o *normalizedOptions) validateCache() error {
-	if o.Cache.MaxEntries < 1 || o.Cache.MaxEntries > maxCacheEntries ||
-		o.Cache.MaxBytes < int64(o.Cache.MaxEntries) || o.Cache.MaxBytes > maxCacheBytes {
-		return errors.New("bootstrap: cache limits outside bounds")
-	}
-	if o.Cache.Directory != "" && !remotePath(o.Cache.Directory) {
-		return errors.New("bootstrap: cache directory must be an absolute bounded path")
+func (o *normalizedOptions) validateKeep() error {
+	if o.Keep.Enabled && !validReference(o.Keep.Reference) {
+		return errors.New("bootstrap: Keep.Reference needs 32 lower-case hexadecimal digits")
 	}
 	return nil
+}
+
+// validReference reports whether id is 32 lower-case hexadecimal digits.
+func validReference(id string) bool {
+	if len(id) != referenceLength {
+		return false
+	}
+	for _, r := range id {
+		if r < '0' || r > '9' && r < 'a' || r > 'f' {
+			return false
+		}
+	}
+	return true
 }
 
 func remotePath(path string) bool {
