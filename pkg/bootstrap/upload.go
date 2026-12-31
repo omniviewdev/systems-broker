@@ -103,6 +103,9 @@ const (
 	// FailSuspended means this computer was suspended or frozen during the upload,
 	// which is not the link's doing.
 	FailSuspended FailureKind = "suspended"
+	// FailBrokerExited means the broker process ended before the start was
+	// done. ExitStatus and StderrTail say how and with what last words.
+	FailBrokerExited FailureKind = "broker_exited"
 )
 
 // Failure is a deployment failure with a true cause. It is the Err of an
@@ -121,6 +124,13 @@ type Failure struct {
 	// Block is the size of the data in flight, the block that did not arrive, when
 	// the upload stalled.
 	Block int64
+	// ExitStatus is the exit status of the broker for FailBrokerExited, as the
+	// node's shell reports it (128 plus the signal for a kill); -1 when the node
+	// did not say.
+	ExitStatus int
+	// StderrTail is the last words of the broker's stderr for FailBrokerExited,
+	// cleaned of control characters and escape sequences and bounded.
+	StderrTail string
 	// Compressed says that the upload was a gzip stream.
 	Compressed bool
 	Err        error
@@ -132,6 +142,8 @@ func (f *Failure) Error() string {
 		progress = fmt.Sprintf(" (%d of %d bytes in %s)", f.Sent, f.Total, f.Elapsed.Round(time.Millisecond))
 	}
 	switch f.Kind {
+	case FailBrokerExited:
+		return brokerExitWords(f)
 	case FailStalled:
 		if f.Block > 0 {
 			return fmt.Sprintf(

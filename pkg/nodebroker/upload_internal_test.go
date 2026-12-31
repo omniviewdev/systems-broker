@@ -46,6 +46,12 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 			},
 		},
 		{
+			name: "broker ended", err: startFailure("node1", &bootstrap.Error{Stage: "start", Err: &bootstrap.Failure{
+				Kind: bootstrap.FailBrokerExited, ExitStatus: 1, StderrTail: "cannot open the socket",
+			}}),
+			want: []string{"The broker on node1 ended before it answered with exit status 1: cannot open the socket"},
+		},
+		{
 			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
 			want: []string{"did not finish within 30s", "5.0 MB of 6.2 MB"},
 		},

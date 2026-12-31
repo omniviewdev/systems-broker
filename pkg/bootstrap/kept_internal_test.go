@@ -2,10 +2,13 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestParseKeptChecksItsFields(t *testing.T) {
@@ -64,5 +67,74 @@ func TestKeptTokenHasTheFormOfAStartsToken(t *testing.T) {
 		if m == nil || len(m[1]) != 64 {
 			t.Errorf("token %v", m)
 		}
+	}
+}
+
+// hangingTransport starts sessions of a node that never answers: reads block
+// until the session is closed.
+type hangingTransport struct{ closed chan struct{} }
+
+type hangingSession struct {
+	transport *hangingTransport
+	reader    *io.PipeReader
+	writer    *io.PipeWriter
+	once      sync.Once
+}
+
+func (h *hangingTransport) Start(context.Context, []string, io.Writer) (ExecSession, error) {
+	reader, writer := io.Pipe()
+	return &hangingSession{transport: h, reader: reader, writer: writer}, nil
+}
+func (h *hangingTransport) Close() error { return nil }
+
+func (s *hangingSession) Stdin() io.WriteCloser { return nopWriteCloser{} }
+func (s *hangingSession) Stdout() io.Reader     { return s.reader }
+func (s *hangingSession) Wait() error           { <-s.transport.closed; return nil }
+func (s *hangingSession) Close() error {
+	s.once.Do(func() { _ = s.writer.Close(); close(s.transport.closed) })
+	return nil
+}
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }
+
+// CheckKept and RemoveKept return when their context ends, even when the node
+// hangs: the session is closed.
+func TestKeptCallsReturnWhenTheirContextEndsAndTheNodeHangs(t *testing.T) {
+	t.Parallel()
+	calls := map[string]func(context.Context, ExecTransport) error{
+		"check": func(ctx context.Context, tr ExecTransport) error {
+			_, err := CheckKept(ctx, tr, KeptQuery{})
+			return err
+		},
+		"remove": func(ctx context.Context, tr ExecTransport) error {
+			_, err := RemoveKept(ctx, tr, KeptScopeAll, KeptQuery{})
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			transport := &hangingTransport{closed: make(chan struct{})}
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- call(ctx, transport) }()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("error %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the call did not return after its context ended")
+			}
+			select {
+			case <-transport.closed:
+			default:
+				t.Error("the session was not closed")
+			}
+		})
 	}
 }

@@ -44,6 +44,9 @@ const (
 	// no block arrives on the node within bootstrap's limit for it, and at the
 	// absolute limit of bootstrap.ExecOptions.UploadTimeout.
 	startTimeout = 2 * time.Minute
+	// brokerExitWait is how long a failed handshake waits to learn that the
+	// broker process ended.
+	brokerExitWait = 2 * time.Second
 	// failedUploadsToWait is how many failed uploads in a row make a node wait
 	// for the person's Retry, even when each failed on the link.
 	failedUploadsToWait = 2
@@ -892,6 +895,13 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 		err = handshake.Err()
 	}
 	if err != nil {
+		// A broker that ended before it answered ends the start with how it
+		// ended and its last words, not with the end of the stream.
+		if _, spoke := errors.AsType[*client.Error](err); !spoke && ctx.Err() == nil && life.Err() == nil {
+			if failure := c.ExitFailure(brokerExitWait); failure != nil {
+				err = &bootstrap.Error{Stage: "start", Err: failure}
+			}
+		}
 		_ = c.Close()
 		return nil, "", startFailure(node, err)
 	}
@@ -1110,6 +1120,9 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 	case bootstrap.FailUnsafe:
 		return "A directory that the broker would use on " + node + " is not private to the SSH account.",
 			"Check the owner and permissions of /tmp and of the SSH account's home directory."
+	case bootstrap.FailBrokerExited:
+		return "The broker on " + node + strings.TrimPrefix(f.Error(), "the broker"),
+			"Check that the node can run the broker (its architecture and system) and read the last words above."
 	case bootstrap.FailCache, bootstrap.FailRemote:
 		return "The deployment script on " + node + " stopped.", fallback
 	default:

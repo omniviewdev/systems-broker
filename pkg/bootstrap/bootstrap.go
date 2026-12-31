@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
@@ -314,6 +315,8 @@ type Connection struct {
 	closeOnce      sync.Once
 	cleanupTimeout time.Duration
 	windowsCleanup string
+	exit           *exitScanner
+	forced         atomic.Bool
 }
 
 var _ io.ReadWriteCloser = (*Connection)(nil)
@@ -441,7 +444,8 @@ func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.
 	if c.Platform.OS == platformWindows {
 		c.windowsCleanup = windowsCleanup(o, token)
 	}
-	session, err := c.transport.Start(ctx, command, c.stderr)
+	c.exit = newExitScanner(c.stderr, token)
+	session, err := c.transport.Start(ctx, command, c.exit)
 	if err != nil {
 		return failedStage(ctx, "start", err)
 	}
@@ -713,8 +717,15 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 	if maxDuration != 0 {
 		lifetime = time.AfterFunc(maxDuration, func() { _ = c.Close() })
 	}
+	if c.exit != nil {
+		go c.closeAfterExit()
+	}
 	go func() {
 		exitErr := c.session.Wait()
+		if c.exit != nil {
+			c.exit.flush()
+			exitErr = c.exitError(exitErr)
+		}
 		if exitErr != nil {
 			text, truncated := c.stderr.snapshot()
 			exitErr = &Error{Stage: "broker", Err: exitErr, Stderr: text, StderrTruncated: truncated}
@@ -726,6 +737,37 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 			lifetime.Stop()
 		}
 	}()
+}
+
+// closeAfterExit ends the session when the node said that the broker ended
+// and the session did not end by itself within exitGrace.
+func (c *Connection) closeAfterExit() {
+	select {
+	case <-c.done:
+		return
+	case <-c.exit.seen:
+	}
+	timer := time.NewTimer(exitGrace)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+	case <-timer.C:
+		c.forced.Store(true)
+		_ = c.session.Close()
+	}
+}
+
+// exitError is the end of the session as the node's own word says it, when the
+// session was closed here because the server kept the channel open.
+func (c *Connection) exitError(waitErr error) error {
+	status, ok := c.exit.result()
+	if !ok || !c.forced.Load() {
+		return waitErr
+	}
+	if status == 0 {
+		return nil
+	}
+	return &Failure{Kind: FailBrokerExited, ExitStatus: status}
 }
 
 func (c *Connection) Read(p []byte) (int, error) { return c.reader.Read(p) }
@@ -1137,13 +1179,25 @@ func runCommandInput(
 		return "", err
 	}
 	defer session.Close()
+	// A node that hangs ends with the context: the session is closed, which
+	// unblocks every read and write below.
+	defer context.AfterFunc(ctx, func() { _ = session.Close() })()
+	output, err := exchange(session, input)
+	if ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
+	return output, err
+}
+
+// exchange sends input to session, closes its stdin and reads its output to the end.
+func exchange(session ExecSession, input []byte) (string, error) {
 	stdin := session.Stdin()
 	if len(input) != 0 {
-		if _, err = io.Copy(stdin, bytes.NewReader(input)); err != nil {
+		if _, err := io.Copy(stdin, bytes.NewReader(input)); err != nil {
 			return "", err
 		}
 	}
-	if err = stdin.Close(); err != nil && !errors.Is(err, io.EOF) {
+	if err := stdin.Close(); err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
 	output, err := io.ReadAll(io.LimitReader(session.Stdout(), bootstrapOutputLimit+1))

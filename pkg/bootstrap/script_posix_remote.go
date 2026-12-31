@@ -475,5 +475,7 @@ write_marker running "$child"
 status=0
 wait "$child" || status=$?
 child=''
+# The client reads this from stderr, whatever the server does with the channel.
+printf 'SB1 EXIT %s %s\n' "$token" "$status" >&2
 exit "$status"
 `
