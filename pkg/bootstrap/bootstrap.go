@@ -35,8 +35,6 @@ const (
 	maxOwnerIDBytes         = 64
 	ownerDigestBytes        = 16
 	defaultBootstrapTimeout = 30 * time.Second
-	// uploadChunkBytes is the node's receive step; see posixLifecycleBody.
-	uploadChunkBytes        = 32 << 10
 	maxBootstrapTimeout     = 10 * time.Minute
 	maxBrokerLifetime       = 7 * 24 * time.Hour
 	defaultCleanupTimeout   = 5 * time.Second
@@ -504,10 +502,10 @@ func (c *Connection) transfer(
 	var frames *framer
 	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if progressive {
-		frames = &framer{u: u, remaining: wire}
+		frames = &framer{u: u, remaining: wire, born: time.Now()}
 		out = frames
 		stop, ended := make(chan struct{}), make(chan struct{})
-		go frames.alive(max(o.UploadIdleTimeout/2, 10*time.Millisecond), stop, ended)
+		go frames.alive(o.UploadIdleTimeout, stop, ended)
 		defer func() {
 			close(stop)
 			// A write of a sign of life that blocks on a dead channel ends

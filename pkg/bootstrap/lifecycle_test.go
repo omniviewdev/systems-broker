@@ -128,13 +128,16 @@ func prepareLocalScript(
 	return d
 }
 
-// framed is data as the node's script reads it: frames of D and the next
-// uploadChunkBytes of data.
+// testFrame is the size of the frames that the script tests send.
+const testFrame = 32 << 10
+
+// framed is data as the node's script reads it: frames of an 8 byte header
+// and the next testFrame bytes of data.
 func framed(data []byte) []byte {
 	var out []byte
 	for len(data) > 0 {
-		n := min(len(data), uploadChunkBytes)
-		out = append(append(out, 'D'), data[:n]...)
+		n := min(len(data), testFrame)
+		out = append(append(out, frameHeader('D', n)...), data[:n]...)
 		data = data[n:]
 	}
 	return out

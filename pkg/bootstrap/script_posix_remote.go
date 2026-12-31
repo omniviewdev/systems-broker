@@ -282,24 +282,27 @@ receive() {
     received=0
     : > "$destination" || write_failed
     while [ "$received" -lt "$total" ]; do
-        want=$((total - received))
-        [ "$want" -le 32768 ] || want=32768
-        # A frame is D and then the next chunk of data; K is a sign of life
-        # that the client sends while it waits for its pacing.
-        set -- head -c 1
+        # A frame is an 8 byte header and then its data: D and 7 digits of
+        # length, or K and zeros, a sign of life that the client sends while it
+        # waits for its place or its pacing.
+        set -- head -c 8
         if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
         status=0
-        kind=$(LC_ALL=C "$@" 2>/dev/null) || status=$?
+        header=$(LC_ALL=C "$@" 2>/dev/null) || status=$?
         case "$status" in
             0) ;;
             124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
             *) fail CLOSED 'the upload ended early' ;;
         esac
-        case "$kind" in
-            K) continue ;;
-            D) ;;
+        case "$header" in
+            K0000000) continue ;;
+            D[0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
             *) fail CLOSED 'the upload ended early' ;;
         esac
+        want=${header#D}
+        while :; do case "$want" in 0?*) want=${want#0} ;; *) break ;; esac; done
+        [ "$want" -gt 0 ] && [ "$want" -le 1048576 ] && [ "$want" -le "$((total - received))" ] ||
+            fail CLOSED 'the upload ended early'
         set -- head -c "$want"
         if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
         status=0

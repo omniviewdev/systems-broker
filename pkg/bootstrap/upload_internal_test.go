@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,7 +130,7 @@ func TestScriptAcceptsConcatenatedGzipMembers(t *testing.T) {
 // A progress line is only sent for bytes that are in the file on the node.
 func TestScriptReportsProgressByChunk(t *testing.T) {
 	t.Parallel()
-	data := make([]byte, 3*uploadChunkBytes+100)
+	data := make([]byte, 3*testFrame+100)
 	for i := range data {
 		data[i] = byte(i*7 + i>>8)
 	}
@@ -145,7 +146,7 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatalf("status %q: %v", line, err)
 	}
 	// Half a chunk is sent: nothing is reported.
-	if _, err := d.stdin.Write(append([]byte{'D'}, fixture[:uploadChunkBytes/2]...)); err != nil {
+	if _, err := d.stdin.Write(append(frameHeader('D', testFrame), fixture[:testFrame/2]...)); err != nil {
 		t.Fatal(err)
 	}
 	reported := make(chan string, 16)
@@ -164,13 +165,13 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatalf("progress %q for half a chunk", line)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if _, err := d.stdin.Write(append(fixture[uploadChunkBytes/2:uploadChunkBytes:uploadChunkBytes], framed(fixture[uploadChunkBytes:])...)); err != nil {
+	if _, err := d.stdin.Write(append(fixture[testFrame/2:testFrame:testFrame], framed(fixture[testFrame:])...)); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"SB1 PROGRESS " + token + " " + strconv.Itoa(uploadChunkBytes),
-		"SB1 PROGRESS " + token + " " + strconv.Itoa(2*uploadChunkBytes),
-		"SB1 PROGRESS " + token + " " + strconv.Itoa(3*uploadChunkBytes),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(testFrame),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(2*testFrame),
+		"SB1 PROGRESS " + token + " " + strconv.Itoa(3*testFrame),
 		"SB1 PROGRESS " + token + " " + strconv.Itoa(len(fixture)),
 		"SB1 RUN " + token,
 	}
@@ -423,5 +424,98 @@ func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
 	}
 	if watch.frozen.Load() {
 		t.Fatal("the freeze stayed after data arrived")
+	}
+}
+
+type recordedStdin struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (r *recordedStdin) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.data = append(r.data, p...)
+	return len(p), nil
+}
+func (r *recordedStdin) Close() error { return nil }
+func (r *recordedStdin) bytes() []byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]byte(nil), r.data...)
+}
+
+// The framer writes frames and signs of life and nothing after the last
+// frame, not a K: the node hands its input to the broker then.
+func TestFramerSendsNothingAfterTheLastFrame(t *testing.T) {
+	t.Parallel()
+	stdin := &recordedStdin{}
+	watch := newWatchdog(func(error) {}, time.Now, time.Second)
+	defer watch.close()
+	u := &upload{c: &Connection{wd: watch, stdin: stdin}, o: &normalizedOptions{}, total: 40000}
+	u.nextFrame.Store(firstFrameBytes)
+	f := &framer{u: u, remaining: 40000, born: time.Now()}
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go f.alive(10*time.Millisecond, stop, ended) // a sign of life every 5 ms
+	time.Sleep(30 * time.Millisecond)            // some K before the first frame
+	data := bytes.Repeat([]byte{7}, 40000)
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond) // many ticks after the last frame
+	close(stop)
+	<-ended
+	// Parse: K headers, then D frames, and not a byte more.
+	stream, sent := stdin.bytes(), 0
+	sawFrame := false
+	for len(stream) > 0 {
+		if len(stream) < frameHeaderBytes {
+			t.Fatalf("a cut header of %d bytes", len(stream))
+		}
+		header := string(stream[:frameHeaderBytes])
+		stream = stream[frameHeaderBytes:]
+		switch header[0] {
+		case 'K':
+			if sawFrame && sent == 40000 {
+				t.Fatal("a sign of life after the last frame")
+			}
+		case 'D':
+			n, err := strconv.Atoi(header[1:])
+			if err != nil || n <= 0 || n > len(stream) {
+				t.Fatalf("frame header %q with %d bytes left", header, len(stream))
+			}
+			stream, sent, sawFrame = stream[n:], sent+n, true
+		default:
+			t.Fatalf("header %q", header)
+		}
+	}
+	if sent != 40000 {
+		t.Fatalf("%d bytes in frames, want 40000", sent)
+	}
+}
+
+// The next frame follows how long the last took: small on a slow link, big on
+// a fast one, within the limits.
+func TestFrameSizeFollowsTheLink(t *testing.T) {
+	t.Parallel()
+	u := &upload{}
+	now := time.Now()
+	u.lastReport = now
+	u.sizeNextFrame(16<<10, now.Add(2*time.Second)) // 8 kB/s
+	if got := u.nextFrame.Load(); got != 8<<10 {
+		t.Errorf("after a slow frame: %d", got)
+	}
+	u.sizeNextFrame(8<<10, now.Add(2*time.Second+time.Hour)) // a stall
+	if got := u.nextFrame.Load(); got != minFrameBytes {
+		t.Errorf("after a very slow frame: %d", got)
+	}
+	u.lastReport = now
+	u.sizeNextFrame(16<<10, now.Add(time.Millisecond)) // a local pipe
+	if got := u.nextFrame.Load(); got != 64<<10 {
+		t.Errorf("after a fast frame: %d (at most four times the last)", got)
+	}
+	u.sizeNextFrame(maxFrameBytes, now.Add(2*time.Millisecond))
+	if got := u.nextFrame.Load(); got != maxFrameBytes {
+		t.Errorf("limit: %d", got)
 	}
 }

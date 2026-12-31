@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	big := e.large()
 	tr := e.transport()
 	// Two receive chunks (64 KiB) arrive; everything after only enters the window.
-	tr.through = 2 * (32<<10 + 1)
+	tr.through = 16<<10 + 8 // the first frame arrives whole, the rest only enters the window
 	e.options = func(o *bootstrap.ExecOptions) {
 		o.UploadIdleTimeout = time.Second
 		o.UploadTimeout = time.Minute
@@ -105,8 +106,8 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	if failure.Kind != bootstrap.FailStalled {
 		t.Errorf("kind %q, want stalled: %v", failure.Kind, e.lastErr)
 	}
-	if failure.Sent != 2*32<<10 || failure.Total != big.wire() {
-		t.Errorf("stalled at %d of %d bytes, want %d of %d", failure.Sent, failure.Total, 2*32<<10, big.wire())
+	if failure.Sent != 16<<10 || failure.Total != big.wire() {
+		t.Errorf("stalled at %d of %d bytes, want %d of %d", failure.Sent, failure.Total, 16<<10, big.wire())
 	}
 	if took < time.Second || took > 8*time.Second {
 		t.Errorf("failed after %s with a 1s idle limit", took)
@@ -393,10 +394,11 @@ func TestUploadWriterContextEndsOnCancel(t *testing.T) {
 	e := newUploadEnv(t, nil)
 	ended := make(chan bool, 1)
 	waiting := make(chan struct{})
+	var once sync.Once
 	e.options = func(o *bootstrap.ExecOptions) {
 		o.UploadWriter = func(ctx context.Context, w io.Writer) io.Writer {
 			return writerFunc(func(p []byte) (int, error) {
-				close(waiting)
+				once.Do(func() { close(waiting) })
 				select {
 				case <-ctx.Done():
 					ended <- true
@@ -413,11 +415,47 @@ func TestUploadWriterContextEndsOnCancel(t *testing.T) {
 	if _, err := e.start(ctx, e.transport(), e.large()); err == nil {
 		t.Fatal("a cancelled start went on")
 	}
-	if !<-ended {
-		t.Fatal("the writer's context did not end on cancel")
+	select {
+	case ok := <-ended:
+		if !ok {
+			t.Fatal("the writer's context did not end on cancel")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the writer never ran")
 	}
 }
 
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A slow link gets small frames: with an idle limit of a second and 60 kB/s,
+// one frame of the biggest size would be silent for longer than the limit.
+func TestUploadSlowLinkGetsSmallFrames(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	big := e.large()
+	tr := e.transport()
+	tr.beforeUpload = func(n int) { time.Sleep(time.Duration(n) * time.Second / 60_000) }
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadIdleTimeout = time.Second
+		o.UploadTimeout = time.Minute
+	}
+	reports := 0
+	prev := e.options
+	e.options = func(o *bootstrap.ExecOptions) {
+		prev(o)
+		o.OnProgress = func(p bootstrap.Progress) {
+			if p.Phase == bootstrap.PhaseUploading {
+				reports++
+			}
+		}
+	}
+	if got := e.runOnce(tr, big); got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	if reports < 8 {
+		t.Errorf("%d progress reports for %d bytes at 60 kB/s: the frames are too big", reports, big.wire())
+	}
+	e.check()
+}

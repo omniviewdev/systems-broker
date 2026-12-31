@@ -606,7 +606,7 @@ func killedCases() []hostileCase {
 		}),
 		client("upload-sent", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent >= e.large().wire()+(e.large().wire()+32767)/32768 {
+				if sent >= e.large().wire()+8*((e.large().wire()+(1<<20)-1)/(1<<20)) {
 					tr.drop()
 				}
 			}
@@ -1235,6 +1235,8 @@ type hostileTransport struct {
 	onStart  func(index int)
 	onLine   func(line string)
 	onUpload func(sent int64)
+	// beforeUpload runs before each write of the upload reaches the node, with its size: a slow link.
+	beforeUpload func(n int)
 	// through, when above zero, is how many upload bytes reach the node; the
 	// rest is accepted and dropped, as a link that has stopped does with what
 	// sits in its send window.
@@ -1326,7 +1328,7 @@ func (tr *hostileTransport) Start(ctx context.Context, argv []string, stderr io.
 	}
 	s.stdin, s.stdout = &countingWriter{WriteCloser: stdin}, &lineHook{reader: stdout}
 	if index > 0 {
-		s.stdin.hook, s.stdout.hook, s.stdin.through = tr.onUpload, tr.onLine, tr.through
+		s.stdin.hook, s.stdout.hook, s.stdin.through, s.stdin.pre = tr.onUpload, tr.onLine, tr.through, tr.beforeUpload
 	}
 	tr.sessions = append(tr.sessions, s)
 	tr.mu.Unlock()
@@ -1419,10 +1421,14 @@ type countingWriter struct {
 
 	sent    atomic.Int64
 	hook    func(int64)
+	pre     func(int)
 	through int64
 }
 
 func (w *countingWriter) Write(p []byte) (int, error) {
+	if w.pre != nil {
+		w.pre(len(p))
+	}
 	if before := w.sent.Load(); w.through > 0 && before+int64(len(p)) > w.through {
 		if pass := w.through - before; pass > 0 {
 			_, _ = w.WriteCloser.Write(p[:pass])

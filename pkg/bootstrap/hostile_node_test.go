@@ -247,10 +247,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 		},
 		{
 			name: "stall-after-progress", sent: -1, stage: "upload", words: "upload stalled", stalled: true,
-			kind: bootstrap.FailStalled, sentMax: 32768, idle: 400 * time.Millisecond,
+			kind: bootstrap.FailStalled, sentMax: 16384, idle: 400 * time.Millisecond,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
-					"SB1 UPLOAD " + token + " raw 81920", "SB1 PROGRESS " + token + " 32768",
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 PROGRESS " + token + " 16384",
 				}}
 			},
 		},

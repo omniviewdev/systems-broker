@@ -347,6 +347,9 @@ type upload struct {
 	entered     atomic.Int64
 	arrived     atomic.Int64
 	copyDone    chan error
+	// nextFrame is the size of the next frame; lastReport the time of the last report.
+	nextFrame  atomic.Int64
+	lastReport time.Time
 
 	mu        sync.Mutex
 	meter     rateMeter
@@ -369,6 +372,8 @@ func (u *upload) report(phase Phase, sent int64, rate float64) {
 // begin starts the clocks of an upload.
 func (u *upload) begin() {
 	u.began = time.Now()
+	u.lastReport = u.began
+	u.nextFrame.Store(firstFrameBytes)
 	idle := u.o.UploadIdleTimeout
 	u.c.wd.arm(idle, func() error { return u.failure(FailStalled, idle, nil) })
 	limit := u.o.UploadTimeout
@@ -389,18 +394,20 @@ func (u *upload) advance(sent int64) bool {
 	}
 	// The node reports once per chunk and at the end: more lines than bytes
 	// would make a flood of one-byte steps cost the client its time.
-	if sent != last && sent != u.total && sent != last+uploadChunkBytes {
+	if step := sent - last; step != 0 && sent != u.total && (step < minFrameBytes || step > maxFrameBytes) {
 		return false
 	}
 	if sent == last {
 		return true
 	}
+	now := time.Now()
 	u.arrived.Store(sent)
+	u.sizeNextFrame(sent-last, now)
 	// Data reached the node again: a freeze that was forgiven is over.
 	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()
 	u.mu.Lock()
-	rate := u.meter.add(time.Now(), sent)
+	rate := u.meter.add(now, sent)
 	u.mu.Unlock()
 	if sent == u.total {
 		u.finish()
@@ -408,6 +415,23 @@ func (u *upload) advance(sent int64) bool {
 	}
 	u.report(PhaseUploading, sent, rate)
 	return true
+}
+
+// sizeNextFrame sets the size of the next frame from how long the last one
+// took to arrive: about a second of data, at most four times the last and
+// within the frame limits.
+func (u *upload) sizeNextFrame(step int64, now time.Time) {
+	u.mu.Lock()
+	took := max(now.Sub(u.lastReport), time.Millisecond)
+	u.lastReport = now
+	u.mu.Unlock()
+	// A frame should take about a second, and under a quarter of the idle limit.
+	aim := time.Second
+	if u.o != nil && u.o.UploadIdleTimeout > 0 {
+		aim = min(aim, u.o.UploadIdleTimeout/4)
+	}
+	next := int64(float64(step) * float64(aim) / float64(took))
+	u.nextFrame.Store(min(max(next, minFrameBytes), min(maxFrameBytes, 4*step)))
 }
 
 // finish ends the upload's own limits: the node checks what it got.
@@ -443,9 +467,21 @@ func (e *enteredWriter) Write(p []byte) (int, error) {
 	return e.w.Write(p)
 }
 
-// framer puts the upload on the wire as frames the node reads one by one: 'D'
-// and then the next uploadChunkBytes of data (fewer for the last), or a lone
-// 'K', a sign of life. The client sends 'K' while it waits for a place among
+// Frame sizes. A frame is read by the node with a few programs, so a big frame
+// costs the node less; a small one lets a slow link report progress often. The
+// client chooses the size of the next frame from how long the last took to
+// arrive, aiming at about a second, and says it in the frame's header.
+const (
+	frameHeaderBytes = 8
+	minFrameBytes    = 4 << 10
+	firstFrameBytes  = 16 << 10
+	maxFrameBytes    = 1 << 20
+)
+
+// framer puts the upload on the wire as frames the node reads one by one: a
+// header of 8 bytes and then the data. The header is 'D' and 7 digits, the
+// length of the data (fewer than the last frame's maximum), or 'K' and 7
+// zeros, a sign of life. The client sends 'K' while it waits for a place among
 // uploads or for its pacing writer, so the node's own limit can stay at about
 // a minute however long the client waits, and a client that is gone ends on the
 // node at that limit. No 'K' follows the last frame: the node then hands its
@@ -454,9 +490,19 @@ type framer struct {
 	u         *upload
 	mu        sync.Mutex
 	buf       []byte
+	want      int
 	remaining int64
+	born      time.Time
 	// done is set once the last frame is written; it is read without mu.
 	done atomic.Bool
+	// lastWrite is the time of the last write, in nanoseconds of the monotonic
+	// clock since the start of the upload; started is set by the first frame.
+	lastWrite atomic.Int64
+	started   atomic.Bool
+}
+
+func frameHeader(kind byte, n int) []byte {
+	return []byte(fmt.Sprintf("%c%07d", kind, n))
 }
 
 func (f *framer) Write(p []byte) (int, error) {
@@ -464,20 +510,19 @@ func (f *framer) Write(p []byte) (int, error) {
 	defer f.mu.Unlock()
 	written := 0
 	for len(p) > 0 {
-		want := int(min(int64(uploadChunkBytes), f.remaining))
-		if want == 0 {
-			return written, errors.New("bootstrap: more upload bytes than announced")
+		if f.want == 0 {
+			f.want = int(min(f.u.nextFrame.Load(), f.remaining))
+			if f.want == 0 {
+				return written, errors.New("bootstrap: more upload bytes than announced")
+			}
+			f.buf = append(f.buf[:0], frameHeader('D', f.want)...)
 		}
-		if f.buf == nil {
-			f.buf = make([]byte, 1, 1+uploadChunkBytes)
-			f.buf[0] = 'D'
-		}
-		take := min(len(p), want-(len(f.buf)-1))
+		take := min(len(p), f.want-(len(f.buf)-frameHeaderBytes))
 		f.buf = append(f.buf, p[:take]...)
 		p = p[take:]
 		written += take
-		if len(f.buf)-1 == want {
-			if err := f.flush(want); err != nil {
+		if len(f.buf)-frameHeaderBytes == f.want {
+			if err := f.flush(); err != nil {
 				return written, err
 			}
 		}
@@ -486,12 +531,15 @@ func (f *framer) Write(p []byte) (int, error) {
 }
 
 // flush sends the frame in buf. The caller holds f.mu.
-func (f *framer) flush(want int) error {
+func (f *framer) flush() error {
+	want := f.want
 	f.u.entered.Add(int64(want))
 	f.u.c.wd.release()
 	_, err := f.u.c.stdin.Write(f.buf)
 	f.u.c.wd.hold()
-	f.buf = f.buf[:1]
+	f.started.Store(true)
+	f.lastWrite.Store(int64(time.Since(f.born)))
+	f.want = 0
 	f.remaining -= int64(want)
 	if f.remaining == 0 {
 		f.done.Store(true)
@@ -499,11 +547,15 @@ func (f *framer) flush(want int) error {
 	return err
 }
 
-// alive sends a sign of life every interval until stop is closed, but never
-// after the last frame.
-func (f *framer) alive(interval time.Duration, stop <-chan struct{}, ended chan<- struct{}) {
+// alive sends a sign of life, at most once in half the idle limit once frames
+// go, and every second while the first frame has not come: a connection that
+// died while the client waits for a place is found by the failed write. It
+// never writes after the last frame.
+func (f *framer) alive(idle time.Duration, stop <-chan struct{}, ended chan<- struct{}) {
 	defer close(ended)
-	ticker := time.NewTicker(interval)
+	every := min(idle/2, time.Second)
+	every = max(every, 5*time.Millisecond)
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
 		select {
@@ -516,9 +568,17 @@ func (f *framer) alive(interval time.Duration, stop <-chan struct{}, ended chan<
 			f.mu.Unlock()
 			return
 		}
-		_, err := f.u.c.stdin.Write([]byte{'K'})
+		quiet := time.Since(f.born) - time.Duration(f.lastWrite.Load())
+		if f.started.Load() && quiet < idle/2 {
+			f.mu.Unlock()
+			continue
+		}
+		_, err := f.u.c.stdin.Write(frameHeader('K', 0))
+		f.lastWrite.Store(int64(time.Since(f.born)))
 		f.mu.Unlock()
 		if err != nil {
+			// The channel is gone: end the wait at once, as a lost connection.
+			f.u.c.abort(&Failure{Kind: FailConnectionLost, Err: err})
 			return
 		}
 	}
@@ -612,7 +672,16 @@ func readKeptGzip(root *os.Root, name string, artifact *Artifact) ([]byte, bool)
 		return nil, false
 	}
 	data, err := root.ReadFile(name)
-	if err != nil || int64(len(data)) != info.Size() || !unpacksTo(data, artifact) {
+	if err != nil || int64(len(data)) != info.Size() {
+		return nil, false
+	}
+	// The sum was written after the file, through a rename: a file that a crash
+	// cut, or that another program replaced, does not match it. It was made
+	// from a stream that unpacked to the artifact, so the unpacking is not
+	// repeated at every start.
+	sum, err := root.ReadFile(name + ".sum")
+	digest := sha256.Sum256(data)
+	if err != nil || strings.TrimSpace(string(sum)) != hex.EncodeToString(digest[:]) {
 		return nil, false
 	}
 	return data, true
@@ -662,14 +731,24 @@ func storeGzip(root *os.Root, name string, data []byte) {
 	if root == nil {
 		return
 	}
+	digest := sha256.Sum256(data)
+	_ = root.Remove(name + ".sum")
+	if writeAtomic(root, name, data) {
+		writeAtomic(root, name+".sum", []byte(hex.EncodeToString(digest[:])+"\n"))
+	}
+}
+
+// writeAtomic writes name through a private temporary name and a rename, and
+// says whether it did.
+func writeAtomic(root *os.Root, name string, data []byte) bool {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
-		return
+		return false
 	}
 	temp := gzipCacheName + "tmp-" + hex.EncodeToString(suffix[:])
 	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return
+		return false
 	}
 	_, err = file.Write(data)
 	if err == nil {
@@ -684,6 +763,7 @@ func storeGzip(root *os.Root, name string, data []byte) {
 	if err != nil {
 		_ = root.Remove(temp)
 	}
+	return err == nil
 }
 
 // parseUpload reads the node's upload request. A bare "SB1 UPLOAD <token>" asks

@@ -199,10 +199,10 @@ func (f *flipFirst) Read(data []byte) (int, error) {
 		return 0, io.EOF
 	}
 	f.done = true
-	// The first byte is the frame header; the flipped byte is the artifact's.
-	n, err := io.ReadFull(f.reader, data[:2])
-	if n == 2 {
-		data[1] ^= 0xff
+	// The first 8 bytes are the frame header; the flipped byte is the artifact's.
+	n, err := io.ReadFull(f.reader, data[:9])
+	if n == 9 {
+		data[8] ^= 0xff
 	}
 	return n, err
 }
