@@ -58,8 +58,19 @@ type cluster struct {
 	b   *Brokers
 }
 
-func newCluster(t *testing.T, enabled, trusted bool) *cluster {
+// clusterSetup changes how newCluster builds a cluster.
+type clusterSetup struct {
+	exec   sshtest.ExecFunc
+	keep   bool
+	source *Source
+}
+
+func newCluster(t *testing.T, enabled, trusted bool, setups ...func(*clusterSetup)) *cluster {
 	t.Helper()
+	var setup clusterSetup
+	for _, change := range setups {
+		change(&setup)
+	}
 	dir := t.TempDir()
 	// A directory needs its search bit; 0700 gives nothing to others.
 	if err := os.Chmod(dir, 0o700); err != nil {
@@ -86,7 +97,7 @@ func newCluster(t *testing.T, enabled, trusted bool) *cluster {
 		accepted = signer.PublicKey()
 	}
 	host := sshtest.NewSigner(t)
-	srv := sshtest.Start(t, &sshtest.Options{HostKey: host, ClientKey: accepted, User: "root"})
+	srv := sshtest.Start(t, &sshtest.Options{HostKey: host, ClientKey: accepted, User: "root", Exec: setup.exec})
 	known := filepath.Join(dir, "known_hosts")
 	line := knownhosts.Line([]string{knownhosts.Normalize(srv.Address())}, host.PublicKey())
 	if err = os.WriteFile(known, []byte(line+"\n"), 0o600); err != nil {
@@ -95,14 +106,19 @@ func newCluster(t *testing.T, enabled, trusted bool) *cluster {
 	node := sshsection.Node{Address: "127.0.0.1", Port: srv.Port()}
 	section := &sshsection.Section{
 		User: "root", Agent: new(false), IdentityFiles: []string{key}, KnownHostsFiles: []string{known},
-		Nodes: map[string]sshsection.Node{"node1": node, "node2": node}, Broker: sshsection.Broker{Enabled: enabled},
+		Nodes:  map[string]sshsection.Node{"node1": node, "node2": node},
+		Broker: sshsection.Broker{Enabled: enabled, KeepBroker: setup.keep},
 	}
 	m, err := sshaccess.NewManager(&sshaccess.Config{Section: section, Resolver: sectionNodes{}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	source := setup.source
+	if source == nil {
+		source = NewSource(os.DirFS(t.TempDir()), "nodebroker-test")
+	}
 	c := &cluster{srv: srv, ssh: m, b: New(&Config{
-		SSH: m, Section: section, Source: NewSource(os.DirFS(t.TempDir()), "nodebroker-test"),
+		SSH: m, Section: section, Source: source,
 		Owner: "nodebroker-test", Cluster: "lab", Texts: testTexts(),
 	})}
 	t.Cleanup(c.close)
@@ -268,9 +284,9 @@ func TestALostBrokerIsShownAndStartedAgain(t *testing.T) {
 
 	e.srv.Drop()
 	waitUntil(t, func() bool { return e.b.Status("node1").State == Lost })
-	if !e.last().closed.Load() {
-		t.Fatal("the broker of an ended SSH connection was not closed")
-	}
+	// The status turns Lost first and the broker is closed after it, on its
+	// own goroutine: wait for the close, do not assume it happened.
+	waitUntil(t, func() bool { return e.last().closed.Load() })
 	acquireBroker(t, e.b, "node1").Release()
 	if e.opens.Load() != 3 {
 		t.Fatalf("opens %d", e.opens.Load())

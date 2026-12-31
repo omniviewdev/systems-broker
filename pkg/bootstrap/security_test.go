@@ -53,33 +53,8 @@ func TestNormalizeOwnsValidatedSnapshot(t *testing.T) {
 		sshSnapshot.SSHConfig.HostKeyAlgorithms[0] != ssh.KeyAlgoED25519 || sshSnapshot.SSHConfig.Ciphers[0] != "aes128-ctr" {
 		t.Fatal("caller mutation changed the validated deployment snapshot")
 	}
-	if options.Protocol != (ProtocolRange{}) || options.BootstrapTimeout != 0 || options.Cache.MaxEntries != 0 {
+	if options.Protocol != (ProtocolRange{}) || options.BootstrapTimeout != 0 || options.Keep.Enabled {
 		t.Fatal("normalization changed caller-owned options")
-	}
-}
-
-func TestCacheSlotChecksBounds(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, digest string
-		entries      int
-	}{
-		{"short-digest", "f", 1},
-		{"malformed-digest", strings.Repeat("g", 64), 1},
-		{"zero-slots", strings.Repeat("f", 64), 0},
-		{"negative-slots", strings.Repeat("f", 64), -1},
-		{"too-many-slots", strings.Repeat("f", 64), maxCacheEntries + 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if _, err := cacheSlot(tc.digest, tc.entries); err == nil {
-				t.Fatal("invalid cache slot input accepted")
-			}
-		})
-	}
-	slot, err := cacheSlot(strings.Repeat("f", 64), maxCacheEntries)
-	if err != nil || slot != maxCacheEntries-1 {
-		t.Fatalf("maximum digest word changed its direct-mapped slot: %d %v", slot, err)
 	}
 }
 
@@ -127,31 +102,11 @@ func TestPOSIXAcceptsStickyDeploymentBase(t *testing.T) {
 	deployment.finish(t, []byte("sticky-directory binary transport\x00\xff"))
 }
 
-func TestPOSIXRejectsMutableCacheChain(t *testing.T) {
-	t.Parallel()
-	requirePOSIX(t)
-	unsafe := t.TempDir()
-	if err := os.Chmod(unsafe, 0777); err != nil {
-		t.Fatal(err)
-	}
-	options := localOptions(t, trustedTempDir(t))
-	options.Cache = CacheOptions{
-		Enabled:    true,
-		Directory:  filepath.Join(unsafe, "cache"),
-		MaxEntries: 1,
-		MaxBytes:   4096,
-	}
-	requireLocalDeploymentFailure(t, options, "cache parent directory chain is not trusted")
-}
-
 func requireLocalDeploymentFailure(t *testing.T, options *normalizedOptions, diagnostic string) {
 	t.Helper()
 	manifest := testManifest([]byte(echoFixture))
 	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(options, &manifest.Artifacts[0], strings.Repeat("b", 64))
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := posixLifecycle(options, &manifest.Artifacts[0], strings.Repeat("b", 64), 0)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, "sh", "-c", script)

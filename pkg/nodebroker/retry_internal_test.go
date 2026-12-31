@@ -122,13 +122,15 @@ func TestACacheProblemIsNotANotBundledBuild(t *testing.T) {
 	if e.b.loadFailure("node1", ErrNotBundled).Class != ClassNotBundled {
 		t.Fatal("a build without the broker is not 'not bundled'")
 	}
-	if upload := startFailure(
-		"node1",
-		&bootstrap.Error{Stage: "prepare", Err: errors.New("EOF")},
-	); !strings.Contains(
-		upload.Suggestion,
-		"noexec",
+	// The advice about noexec follows the node's own report, never the stage.
+	if upload := startFailure("node1", &bootstrap.Error{Stage: "prepare", Err: errors.New("EOF")}); strings.Contains(
+		upload.Suggestion, "noexec",
 	) {
+		t.Fatalf("a failure with no proved cause advises noexec: %+v", upload)
+	}
+	if upload := startFailure("node1", &bootstrap.Error{
+		Stage: "prepare", Err: &bootstrap.Failure{Kind: bootstrap.FailNoDeployDir},
+	}); !strings.Contains(upload.Suggestion, "noexec") {
 		t.Fatalf("no executable directory: %+v", upload)
 	}
 	e, _ = failingEnv(t, failure)

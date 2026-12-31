@@ -2,6 +2,7 @@ package sshsection
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestMeaning(t *testing.T) {
 		s.NodePort("pve1") != 22 ||
 		s.NodePort("pve2") != 2222 ||
 		len(s.Nodes["pve3"].Jump) != 2 ||
-		!s.Broker.Enabled || !s.Broker.CommandLines {
+		!s.Broker.Enabled || !s.Broker.CommandLines || !s.Broker.KeepBroker {
 		t.Fatalf("section = %+v", s)
 	}
 	for _, host := range []string{"pve1", "bastion.example.org"} {
@@ -100,8 +101,49 @@ func TestMeaning(t *testing.T) {
 	}
 	minimal, err := Parse([]byte(examples["only the account"]))
 	if err != nil || !minimal.AgentEnabled() || minimal.DefaultShell() != ShellSSH || minimal.NodePort("pve1") != 0 ||
-		minimal.Broker.Enabled || minimal.Broker.CommandLines {
+		minimal.Broker.Enabled || minimal.Broker.CommandLines || minimal.Broker.KeepBroker {
 		t.Fatalf("defaults: %+v, %v", minimal, err)
+	}
+}
+
+// A reader built before keep_broker refuses the key with its line: the strict
+// check of an old Broker has only the two keys it knew. This is what the
+// plugins' READMEs warn about.
+func TestAReaderBeforeKeepBrokerRefusesTheKeyWithItsLine(t *testing.T) {
+	t.Parallel()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte("user: root\nbroker:\n  enabled: true\n  keep_broker: true\n"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	old := map[string]bool{"enabled": true, "command_lines": true}
+	err := checkKeys(mappingValue(doc.Content[0], "broker"), "ssh.broker", old)
+	if err == nil || err.Error() != "line 4: ssh.broker.keep_broker is not a key of the ssh section" {
+		t.Fatalf("an old reader's check: %v", err)
+	}
+	if err = checkKeys(
+		mappingValue(doc.Content[0], "broker"),
+		"ssh.broker",
+		yamlKeys(reflect.TypeFor[Broker]()),
+	); err != nil {
+		t.Fatalf("this reader refuses the key: %v", err)
+	}
+}
+
+// keep_broker is a plain boolean, false unless given, and the key of an
+// example that the shared testdata refuses is not decoded by luck.
+func TestKeepBrokerDefaultsToFalseAndIsReadAsGiven(t *testing.T) {
+	t.Parallel()
+	for doc, want := range map[string]bool{
+		"user: root\n":                                              false,
+		"user: root\nbroker: {enabled: true}\n":                     false,
+		"user: root\nbroker: {enabled: true, keep_broker: true}\n":  true,
+		"user: root\nbroker: {enabled: true, keep_broker: false}\n": false,
+		"user: root\nbroker: {keep_broker: true}\n":                 true,
+	} {
+		s, err := Parse([]byte(doc))
+		if err != nil || s.Broker.KeepBroker != want {
+			t.Errorf("%q: KeepBroker %v, %v; want %v", doc, s, err, want)
+		}
 	}
 }
 

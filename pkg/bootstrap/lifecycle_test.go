@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,6 +34,8 @@ type localDeployment struct {
 	cancel context.CancelFunc
 	waited bool
 	cached bool
+	// kept is the node's KEPT line without its token.
+	kept string
 }
 
 func requirePOSIX(t *testing.T) {
@@ -80,16 +83,22 @@ func startLocal(t *testing.T, o *normalizedOptions, token string) *localDeployme
 
 func prepareLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
 	t.Helper()
+	return prepareLocalScript(t, o, token, fixture, 0, "")
+}
+
+// prepareLocalScript runs the deployment script for fixture with a gzip form
+// of gzipSize bytes on offer. A non-empty prefix runs before the script in the
+// same shell, for instance to set a ulimit.
+func prepareLocalScript(
+	t *testing.T, o *normalizedOptions, token string, fixture []byte, gzipSize int64, prefix string,
+) *localDeployment {
+	t.Helper()
 	requirePOSIX(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	manifest := testManifest(fixture)
 	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(o, &manifest.Artifacts[0], token)
-	if err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	command := exec.CommandContext(ctx, "sh", "-c", script)
+	script := posixLifecycle(o, &manifest.Artifacts[0], token, gzipSize)
+	command := exec.CommandContext(ctx, "sh", "-c", prefix+script)
 	stderr := newBoundedBuffer(stderrLimit)
 	command.Stderr = stderr
 	stdin, err := command.StdinPipe()
@@ -118,9 +127,36 @@ func prepareLocalFixture(t *testing.T, o *normalizedOptions, token string, fixtu
 	return d
 }
 
+// testFrame is the size of the frames that the script tests send.
+const testFrame = 32 << 10
+
+// framed is data as the node's script reads it: frames of an 8 byte header
+// and the next testFrame bytes of data.
+func framed(data []byte) []byte {
+	var out []byte
+	for len(data) > 0 {
+		n := min(len(data), testFrame)
+		out = append(append(out, frameHeader('D', n)...), data[:n]...)
+		data = data[n:]
+	}
+	return out
+}
+
 func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
 	t.Helper()
-	d := prepareLocalFixture(t, o, token, fixture)
+	return startLocalHome(t, o, token, fixture, keptHome(t))
+}
+
+// startLocalHome runs the deployment with HOME set to home: the real home of
+// whoever runs the tests is never read or written.
+func startLocalHome(t *testing.T, o *normalizedOptions, token string, fixture []byte, home string) *localDeployment {
+	t.Helper()
+	return startLocalWith(t, o, token, fixture, "HOME="+shellQuote(home)+"\nexport HOME\n")
+}
+
+func startLocalWith(t *testing.T, o *normalizedOptions, token string, fixture []byte, prefix string) *localDeployment {
+	t.Helper()
+	d := prepareLocalScript(t, o, token, fixture, 0, prefix)
 	line, err := statusLine(d.stdout)
 	if err != nil {
 		text, _ := d.stderr.snapshot()
@@ -128,14 +164,24 @@ func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture
 	}
 	d.cached = line == "SB1 CACHE "+token
 	if !d.cached {
-		if line != "SB1 UPLOAD "+token {
+		if line != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture)) {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
-		if _, err = d.stdin.Write(fixture); err != nil {
+		if _, err = d.stdin.Write(framed(fixture)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	line, err = statusLine(d.stdout)
+	for {
+		line, err = statusLine(d.stdout)
+		if err == nil && strings.HasPrefix(line, "SB1 PROGRESS "+token+" ") {
+			continue
+		}
+		if err == nil && strings.HasPrefix(line, "SB1 KEPT "+token+" ") {
+			d.kept = strings.TrimPrefix(line, "SB1 KEPT "+token+" ")
+			continue
+		}
+		break
+	}
 	if err != nil || line != "SB1 RUN "+token {
 		text, _ := d.stderr.snapshot()
 		t.Fatalf("start: %q %v; %s", line, err, text)
@@ -153,17 +199,20 @@ func TestLinuxUploadDeadlineWithOpenInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := localOptions(t, base)
-	o.BootstrapTimeout = time.Second
+	o.UploadIdleTimeout = time.Second
+	// The node waits this long for the first chunk, which may wait for a place among uploads.
+	o.UploadTimeout = 2 * time.Second
 	token := strings.Repeat("d", 64)
 	d := prepareLocalFixture(t, o, token, []byte(echoFixture))
-	if status, err := statusLine(d.stdout); err != nil || status != "SB1 UPLOAD "+token {
+	if status, err := statusLine(d.stdout); err != nil ||
+		status != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(echoFixture)) {
 		t.Fatalf("expected ready upload before deadline: %q %v", status, err)
 	}
 	// Keep stdin open without sending data, as on a stalled stream behind a proxy.
 	err := d.cmd.Wait()
 	d.waited = true
 	text, _ := d.stderr.snapshot()
-	if err == nil || !strings.Contains(text, "artifact upload failed or exceeded target deadline") {
+	if err == nil || !strings.Contains(text, "no data from the client before the receive deadline") {
 		t.Fatalf("target did not abort the stalled upload: %v, %s", err, text)
 	}
 	entries, err := os.ReadDir(base)
@@ -214,8 +263,8 @@ func TestPOSIXEphemeralLifecycleAndDirectoryFallback(t *testing.T) {
 			t.Fatalf("private mode: %s %o", path, info.Mode().Perm())
 		}
 	}
-	if d.cached {
-		t.Fatal("strict ephemeral mode reused cache")
+	if d.cached || d.kept != "" {
+		t.Fatalf("with the option off: cached %v, kept %q", d.cached, d.kept)
 	}
 	d.finish(t, []byte{0, 255, 10, 0, 42, 13})
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -282,73 +331,130 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	}
 }
 
-func TestPOSIXCacheVerificationConcurrencyAndBudget(t *testing.T) {
-	t.Parallel()
+// requireKeptSystem skips on a system that keeps no copy: only Linux nodes do.
+func requireKeptSystem(t *testing.T) {
+	t.Helper()
 	requirePOSIX(t)
-	base := trustedTempDir(t)
-	o := localOptions(t, base)
-	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
-	first := startLocal(t, o, strings.Repeat("1", 64))
-	first.finish(t, []byte("first"))
-	if first.cached {
-		t.Fatal("empty cache reported hit")
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux nodes keep a copy; TestPOSIXKeptIsLinuxOnly covers the answer elsewhere")
 	}
-	second := startLocal(t, o, strings.Repeat("2", 64))
-	second.finish(t, []byte("second"))
-	if !second.cached {
-		t.Fatal("verified identical artifact was retransferred")
-	}
-	slot := filepath.Join(o.Cache.Directory, "slot-0")
-	corrupt := bytes.Repeat([]byte{'x'}, len(echoFixture))
-	if err := os.WriteFile(slot, corrupt, 0600); err != nil {
-		t.Fatal(err)
-	}
-	third := startLocal(t, o, strings.Repeat("3", 64))
-	third.finish(t, []byte("verified"))
-	if third.cached {
-		t.Fatal("corrupt cache content was executed")
-	}
-	if err := os.WriteFile(slot, corrupt, 0600); err != nil {
-		t.Fatal(err)
-	}
-	runConcurrentCacheWriters(t, o)
 }
 
-func TestPOSIXCacheRejectsSymlinks(t *testing.T) {
-	t.Parallel()
-	requirePOSIX(t)
-	base := trustedTempDir(t)
+const keptReference = "00112233445566778899aabbccddeeff"
+
+// keptHome is a node home that the account owns and nobody else can write.
+func keptHome(t *testing.T) string {
+	t.Helper()
+	home := filepath.Join(trustedTempDir(t), "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func keptOptions(t *testing.T, base string) *normalizedOptions {
+	t.Helper()
 	o := localOptions(t, base)
-	o.Cache = CacheOptions{Enabled: true, Directory: filepath.Join(base, "cache"), MaxEntries: 1, MaxBytes: 4096}
-	d := startLocal(t, o, strings.Repeat("4", 64))
+	o.Keep = KeepOptions{Enabled: true, Reference: keptReference}
+	return o
+}
+
+func keptDigest() string { return testManifest([]byte(echoFixture)).Artifacts[0].SHA256 }
+
+func TestPOSIXKeptCopyIsStoredReusedAndReplacedWhenCorrupt(t *testing.T) {
+	t.Parallel()
+	requireKeptSystem(t)
+	home := keptHome(t)
+	o := keptOptions(t, trustedTempDir(t))
+	first := startLocalHome(t, o, strings.Repeat("1", 64), []byte(echoFixture), home)
+	first.finish(t, []byte("first"))
+	if first.cached || !strings.HasPrefix(first.kept, "stored - 1 0") {
+		t.Fatalf("first start: cached %v, kept %q", first.cached, first.kept)
+	}
+	copyPath := filepath.Join(home, ".systems-broker-kept-v1", "bin-"+keptDigest())
+	if info, err := os.Stat(
+		copyPath,
+	); err != nil || info.Mode().Perm() != 0o700 ||
+		info.Size() != int64(len(echoFixture)) {
+		t.Fatalf("kept copy: %v %v", info, err)
+	}
+	second := startLocalHome(t, o, strings.Repeat("2", 64), []byte(echoFixture), home)
+	second.finish(t, []byte("second"))
+	if !second.cached || !strings.HasPrefix(second.kept, "reused - 1 0") {
+		t.Fatalf("second start: cached %v, kept %q", second.cached, second.kept)
+	}
+	corrupt := bytes.Repeat([]byte{'x'}, len(echoFixture))
+	if err := os.WriteFile(copyPath, corrupt, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	third := startLocalHome(t, o, strings.Repeat("3", 64), []byte(echoFixture), home)
+	third.finish(t, []byte("verified"))
+	if third.cached || !strings.HasPrefix(third.kept, "stored BADCOPY 1 0") {
+		t.Fatalf("a corrupt copy: cached %v, kept %q", third.cached, third.kept)
+	}
+	if data, err := os.ReadFile(copyPath); err != nil || string(data) != echoFixture {
+		t.Fatalf("the corrupt copy was not replaced: %q %v", data, err)
+	}
+}
+
+// The kept directory is never followed when it is a symlink, and a symlink
+// in place of the copy is removed, not followed.
+func TestPOSIXKeptRejectsSymlinks(t *testing.T) {
+	t.Parallel()
+	requireKeptSystem(t)
+	home := keptHome(t)
+	o := keptOptions(t, trustedTempDir(t))
+	victim := filepath.Join(home, "unrelated")
+	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".systems-broker-kept-v1")
+	if err := os.Symlink(victim, dir); err != nil {
+		t.Fatal(err)
+	}
+	d := startLocalHome(t, o, strings.Repeat("4", 64), []byte(echoFixture), home)
 	d.finish(t, nil)
-	victim := filepath.Join(base, "unrelated")
-	if err := os.WriteFile(victim, []byte("keep"), 0600); err != nil {
+	if !strings.HasPrefix(d.kept, "notstored UNSAFE") {
+		t.Fatalf("a symlinked directory: kept %q", d.kept)
+	}
+	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}
-	slot := filepath.Join(o.Cache.Directory, "slot-0")
-	if err := os.Remove(slot); err != nil {
+	d = startLocalHome(t, o, strings.Repeat("5", 64), []byte(echoFixture), home)
+	d.finish(t, nil)
+	copyPath := filepath.Join(dir, "bin-"+keptDigest())
+	if err := os.Remove(copyPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(victim, slot); err != nil {
+	if err := os.Symlink(victim, copyPath); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	manifest := testManifest([]byte(echoFixture))
-	manifest.Artifacts[0].Platform = runtime.GOOS
-	script, err := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("5", 64))
-	if err != nil {
-		t.Fatal(err)
+	d = startLocalHome(t, o, strings.Repeat("6", 64), []byte(echoFixture), home)
+	d.finish(t, nil)
+	if d.cached || !strings.HasPrefix(d.kept, "stored BADCOPY") {
+		t.Fatalf("a symlinked copy: cached %v, kept %q", d.cached, d.kept)
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", script)
-	cmd.Stdin = strings.NewReader(echoFixture)
-	if runErr := cmd.Run(); runErr == nil {
-		t.Fatal("cache symlink accepted")
-	}
-	data, err := os.ReadFile(victim)
-	if err != nil || string(data) != "keep" {
+	if data, err := os.ReadFile(victim); err != nil || string(data) != "keep" {
 		t.Fatalf("unrelated target changed: %q %v", data, err)
+	}
+}
+
+// A home that others can write is not trusted: the broker runs from its
+// session directory and the node's home gets nothing.
+func TestPOSIXKeptRefusesAMutableHome(t *testing.T) {
+	t.Parallel()
+	requireKeptSystem(t)
+	home := keptHome(t)
+	if err := os.Chmod(home, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	d := startLocalHome(t, keptOptions(t, trustedTempDir(t)), strings.Repeat("7", 64), []byte(echoFixture), home)
+	d.finish(t, nil)
+	if !strings.HasPrefix(d.kept, "notstored UNSAFE") {
+		t.Fatalf("kept %q", d.kept)
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("a mutable home got %v (%v)", entries, err)
 	}
 }
 
@@ -363,43 +469,35 @@ func TestPOSIXQuotingRoundTrip(t *testing.T) {
 	}
 }
 
-func runConcurrentCacheWriters(t *testing.T, options *normalizedOptions) {
-	t.Helper()
-	// Cleanup checks the shared cache only after every parallel writer finishes.
-	t.Run("concurrent-writers", func(t *testing.T) {
-		t.Parallel()
-		t.Cleanup(func() { assertCacheBudget(t, options) })
-		for i := range 8 {
-			t.Run(strconv.Itoa(i), func(t *testing.T) {
-				t.Parallel()
-				deployment := startLocal(t, options, fmt.Sprintf("%064x", i+100))
-				deployment.finish(t, []byte("concurrent binary transport\x00\xff"))
-			})
+func TestPOSIXKeptConcurrentStartsKeepOneCopy(t *testing.T) {
+	t.Parallel()
+	requireKeptSystem(t)
+	home := keptHome(t)
+	o := keptOptions(t, trustedTempDir(t))
+	for i := range 8 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+			deployment := startLocalHome(t, o, fmt.Sprintf("%064x", i+100), []byte(echoFixture), home)
+			deployment.finish(t, []byte("concurrent binary transport\x00\xff"))
+		})
+	}
+	t.Cleanup(func() {
+		entries, err := os.ReadDir(filepath.Join(home, ".systems-broker-kept-v1"))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var names []string
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		want := []string{".marker", "bin-" + keptDigest(), "ref-" + keptReference}
+		slices.Sort(names)
+		slices.Sort(want)
+		if !slices.Equal(names, want) {
+			t.Errorf("the kept directory holds %v, want %v", names, want)
 		}
 	})
-}
-
-func assertCacheBudget(t *testing.T, o *normalizedOptions) {
-	t.Helper()
-	entries, err := os.ReadDir(o.Cache.Directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload int64
-	slots := 0
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "slot-") {
-			info, infoErr := entry.Info()
-			if infoErr != nil {
-				t.Fatal(infoErr)
-			}
-			payload += info.Size()
-			slots++
-		}
-	}
-	if payload > o.Cache.MaxBytes || slots > o.Cache.MaxEntries {
-		t.Fatalf("cache exceeded budget: %d bytes, %d slots", payload, slots)
-	}
 }
 
 func TestPOSIXManagementLaunchArgumentsStayNativeData(t *testing.T) {
@@ -540,4 +638,92 @@ func posixManagementLaunchFixture(t *testing.T, options *Options) (*normalizedOp
 	}
 	fixture.WriteString("exec cat\n")
 	return normalized, []byte(fixture.String())
+}
+
+// With the option off the deployment script has no word about the kept
+// directory: a start touches nothing of it, and nothing of the home that the
+// start before the kept broker did not touch.
+func TestScriptWithTheOptionOffMentionsNoKeptDirectory(t *testing.T) {
+	t.Parallel()
+	o := localOptions(t, trustedTempDir(t))
+	manifest := testManifest([]byte(echoFixture))
+	off := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("a", 64), 0)
+	for _, word := range []string{"kept", ".systems-broker-kept", "SB_KEPT", "SB_REF"} {
+		if strings.Contains(off, word) {
+			t.Errorf("the script with the option off contains %q", word)
+		}
+	}
+	o.Keep = KeepOptions{Enabled: true, Reference: keptReference}
+	on := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("a", 64), 0)
+	if !strings.Contains(on, ".systems-broker-kept-v1") {
+		t.Fatal("the script with the option on has no kept directory")
+	}
+}
+
+// A node that is not Linux (macOS) keeps nothing, says so, touches nothing in
+// the home and still starts the broker. The node's uname is a function here, so
+// that every system runs the same case.
+func TestPOSIXKeptIsLinuxOnly(t *testing.T) {
+	t.Parallel()
+	requirePOSIX(t)
+	home := keptHome(t)
+	prefix := "HOME=" + shellQuote(home) + "\nexport HOME\nuname() { echo Darwin; }\n"
+	d := startLocalWith(t, keptOptions(t, trustedTempDir(t)), strings.Repeat("9", 64), []byte(echoFixture), prefix)
+	d.finish(t, []byte("runs"))
+	if d.cached || !strings.HasPrefix(d.kept, "notstored PLATFORM 0 0") {
+		t.Fatalf("cached %v, kept %q", d.cached, d.kept)
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("the home holds %v (%v)", entries, err)
+	}
+}
+
+// In stream mode (no exact reader) the node has a limit of its own, the
+// absolute upload limit and a little more: a client that went silent does not
+// leave the script and its directory behind. The head here sleeps for a long
+// read, as a read from a cut network does.
+func TestLinuxStreamModeHasTheNodesAbsoluteLimit(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("target-side limit uses Linux timeout")
+	}
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Skip("no head")
+	}
+	dd, err := exec.LookPath("dd")
+	if err != nil {
+		t.Skip("no dd")
+	}
+	shims := t.TempDir()
+	headShim := "#!/bin/sh\nif [ \"$1\" = -c ] && [ \"$#\" -eq 2 ]; then\n" +
+		"  if [ \"$2\" -gt 262144 ]; then exec sleep 60; fi\n" +
+		"  if [ \"$2\" -le 4096 ]; then\n    f=\"$0.$$\"\n    " + dd + " bs=4096 count=1 of=\"$f\" 2>/dev/null\n" +
+		"    " + head + " -c \"$2\" \"$f\"; rc=$?; rm -f \"$f\"; exit $rc\n  fi\nfi\nexec " + head + " \"$@\"\n"
+	for name, text := range map[string]string{"head": headShim, "dd": "#!/bin/sh\nexit 1\n"} {
+		if err = os.WriteFile(filepath.Join(shims, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := trustedTempDir(t)
+	if err = os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := localOptions(t, base)
+	o.UploadTimeout = time.Second
+	token := strings.Repeat("e", 64)
+	fixture := bytes.Repeat([]byte("x"), 300_000)
+	d := prepareLocalScript(t, o, token, fixture, 0, "PATH="+shellQuote(shims)+":$PATH\nexport PATH\n")
+	status, err := statusLine(d.stdout)
+	if err != nil || status != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture))+" stream" {
+		t.Fatalf("expected a stream upload: %q %v", status, err)
+	}
+	began := time.Now()
+	waitErr := d.cmd.Wait() // stdin stays open: the node's own limit ends it
+	d.waited = true
+	text, _ := d.stderr.snapshot()
+	if waitErr == nil || !strings.Contains(text, "no data from the client before the upload limit") ||
+		time.Since(began) > 9*time.Second {
+		t.Fatalf("the script ended after %s with %v: %s", time.Since(began), waitErr, text)
+	}
 }

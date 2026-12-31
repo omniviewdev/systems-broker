@@ -56,8 +56,14 @@ func TestOptionsSecurityLimits(t *testing.T) {
 		{"huge-artifact", func(o *Options) { o.MaxArtifactBytes = maxArtifactBytes + 1 }},
 		{"negative-timeout", func(o *Options) { o.BootstrapTimeout = -1 }},
 		{"unbounded-timeout", func(o *Options) { o.CleanupTimeout = time.Hour }},
-		{"unbounded-cache", func(o *Options) { o.Cache = CacheOptions{Enabled: true, MaxEntries: 257} }},
-		{"negative-cache", func(o *Options) { o.Cache.MaxBytes = -1 }},
+		{"keep-without-reference", func(o *Options) { o.Keep = KeepOptions{Enabled: true} }},
+		{
+			"keep-with-a-host-name",
+			func(o *Options) { o.Keep = KeepOptions{Enabled: true, Reference: "pve1.example.org"} },
+		},
+		{"keep-with-capitals", func(o *Options) {
+			o.Keep = KeepOptions{Enabled: true, Reference: "00112233445566778899AABBCCDDEEFF"}
+		}},
 		{"negative-stale", func(o *Options) { o.StaleLimit = -1 }},
 	}
 	for _, tc := range cases {
@@ -82,7 +88,7 @@ func TestOptionsSecurityLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Cache.Enabled || a.OwnerID != b.OwnerID || a.StaleLimit != 128 ||
+	if a.Keep.Enabled || a.OwnerID != b.OwnerID || a.StaleLimit != 128 ||
 		a.Protocol != (ProtocolRange{Min: 1, Max: 1}) {
 		t.Fatal("insecure or unstable defaults")
 	}
@@ -518,7 +524,7 @@ func TestPackageAuthorityNormalizationDoesNotMutateCaller(t *testing.T) {
 		options := testOptions()
 		options.PackageManagement = policy
 		options.RemoteDirs = []string{"/private/operator-deploy"}
-		options.Cache = CacheOptions{Enabled: true, Directory: "/private/operator-cache"}
+		options.Keep = KeepOptions{Enabled: true, Reference: "00112233445566778899aabbccddeeff"}
 		normalized, err := normalize(options)
 		if err != nil {
 			t.Fatal(err)
@@ -544,11 +550,14 @@ func TestWindowsArgumentLimitRetainsAuthorityError(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
+			watch := newWatchdog(func(error) {}, time.Now, time.Second)
+			defer watch.close()
 			connection := &Connection{
 				reader: bufio.NewReader(strings.NewReader(test.status)),
 				stderr: newBoundedBuffer(stderrLimit),
+				wd:     watch,
 			}
-			err := connection.transfer(t.Context(), nil, "token")
+			err := connection.transfer(t.Context(), &normalizedOptions{}, nil, nil, "token")
 			var status *Error
 			if !errors.Is(err, os.ErrInvalid) || !errors.As(err, &status) || status.Stage != "authority" {
 				t.Fatalf("Windows argument budget lost its structured startup error: %v", err)

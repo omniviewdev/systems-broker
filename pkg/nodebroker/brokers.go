@@ -13,12 +13,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
@@ -37,8 +39,14 @@ const (
 	// MaxStarts is the most brokers starting at once: each uploads the
 	// broker and runs on one of the node's SSH sessions.
 	MaxStarts = 3
-	// startTimeout bounds the SSH dial, upload and handshake of one start.
+	// startTimeout bounds the SSH dial and, after the upload, the broker's
+	// handshake. It does not bound the upload: that ends by progress, when
+	// no block arrives on the node within bootstrap's limit for it, and at the
+	// absolute limit of bootstrap.ExecOptions.UploadTimeout.
 	startTimeout = 2 * time.Minute
+	// failedUploadsToWait is how many failed uploads in a row make a node wait
+	// for the person's Retry, even when each failed on the link.
+	failedUploadsToWait = 2
 )
 
 // retryDelay is the wait after failures failed starts in a row before a view
@@ -70,6 +78,23 @@ const (
 	Lost State = "lost"
 )
 
+// Phase is the step of a start that Status reports while State is Starting.
+type Phase string
+
+const (
+	// PhaseConnecting is the SSH connection, the node's system and its checks.
+	PhaseConnecting Phase = "connecting"
+	// PhaseUploading is the broker on its way; BytesSent counts what arrived.
+	PhaseUploading Phase = "uploading"
+	// PhaseVerifying is the node unpacking and checking the broker.
+	PhaseVerifying Phase = "verifying"
+	// PhaseStarting is the broker answering its handshake.
+	PhaseStarting Phase = "starting"
+	// PhaseWaiting is the node asking for the broker, and the start waiting
+	// for its place among the cluster's uploads.
+	PhaseWaiting Phase = "waiting"
+)
+
 // Status is the state of one node's broker.
 type Status struct {
 	Since   time.Time
@@ -77,9 +102,32 @@ type Status struct {
 	Failure *sshaccess.Error
 	State   State
 	Version string
+	// Phase, BytesSent, BytesTotal and Rate describe a start (State Starting).
+	// BytesSent counts bytes that arrived on the node, not bytes that entered
+	// the local send window; BytesTotal is the size of the upload, which is
+	// the gzip stream when the node has gzip. Rate is bytes per second over
+	// the last seconds.
+	Phase      Phase
+	BytesSent  int64
+	BytesTotal int64
+	Rate       float64
+	// Kept is what the node holds of the broker, and what the last start of
+	// this run did about it; see Kept.
+	Kept Kept
 	// NeedsRetry: Failure would only repeat; nothing starts the broker until
 	// the person asks with Retry.
 	NeedsRetry bool
+}
+
+// Estimate is how long the rest of the upload takes at the present rate, or
+// zero when it is not known.
+//
+//nolint:gocritic // Status is a value that callers hold and compare; a pointer receiver would not be callable on a returned Status.
+func (s Status) Estimate() time.Duration {
+	if s.State != Starting || s.Phase != PhaseUploading || s.Rate <= 0 || s.BytesTotal <= s.BytesSent {
+		return 0
+	}
+	return time.Duration(float64(s.BytesTotal-s.BytesSent) / s.Rate * float64(time.Second))
 }
 
 // Class values of the broker's own failures, next to sshaccess's.
@@ -95,7 +143,7 @@ const (
 
 // Grants are the broker's optional read authority. Each is off unless the
 // program sets it; the broker gets nothing else: no filesystem roots, no
-// service or process control, no package authority and no remote cache.
+// service or process control, no package authority. Nothing of the broker stays on a node unless the section sets keep_broker.
 type Grants struct {
 	ProcessInventory bool
 	DriveTopology    bool
@@ -137,6 +185,17 @@ type Config struct {
 	// Texts are the program's sentences; none may be empty.
 	Texts  Texts
 	Grants Grants
+	// UploadWriter, when set, wraps the writer that carries the broker's
+	// bytes to a node, so that a scheduler can pace or count them. It sees
+	// only the upload; ctx ends with the start, so a pacing wait can stop on
+	// cancel, and time spent in the wrapper is not counted as a stalled link.
+	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
+	// MaxUploads is how many uploads of the broker run at once in this cluster:
+	// one beyond the first waits for its place before its first byte. Zero is
+	// one. A start whose node already has the broker does not wait for an
+	// upload: an upload gives back its place among the MaxStarts at its
+	// first byte.
+	MaxUploads int
 }
 
 // maxOwnerBytes leaves room for the hash that OwnerID adds, within the 64
@@ -188,6 +247,13 @@ type Brokers struct {
 	now     func() time.Time
 	nodes   map[string]*node
 	texts   Texts
+	// startLimit is startTimeout; tests shorten it.
+	startLimit time.Duration
+	// keep: the section's keep_broker; source is the program's broker;
+	// uploads holds the places for uploads.
+	keep    bool
+	source  *Source
+	uploads chan struct{}
 	wg      sync.WaitGroup
 	idle    time.Duration
 	maxOpen int
@@ -205,6 +271,15 @@ type node struct {
 	name     string
 	status   Status
 	failures int
+	// uploadFailures counts the failed uploads in a row: starts that began to
+	// send data and did not end in a usable broker, whatever the cause after
+	// the first byte. A success and the person's Retry reset it.
+	uploadFailures int
+	// raw: a gzip upload to this node ended in a checksum mismatch, so its
+	// gzip is not to be trusted; later uploads are raw.
+	raw bool
+	// kept is what the node held when it last said.
+	kept keptInfo
 }
 
 type session struct {
@@ -218,7 +293,20 @@ type session struct {
 	memo  sync.Map
 	users int
 	ended bool
+	// closed is closed once the broker, its SSH session and its lease are gone.
+	closed chan struct{}
 }
+
+// startSlot is a start's place among MaxStarts; it is given back once, when
+// the start ends or when it begins to upload, whichever comes first.
+type startSlot struct {
+	once sync.Once
+	give func()
+}
+
+func (s *startSlot) release() { s.once.Do(s.give) }
+
+type slotKey struct{}
 
 type start struct {
 	err  error
@@ -228,6 +316,23 @@ type start struct {
 	cancel   context.CancelFunc
 	waiters  int
 	canceled bool
+	// progress is the latest report of the start's deployment.
+	progress atomic.Pointer[bootstrap.Progress]
+	// uploading is set when the start began to send the broker.
+	uploading atomic.Bool
+}
+
+type progressKey struct{}
+
+// withProgress carries the start's progress sink to deploy, below openFunc.
+func withProgress(ctx context.Context, sink func(bootstrap.Progress)) context.Context {
+	return context.WithValue(ctx, progressKey{}, sink)
+}
+
+func reportProgress(ctx context.Context, p bootstrap.Progress) {
+	if sink, ok := ctx.Value(progressKey{}).(func(bootstrap.Progress)); ok {
+		sink(p)
+	}
 }
 
 // New builds the brokers of a cluster. It starts nothing. It panics when Owner
@@ -245,7 +350,9 @@ func New(c *Config) *Brokers {
 		ctx: ctx, cancel: cancel, ssh: c.SSH, log: log, texts: c.Texts,
 		off:  c.Section == nil || !c.Section.Broker.Enabled,
 		idle: IdleTimeout, maxOpen: MaxOpen, starts: make(chan struct{}, MaxStarts), now: time.Now,
-		nodes: map[string]*node{},
+		nodes: map[string]*node{}, startLimit: startTimeout,
+		keep: c.Section != nil && c.Section.Broker.Enabled && c.Section.Broker.KeepBroker, source: c.Source,
+		uploads: make(chan struct{}, max(c.MaxUploads, 1)),
 	}
 	if c.Source != nil {
 		b.bundled = c.Source.Bundled
@@ -253,8 +360,10 @@ func New(c *Config) *Brokers {
 		b.bundled = func() error { return ErrNotBundled }
 	}
 	section, source, grants, owner, cluster := c.Section, c.Source, c.Grants, c.Owner, c.Cluster
+	uploadWriter := c.UploadWriter
 	b.open = func(ctx, life context.Context, node string, lease *sshaccess.Lease) (conn, string, error) {
-		return b.deploy(ctx, life, node, OwnerID(owner, cluster, node, section.NodeUser(node)), source, grants, lease)
+		return b.deploy(ctx, life, node, OwnerID(owner, cluster, node, section.NodeUser(node)), source, grants,
+			uploadWriter, lease)
 	}
 	return b
 }
@@ -396,9 +505,18 @@ func (b *Brokers) Status(node string) Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if n, ok := b.nodes[node]; ok {
-		return n.status
+		status := n.status
+		status.Kept = b.keptOf(n)
+		if n.start != nil && status.State == Starting {
+			status.Phase = PhaseConnecting
+			if p := n.start.progress.Load(); p != nil {
+				status.Phase = Phase(p.Phase)
+				status.BytesSent, status.BytesTotal, status.Rate = p.Sent, p.Total, p.Rate
+			}
+		}
+		return status
 	}
-	return Status{State: Idle}
+	return Status{State: Idle, Kept: Kept{State: KeptUnknown}}
 }
 
 // Retry lets the next view start node's broker after a failed start, at
@@ -407,7 +525,7 @@ func (b *Brokers) Retry(node string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if n, ok := b.nodes[node]; ok && n.failure != nil {
-		n.failure, n.failures = nil, 0
+		n.failure, n.failures, n.uploadFailures = nil, 0, 0
 		n.status = Status{State: Idle, Since: b.now()}
 	}
 }
@@ -469,8 +587,17 @@ func (b *Brokers) makeRoom(starting *node) error {
 
 // begin starts n's broker in the background. The caller holds b.mu.
 func (b *Brokers) begin(n *node) *start {
-	ctx, cancel := context.WithTimeout(b.ctx, startTimeout)
+	// The start has no deadline of its own: its steps have theirs (the SSH
+	// dial and the handshake startTimeout, the upload progress and an
+	// absolute limit), so a start that makes progress is never cut.
+	ctx, cancel := context.WithCancel(b.ctx)
 	f := &start{done: make(chan struct{}), cancel: cancel}
+	ctx = withProgress(ctx, func(p bootstrap.Progress) {
+		if p.Phase == bootstrap.PhaseUploading {
+			f.uploading.Store(true)
+		}
+		f.progress.Store(&p)
+	})
 	n.start, n.status = f, Status{State: Starting, Since: b.now()}
 	b.wg.Go(func() {
 		defer cancel()
@@ -491,10 +618,10 @@ func (b *Brokers) begin(n *node) *start {
 				n.status = Status{State: Idle, Since: b.now()}
 				return
 			}
-			b.failed(n, err)
+			b.failed(n, err, f.uploading.Load())
 			return
 		}
-		n.failure, n.failures = nil, 0
+		n.failure, n.failures, n.uploadFailures = nil, 0, 0
 		session.lastUsed = b.now()
 		n.current, n.status = session, Status{State: Ready, Since: b.now(), Version: version}
 		b.idleLater(n, session)
@@ -506,11 +633,32 @@ func (b *Brokers) begin(n *node) *start {
 
 // failed keeps a start's failure and when a view may start again. The
 // caller holds b.mu.
-func (b *Brokers) failed(n *node, err error) {
+func (b *Brokers) failed(n *node, err error, uploaded bool) {
 	n.failures++
+	// One rule: a start that began to send data and did not end in a usable
+	// broker is a failed upload, whatever stopped it after the first byte (the
+	// link, the node's check, the handshake). Only a computer that was
+	// suspended does not count.
+	if cause, typed := errors.AsType[*bootstrap.Failure](
+		err,
+	); uploaded &&
+		(!typed || cause.Kind != bootstrap.FailSuspended) {
+		n.uploadFailures++
+	}
+	if cause, typed := errors.AsType[*bootstrap.Failure](
+		err,
+	); typed && cause.Kind == bootstrap.FailIntegrity &&
+		cause.Compressed {
+		n.raw = true
+	}
 	failure, _ := errors.AsType[*sshaccess.Error](err)
 	n.failure = err
-	n.status = Status{State: Failed, Since: b.now(), Failure: failure, NeedsRetry: !passing(err)}
+	// A page must not start a large upload again and again: after two failed
+	// uploads the node waits for the person, whatever the cause.
+	n.status = Status{
+		State: Failed, Since: b.now(), Failure: failure,
+		NeedsRetry: !passing(err) || n.uploadFailures >= failedUploadsToWait,
+	}
 	if !n.status.NeedsRetry {
 		n.status.RetryAt = b.now().Add(retryDelay(n.failures))
 	}
@@ -523,11 +671,14 @@ func (b *Brokers) failed(n *node, err error) {
 
 // passing reports whether a failed start may pass by itself: the network,
 // a busy node or a broker that did not come up. A refused login or host key,
-// a missing passphrase, a failed upload, a node that cannot run the broker
-// (it answered as another system or architecture, or has no sha256sum or
-// shasum, which ends the deployment as it prepares the upload) and every
-// failure not known to pass would only repeat, and wait for the person. A
-// discovery that failed in transport may pass.
+// a missing passphrase, an upload that the node refused (no directory that
+// allows running programs, no space, a checksum that differs), a node that
+// cannot run the broker (it answered as another system or architecture, or
+// lacks a tool), a refusal that is local (the cache budget, the local
+// artifact's integrity) and every failure not known to pass would only
+// repeat, and wait for the person. An upload that failed on the link (it
+// stalled, was too slow or the connection ended) and a discovery that failed
+// in transport may pass.
 func passing(err error) bool {
 	e, ok := errors.AsType[*sshaccess.Error](err)
 	if !ok {
@@ -542,6 +693,9 @@ func passing(err error) bool {
 		if _, refused := errors.AsType[*client.Error](err); refused {
 			return false
 		}
+		if failure, typed := errors.AsType[*bootstrap.Failure](err); typed {
+			return failure.Link() || failure.Kind == bootstrap.FailSuspended || failure.Kind == bootstrap.FailKeptSlow
+		}
 		stage, staged := errors.AsType[*bootstrap.Error](err)
 		switch {
 		case !staged:
@@ -550,10 +704,12 @@ func passing(err error) bool {
 			// Only a node that answered as another platform repeats; a
 			// session refused or lost on the way may pass.
 			return !errors.Is(err, bootstrap.ErrUnsupportedTarget)
-		case stage.Stage == "selection":
+		}
+		switch stage.Stage {
+		case "selection", "artifact", "cache", "local integrity", "prepare", "authority", "upload", "script":
 			return false
 		default:
-			return stageWords(stage.Stage) != stageWords("upload")
+			return true
 		}
 	default:
 		return false
@@ -568,7 +724,9 @@ func (b *Brokers) run(ctx context.Context, node string) (*session, string, error
 	}
 	select {
 	case b.starts <- struct{}{}:
-		defer func() { <-b.starts }()
+		slot := &startSlot{give: func() { <-b.starts }}
+		defer slot.release()
+		ctx = context.WithValue(ctx, slotKey{}, slot)
 	case <-b.ctx.Done():
 		return nil, "", b.closedError(node)
 	case <-ctx.Done():
@@ -584,12 +742,14 @@ func (b *Brokers) run(ctx context.Context, node string) (*session, string, error
 			return err
 		}
 	}
-	lease, err := b.ssh.Acquire(ctx, node)
+	dial, stopDial := context.WithTimeout(ctx, b.startLimit)
+	lease, err := b.ssh.Acquire(dial, node)
+	stopDial()
 	if err != nil {
 		return nil, "", ended(err)
 	}
-	// Until it is up, the broker ends with the start: at its deadline, or
-	// when its callers all left.
+	// Until it is up, the broker ends with the start: when its callers all
+	// left.
 	life, stop := context.WithCancel(b.ctx)
 	unlink := context.AfterFunc(ctx, stop)
 	running, version, err := b.open(ctx, life, node, lease)
@@ -602,7 +762,7 @@ func (b *Brokers) run(ctx context.Context, node string) (*session, string, error
 		lease.Release()
 		return nil, "", ended(err)
 	}
-	return &session{conn: running, lease: lease, cancel: stop}, version, nil
+	return &session{conn: running, lease: lease, cancel: stop, closed: make(chan struct{})}, version, nil
 }
 
 // watch ends s when the broker or its SSH connection ends.
@@ -648,6 +808,7 @@ func (b *Brokers) end(n *node, s *session, state State, failure *sshaccess.Error
 		n.status = Status{State: state, Since: b.now(), Failure: failure}
 	}
 	b.wg.Go(func() {
+		defer close(s.closed)
 		s.conn.Close()
 		s.cancel()
 		s.lease.Release()
@@ -691,35 +852,44 @@ func OwnerID(program, cluster, node, user string) string {
 // deploy writes the bundled broker over lease's SSH client and dials it,
 // with grants and no other authority.
 func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *Source, grants Grants,
-	lease *sshaccess.Lease,
+	uploadWriter func(context.Context, io.Writer) io.Writer, lease *sshaccess.Lease,
 ) (conn, string, error) {
 	bundle, err := source.Load()
 	if err != nil {
 		return nil, "", b.loadFailure(node, err)
 	}
-	c, err := bootstrap.ConnectExec(life, &bootstrap.ExecOptions{
-		Open: func(context.Context) (bootstrap.ExecTransport, error) {
+	options, noReference := b.deployOptions(
+		ctx,
+		node,
+		bundle,
+		owner,
+		source,
+		grants,
+		uploadWriter,
+		func(context.Context) (bootstrap.ExecTransport, error) {
 			return bootstrap.NewSSHTransport(lease.Client()), nil
 		},
-		Manifest:              bundle.Manifest,
-		ArtifactDir:           bundle.Dir,
-		Protocol:              Protocol(),
-		ExpectedOS:            Platform,
-		ExpectedArch:          Arch,
-		OwnerID:               owner,
-		AllowProcessInventory: grants.ProcessInventory,
-		AllowDriveTopology:    grants.DriveTopology,
-	})
+		lease.Ended(),
+	)
+	c, err := bootstrap.ConnectExec(life, options)
 	if err != nil {
 		return nil, "", startFailure(node, err)
 	}
-	// The client lives as long as the broker; the start's deadline bounds
-	// only its handshake.
-	abort := context.AfterFunc(ctx, func() { _ = c.Close() })
+	result := c.Kept
+	if noReference {
+		result = bootstrap.KeptResult{Outcome: bootstrap.KeptNotStored, Reason: bootstrap.KeptNoRef}
+	}
+	b.noteStart(node, &bundle.Artifact, result)
+	reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseStarting)})
+	// The client lives as long as the broker; startTimeout bounds only its
+	// handshake.
+	handshake, stopHandshake := context.WithTimeout(ctx, b.startLimit)
+	defer stopHandshake()
+	abort := context.AfterFunc(handshake, func() { _ = c.Close() })
 	cl, err := client.Dial(life, c, client.Options{})
 	if !abort() && err == nil {
 		_ = cl.Close()
-		err = ctx.Err()
+		err = handshake.Err()
 	}
 	if err != nil {
 		_ = c.Close()
@@ -728,6 +898,76 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 	done := make(chan struct{})
 	go func() { _ = c.Wait(); close(done) }()
 	return &deployed{conn: c, client: cl, done: done}, bundle.Artifact.Version, nil
+}
+
+// deployOptions are the options of one start of node's broker: the program's
+// grants, what this run knows of the node (a gzip that failed once is not used
+// again), the place among the uploads, and the kept broker. noReference says
+// that keep_broker is on but this computer cannot make its installation
+// reference.
+func (b *Brokers) deployOptions(ctx context.Context, node string, bundle *Bundle, owner string, source *Source,
+	grants Grants, uploadWriter func(context.Context, io.Writer) io.Writer,
+	open func(context.Context) (bootstrap.ExecTransport, error), ended <-chan struct{},
+) (*bootstrap.ExecOptions, bool) {
+	options := execOptions(bundle, owner, grants, open, uploadWriter)
+	noReference := false
+	options.OnProgress = func(p bootstrap.Progress) { reportProgress(ctx, p) }
+	b.mu.Lock()
+	options.NoCompression = b.nodes[node] != nil && b.nodes[node].raw
+	b.mu.Unlock()
+	// An upload takes its place among the uploads of the cluster before its
+	// first byte and gives back its place among the starts, so that a node
+	// whose broker is already there does not wait behind an upload. The wait
+	// has no limit and is never a failure: the deployment tells the node that
+	// the client is alive while it waits.
+	slot, _ := ctx.Value(slotKey{}).(*startSlot)
+	options.BeforeUpload = func(waitCtx context.Context) (func(), error) {
+		if slot != nil {
+			slot.release()
+		}
+		reportProgress(ctx, bootstrap.Progress{Phase: bootstrap.Phase(PhaseWaiting)})
+		select {
+		case b.uploads <- struct{}{}:
+			return func() { <-b.uploads }, nil
+		case <-ended:
+			// The connection died while the start waited: a passing failure
+			// that costs no upload, found at once.
+			return nil, &bootstrap.Failure{Kind: bootstrap.FailConnectionLost}
+		case <-waitCtx.Done():
+			return nil, context.Cause(waitCtx)
+		}
+	}
+	if b.keep && source != nil {
+		if reference, refErr := source.reference(); refErr == nil {
+			options.Keep = bootstrap.KeepOptions{Enabled: true, Reference: reference}
+		} else {
+			noReference = true
+		}
+	}
+	return options, noReference
+}
+
+// execOptions are the options of a broker's deployment: the bundled broker, the
+// program's grants and no other authority. open makes the exec lane.
+func execOptions(
+	bundle *Bundle,
+	owner string,
+	grants Grants,
+	open func(context.Context) (bootstrap.ExecTransport, error),
+	uploadWriter func(context.Context, io.Writer) io.Writer,
+) *bootstrap.ExecOptions {
+	return &bootstrap.ExecOptions{
+		Open:                  open,
+		Manifest:              bundle.Manifest,
+		ArtifactDir:           bundle.Dir,
+		Protocol:              Protocol(),
+		ExpectedOS:            Platform,
+		ExpectedArch:          Arch,
+		OwnerID:               owner,
+		AllowProcessInventory: grants.ProcessInventory,
+		AllowDriveTopology:    grants.DriveTopology,
+		UploadWriter:          uploadWriter,
+	}
 }
 
 type deployed struct {
@@ -808,11 +1048,90 @@ func startFailure(node string, err error) *sshaccess.Error {
 		message = "The broker on " + node + " refused the client (" + remote.Code.String() + ")."
 	}
 	suggestion := "Check that the node runs Linux on amd64 and that its SSH account can write to /tmp or its home directory."
-	if stage, ok := errors.AsType[*bootstrap.Error](err); ok && stageWords(stage.Stage) == stageWords("upload") {
-		suggestion = "The broker needs a directory that the SSH account can write and run programs from: /tmp or its home directory. " +
-			"Check that one of them is not mounted noexec and has free space."
+	// The words follow the cause that the deployment proved: a code that the
+	// node's script reported, or a limit that the client measured. Advice about
+	// noexec or free space is given only when the node said so.
+	if failure, ok := errors.AsType[*bootstrap.Failure](err); ok {
+		message, suggestion = failureWords(node, failure, suggestion)
 	}
 	return brokerError(ClassStart, node, "Broker did not start", message, suggestion, true, err)
+}
+
+// failureWords words a proven cause. fallback is the suggestion for a cause
+// that has no advice of its own.
+func failureWords(node string, f *bootstrap.Failure, fallback string) (string, string) {
+	sent := ""
+	if f.Total > 0 {
+		sent = " (" + byteText(
+			f.Sent,
+		) + " of " + byteText(
+			f.Total,
+		) + " sent in " + f.Elapsed.Round(time.Second).
+			String() +
+			")"
+	}
+	link := "The connection to the node is slow or was interrupted. Check it, then press Try again."
+	switch f.Kind {
+	case bootstrap.FailStalled:
+		return "Uploading the broker to " + node + " stalled: no complete block " + blockWords(f.Block) +
+			"reached the node within " + f.Limit.Round(time.Second).String() + sent + ".", link
+	case bootstrap.FailTooSlow:
+		return "Uploading the broker to " + node + " did not finish within " +
+			f.Limit.Round(time.Second).String() + sent + ".", link
+	case bootstrap.FailKeptSlow:
+		return node + " needed longer than " + f.Limit.Round(time.Second).String() +
+			" to check the broker it kept.", "The node is slow or busy. It is tried again by itself; nothing is uploaded."
+	case bootstrap.FailCheckSlow:
+		return "All of the broker arrived on " + node + sent + ", but the node needed longer than " +
+				f.Limit.Round(time.Second).String() + " to check the program.",
+			"The node is slow or busy. Press Try again when it is less loaded."
+	case bootstrap.FailSuspended:
+		return "This computer was suspended while the broker was uploaded to " + node + sent + ".",
+			"Press Try again."
+	case bootstrap.FailConnectionLost:
+		return "The connection to " + node + " ended while the broker was uploaded" + sent + ".",
+			"Check that the node is reachable, then press Try again."
+	case bootstrap.FailNoDeployDir:
+		return "No directory on " + node + " lets the SSH account run programs from it.",
+			"The broker needs a directory that the SSH account can write and run programs from: /tmp or its home directory. " +
+				"Check that one of them is writable and not mounted noexec."
+	case bootstrap.FailNoSpace:
+		return node + " has no space left for the broker" + sent + ".",
+			"Free space in /tmp or in the SSH account's home directory, then press Try again."
+	case bootstrap.FailWrite:
+		return node + " refused to write the broker" + sent + ".",
+			"Check that the SSH account can write to /tmp or its home directory, and its quota."
+	case bootstrap.FailIntegrity:
+		return "The broker did not match its checksum after it reached " + node + sent + ".",
+			"Press Try again. If it repeats, check the node's disk and its gzip and sha256sum tools."
+	case bootstrap.FailMissingTool:
+		return node + " lacks a tool that the broker's deployment needs: " + f.Tool + ".",
+			"Install " + f.Tool + " for the SSH account on the node."
+	case bootstrap.FailUnsafe:
+		return "A directory that the broker would use on " + node + " is not private to the SSH account.",
+			"Check the owner and permissions of /tmp and of the SSH account's home directory."
+	case bootstrap.FailCache, bootstrap.FailRemote:
+		return "The deployment script on " + node + " stopped.", fallback
+	default:
+		return "Starting the broker on " + node + " failed.", fallback
+	}
+}
+
+const (
+	kilobyte = 1_000
+	megabyte = 1_000_000
+)
+
+// byteText is a size in decimal units, as "15.8 MB".
+func byteText(n int64) string {
+	switch {
+	case n >= megabyte:
+		return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + " MB"
+	case n >= kilobyte:
+		return strconv.FormatFloat(float64(n)/1e3, 'f', 0, 64) + " kB"
+	default:
+		return strconv.FormatInt(n, 10) + " B"
+	}
 }
 
 func stageWords(stage string) string {
@@ -833,4 +1152,12 @@ func classOf(err error) sshaccess.Class {
 		return e.Class
 	}
 	return "other"
+}
+
+// blockWords names the size of the block that did not arrive, when it is known.
+func blockWords(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	return "(" + strconv.FormatInt(n, 10) + " bytes) "
 }

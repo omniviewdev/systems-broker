@@ -245,14 +245,7 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	b.WriteString("$ProcessIcons=$" + strconv.FormatBool(o.ProcessIcons) + "\n")
 	b.WriteString("$ServiceProcesses=$" + strconv.FormatBool(o.ServiceProcesses) + "\n")
 	b.WriteString("$Logs=$" + strconv.FormatBool(o.Logs) + "\n")
-	assign("CacheRequested", o.Cache.Directory)
-	assign("CacheMarker", "SB_CACHE_V1 "+strconv.FormatInt(o.Cache.MaxBytes, 10)+" "+strconv.Itoa(o.Cache.MaxEntries))
 	b.WriteString("$StaleLimit=" + strconv.Itoa(o.StaleLimit) + "\n")
-	if o.Cache.Enabled {
-		b.WriteString("$CacheEnabled=$true\n")
-	} else {
-		b.WriteString("$CacheEnabled=$false\n")
-	}
 	if len(o.RemoteDirs) == 0 {
 		b.WriteString(
 			"$Bases=@([IO.Path]::GetTempPath(),[Environment]::GetFolderPath('LocalApplicationData'),[Environment]::GetFolderPath('UserProfile'))\n",
@@ -267,14 +260,10 @@ func windowsConfig(o *normalizedOptions, token string) string {
 	return b.String()
 }
 
-func windowsLifecycle(o *normalizedOptions, artifact *Artifact, token string) (string, error) {
-	slot, err := cacheSlot(artifact.SHA256, o.Cache.MaxEntries)
-	if err != nil {
-		return "", err
-	}
+func windowsLifecycle(o *normalizedOptions, artifact *Artifact, token string) string {
 	return "param([System.IO.Stream]$WireInput)\n" + windowsConfig(o, token) +
 		"$Digest=" + powershellQuote(artifact.SHA256) + "\n$Size=" + strconv.FormatInt(artifact.Size, 10) +
-		"\n$SlotNumber=" + strconv.Itoa(slot) + "\n" + windowsCommon + windowsLifecycleBody, nil
+		"\n" + windowsCommon + windowsLifecycleBody
 }
 
 func windowsCleanup(o *normalizedOptions, token string) string {
@@ -423,36 +412,8 @@ try {
     Write-Marker 'staging' 0
     $ArtifactPath=Join-Path $Session 'broker.exe'
     $BrokerStartInfo=New-BrokerStartInfo $ArtifactPath
-    $CacheHit=$false
-    if($CacheEnabled){
-        $CacheDir=$CacheRequested
-        if(-not $CacheDir){$CacheDir=Join-Path ([Environment]::GetFolderPath('UserProfile')) '.systems-broker-cache-v1'}
-        if(-not [IO.Path]::IsPathRooted($CacheDir)){throw 'Cache directory must be absolute'}
-        try{
-            if(New-PrivateDirectory $CacheDir){
-                $Initial=Join-Path $CacheDir ".cache-owner.$Token"
-                [IO.File]::WriteAllText($Initial,$CacheMarker)
-                [IO.File]::Move($Initial,(Join-Path $CacheDir '.cache-owner'))
-            }
-        }catch{
-            if(-not [IO.Directory]::Exists($CacheDir)){throw}
-        }
-        for($Attempt=0;$Attempt -lt 20 -and -not [IO.File]::Exists((Join-Path $CacheDir '.cache-owner'));$Attempt++){Start-Sleep -Milliseconds 50}
-        if(-not (Private-Directory $CacheDir)){throw 'Existing cache directory is not private'}
-        $OwnerPath=Join-Path $CacheDir '.cache-owner'
-        $Info=Get-Item -LiteralPath $OwnerPath -Force
-        if($Info.Length -gt 128 -or ($Info.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or [IO.File]::ReadAllText($OwnerPath) -ne $CacheMarker){throw 'Cache ownership or limits mismatch'}
-        $Slot=Join-Path $CacheDir "slot-$SlotNumber"
-        $Info=Get-Item -LiteralPath $Slot -Force -ErrorAction SilentlyContinue
-        if($null -ne $Info){
-            if($Info.PSIsContainer -or ($Info.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Unsafe cache slot'}
-            if($Info.Length -eq $Size){
-                try {[IO.File]::Copy($Slot,$ArtifactPath,$true);$CacheHit=Valid-Artifact $ArtifactPath}catch{}
-            }
-        }
-    }
-    if($CacheHit){Status 'CACHE'}else{
-        Status 'UPLOAD'
+    Status 'UPLOAD'
+    if($true){
         $File=[IO.File]::Open($ArtifactPath,[IO.FileMode]::Create,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try {
             $Buffer=New-Object byte[] 65536
@@ -465,20 +426,6 @@ try {
         }finally{$File.Dispose()}
     }
     if(-not (Valid-Artifact $ArtifactPath)){throw 'Remote artifact size or SHA256 mismatch'}
-    if($CacheEnabled -and -not $CacheHit){
-        try {
-            if(Test-Path -LiteralPath $Slot){
-                $Info=Get-Item -LiteralPath $Slot -Force
-                if($Info.PSIsContainer -or ($Info.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'Unsafe cache slot'}
-                [IO.File]::Delete($Slot)
-            }
-            $Destination=[IO.File]::Open($Slot,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-            try {
-                $Source=[IO.File]::OpenRead($ArtifactPath)
-                try{$Source.CopyTo($Destination,65536)}finally{$Source.Dispose()}
-            }finally{$Destination.Dispose()}
-        }catch{[Console]::Error.WriteLine('systems-broker bootstrap: concurrent cache store skipped')}
-    }
     Write-Marker 'launching' 0
     try{$Child=Start-Broker $BrokerStartInfo}catch{
         $Started=$false

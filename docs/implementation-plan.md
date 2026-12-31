@@ -82,7 +82,7 @@ Common acceptance gates are formatting, static analysis, focused unit and integr
 
 **Limits:** Linux cleanup and disconnect paths have runtime evidence; Windows ACL/executable cleanup requires its own native run. Host power loss and forced termination can prevent immediate cleanup. Unsigned manifest integrity is not publisher authentication.
 
-**Dependencies / risks / decisions:** depends on 1–3 and release artifact contract. An unsigned manifest digest does not authenticate the manifest. No automatic elevation or persistent cache; fixed bootstrap commands only.
+**Dependencies / risks / decisions:** depends on 1–3 and release artifact contract. An unsigned manifest digest does not authenticate the manifest. No automatic elevation; a copy of the broker stays on a Linux node only with the explicit `ssh.broker.keep_broker` option (default off, see [bootstrap](bootstrap.md)); fixed bootstrap commands only.
 
 ## Milestone 5 — Linux host and networking
 

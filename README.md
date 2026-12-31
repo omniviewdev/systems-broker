@@ -80,7 +80,7 @@ flowchart LR
 
 The SDK verifies the SSH host key, selects a compatible artifact from a manifest you trust, and launches it in a private temporary directory without a PTY. For inspection, the broker reads native OS interfaces and installed metadata rather than parsing human-facing command output.
 
-Queries and watches share the connection. Ending the session stops the broker and triggers best-effort file cleanup; cleanup cannot survive every forced termination or host failure. Local mode skips SSH and launches the same broker as a child process.
+Queries and watches share the connection. Ending the session stops the broker and triggers best-effort file cleanup; cleanup cannot survive every forced termination or host failure. With `ssh.broker.keep_broker: true` (off by default, Linux nodes only) one copy of the broker and a small reference file stay in `$HOME/.systems-broker-kept-v1` on the node, so that the next start does not upload it again; no process, service or timer stays. With the option off this start leaves nothing and does not look at the kept directory at all; a copy kept earlier stays until you remove it (`CheckKept` finds it, `RemoveKept` removes it). Local mode skips SSH and launches the same broker as a child process.
 
 ### Snapshots first, then changes
 

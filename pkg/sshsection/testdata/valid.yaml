@@ -23,6 +23,7 @@ nodes:
 broker:
   enabled: true
   command_lines: true
+  keep_broker: true
 ---
 # no identity files: agent only
 user: root
@@ -57,3 +58,20 @@ host_keys:
 user: root
 broker:
   enabled: true
+---
+# the broker kept on the node
+user: root
+broker:
+  enabled: true
+  keep_broker: true
+---
+# keep_broker turned off
+user: root
+broker:
+  enabled: true
+  keep_broker: false
+---
+# keep_broker has no effect while the broker is off, and is no error
+user: root
+broker:
+  keep_broker: true
