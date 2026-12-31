@@ -128,6 +128,18 @@ func prepareLocalScript(
 	return d
 }
 
+// framed is data as the node's script reads it: frames of D and the next
+// uploadChunkBytes of data.
+func framed(data []byte) []byte {
+	var out []byte
+	for len(data) > 0 {
+		n := min(len(data), uploadChunkBytes)
+		out = append(append(out, 'D'), data[:n]...)
+		data = data[n:]
+	}
+	return out
+}
+
 func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture []byte) *localDeployment {
 	t.Helper()
 	d := prepareLocalFixture(t, o, token, fixture)
@@ -141,7 +153,7 @@ func startLocalFixture(t *testing.T, o *normalizedOptions, token string, fixture
 		if line != "SB1 UPLOAD "+token+" raw "+strconv.Itoa(len(fixture)) {
 			t.Fatalf("unexpected prepare status: %q", line)
 		}
-		if _, err = d.stdin.Write(fixture); err != nil {
+		if _, err = d.stdin.Write(framed(fixture)); err != nil {
 			t.Fatal(err)
 		}
 	}

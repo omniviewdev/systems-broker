@@ -310,3 +310,25 @@ func TestStatusShowsTheProgressOfAStart(t *testing.T) {
 		t.Fatalf("status after the start: %+v", s)
 	}
 }
+
+// deploy takes the node's raw flag into the deployment's options; a gzip that
+// failed once is not used again.
+func TestDeployOptionsHonourARawNode(t *testing.T) {
+	t.Parallel()
+	e := newBrokerEnv(t)
+	ctx := context.Background()
+	options := e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", Grants{}, nil, nil)
+	if options.NoCompression {
+		t.Fatal("compression is off for a node with no failure")
+	}
+	e.b.mu.Lock()
+	e.b.node("node1").raw = true
+	e.b.mu.Unlock()
+	options = e.b.deployOptions(ctx, "node1", &Bundle{}, "owner-owner", Grants{}, nil, nil)
+	if !options.NoCompression {
+		t.Fatal("a node whose gzip failed still gets gzip")
+	}
+	if other := e.b.deployOptions(ctx, "node2", &Bundle{}, "owner-owner", Grants{}, nil, nil); other.NoCompression {
+		t.Fatal("another node got the raw flag")
+	}
+}

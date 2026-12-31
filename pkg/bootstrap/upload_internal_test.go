@@ -47,7 +47,7 @@ func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) (lines 
 	}
 	lines = append(lines, line)
 	go func() {
-		_, _ = d.stdin.Write(payload)
+		_, _ = d.stdin.Write(framed(payload))
 		_ = d.stdin.Close()
 	}()
 	for {
@@ -145,7 +145,7 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatalf("status %q: %v", line, err)
 	}
 	// Half a chunk is sent: nothing is reported.
-	if _, err := d.stdin.Write(fixture[:uploadChunkBytes/2]); err != nil {
+	if _, err := d.stdin.Write(append([]byte{'D'}, fixture[:uploadChunkBytes/2]...)); err != nil {
 		t.Fatal(err)
 	}
 	reported := make(chan string, 16)
@@ -164,7 +164,7 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatalf("progress %q for half a chunk", line)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if _, err := d.stdin.Write(fixture[uploadChunkBytes/2:]); err != nil {
+	if _, err := d.stdin.Write(append(fixture[uploadChunkBytes/2:uploadChunkBytes:uploadChunkBytes], framed(fixture[uploadChunkBytes:])...)); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -406,5 +406,22 @@ func TestCompressedArtifactSkipsWhatDoesNotShrink(t *testing.T) {
 	}
 	if _, err = raw.Seek(0, io.SeekCurrent); err != nil {
 		t.Errorf("raw file closed: %v", err)
+	}
+}
+
+// A forgiven freeze ends when data reaches the node again, so a later stall
+// is not worded as a suspended computer.
+func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
+	t.Parallel()
+	watch := newWatchdog(func(error) {}, time.Now, time.Second)
+	defer watch.close()
+	u := &upload{c: &Connection{wd: watch}, o: &normalizedOptions{VerifyTimeout: time.Minute}, total: 100}
+	u.entered.Store(100)
+	watch.frozen.Store(true)
+	if !u.advance(100) {
+		t.Fatal("progress refused")
+	}
+	if watch.frozen.Load() {
+		t.Fatal("the freeze stayed after data arrived")
 	}
 }

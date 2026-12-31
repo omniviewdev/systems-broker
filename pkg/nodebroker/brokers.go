@@ -812,13 +812,9 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 	if err != nil {
 		return nil, "", b.loadFailure(node, err)
 	}
-	options := execOptions(bundle, owner, grants, func(context.Context) (bootstrap.ExecTransport, error) {
+	options := b.deployOptions(ctx, node, bundle, owner, grants, uploadWriter, func(context.Context) (bootstrap.ExecTransport, error) {
 		return bootstrap.NewSSHTransport(lease.Client()), nil
-	}, uploadWriter)
-	options.OnProgress = func(p bootstrap.Progress) { reportProgress(ctx, p) }
-	b.mu.Lock()
-	options.NoCompression = b.nodes[node] != nil && b.nodes[node].raw
-	b.mu.Unlock()
+	})
 	c, err := bootstrap.ConnectExec(life, options)
 	if err != nil {
 		return nil, "", startFailure(node, err)
@@ -841,6 +837,21 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 	done := make(chan struct{})
 	go func() { _ = c.Wait(); close(done) }()
 	return &deployed{conn: c, client: cl, done: done}, bundle.Artifact.Version, nil
+}
+
+// deployOptions are the options of one start of node's broker: the program's
+// grants and what this run knows of the node (a gzip that failed once is not
+// used again).
+func (b *Brokers) deployOptions(ctx context.Context, node string, bundle *Bundle, owner string, grants Grants,
+	uploadWriter func(context.Context, io.Writer) io.Writer,
+	open func(context.Context) (bootstrap.ExecTransport, error),
+) *bootstrap.ExecOptions {
+	options := execOptions(bundle, owner, grants, open, uploadWriter)
+	options.OnProgress = func(p bootstrap.Progress) { reportProgress(ctx, p) }
+	b.mu.Lock()
+	options.NoCompression = b.nodes[node] != nil && b.nodes[node].raw
+	b.mu.Unlock()
+	return options
 }
 
 // execOptions are the options of a broker's deployment: the bundled broker, the

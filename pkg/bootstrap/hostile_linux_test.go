@@ -606,7 +606,7 @@ func killedCases() []hostileCase {
 		}),
 		client("upload-sent", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent == e.large().wire() {
+				if sent >= e.large().wire()+(e.large().wire()+32767)/32768 {
 					tr.drop()
 				}
 			}
@@ -1021,6 +1021,18 @@ func (e *hostileEnv) expectRunningIntact(a *hostileArtifact) {
 func (e *hostileEnv) sessionDirs() []string {
 	matches, _ := filepath.Glob(filepath.Join(e.stage, ".systems-broker-*"))
 	return matches
+}
+
+// check is verify for a test that is no table case: what verify finds fails
+// the test. (A table case reads the violations itself, to tell known findings.)
+func (e *hostileEnv) check() {
+	e.t.Helper()
+	e.verify()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, v := range e.violations {
+		e.t.Errorf("unsafe: %s", v)
+	}
 }
 
 // verify waits until the start's processes are gone and then checks the

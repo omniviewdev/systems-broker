@@ -89,7 +89,7 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	big := e.large()
 	tr := e.transport()
 	// Two receive chunks (64 KiB) arrive; everything after only enters the window.
-	tr.through = 2 * 32 << 10
+	tr.through = 2 * (32<<10 + 1)
 	e.options = func(o *bootstrap.ExecOptions) {
 		o.UploadIdleTimeout = time.Second
 		o.UploadTimeout = time.Minute
@@ -105,8 +105,8 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	if failure.Kind != bootstrap.FailStalled {
 		t.Errorf("kind %q, want stalled: %v", failure.Kind, e.lastErr)
 	}
-	if failure.Sent != tr.through || failure.Total != big.wire() {
-		t.Errorf("stalled at %d of %d bytes, want %d of %d", failure.Sent, failure.Total, tr.through, big.wire())
+	if failure.Sent != 2*32<<10 || failure.Total != big.wire() {
+		t.Errorf("stalled at %d of %d bytes, want %d of %d", failure.Sent, failure.Total, 2*32<<10, big.wire())
 	}
 	if took < time.Second || took > 8*time.Second {
 		t.Errorf("failed after %s with a 1s idle limit", took)
@@ -116,7 +116,7 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 			t.Errorf("a stalled link is worded as %q: %v", advice, e.lastErr)
 		}
 	}
-	e.verify()
+	e.check()
 }
 
 // A slow link that moves bytes steadily passes: only a stop ends it.
@@ -138,7 +138,7 @@ func TestUploadSlowButSteadyPasses(t *testing.T) {
 	if took := time.Since(began); took < 500*time.Millisecond {
 		t.Errorf("the upload took only %s; it must exceed the idle limit to prove anything", took)
 	}
-	e.verify()
+	e.check()
 }
 
 func TestUploadIsGzipWhenTheNodeHasGzip(t *testing.T) {
@@ -173,7 +173,7 @@ func TestUploadIsGzipWhenTheNodeHasGzip(t *testing.T) {
 		last.Sent != big.wire() {
 		t.Errorf("phases %v, last %+v", phases, last)
 	}
-	e.verify()
+	e.check()
 }
 
 func TestUploadIsRawWithoutGzip(t *testing.T) {
@@ -190,7 +190,7 @@ func TestUploadIsRawWithoutGzip(t *testing.T) {
 		t.Errorf("uploaded %d bytes (compressed %v), want the %d raw bytes", conn.Uploaded, conn.Compressed, big.size)
 	}
 	e.closeConnection(conn)
-	e.verify()
+	e.check()
 }
 
 // A gzip that cannot do a round trip is not used: the raw bytes go, and the
@@ -209,7 +209,7 @@ func TestUploadIsRawWithBrokenGzip(t *testing.T) {
 		t.Errorf("uploaded %d bytes (compressed %v), want the %d raw bytes", conn.Uploaded, conn.Compressed, big.size)
 	}
 	e.closeConnection(conn)
-	e.verify()
+	e.check()
 }
 
 // A node that has no space says so: the cause is no space, not the link and
@@ -228,7 +228,7 @@ func TestUploadToAFullDiskIsNoSpace(t *testing.T) {
 	if failure.Total == 0 || failure.Sent >= failure.Total {
 		t.Errorf("no space after %d of %d bytes", failure.Sent, failure.Total)
 	}
-	e.verify()
+	e.check()
 }
 
 // A node where every deployment directory is noexec says so by its code.
@@ -242,7 +242,7 @@ func TestUploadWithNoExecDirectoryIsNamed(t *testing.T) {
 	if failure := uploadFailure(t, e.lastErr); failure.Kind != bootstrap.FailNoDeployDir || failure.Total != 0 {
 		t.Errorf("failure %+v, want no_deploy_dir before any upload: %v", failure, e.lastErr)
 	}
-	e.verify()
+	e.check()
 }
 
 // A missing tool is named from the fixed list, with no upload.
@@ -257,7 +257,7 @@ func TestUploadWithoutAToolNamesIt(t *testing.T) {
 	if failure.Kind != bootstrap.FailMissingTool || failure.Tool != "wc" || failure.Total != 0 {
 		t.Errorf("failure %+v, want missing wc: %v", failure, e.lastErr)
 	}
-	e.verify()
+	e.check()
 }
 
 // A pacing writer's own wait is not the link's silence: a writer that holds
@@ -279,7 +279,7 @@ func TestUploadPacingWaitIsNotAStall(t *testing.T) {
 	if got := e.runOnce(e.transport(), big); got != outcomeUploaded {
 		t.Fatalf("outcome %s: %v", got, e.lastErr)
 	}
-	e.verify()
+	e.check()
 }
 
 type pausingWriter struct {
@@ -314,7 +314,7 @@ func TestUploadCheckSlowerThanItsLimitIsNamed(t *testing.T) {
 	if failure.Kind != bootstrap.FailCheckSlow || failure.Sent != failure.Total || failure.Total != big.wire() {
 		t.Errorf("failure %+v: %v", failure, e.lastErr)
 	}
-	e.verify()
+	e.check()
 }
 
 // The search for a directory that fails for lack of space says so, not noexec.
@@ -327,7 +327,7 @@ func TestUploadFullDiskInTheSearchIsNoSpace(t *testing.T) {
 	if failure := uploadFailure(t, e.lastErr); failure.Kind != bootstrap.FailNoSpace {
 		t.Errorf("kind %q, want no_space: %v", failure.Kind, e.lastErr)
 	}
-	e.verify()
+	e.check()
 }
 
 func TestUploadNoCompressionSendsTheRawBytes(t *testing.T) {
@@ -344,7 +344,7 @@ func TestUploadNoCompressionSendsTheRawBytes(t *testing.T) {
 		t.Errorf("uploaded %d bytes (compressed %v), want the %d raw bytes", conn.Uploaded, conn.Compressed, big.size)
 	}
 	e.closeConnection(conn)
-	e.verify()
+	e.check()
 }
 
 // The writer hook sees the artifact stream and nothing else, and can pace it.
@@ -365,5 +365,59 @@ func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	if got := seen.Load(); got != big.wire() {
 		t.Errorf("the hook saw %d bytes, want the %d of the upload", got, big.wire())
 	}
-	e.verify()
+	e.check()
 }
+
+// A pacing writer that waits longer than the node's own limit is no stall: the
+// client sends a sign of life while it waits, so the node's limit stays short.
+func TestUploadPacingLongerThanTheNodesLimitIsNoStall(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadIdleTimeout = 500 * time.Millisecond // the node waits 1 s for a frame or a sign of life
+		o.UploadTimeout = time.Minute
+		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
+			return &pausingWriter{w: w, pause: 2500 * time.Millisecond}
+		}
+	}
+	if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	e.check()
+}
+
+// The context that the writer hook gets ends with the start, so that a
+// throttling writer can stop on cancel.
+func TestUploadWriterContextEndsOnCancel(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	ended := make(chan bool, 1)
+	waiting := make(chan struct{})
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadWriter = func(ctx context.Context, w io.Writer) io.Writer {
+			return writerFunc(func(p []byte) (int, error) {
+				close(waiting)
+				select {
+				case <-ctx.Done():
+					ended <- true
+					return 0, context.Cause(ctx)
+				case <-time.After(5 * time.Second):
+					ended <- false
+					return w.Write(p)
+				}
+			})
+		}
+	}
+	ctx, cancel := context.WithCancel(e.t.Context())
+	go func() { <-waiting; cancel() }()
+	if _, err := e.start(ctx, e.transport(), e.large()); err == nil {
+		t.Fatal("a cancelled start went on")
+	}
+	if !<-ended {
+		t.Fatal("the writer's context did not end on cancel")
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

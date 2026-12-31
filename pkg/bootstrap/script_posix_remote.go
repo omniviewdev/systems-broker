@@ -52,7 +52,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 	assign("token", token)
 	assign("digest", artifact.SHA256)
 	assign("size", strconv.FormatInt(artifact.Size, 10))
-	// The node waits twice the client's idle limit for one chunk, so that the
+	// The node waits twice the client's idle limit for one frame or sign of life, so that the
 	// client's own limit, which it words, always ends a stalled upload first.
 	// The node's timeout only ends what a vanished client leaves behind.
 	var receiveSeconds int64
@@ -284,6 +284,22 @@ receive() {
     while [ "$received" -lt "$total" ]; do
         want=$((total - received))
         [ "$want" -le 32768 ] || want=32768
+        # A frame is D and then the next chunk of data; K is a sign of life
+        # that the client sends while it waits for its pacing.
+        set -- head -c 1
+        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
+        status=0
+        kind=$(LC_ALL=C "$@" 2>/dev/null) || status=$?
+        case "$status" in
+            0) ;;
+            124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
+            *) fail CLOSED 'the upload ended early' ;;
+        esac
+        case "$kind" in
+            K) continue ;;
+            D) ;;
+            *) fail CLOSED 'the upload ended early' ;;
+        esac
         set -- head -c "$want"
         if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
         status=0

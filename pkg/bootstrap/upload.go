@@ -396,6 +396,8 @@ func (u *upload) advance(sent int64) bool {
 		return true
 	}
 	u.arrived.Store(sent)
+	// Data reached the node again: a freeze that was forgiven is over.
+	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()
 	u.mu.Lock()
 	rate := u.meter.add(time.Now(), sent)
@@ -439,6 +441,87 @@ func (e *enteredWriter) Write(p []byte) (int, error) {
 	e.u.c.wd.release()
 	defer e.u.c.wd.hold()
 	return e.w.Write(p)
+}
+
+// framer puts the upload on the wire as frames the node reads one by one: 'D'
+// and then the next uploadChunkBytes of data (fewer for the last), or a lone
+// 'K', a sign of life. The client sends 'K' while it waits for a place among
+// uploads or for its pacing writer, so the node's own limit can stay at about
+// a minute however long the client waits, and a client that is gone ends on the
+// node at that limit. No 'K' follows the last frame: the node then hands its
+// input to the broker.
+type framer struct {
+	u         *upload
+	mu        sync.Mutex
+	buf       []byte
+	remaining int64
+	// done is set once the last frame is written; it is read without mu.
+	done atomic.Bool
+}
+
+func (f *framer) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	written := 0
+	for len(p) > 0 {
+		want := int(min(int64(uploadChunkBytes), f.remaining))
+		if want == 0 {
+			return written, errors.New("bootstrap: more upload bytes than announced")
+		}
+		if f.buf == nil {
+			f.buf = make([]byte, 1, 1+uploadChunkBytes)
+			f.buf[0] = 'D'
+		}
+		take := min(len(p), want-(len(f.buf)-1))
+		f.buf = append(f.buf, p[:take]...)
+		p = p[take:]
+		written += take
+		if len(f.buf)-1 == want {
+			if err := f.flush(want); err != nil {
+				return written, err
+			}
+		}
+	}
+	return written, nil
+}
+
+// flush sends the frame in buf. The caller holds f.mu.
+func (f *framer) flush(want int) error {
+	f.u.entered.Add(int64(want))
+	f.u.c.wd.release()
+	_, err := f.u.c.stdin.Write(f.buf)
+	f.u.c.wd.hold()
+	f.buf = f.buf[:1]
+	f.remaining -= int64(want)
+	if f.remaining == 0 {
+		f.done.Store(true)
+	}
+	return err
+}
+
+// alive sends a sign of life every interval until stop is closed, but never
+// after the last frame.
+func (f *framer) alive(interval time.Duration, stop <-chan struct{}, ended chan<- struct{}) {
+	defer close(ended)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+		f.mu.Lock()
+		if f.done.Load() {
+			f.mu.Unlock()
+			return
+		}
+		_, err := f.u.c.stdin.Write([]byte{'K'})
+		f.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
 }
 
 // heldWriter wraps the program's writer: the time it waits is its own, not

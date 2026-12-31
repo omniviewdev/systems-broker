@@ -501,9 +501,25 @@ func (c *Connection) transfer(
 		copyDone: make(chan error, 1),
 	}
 	u.begin()
-	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
+	var frames *framer
+	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
+	if progressive {
+		frames = &framer{u: u, remaining: wire}
+		out = frames
+		stop, ended := make(chan struct{}), make(chan struct{})
+		go frames.alive(max(o.UploadIdleTimeout/2, 10*time.Millisecond), stop, ended)
+		defer func() {
+			close(stop)
+			// A write of a sign of life that blocks on a dead channel ends
+			// with the transport; only a good start waits for it.
+			if frames.done.Load() {
+				<-ended
+			}
+		}()
+	}
+	var sink io.Writer = out
 	if o.UploadWriter != nil {
-		sink = &heldWriter{w: o.UploadWriter(ctx, sink), u: u}
+		sink = &heldWriter{w: o.UploadWriter(ctx, out), u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}
