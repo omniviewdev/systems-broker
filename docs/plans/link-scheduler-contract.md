@@ -88,7 +88,7 @@ Rules:
 
 - **Decided:** work that cannot be interrupted, such as a running remote command, is admitted and not interrupted.
 - **Decided:** a transfer that can be interrupted asks for budget in chunks. It therefore gives way to higher work within one chunk. Baseline: the size of a chunk. Proposed first value: the bytes that the link moves in 250 ms, at least 4 KiB and at most 256 KiB.
-- **Clarified 2027-01:** a transfer that can be interrupted gives its place back between two chunks while work of any higher class waits for lack of a place, in every state of the link, and asks for a place again as `Bulk`. It holds no place while it waits for its pace or for a paused budget. Its bytes count chunk by chunk, for the shares and for its key, so that a running transfer is never below its share because it is not done yet. In `Constrained`, a transfer that cannot be interrupted holds at most one place, and never the last place below the floor while `Background` is below its minimum share.
+- **Clarified 2027-01:** a transfer that can be interrupted gives its place back between two chunks when the order of this section would give the free place to waiting work of another class, the transfer itself counted as waiting in its present class. This holds in every state of the link. It asks for a place again in its present class, so a raise holds. It holds no place while it waits for its pace or for a paused budget. Its bytes count chunk by chunk, for the shares and for its key, so that a running transfer is never below its share because it is not done yet. In `Constrained`, a transfer that cannot be interrupted holds at most one place, and never the last place below the floor while `Background` is below its minimum share.
 
 ### Nested work
 
