@@ -71,7 +71,7 @@ Rules:
 - **Decided:** `Background` has a guaranteed minimum share of cost over a time window, also under constant load of higher classes. `Bulk` has a smaller share, so that a transfer always ends. Shares count cost, not the number of calls. Baseline: the shares and the window.
 - **Proposed:** cost is bytes sent plus bytes received, plus a fixed amount per call for the round trip. Cost is known only when the work is done. The share accounting may therefore run behind by one piece of work.
 - **Decided:** the scheduler is fair between keys of one class, by cost. One slow target cannot take all places of its class.
-- **Clarified 2027-01:** a key that waits again after an idle time keeps at most one piece of work of lead over the keys that wait, so that leaving and coming back never earns a key more than its share.
+- **Clarified 2027-01:** a key that waits again after an idle time keeps at most one piece of work of lead over the keys that wait, beside the one piece by which the accounting may run behind, so that leaving and coming back never earns a key more than its share.
 - **Clarified 2027-01:** when `Background` and `Bulk` are both below their minimum share, `Background` goes first.
 
 ### Places
@@ -85,7 +85,7 @@ Rules:
 
 - **Decided:** work that cannot be interrupted, such as a running remote command, is admitted and not interrupted.
 - **Decided:** a transfer that can be interrupted asks for budget in chunks. It therefore gives way to higher work within one chunk. Baseline: the size of a chunk. Proposed first value: the bytes that the link moves in 250 ms, at least 4 KiB and at most 256 KiB.
-- **Clarified 2027-01:** in `Constrained`, a transfer that can be interrupted gives its place back between two chunks while `View` or `Background` work waits, and asks for a place again as `Bulk`. A transfer that cannot be interrupted holds at most one place, and never the last place below the floor while `Background` is below its minimum share.
+- **Clarified 2027-01:** a transfer that can be interrupted gives its place back between two chunks while `View` or `Background` work waits for lack of a place, in every state of the link, and asks for a place again as `Bulk`. Its cost counts once, when it is done. In `Constrained`, a transfer that cannot be interrupted holds at most one place, and never the last place below the floor while `Background` is below its minimum share.
 
 ### Nested work
 
