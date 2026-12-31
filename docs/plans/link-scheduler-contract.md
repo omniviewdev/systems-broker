@@ -71,23 +71,28 @@ Rules:
 - **Decided:** `Background` has a guaranteed minimum share of cost over a time window, also under constant load of higher classes. `Bulk` has a smaller share, so that a transfer always ends. Shares count cost, not the number of calls. Baseline: the shares and the window.
 - **Proposed:** cost is bytes sent plus bytes received, plus a fixed amount per call for the round trip. Cost is known only when the work is done. The share accounting may therefore run behind by one piece of work.
 - **Decided:** the scheduler is fair between keys of one class, by cost. One slow target cannot take all places of its class.
+- **Clarified 2027-01:** a key that waits again after an idle time keeps at most one piece of work of lead over the keys that wait, so that leaving and coming back never earns a key more than its share.
+- **Clarified 2027-01:** when `Background` and `Bulk` are both below their minimum share, `Background` goes first.
 
 ### Places
 
 - **Proposed:** in state `Normal`, a group has as many places as the plugin allows in parallel today. The plugin gives that number in the configuration. The scheduler therefore never lowers the parallelism of a fast link. It only orders work when more work arrives than the plugin already allows.
 - **Proposed:** in state `Constrained`, the scheduler lowers the number of places by what it observes (time and bytes of finished work). If a group has two places or more, the classes below `Health` can use all places but one. The last place is the floor for `Interactive` and `Health`. A group with one place has no floor place; `Interactive` and `Health` take that place first when it frees.
+- **Clarified 2027-01:** in `Constrained` a group with two places or more has at most one place fewer than in `Normal`, and at least one place. The number is the bytes that the link carries in one round trip (measured throughput times round-trip time) divided by the average bytes of a finished call, rounded up. It is looked at again with each finished call and each transfer sample, and changes at most once per second.
 - **Decided:** a person sets nothing. The scheduler adapts the places and the pace of `Bulk` from what it observes.
 
 ### Work that cannot be interrupted, and chunks
 
 - **Decided:** work that cannot be interrupted, such as a running remote command, is admitted and not interrupted.
 - **Decided:** a transfer that can be interrupted asks for budget in chunks. It therefore gives way to higher work within one chunk. Baseline: the size of a chunk. Proposed first value: the bytes that the link moves in 250 ms, at least 4 KiB and at most 256 KiB.
+- **Clarified 2027-01:** in `Constrained`, a transfer that can be interrupted gives its place back between two chunks while `View` or `Background` work waits, and asks for a place again as `Bulk`. A transfer that cannot be interrupted holds at most one place, and never the last place below the floor while `Background` is below its minimum share.
 
 ### Nested work
 
 A gap in the source: an action can hold a grant and then make calls that go through a wrapper. If the wrapper asked for a second place, the action could wait for itself.
 
 - **Proposed:** a grant can be put into a context. Work that asks for a place under a context that already holds a grant of the same group does not wait. It runs under the held grant, and its cost counts for that grant.
+- **Clarified 2027-01:** `Do` books no call of its own for the cost of a grant when work nested under it booked calls; the nested calls are its cost.
 - **Proposed:** a grant of another group is asked for in the normal way. A plugin should not hold a grant of one group while it waits for a place in another. `MaxWait` bounds that wait.
 - **Decided:** the safety checks of the plugins stay as strong as today. A change waits for its place before it reads the facts it judges. It never waits between the judgement and the send. Nested work makes this possible: the change holds one `Interactive` grant from its first read to its send.
 
@@ -137,6 +142,7 @@ stateDiagram-v2
   - the measured throughput is low (baseline; first proposal: below 2 Mbit/s);
   - a queue stands (baseline; proposed first rule: the round-trip time is more than twice its lowest value, and more than 100 ms above it).
 - **Decided:** the state goes in quickly and out slowly. It goes in after a few bad samples in a row (baseline; proposed: 3). It goes out only after a longer good time (baseline; first proposal: 60 s). The thresholds for going out are better than those for going in (baseline; proposed: 200 ms and 3 Mbit/s). The state therefore does not flap.
+- **Clarified 2027-01:** a lost or broken connection counts as one bad sample, with the same number of samples in a row as any other bad sample: one in `Unknown`, the number for going in from `Normal`. A sample that is good or between the thresholds ends the run of lost connections. Good samples after a lost connection lead to `Normal` as after any other bad sample.
 
 ### Age of samples
 
