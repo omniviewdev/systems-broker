@@ -331,6 +331,15 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	}
 }
 
+// requireKeptSystem skips on a system that keeps no copy: only Linux nodes do.
+func requireKeptSystem(t *testing.T) {
+	t.Helper()
+	requirePOSIX(t)
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux nodes keep a copy; TestPOSIXKeptIsLinuxOnly covers the answer elsewhere")
+	}
+}
+
 const keptReference = "00112233445566778899aabbccddeeff"
 
 // keptHome is a node home that the account owns and nobody else can write.
@@ -354,7 +363,7 @@ func keptDigest() string { return testManifest([]byte(echoFixture)).Artifacts[0]
 
 func TestPOSIXKeptCopyIsStoredReusedAndReplacedWhenCorrupt(t *testing.T) {
 	t.Parallel()
-	requirePOSIX(t)
+	requireKeptSystem(t)
 	home := keptHome(t)
 	o := keptOptions(t, trustedTempDir(t))
 	first := startLocalHome(t, o, strings.Repeat("1", 64), []byte(echoFixture), home)
@@ -392,7 +401,7 @@ func TestPOSIXKeptCopyIsStoredReusedAndReplacedWhenCorrupt(t *testing.T) {
 // in place of the copy is removed, not followed.
 func TestPOSIXKeptRejectsSymlinks(t *testing.T) {
 	t.Parallel()
-	requirePOSIX(t)
+	requireKeptSystem(t)
 	home := keptHome(t)
 	o := keptOptions(t, trustedTempDir(t))
 	victim := filepath.Join(home, "unrelated")
@@ -434,7 +443,7 @@ func TestPOSIXKeptRejectsSymlinks(t *testing.T) {
 // session directory and the node's home gets nothing.
 func TestPOSIXKeptRefusesAMutableHome(t *testing.T) {
 	t.Parallel()
-	requirePOSIX(t)
+	requireKeptSystem(t)
 	home := keptHome(t)
 	if err := os.Chmod(home, 0o777); err != nil {
 		t.Fatal(err)
@@ -462,7 +471,7 @@ func TestPOSIXQuotingRoundTrip(t *testing.T) {
 
 func TestPOSIXKeptConcurrentStartsKeepOneCopy(t *testing.T) {
 	t.Parallel()
-	requirePOSIX(t)
+	requireKeptSystem(t)
 	home := keptHome(t)
 	o := keptOptions(t, trustedTempDir(t))
 	for i := range 8 {
@@ -648,5 +657,23 @@ func TestScriptWithTheOptionOffMentionsNoKeptDirectory(t *testing.T) {
 	on := posixLifecycle(o, &manifest.Artifacts[0], strings.Repeat("a", 64), 0)
 	if !strings.Contains(on, ".systems-broker-kept-v1") {
 		t.Fatal("the script with the option on has no kept directory")
+	}
+}
+
+// A node that is not Linux (macOS) keeps nothing, says so, touches nothing in
+// the home and still starts the broker. The node's uname is a function here, so
+// that every system runs the same case.
+func TestPOSIXKeptIsLinuxOnly(t *testing.T) {
+	t.Parallel()
+	requirePOSIX(t)
+	home := keptHome(t)
+	prefix := "HOME=" + shellQuote(home) + "\nexport HOME\nuname() { echo Darwin; }\n"
+	d := startLocalWith(t, keptOptions(t, trustedTempDir(t)), strings.Repeat("9", 64), []byte(echoFixture), prefix)
+	d.finish(t, []byte("runs"))
+	if d.cached || !strings.HasPrefix(d.kept, "notstored PLATFORM 0 0") {
+		t.Fatalf("cached %v, kept %q", d.cached, d.kept)
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("the home holds %v (%v)", entries, err)
 	}
 }
