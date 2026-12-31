@@ -302,10 +302,12 @@ probe_frame() {
     : > "$session/.probe.out" 2>/dev/null || return 1
     {
         printf '%s' "$probe_header"
-        if [ "$2" -le 8 ]; then sleep 0.02 2>/dev/null || :; fi
         head -c "$2" "$session/.probe.data"
         printf 'TRAILER-K0000000'
     } | {
+        # The reader starts when the pipe already holds the frame and what
+        # follows it: read ahead shows only when there is something to take.
+        sleep 0.05 2>/dev/null || sleep 1 || :
         got=$(read_with "$1" 8) && [ "$got" = "$probe_header" ] || exit 1
         read_with "$1" "$2" > "$session/.probe.out" || exit 1
         rest=$(cat) && [ "$rest" = 'TRAILER-K0000000' ] || exit 1
@@ -323,6 +325,8 @@ probe_reader() {
 # none, the upload is one stream that one reader takes, as it always was.
 choose_reader() {
     reader=none
+    # The proof needs sleep, to let a pipe fill before the reader starts.
+    command -v sleep >/dev/null 2>&1 || return 0
     printf '%0262144d' 0 > "$session/.probe.data" 2>/dev/null || return 0
     have=$(wc -c < "$session/.probe.data" 2>/dev/null) || have=0
     if [ "$((have))" -eq 262144 ]; then

@@ -519,13 +519,14 @@ func TestUploadDropInTheMiddleOfABiggestBlockIsNoStall(t *testing.T) {
 // little more is a stall, worded with its size and the time.
 func TestUploadBlockJustBelowAndJustAboveItsLimit(t *testing.T) {
 	t.Parallel()
-	// The first block is 16 KiB: 1 s + 16384/50000 s = 1.33 s.
+	// The first block is 16 KiB: 2 s + 16384/50000 s = 2.33 s (the node's own limit
+	// is 4 s + 0.33 s + 1 s, later than the client's).
 	for name, tc := range map[string]struct {
 		delay time.Duration
 		stall bool
 	}{
-		"below": {delay: 900 * time.Millisecond},
-		"above": {delay: 1900 * time.Millisecond, stall: true},
+		"below": {delay: 1000 * time.Millisecond},
+		"above": {delay: 3200 * time.Millisecond, stall: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -539,7 +540,7 @@ func TestUploadBlockJustBelowAndJustAboveItsLimit(t *testing.T) {
 			}
 			e.options = func(o *bootstrap.ExecOptions) {
 				o.NoCompression = true
-				o.UploadIdleTimeout = time.Second
+				o.UploadIdleTimeout = 2 * time.Second
 				o.MinLinkRate = 50_000
 				o.UploadTimeout = time.Minute
 			}
