@@ -73,6 +73,7 @@ Rules:
 - **Decided:** the scheduler is fair between keys of one class, by cost. One slow target cannot take all places of its class.
 - **Clarified 2027-01:** fairness between keys is start-time fair queuing, per group and class. Each key has a counter of the cost it was served; the cost of a piece is added when the piece is done (of a transfer: with each chunk), and before that its estimate counts, at most what the link moves in one second (256 KiB until that is measured). The class has a level: the counter with which the piece granted last began; it never goes down. A key that begins to wait, also after a transfer gave its place back, continues with the higher of its own counter and the level. The waiting key with the lowest counter goes first; between equal counters, the one that waits longest. So a key earns nothing by leaving and coming back, a key that used a free link alone pays at most one piece for it later, and no key waits for more than one piece of each other key beyond its share.
 - **Clarified 2027-01:** when `Background` and `Bulk` are both below their minimum share, `Background` goes first.
+- **Clarified 2027-01:** the minimum share of `Background` is measured against the cost of all classes except `Bulk`, that of `Bulk` against the cost of all classes. What `Bulk` takes is left over by the others and never pushes a visible page back.
 
 ### Places
 
