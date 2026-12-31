@@ -113,7 +113,7 @@ func TestHostileNodeAnswers(t *testing.T) {
 		{
 			// The node's own stall code carries the node's own limit, twice
 			// the idle limit, not zero.
-			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "for 2s", stalled: true,
+			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "within 6s", stalled: true,
 			kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{

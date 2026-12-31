@@ -60,6 +60,7 @@ func posixLifecycle(o *normalizedOptions, artifact *Artifact, token string, gzip
 		receiveSeconds = int64(o.receiveTimeout() / time.Second)
 	}
 	assign("receive_timeout", strconv.FormatInt(receiveSeconds, 10))
+	assign("min_rate", strconv.FormatInt(o.MinLinkRate, 10))
 	assign("gzip_size", strconv.FormatInt(gzipSize, 10))
 	assign("max_lifetime", o.MaxSessionDuration.String())
 	assign("stale_limit", strconv.Itoa(o.StaleLimit))
@@ -301,22 +302,26 @@ receive() {
         esac
         want=${header#D}
         while :; do case "$want" in 0?*) want=${want#0} ;; *) break ;; esac; done
-        [ "$want" -gt 0 ] && [ "$want" -le 1048576 ] && [ "$want" -le "$((total - received))" ] ||
+        [ "$want" -gt 0 ] && [ "$want" -le 262144 ] && [ "$want" -le "$((total - received))" ] ||
             fail CLOSED 'the upload ended early'
+        # A block has the receive limit and the time that it takes at the
+        # slowest link that must not stall: the client uses the same rule.
         set -- head -c "$want"
-        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$receive_timeout" "$@"; fi
+        if [ "$receive_timeout" -gt 0 ]; then set -- timeout "$((receive_timeout + want / min_rate + 1))" "$@"; fi
         status=0
-        err=$(LC_ALL=C "$@" 2>&1 >> "$destination") || status=$?
+        LC_ALL=C "$@" 2>"$session/.err" >> "$destination" || status=$?
         case "$status" in
             0) ;;
             124|137|143) fail STALL 'no data from the client before the receive deadline' ;;
-            *) write_failed "$err" ;;
+            *) write_failed "$(head -c 200 "$session/.err" 2>/dev/null)" ;;
         esac
-        have=$(wc -c < "$destination") || fail WRITE 'cannot measure the received data'
-        [ "$((have))" -eq "$((received + want))" ] || fail CLOSED 'the upload ended early'
         received=$((received + want))
         printf 'SB1 PROGRESS %s %s\n' "$token" "$received"
     done
+    # A frame that ended early has no header after it, so the loop above ends
+    # with CLOSED; the last frame is measured here, once, not once per frame.
+    have=$(wc -c < "$destination") || fail WRITE 'cannot measure the received data'
+    [ "$((have))" -eq "$total" ] || fail CLOSED 'the upload ended early'
 }
 cache_hit=false
 if [ "$cache_enabled" = true ]; then

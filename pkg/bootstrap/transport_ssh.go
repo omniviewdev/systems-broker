@@ -45,6 +45,7 @@ type Options struct {
 	UploadTimeout         time.Duration
 	OnProgress            func(Progress)
 	VerifyTimeout         time.Duration
+	MinLinkRate           int64
 	NoCompression         bool
 	UploadWriter          func(context.Context, io.Writer) io.Writer
 	CleanupTimeout        time.Duration

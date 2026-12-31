@@ -41,7 +41,7 @@ const (
 	MaxStarts = 3
 	// startTimeout bounds the SSH dial and, after the upload, the broker's
 	// handshake. It does not bound the upload: that ends by progress, when
-	// no byte arrives on the node for bootstrap's idle limit, and at the
+	// no block arrives on the node within bootstrap's limit for it, and at the
 	// absolute limit of bootstrap.ExecOptions.UploadTimeout.
 	startTimeout = 2 * time.Minute
 	// failedUploadsToWait is how many failed uploads in a row make a node wait
@@ -1045,4 +1045,12 @@ func classOf(err error) sshaccess.Class {
 		return e.Class
 	}
 	return "other"
+}
+
+// blockWords names the size of the block that did not arrive, when it is known.
+func blockWords(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	return "(" + strconv.FormatInt(n, 10) + " bytes) "
 }

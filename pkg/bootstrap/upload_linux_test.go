@@ -459,3 +459,101 @@ func TestUploadSlowLinkGetsSmallFrames(t *testing.T) {
 	}
 	e.check()
 }
+
+// A gzip that round-trips two bytes but unpacks a big stream to something else
+// makes a consistent, wrong compressed form: the node says INTEGRITY, and the
+// kept form is forgotten so that the next start makes it again.
+func TestUploadIntegrityFailureForgetsTheKeptGzip(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	real, err := exec.LookPath("gzip")
+	if err != nil {
+		t.Skip("no gzip")
+	}
+	shim := "#!/bin/sh\nif [ \"$1\" = -dc ]; then\n  f=\"$0.tmp.$$\"; cat > \"$f\"\n  if [ \"$(wc -c < \"$f\")\" -lt 100 ]; then " + real + " -dc < \"$f\"; r=$?; rm -f \"$f\"; exit $r; fi\n  rm -f \"$f\"; printf wrong; exit 0\nfi\nexec " + real + " \"$@\"\n"
+	e.nodePath = nodePathWithout(t, map[string]string{"gzip": shim})
+	big := e.large()
+	if got := e.runOnce(e.transport(), big); got != outcomeRefused {
+		t.Fatalf("outcome %s", got)
+	}
+	if failure := uploadFailure(t, e.lastErr); failure.Kind != bootstrap.FailIntegrity || !failure.Compressed {
+		t.Fatalf("failure %+v", failure)
+	}
+	matches, _ := filepath.Glob(filepath.Join(big.dir, ".sb-gzip-v1-*"))
+	if len(matches) != 0 {
+		t.Fatalf("the wrong compressed form is still kept: %v", matches)
+	}
+	e.check()
+}
+
+// A link that falls by a factor of 30 or more while a biggest block is on its
+// way is no stall: a block has the idle limit and its size at the slowest link.
+func TestUploadDropInTheMiddleOfABiggestBlockIsNoStall(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	huge := e.artifact("drop", 1<<20)
+	tr := e.transport()
+	tr.trickle = func(sent int64) int64 {
+		// Fast until 400 kB, so that blocks grow to their biggest, then 100 kB/s.
+		if sent > 400<<10 {
+			return 100_000
+		}
+		return 0
+	}
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.NoCompression = true
+		o.UploadIdleTimeout = time.Second
+		o.MinLinkRate = 50_000 // a 256 KiB block has 1 s + 5.2 s
+		o.UploadTimeout = time.Minute
+	}
+	if got := e.runOnce(tr, huge); got != outcomeUploaded {
+		t.Fatalf("outcome %s: %v", got, e.lastErr)
+	}
+	e.check()
+}
+
+// A block that takes a little less than its limit passes; one that takes a
+// little more is a stall, worded with its size and the time.
+func TestUploadBlockJustBelowAndJustAboveItsLimit(t *testing.T) {
+	t.Parallel()
+	// The first block is 16 KiB: 1 s + 16384/50000 s = 1.33 s.
+	for name, tc := range map[string]struct {
+		delay time.Duration
+		stall bool
+	}{
+		"below": {delay: 900 * time.Millisecond},
+		"above": {delay: 1900 * time.Millisecond, stall: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newUploadEnv(t, nil)
+			tr := e.transport()
+			var once atomic.Bool
+			tr.beforeUpload = func(int) {
+				if once.CompareAndSwap(false, true) {
+					time.Sleep(tc.delay)
+				}
+			}
+			e.options = func(o *bootstrap.ExecOptions) {
+				o.NoCompression = true
+				o.UploadIdleTimeout = time.Second
+				o.MinLinkRate = 50_000
+				o.UploadTimeout = time.Minute
+			}
+			got := e.runOnce(tr, e.large())
+			if !tc.stall {
+				if got != outcomeUploaded {
+					t.Fatalf("outcome %s: %v", got, e.lastErr)
+				}
+				e.check()
+				return
+			}
+			failure := uploadFailure(t, e.lastErr)
+			if failure.Kind != bootstrap.FailStalled || failure.Block != 16<<10 ||
+				!strings.Contains(failure.Error(), "no complete block of 16384 bytes arrived within") {
+				t.Fatalf("failure %+v: %v", failure, e.lastErr)
+			}
+			e.check()
+		})
+	}
+}

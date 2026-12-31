@@ -111,6 +111,9 @@ type Failure struct {
 	Elapsed     time.Duration
 	// Limit is the idle or absolute limit that ended the upload.
 	Limit time.Duration
+	// Block is the size of the data in flight, the block that did not arrive, when
+	// the upload stalled.
+	Block int64
 	// Compressed says that the upload was a gzip stream.
 	Compressed bool
 	Err        error
@@ -123,7 +126,10 @@ func (f *Failure) Error() string {
 	}
 	switch f.Kind {
 	case FailStalled:
-		return fmt.Sprintf("upload stalled: no byte reached the node for %s%s", f.Limit, progress)
+		if f.Block > 0 {
+			return fmt.Sprintf("upload stalled: no complete block of %d bytes arrived within %s%s", f.Block, f.Limit, progress)
+		}
+		return fmt.Sprintf("upload stalled: no data arrived within %s%s", f.Limit, progress)
 	case FailTooSlow:
 		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)
 	case FailCheckSlow:
@@ -292,6 +298,15 @@ func (w *watchdog) arm(limit time.Duration, cause func() error) {
 	w.limit, w.cause, w.since = limit, cause, w.now()
 }
 
+// setLimit changes the idle limit that is armed, keeping its start.
+func (w *watchdog) setLimit(limit time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.limit > 0 {
+		w.limit = limit
+	}
+}
+
 // touch renews the idle limit: progress was seen.
 func (w *watchdog) touch() {
 	w.mu.Lock()
@@ -363,6 +378,23 @@ func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Fail
 	}
 }
 
+// limitNow is how long what is in flight may take to arrive: the idle limit
+// and the time that the data takes at the slowest link that must not stall.
+func (u *upload) limitNow() time.Duration {
+	flight := max(u.entered.Load()-u.arrived.Load(), 0)
+	return u.o.UploadIdleTimeout + time.Duration(flight)*time.Second/time.Duration(u.o.MinLinkRate)
+}
+
+// refreshLimit sets the idle limit for the data now in flight.
+func (u *upload) refreshLimit() { u.c.wd.setLimit(u.limitNow()) }
+
+// stallFailure is the failure of an upload whose block did not arrive in time.
+func (u *upload) stallFailure() error {
+	f := u.failure(FailStalled, u.limitNow(), nil)
+	f.Block = max(u.entered.Load()-u.arrived.Load(), 0)
+	return f
+}
+
 func (u *upload) report(phase Phase, sent int64, rate float64) {
 	if u.o.OnProgress != nil {
 		u.o.OnProgress(Progress{Phase: phase, Sent: sent, Total: u.total, Rate: rate, Compressed: u.compressed})
@@ -374,8 +406,7 @@ func (u *upload) begin() {
 	u.began = time.Now()
 	u.lastReport = u.began
 	u.nextFrame.Store(firstFrameBytes)
-	idle := u.o.UploadIdleTimeout
-	u.c.wd.arm(idle, func() error { return u.failure(FailStalled, idle, nil) })
+	u.c.wd.arm(u.o.UploadIdleTimeout, func() error { return u.stallFailure() })
 	limit := u.o.UploadTimeout
 	u.c.wd.absolute(limit, func() error { return u.failure(FailTooSlow, limit, nil) })
 	u.mu.Lock()
@@ -406,6 +437,7 @@ func (u *upload) advance(sent int64) bool {
 	// Data reached the node again: a freeze that was forgiven is over.
 	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()
+	u.refreshLimit()
 	u.mu.Lock()
 	rate := u.meter.add(now, sent)
 	u.mu.Unlock()
@@ -475,7 +507,10 @@ const (
 	frameHeaderBytes = 8
 	minFrameBytes    = 4 << 10
 	firstFrameBytes  = 16 << 10
-	maxFrameBytes    = 1 << 20
+	maxFrameBytes    = 256 << 10
+	// defaultMinLinkRate is the slowest link, in bytes per second, that never
+	// stalls falsely: a frame has idle limit + size / rate to arrive.
+	defaultMinLinkRate = 4 << 10
 )
 
 // framer puts the upload on the wire as frames the node reads one by one: a
@@ -534,6 +569,7 @@ func (f *framer) Write(p []byte) (int, error) {
 func (f *framer) flush() error {
 	want := f.want
 	f.u.entered.Add(int64(want))
+	f.u.refreshLimit()
 	f.u.c.wd.release()
 	_, err := f.u.c.stdin.Write(f.buf)
 	f.u.c.wd.hold()
@@ -736,6 +772,18 @@ func storeGzip(root *os.Root, name string, data []byte) {
 	if writeAtomic(root, name, data) {
 		writeAtomic(root, name+".sum", []byte(hex.EncodeToString(digest[:])+"\n"))
 	}
+}
+
+// removeKeptGzip forgets the kept compressed form of the artifact with this SHA-256.
+func removeKeptGzip(directory, digest string) {
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	name := gzipCacheName + digest
+	_ = root.Remove(name + ".sum")
+	_ = root.Remove(name)
 }
 
 // writeAtomic writes name through a private temporary name and a rename, and

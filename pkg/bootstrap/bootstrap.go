@@ -130,6 +130,11 @@ type ExecOptions struct {
 	// OnProgress, when set, receives the phase and the bytes that arrived on
 	// the node. It runs on the deployment's goroutine and must return quickly.
 	OnProgress func(Progress)
+	// MinLinkRate is the slowest link, in bytes per second, that must never
+	// stall falsely: a block in flight has UploadIdleTimeout plus its size
+	// over this rate to arrive, whatever the link did before. It defaults to
+	// 4096 (4 KiB/s, about 33 kbit/s).
+	MinLinkRate int64
 	// VerifyTimeout bounds the target's unpacking, hashing and start after the
 	// last byte arrived. It defaults to 2 minutes: a busy, slow target needs
 	// seconds for 16 MB, and this is no total limit on an upload.
@@ -202,6 +207,7 @@ type normalizedOptions struct {
 	UploadIdleTimeout  time.Duration
 	UploadTimeout      time.Duration
 	VerifyTimeout      time.Duration
+	MinLinkRate        int64
 	NoCompression      bool
 	OnProgress         func(Progress)
 	UploadWriter       func(context.Context, io.Writer) io.Writer
@@ -565,7 +571,12 @@ func (c *Connection) awaitRun(ctx context.Context, token string, u *upload) *Err
 				failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
 				failure.Compressed = u.compressed
 				if failure.Kind == FailStalled && failure.Limit == 0 {
-					failure.Limit = u.o.receiveTimeout()
+					failure.Block = max(u.entered.Load()-u.arrived.Load(), 0)
+					failure.Limit = u.o.receiveTimeout() + time.Duration(failure.Block)*time.Second/time.Duration(u.o.MinLinkRate)
+				}
+				if failure.Kind == FailIntegrity && u.compressed {
+					// A consistent but wrong compressed form is made again at the next start.
+					removeKeptGzip(u.o.ArtifactDir, c.Artifact.SHA256)
 				}
 				if c.wd.frozen.Load() && (failure.Kind == FailStalled || failure.Kind == FailConnectionLost) {
 					failure.Kind = FailSuspended
@@ -797,7 +808,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
-		VerifyTimeout: options.VerifyTimeout, NoCompression: options.NoCompression,
+		VerifyTimeout: options.VerifyTimeout, MinLinkRate: options.MinLinkRate, NoCompression: options.NoCompression,
 		OnProgress: options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
 		MaxArtifactBytes: options.MaxArtifactBytes, Cache: options.Cache,
@@ -862,6 +873,9 @@ func (o *normalizedOptions) defaults() {
 	if o.VerifyTimeout == 0 {
 		o.VerifyTimeout = defaultVerifyTimeout
 	}
+	if o.MinLinkRate == 0 {
+		o.MinLinkRate = defaultMinLinkRate
+	}
 	if o.CleanupTimeout == 0 {
 		o.CleanupTimeout = defaultCleanupTimeout
 	}
@@ -897,7 +911,7 @@ func (o *normalizedOptions) validateLimits() error {
 	}
 	if o.UploadIdleTimeout < minUploadIdle || o.UploadIdleTimeout > maxUploadIdle ||
 		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout ||
-		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout {
+		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout || o.MinLinkRate < 1 {
 		return errors.New("bootstrap: upload timeout outside limits")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||

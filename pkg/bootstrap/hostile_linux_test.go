@@ -606,7 +606,7 @@ func killedCases() []hostileCase {
 		}),
 		client("upload-sent", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent >= e.large().wire()+8*((e.large().wire()+(1<<20)-1)/(1<<20)) {
+				if sent >= e.large().wire()+8*((e.large().wire()+(256<<10)-1)/(256<<10)) {
 					tr.drop()
 				}
 			}
@@ -1237,6 +1237,8 @@ type hostileTransport struct {
 	onUpload func(sent int64)
 	// beforeUpload runs before each write of the upload reaches the node, with its size: a slow link.
 	beforeUpload func(n int)
+	// trickle: see countingWriter.trickle.
+	trickle func(sent int64) int64
 	// through, when above zero, is how many upload bytes reach the node; the
 	// rest is accepted and dropped, as a link that has stopped does with what
 	// sits in its send window.
@@ -1328,7 +1330,7 @@ func (tr *hostileTransport) Start(ctx context.Context, argv []string, stderr io.
 	}
 	s.stdin, s.stdout = &countingWriter{WriteCloser: stdin}, &lineHook{reader: stdout}
 	if index > 0 {
-		s.stdin.hook, s.stdout.hook, s.stdin.through, s.stdin.pre = tr.onUpload, tr.onLine, tr.through, tr.beforeUpload
+		s.stdin.hook, s.stdout.hook, s.stdin.through, s.stdin.pre, s.stdin.trickle = tr.onUpload, tr.onLine, tr.through, tr.beforeUpload, tr.trickle
 	}
 	tr.sessions = append(tr.sessions, s)
 	tr.mu.Unlock()
@@ -1419,13 +1421,36 @@ func (s *hostileSession) Close() error {
 type countingWriter struct {
 	io.WriteCloser
 
-	sent    atomic.Int64
-	hook    func(int64)
-	pre     func(int)
+	sent atomic.Int64
+	hook func(int64)
+	pre  func(int)
+	// trickle, when set, gives the link's speed in bytes per second at the
+	// number of bytes sent so far (zero is unlimited): the bytes reach the node
+	// in 4 KiB steps, as on a real link, the header of a block first.
+	trickle func(sent int64) int64
 	through int64
 }
 
 func (w *countingWriter) Write(p []byte) (int, error) {
+	if w.trickle != nil {
+		done := 0
+		for done < len(p) {
+			step := p[done:min(len(p), done+4096)]
+			if rate := w.trickle(w.sent.Load()); rate > 0 {
+				time.Sleep(time.Duration(len(step)) * time.Second / time.Duration(rate))
+			}
+			n, err := w.WriteCloser.Write(step)
+			total := w.sent.Add(int64(n))
+			if w.hook != nil && n > 0 {
+				w.hook(total)
+			}
+			done += n
+			if err != nil {
+				return done, err
+			}
+		}
+		return done, nil
+	}
 	if w.pre != nil {
 		w.pre(len(p))
 	}

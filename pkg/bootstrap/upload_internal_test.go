@@ -416,7 +416,7 @@ func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
 	t.Parallel()
 	watch := newWatchdog(func(error) {}, time.Now, time.Second)
 	defer watch.close()
-	u := &upload{c: &Connection{wd: watch}, o: &normalizedOptions{VerifyTimeout: time.Minute}, total: 100}
+	u := &upload{c: &Connection{wd: watch}, o: &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate}, total: 100}
 	u.entered.Store(100)
 	watch.frozen.Store(true)
 	if !u.advance(100) {
@@ -452,7 +452,7 @@ func TestFramerSendsNothingAfterTheLastFrame(t *testing.T) {
 	stdin := &recordedStdin{}
 	watch := newWatchdog(func(error) {}, time.Now, time.Second)
 	defer watch.close()
-	u := &upload{c: &Connection{wd: watch, stdin: stdin}, o: &normalizedOptions{}, total: 40000}
+	u := &upload{c: &Connection{wd: watch, stdin: stdin}, o: &normalizedOptions{MinLinkRate: defaultMinLinkRate}, total: 40000}
 	u.nextFrame.Store(firstFrameBytes)
 	f := &framer{u: u, remaining: 40000, born: time.Now()}
 	stop, ended := make(chan struct{}), make(chan struct{})
