@@ -32,25 +32,56 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 		noexec, room bool
 	}{
 		{
-			name: "stalled link", err: uploadFailure(bootstrap.FailStalled, 1_900_000),
-			want: []string{"stalled", "30s", "1.9 MB of 6.2 MB", "1m2s", "slow or was interrupted"},
+			name: "stalled link",
+			err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
+				Kind: bootstrap.FailStalled, Sent: 1_900_000, Total: 6_200_000, Elapsed: 62 * time.Second,
+				Limit: 94 * time.Second, Block: 262_144,
+			}}),
+			want: []string{
+				"stalled",
+				"no complete block (262144 bytes) reached the node within 1m34s",
+				"1.9 MB of 6.2 MB",
+				"1m2s",
+				"slow or was interrupted",
+			},
 		},
 		{
 			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
 			want: []string{"did not finish within 30s", "5.0 MB of 6.2 MB"},
 		},
 		{
-			name: "connection lost", err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
-				Kind: bootstrap.FailConnectionLost, Sent: 100, Total: 6_200_000, Elapsed: time.Second, Err: errors.New(hostile),
+			name: "connection lost",
+			err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
+				Kind:    bootstrap.FailConnectionLost,
+				Sent:    100,
+				Total:   6_200_000,
+				Elapsed: time.Second,
+				Err:     errors.New(hostile),
 			}}),
 			want: []string{"connection to node1 ended", "100 B of 6.2 MB"},
 		},
-		{name: "no exec directory", err: uploadFailure(bootstrap.FailNoDeployDir, 0), noexec: true, want: []string{"run programs"}},
-		{name: "no space", err: uploadFailure(bootstrap.FailNoSpace, 3_000_000), room: true, want: []string{"no space left", "3.0 MB of 6.2 MB"}},
+		{
+			name:   "no exec directory",
+			err:    uploadFailure(bootstrap.FailNoDeployDir, 0),
+			noexec: true,
+			want:   []string{"run programs"},
+		},
+		{
+			name: "no space",
+			err:  uploadFailure(bootstrap.FailNoSpace, 3_000_000),
+			room: true,
+			want: []string{"no space left", "3.0 MB of 6.2 MB"},
+		},
 		{name: "integrity", err: uploadFailure(bootstrap.FailIntegrity, 6_200_000), want: []string{"checksum"}},
 		{
 			name: "missing tool",
-			err:  startFailure("node1", &bootstrap.Error{Stage: "prepare", Err: &bootstrap.Failure{Kind: bootstrap.FailMissingTool, Tool: "wc"}}),
+			err: startFailure(
+				"node1",
+				&bootstrap.Error{
+					Stage: "prepare",
+					Err:   &bootstrap.Failure{Kind: bootstrap.FailMissingTool, Tool: "wc"},
+				},
+			),
 			want: []string{"lacks a tool", "wc"},
 		},
 		{
@@ -103,9 +134,18 @@ func TestLinkFailuresPassAndDeterministicRefusalsWait(t *testing.T) {
 		uploadFailure(bootstrap.FailWrite, 1),
 		uploadFailure(bootstrap.FailMissingTool, 0),
 		uploadFailure(bootstrap.FailCheckSlow, 6_200_000),
-		startFailure("node1", &bootstrap.Error{Stage: "cache", Err: errors.New("artifact exceeds per-slot cache byte budget")}),
-		startFailure("node1", &bootstrap.Error{Stage: "local integrity", Err: errors.New("local artifact SHA256 mismatch")}),
-		startFailure("node1", &bootstrap.Error{Stage: "artifact", Err: errors.New("artifact exceeds MaxArtifactBytes")}),
+		startFailure(
+			"node1",
+			&bootstrap.Error{Stage: "cache", Err: errors.New("artifact exceeds per-slot cache byte budget")},
+		),
+		startFailure(
+			"node1",
+			&bootstrap.Error{Stage: "local integrity", Err: errors.New("local artifact SHA256 mismatch")},
+		),
+		startFailure(
+			"node1",
+			&bootstrap.Error{Stage: "artifact", Err: errors.New("artifact exceeds MaxArtifactBytes")},
+		),
 	}
 	for _, err := range passes {
 		if !passing(err) {
@@ -280,7 +320,12 @@ func TestStatusShowsTheProgressOfAStart(t *testing.T) {
 			wg.Go(func() {
 				for j := range 200 {
 					reportProgress(ctx, bootstrap.Progress{
-						Phase: bootstrap.Phase(PhaseUploading), Sent: 2_000_000 + int64(i*200+j), Total: 6_000_000, Rate: 500_000,
+						Phase: bootstrap.Phase(
+							PhaseUploading,
+						),
+						Sent:  2_000_000 + int64(i*200+j),
+						Total: 6_000_000,
+						Rate:  500_000,
 					})
 				}
 			})

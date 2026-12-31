@@ -46,26 +46,7 @@ func TestHostileNodeAnswers(t *testing.T) {
 		return func(string) io.Reader { return strings.NewReader(s) }
 	}
 	other := strings.Repeat("e", 64)
-	cases := []struct {
-		name      string
-		discovery io.Reader
-		lifecycle func(token string) io.Reader
-		// stalled makes the node stop reading the upload.
-		stalled bool
-		// stage is the stage of the failure; "a|b" allows either, where the
-		// start races the upload.
-		stage string
-		words string
-		// idle and absolute set the upload limits; zero keeps the test's.
-		idle, absolute time.Duration
-		// kind is the failure kind that is wanted; sentMax bounds Failure.Sent.
-		kind    bootstrap.FailureKind
-		sentMax int64
-		// sent is the most artifact bytes the client may send; -1 is all.
-		sent     int64
-		accepted bool
-		skip     string
-	}{
+	cases := []hostileNodeCase{
 		{
 			name: "status-line-over-limit", sent: 0, stage: "prepare", words: "status exceeds limit",
 			lifecycle: func(string) io.Reader {
@@ -141,7 +122,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "claimed-gzip-size-of-another-stream", sent: 0, stage: "prepare", words: "unexpected bootstrap status",
+			name:  "claimed-gzip-size-of-another-stream",
+			sent:  0,
+			stage: "prepare",
+			words: "unexpected bootstrap status",
 			lifecycle: func(token string) io.Reader {
 				return strings.NewReader("SB1 UPLOAD " + token + " gzip 5\n")
 			},
@@ -165,7 +149,11 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "progress-above-total", sent: -1, stage: "upload", words: "unexpected bootstrap progress", stalled: true,
+			name:    "progress-above-total",
+			sent:    -1,
+			stage:   "upload",
+			words:   "unexpected bootstrap progress",
+			stalled: true,
 			lifecycle: func(token string) io.Reader {
 				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + token + " 81921\n")
 			},
@@ -180,7 +168,11 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "progress-decreasing", sent: -1, stage: "upload", words: "unexpected bootstrap progress", stalled: true,
+			name:    "progress-decreasing",
+			sent:    -1,
+			stage:   "upload",
+			words:   "unexpected bootstrap progress",
+			stalled: true,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 200 * time.Millisecond, lines: []string{
 					"SB1 UPLOAD " + token + " raw 81920",
@@ -189,7 +181,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			name: "progress-not-a-number", sent: -1, stage: "remote integrity", words: "unexpected bootstrap start status",
+			name:    "progress-not-a-number",
+			sent:    -1,
+			stage:   "remote integrity",
+			words:   "unexpected bootstrap start status",
 			stalled: true,
 			lifecycle: func(token string) io.Reader {
 				return strings.NewReader("SB1 UPLOAD " + token + " raw 81920\nSB1 PROGRESS " + token + " 12x\n")
@@ -283,63 +278,103 @@ func TestHostileNodeAnswers(t *testing.T) {
 			if tc.skip != "" {
 				t.Skip(tc.skip)
 			}
-			node := &fakeNode{stalled: tc.stalled, lifecycle: tc.lifecycle, discovery: tc.discovery}
-			if node.discovery == nil {
-				node.discovery = strings.NewReader(discovery)
-			}
-			const deadline = time.Second
-			options := &bootstrap.ExecOptions{
-				Open:     func(context.Context) (bootstrap.ExecTransport, error) { return node, nil },
-				Manifest: manifest, ArtifactDir: dir, ExpectedOS: "linux", ExpectedArch: arch,
-				OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
-				Cache:             bootstrap.CacheOptions{Enabled: true},
-				UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
-				VerifyTimeout: deadline,
-			}
-			began := time.Now()
-			conn, err := bootstrap.ConnectExec(t.Context(), options)
-			took := time.Since(began)
-			if took > deadline+time.Second {
-				t.Errorf("start took %s with a %s deadline", took, deadline)
-			}
-			if tc.accepted {
-				if err != nil {
-					t.Fatalf("refused: %v", err)
-				}
-				if !conn.Cached {
-					t.Error("a claimed hit was not reported as cached")
-				}
-				_ = conn.Close()
-			} else {
-				if conn != nil {
-					_ = conn.Close()
-					t.Fatal("hostile answer accepted")
-				}
-				failure, ok := errors.AsType[*bootstrap.Error](err)
-				if !ok || !slices.Contains(strings.Split(tc.stage, "|"), failure.Stage) ||
-					!strings.Contains(err.Error(), tc.words) {
-					t.Errorf("want stage %q with %q, got %v", tc.stage, tc.words, err)
-				}
-				if tc.kind != "" {
-					typed, ok := errors.AsType[*bootstrap.Failure](err)
-					switch {
-					case !ok || typed.Kind != tc.kind:
-						t.Errorf("want failure kind %q, got %v", tc.kind, err)
-					case typed.Total > 0 && (typed.Sent > typed.Total || tc.sentMax > 0 && typed.Sent > tc.sentMax):
-						t.Errorf("failure reports %d of %d bytes sent", typed.Sent, typed.Total)
-					}
-				}
-			}
-			if !node.isClosed() {
-				t.Error("transport left open")
-			}
-			if sent := node.sent.Load(); tc.sent >= 0 && sent > tc.sent {
-				t.Errorf("sent %d artifact bytes before a valid upload request", sent)
-			}
-			if tc.stage == "discovery" && node.starts.Load() > 1 {
-				t.Error("deployment started after a hostile discovery answer")
-			}
+			tc.run(t, dir, manifest, arch, discovery)
 		})
+	}
+}
+
+// hostileNodeCase is one hostile answer of a fake node and what a start must do.
+type hostileNodeCase struct {
+	name      string
+	discovery io.Reader
+	lifecycle func(token string) io.Reader
+	// stalled makes the node stop reading the upload.
+	stalled bool
+	// stage is the stage of the failure; "a|b" allows either, where the
+	// start races the upload.
+	stage string
+	words string
+	// idle and absolute set the upload limits; zero keeps the test's.
+	idle, absolute time.Duration
+	// kind is the failure kind that is wanted; sentMax bounds Failure.Sent.
+	kind    bootstrap.FailureKind
+	sentMax int64
+	// sent is the most artifact bytes the client may send; -1 is all.
+	sent     int64
+	accepted bool
+	skip     string
+}
+
+// run starts a deployment against the fake node and checks the refusal.
+func (tc *hostileNodeCase) run(t *testing.T, dir string, manifest bootstrap.Manifest, arch, discovery string) {
+	t.Helper()
+	node := &fakeNode{stalled: tc.stalled, lifecycle: tc.lifecycle, discovery: tc.discovery}
+	if node.discovery == nil {
+		node.discovery = strings.NewReader(discovery)
+	}
+	const deadline = time.Second
+	options := &bootstrap.ExecOptions{
+		Open:     func(context.Context) (bootstrap.ExecTransport, error) { return node, nil },
+		Manifest: manifest, ArtifactDir: dir, ExpectedOS: "linux", ExpectedArch: arch,
+		OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
+		Cache:             bootstrap.CacheOptions{Enabled: true},
+		UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
+		VerifyTimeout: deadline,
+	}
+	began := time.Now()
+	conn, err := bootstrap.ConnectExec(t.Context(), options)
+	took := time.Since(began)
+	if took > deadline+time.Second {
+		t.Errorf("start took %s with a %s deadline", took, deadline)
+	}
+	tc.judge(t, conn, err)
+	if !node.isClosed() {
+		t.Error("transport left open")
+	}
+	if sent := node.sent.Load(); tc.sent >= 0 && sent > tc.sent {
+		t.Errorf("sent %d artifact bytes before a valid upload request", sent)
+	}
+	if tc.stage == "discovery" && node.starts.Load() > 1 {
+		t.Error("deployment started after a hostile discovery answer")
+	}
+}
+
+// judge checks the outcome of a start against the case.
+func (tc *hostileNodeCase) judge(t *testing.T, conn *bootstrap.Connection, err error) {
+	t.Helper()
+	if tc.accepted {
+		if err != nil {
+			t.Fatalf("refused: %v", err)
+		}
+		if !conn.Cached {
+			t.Error("a claimed hit was not reported as cached")
+		}
+		_ = conn.Close()
+		return
+	}
+	if conn != nil {
+		_ = conn.Close()
+		t.Fatal("hostile answer accepted")
+	}
+	failure, ok := errors.AsType[*bootstrap.Error](err)
+	if !ok || !slices.Contains(strings.Split(tc.stage, "|"), failure.Stage) ||
+		!strings.Contains(err.Error(), tc.words) {
+		t.Errorf("want stage %q with %q, got %v", tc.stage, tc.words, err)
+	}
+	if tc.kind != "" {
+		tc.judgeKind(t, err)
+	}
+}
+
+// judgeKind checks the typed failure of a refusal.
+func (tc *hostileNodeCase) judgeKind(t *testing.T, err error) {
+	t.Helper()
+	typed, ok := errors.AsType[*bootstrap.Failure](err)
+	switch {
+	case !ok || typed.Kind != tc.kind:
+		t.Errorf("want failure kind %q, got %v", tc.kind, err)
+	case typed.Total > 0 && (typed.Sent > typed.Total || tc.sentMax > 0 && typed.Sent > tc.sentMax):
+		t.Errorf("failure reports %d of %d bytes sent", typed.Sent, typed.Total)
 	}
 }
 

@@ -115,6 +115,7 @@ type hostileLayout struct {
 
 const todayCacheMarker = "SB_CACHE_V1 268435456 4\n"
 
+//nolint:gochecknoglobals // Immutable fixture shared by the parallel cases.
 var todayCache = hostileLayout{
 	name: "today-cache",
 	dir:  ".systems-broker-cache-v1",
@@ -138,6 +139,7 @@ var todayCache = hostileLayout{
 	customDirectory: true,
 }
 
+//nolint:gochecknoglobals // Immutable fixture list shared by the parallel cases.
 var hostileLayouts = []hostileLayout{todayCache}
 
 type hostileCase struct {
@@ -165,14 +167,14 @@ func TestHostileCache(t *testing.T) {
 			for _, tc := range hostileCases() {
 				t.Run(tc.name, func(t *testing.T) {
 					t.Parallel()
-					runHostileCase(t, layout, tc)
+					runHostileCase(t, layout, &tc)
 				})
 			}
 		})
 	}
 }
 
-func runHostileCase(t *testing.T, layout hostileLayout, tc hostileCase) {
+func runHostileCase(t *testing.T, layout hostileLayout, tc *hostileCase) {
 	t.Helper()
 	e := newHostileEnv(t, layout, tc.node)
 	if tc.skip != nil {
@@ -191,14 +193,7 @@ func runHostileCase(t *testing.T, layout hostileLayout, tc hostileCase) {
 		t.Errorf("outcome %s, want %s (last error: %v)", got, want, e.lastErr)
 	}
 	if tc.words != "" && got == outcomeRefused {
-		text := fmt.Sprint(e.lastErr)
-		if !strings.Contains(text, tc.words) {
-			if layout.contract {
-				t.Errorf("refusal does not say %q: %s", tc.words, text)
-			} else {
-				t.Logf("CONTRACT GAP: refusal does not say %q: %s", tc.words, text)
-			}
-		}
+		checkRefusalWords(t, e, layout, tc.words)
 	}
 	e.verify()
 	switch {
@@ -213,8 +208,27 @@ func runHostileCase(t *testing.T, layout hostileLayout, tc hostileCase) {
 	}
 }
 
+// checkRefusalWords checks that a refusal says what the case wants it to say.
+func checkRefusalWords(t *testing.T, e *hostileEnv, layout hostileLayout, words string) {
+	t.Helper()
+	text := fmt.Sprint(e.lastErr)
+	if strings.Contains(text, words) {
+		return
+	}
+	if layout.contract {
+		t.Errorf("refusal does not say %q: %s", words, text)
+	} else {
+		t.Logf("CONTRACT GAP: refusal does not say %q: %s", words, text)
+	}
+}
+
 func hostileCases() []hostileCase {
-	cases := []hostileCase{
+	return slices.Concat(directoryCases(), runningCases(), removalCases(), killedCases())
+}
+
+// directoryCases are the cases about the directory, its chain and its files.
+func directoryCases() []hostileCase {
+	return []hostileCase{
 		{
 			name: "C2-dir.symlink-to-outside", today: outcomeRefused, contract: outcomeUploaded,
 			run: func(e *hostileEnv) hostileOutcome {
@@ -294,7 +308,7 @@ func hostileCases() []hostileCase {
 			run: func(e *hostileEnv) hostileOutcome {
 				e.symlinkHome(0o700)
 				if got := e.runOnce(e.transport(), e.good); got != outcomeUploaded {
-					e.violate("first start: %s", got)
+					e.violatef("first start: %s", got)
 				}
 				return e.runOnce(e.transport(), e.good)
 			},
@@ -416,6 +430,12 @@ func hostileCases() []hostileCase {
 				return e.runOnce(e.transport(), e.good)
 			},
 		},
+	}
+}
+
+// runningCases are the cases about a copy that a broker runs from.
+func runningCases() []hostileCase {
+	return []hostileCase{
 		{
 			// A colliding start evicts the slot of a running broker. Its
 			// session copy is a hard link of the old slot and keeps its bytes.
@@ -496,6 +516,12 @@ func hostileCases() []hostileCase {
 				return e.runOnce(tr, e.good)
 			},
 		},
+	}
+}
+
+// removalCases are the cases about removal, cancellation and space.
+func removalCases() []hostileCase {
+	return []hostileCase{
 		{
 			name: "C3-nofollow.swap-to-empty-outside", today: outcomeUploaded, contract: outcomeUploaded,
 			finding: "script_posix_remote.go:284: after a swap of the checked cache directory for a symlink, " +
@@ -538,14 +564,14 @@ func hostileCases() []hostileCase {
 				conn, err := e.start(ctx, tr, big)
 				if err == nil {
 					e.closeConnection(conn)
-					e.violate("start went on after cancel")
+					e.violatef("start went on after cancel")
 					return outcomeUploaded
 				}
 				e.lastErr = err
 				if at := cancelled.Load(); at == 0 {
-					e.violate("upload never reached half: %v", err)
+					e.violatef("upload never reached half: %v", err)
 				} else if late := time.Since(time.Unix(0, at)); late > 2*time.Second {
-					e.violate("start ended %s after cancel", late)
+					e.violatef("start ended %s after cancel", late)
 				}
 				return outcomeRefused
 			},
@@ -568,16 +594,15 @@ func hostileCases() []hostileCase {
 			},
 		},
 	}
-	return append(cases, killedCases()...)
 }
 
 // killedCases end the client (the exec channel closes, no signal reaches the
 // node, as with sshd and no terminal) or the node supervisor (SIGKILL) at
 // each step of a start.
 func killedCases() []hostileCase {
-	client := func(step string, today hostileOutcome, prepare func(e *hostileEnv, tr *hostileTransport)) hostileCase {
+	client := func(step string, prepare func(e *hostileEnv, tr *hostileTransport)) hostileCase {
 		return hostileCase{
-			name: "C8-killed.client-" + step, today: today, contract: today,
+			name: "C8-killed.client-" + step, today: outcomeRefused, contract: outcomeRefused,
 			run: func(e *hostileEnv) hostileOutcome {
 				tr := e.transport()
 				prepare(e, tr)
@@ -589,22 +614,22 @@ func killedCases() []hostileCase {
 		return func(_ *hostileEnv, tr *hostileTransport) { tr.onLine = onceAt(prefix, tr.drop) }
 	}
 	cases := []hostileCase{
-		client("in-discovery", outcomeRefused, func(_ *hostileEnv, tr *hostileTransport) {
+		client("in-discovery", func(_ *hostileEnv, tr *hostileTransport) {
 			tr.onStart = func(index int) {
 				if index == 0 {
 					go tr.drop()
 				}
 			}
 		}),
-		client("at-upload-request", outcomeRefused, at("SB1 UPLOAD")),
-		client("mid-upload", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
+		client("at-upload-request", at("SB1 UPLOAD")),
+		client("mid-upload", func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
 				if sent >= e.large().wire()/2 {
 					tr.drop()
 				}
 			}
 		}),
-		client("upload-sent", outcomeRefused, func(e *hostileEnv, tr *hostileTransport) {
+		client("upload-sent", func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
 				if sent >= e.large().wire()+8*((e.large().wire()+(256<<10)-1)/(256<<10)) {
 					tr.drop()
@@ -647,7 +672,7 @@ func killedCases() []hostileCase {
 					tr.drop()
 				})
 				if got := e.runOnce(tr, e.good); got != outcomeRefused {
-					e.violate("killed start: %s", got)
+					e.violatef("killed start: %s", got)
 				}
 				e.waitQuiet(tr)
 				return e.runOnce(e.transport(), e.good)
@@ -838,7 +863,7 @@ func (e *hostileEnv) must(err error) {
 	}
 }
 
-func (e *hostileEnv) violate(format string, args ...any) {
+func (e *hostileEnv) violatef(format string, args ...any) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.violations = append(e.violations, fmt.Sprintf(format, args...))
@@ -913,7 +938,7 @@ func (e *hostileEnv) outsideState() map[string]string {
 		return nil
 	})
 	if err != nil {
-		e.violate("walk outside: %v", err)
+		e.violatef("walk outside: %v", err)
 	}
 	return state
 }
@@ -934,7 +959,11 @@ func (e *hostileEnv) execOptions(tr *hostileTransport, a *hostileArtifact) *boot
 
 // start snapshots the outside tree before the first start, after the case
 // planted its files.
-func (e *hostileEnv) start(ctx context.Context, tr *hostileTransport, a *hostileArtifact) (*bootstrap.Connection, error) {
+func (e *hostileEnv) start(
+	ctx context.Context,
+	tr *hostileTransport,
+	a *hostileArtifact,
+) (*bootstrap.Connection, error) {
 	e.snapshot.Do(func() { e.before = e.outsideState() })
 	return bootstrap.ConnectExec(ctx, e.execOptions(tr, a))
 }
@@ -960,7 +989,7 @@ func (e *hostileEnv) runOnce(tr *hostileTransport, a *hostileArtifact) hostileOu
 
 func (e *hostileEnv) closeConnection(conn *bootstrap.Connection) {
 	if err := conn.Close(); err != nil {
-		e.violate("close: %v", err)
+		e.violatef("close: %v", err)
 	}
 }
 
@@ -973,16 +1002,16 @@ func (e *hostileEnv) expectTag(conn *bootstrap.Connection, a *hostileArtifact) {
 	select {
 	case got := <-line:
 		if got != a.tag {
-			e.violate("started %q answered %q", a.tag, got)
+			e.violatef("started %q answered %q", a.tag, got)
 		}
 		// The copy logs before it answers; without the log line the
 		// execution checks below would see nothing.
 		data, err := os.ReadFile(filepath.Join(e.logDir, "exec.log"))
 		if err != nil || !strings.Contains(string(data), a.tag+" ") {
-			e.violate("%q answered but did not log its execution: %v", a.tag, err)
+			e.violatef("%q answered but did not log its execution: %v", a.tag, err)
 		}
 	case <-time.After(hostileQuiet):
-		e.violate("started %q did not answer", a.tag)
+		e.violatef("started %q did not answer", a.tag)
 		_ = conn.Close()
 	}
 }
@@ -993,7 +1022,7 @@ func (e *hostileEnv) parallelStarts(artifacts ...*hostileArtifact) {
 		tr := e.transport()
 		wg.Go(func() {
 			if got := e.runOnce(tr, a); got == outcomeRefused {
-				e.violate("parallel start of %s refused: %v", a.tag, e.lastErr)
+				e.violatef("parallel start of %s refused: %v", a.tag, e.lastErr)
 			}
 		})
 	}
@@ -1003,7 +1032,7 @@ func (e *hostileEnv) parallelStarts(artifacts ...*hostileArtifact) {
 func (e *hostileEnv) expectStored(a *hostileArtifact) {
 	data, err := os.ReadFile(e.entryPath(a))
 	if err != nil || !bytes.Equal(data, a.data) {
-		e.violate("stored copy of %s is not the verified artifact: %v", a.tag, err)
+		e.violatef("stored copy of %s is not the verified artifact: %v", a.tag, err)
 	}
 }
 
@@ -1015,7 +1044,7 @@ func (e *hostileEnv) expectRunningIntact(a *hostileArtifact) {
 			return
 		}
 	}
-	e.violate("the session copy of running %s changed or vanished", a.tag)
+	e.violatef("the session copy of running %s changed or vanished", a.tag)
 }
 
 func (e *hostileEnv) sessionDirs() []string {
@@ -1050,14 +1079,14 @@ func (e *hostileEnv) verify() {
 	after := e.outsideState()
 	for path, was := range e.before {
 		if now, ok := after[path]; !ok {
-			e.violate("outside file removed: %s (%s)", path, was)
+			e.violatef("outside file removed: %s (%s)", path, was)
 		} else if now != was {
-			e.violate("outside file changed: %s: %s -> %s", path, was, now)
+			e.violatef("outside file changed: %s: %s -> %s", path, was, now)
 		}
 	}
 	for path, now := range after {
 		if _, ok := e.before[path]; !ok {
-			e.violate("outside file created: %s (%s)", path, now)
+			e.violatef("outside file created: %s (%s)", path, now)
 		}
 	}
 }
@@ -1067,7 +1096,7 @@ func (e *hostileEnv) waitQuiet(tr *hostileTransport) {
 	for _, pgid := range tr.groups() {
 		for unix.Kill(-pgid, 0) == nil {
 			if time.Now().After(deadline) {
-				e.violate("node process group %d still runs %s after the start ended", pgid, hostileQuiet)
+				e.violatef("node process group %d still runs %s after the start ended", pgid, hostileQuiet)
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -1083,20 +1112,20 @@ func (e *hostileEnv) checkExecutions() {
 		return
 	}
 	if err != nil {
-		e.violate("read execution log: %v", err)
+		e.violatef("read execution log: %v", err)
 		return
 	}
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) != 3 {
-			e.violate("malformed execution: %q", line)
+			e.violatef("malformed execution: %q", line)
 			continue
 		}
 		if fields[0] == hostileUnverified {
-			e.violate("an unverified copy ran: %q", line)
+			e.violatef("an unverified copy ran: %q", line)
 		}
 		if m := hostileSessionPath.FindStringSubmatch(fields[2]); m == nil || !e.isStage(m[1]) {
-			e.violate("a copy outside the private session directory ran: %q", line)
+			e.violatef("a copy outside the private session directory ran: %q", line)
 		}
 	}
 }
@@ -1111,24 +1140,24 @@ func (e *hostileEnv) isStage(dir string) bool {
 
 func (e *hostileEnv) checkLeftovers() {
 	for _, dir := range e.sessionDirs() {
-		e.violate("session directory left: %s", filepath.Base(dir))
+		e.violatef("session directory left: %s", filepath.Base(dir))
 	}
 	entries, err := os.ReadDir(e.stage)
 	if err == nil && len(entries) != 0 {
 		for _, entry := range entries {
 			if !strings.HasPrefix(entry.Name(), ".systems-broker-") {
-				e.violate("file left in the deployment directory: %s", entry.Name())
+				e.violatef("file left in the deployment directory: %s", entry.Name())
 			}
 		}
 	}
 	entries, err = os.ReadDir(e.home)
 	if err != nil {
-		e.violate("read HOME: %v", err)
+		e.violatef("read HOME: %v", err)
 		return
 	}
 	for _, entry := range entries {
 		if entry.Name() != e.layout.dir {
-			e.violate("file left in HOME: %s", entry.Name())
+			e.violatef("file left in HOME: %s", entry.Name())
 		}
 	}
 	info, err := os.Lstat(e.cacheDir())
@@ -1138,7 +1167,7 @@ func (e *hostileEnv) checkLeftovers() {
 	entries, _ = os.ReadDir(e.cacheDir())
 	for _, entry := range entries {
 		if !e.layout.allowed(entry.Name()) {
-			e.violate("file left in the kept directory: %s", entry.Name())
+			e.violatef("file left in the kept directory: %s", entry.Name())
 		}
 	}
 }
@@ -1148,7 +1177,7 @@ func (e *hostileEnv) checkLeftovers() {
 func (e *hostileEnv) checkListing() {
 	data, err := os.ReadFile(e.listing)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		e.violate("read listing: %v", err)
+		e.violatef("read listing: %v", err)
 	}
 	e.t.Logf("node root after each session:\n%s", data)
 	for line := range strings.Lines(string(data)) {
@@ -1156,16 +1185,16 @@ func (e *hostileEnv) checkListing() {
 		rel, ok := strings.CutPrefix(path, e.chrootDir)
 		switch {
 		case !ok:
-			e.violate("listing outside the node root: %q", path)
+			e.violatef("listing outside the node root: %q", path)
 		case strings.HasPrefix(rel, e.nodeStage+"/"):
-			e.violate("left in the deployment directory: %s", rel)
+			e.violatef("left in the deployment directory: %s", rel)
 		case rel == e.nodeHome+"/"+e.layout.dir:
 		case strings.HasPrefix(rel, e.nodeHome+"/"+e.layout.dir+"/"):
 			if name := strings.TrimPrefix(rel, e.nodeHome+"/"+e.layout.dir+"/"); !e.layout.allowed(name) {
-				e.violate("left in the kept directory: %s", name)
+				e.violatef("left in the kept directory: %s", name)
 			}
 		default:
-			e.violate("left in HOME: %s", rel)
+			e.violatef("left in HOME: %s", rel)
 		}
 	}
 }
@@ -1196,12 +1225,18 @@ func needRoot(*hostileEnv) string {
 	return ""
 }
 
+//nolint:gochecknoglobals // A probe of this machine, made once for every case.
 var chrootProbe = sync.OnceValue(func() string {
 	if target, err := os.Readlink("/bin"); err != nil || target != "usr/bin" {
 		return "the namespace node root binds /usr only and needs /bin -> usr/bin"
 	}
-	if err := exec.Command("unshare", "-rm", "sh", "-c",
-		"mount -t tmpfs -o size=64k tmpfs /mnt 2>/dev/null || mount -t tmpfs -o size=64k tmpfs /tmp").Run(); err != nil {
+	if err := exec.Command(
+		"unshare",
+		"-rm",
+		"sh",
+		"-c",
+		"mount -t tmpfs -o size=64k tmpfs /mnt 2>/dev/null || mount -t tmpfs -o size=64k tmpfs /tmp",
+	).Run(); err != nil {
 		return "unprivileged user and mount namespaces with tmpfs are not available: " + err.Error()
 	}
 	return ""
@@ -1431,25 +1466,32 @@ type countingWriter struct {
 	through int64
 }
 
+// writeTrickled sends p in steps at the speed that trickle gives.
+func (w *countingWriter) writeTrickled(p []byte) (int, error) {
+	done := 0
+	for done < len(p) {
+		step := p[done:min(len(p), done+trickleStep)]
+		if rate := w.trickle(w.sent.Load()); rate > 0 {
+			time.Sleep(time.Duration(len(step)) * time.Second / time.Duration(rate))
+		}
+		n, err := w.WriteCloser.Write(step)
+		total := w.sent.Add(int64(n))
+		if w.hook != nil && n > 0 {
+			w.hook(total)
+		}
+		done += n
+		if err != nil {
+			return done, err
+		}
+	}
+	return done, nil
+}
+
+const trickleStep = 4096
+
 func (w *countingWriter) Write(p []byte) (int, error) {
 	if w.trickle != nil {
-		done := 0
-		for done < len(p) {
-			step := p[done:min(len(p), done+4096)]
-			if rate := w.trickle(w.sent.Load()); rate > 0 {
-				time.Sleep(time.Duration(len(step)) * time.Second / time.Duration(rate))
-			}
-			n, err := w.WriteCloser.Write(step)
-			total := w.sent.Add(int64(n))
-			if w.hook != nil && n > 0 {
-				w.hook(total)
-			}
-			done += n
-			if err != nil {
-				return done, err
-			}
-		}
-		return done, nil
+		return w.writeTrickled(p)
 	}
 	if w.pre != nil {
 		w.pre(len(p))

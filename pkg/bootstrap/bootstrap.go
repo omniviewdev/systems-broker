@@ -477,10 +477,7 @@ func (c *Connection) transfer(
 		return failedStage(ctx, "prepare", failure)
 	}
 	if line == "SB1 CACHE "+token {
-		c.Cached = true
-		limit := o.VerifyTimeout
-		c.wd.arm(limit, func() error { return &Failure{Kind: FailCheckSlow, Limit: limit} })
-		return c.awaitRun(ctx, token, nil)
+		return c.reuse(ctx, o, token)
 	}
 	if line == "SB1 ARGUMENT_LIMIT "+token {
 		return failedStage(ctx, "authority", windowsBrokerCommandLineError())
@@ -505,45 +502,46 @@ func (c *Connection) transfer(
 		copyDone: make(chan error, 1),
 	}
 	u.begin()
-	var frames *framer
 	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if progressive {
-		frames = &framer{u: u, remaining: wire, born: time.Now()}
+		frames, stopFrames := u.startFramer()
+		defer stopFrames()
 		out = frames
-		stop, ended := make(chan struct{}), make(chan struct{})
-		go frames.alive(o.UploadIdleTimeout, stop, ended)
-		defer func() {
-			close(stop)
-			// A write of a sign of life that blocks on a dead channel ends
-			// with the transport; only a good start waits for it.
-			if frames.done.Load() {
-				<-ended
-			}
-		}()
 	}
-	var sink io.Writer = out
+	sink := out
 	if o.UploadWriter != nil {
 		sink = &heldWriter{w: o.UploadWriter(ctx, out), u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}
 	}
-	go func() {
-		_, copyErr := io.CopyN(sink, source, wire)
-		switch {
-		case copyErr != nil:
-			// Wake the reader below: it may wait on a node that is alive.
-			c.abort(copyErr)
-		case !progressive:
-			u.finish()
-		}
-		u.copyDone <- copyErr
-	}()
+	go u.copy(sink, source, wire)
 	if failed := c.awaitRun(ctx, token, u); failed != nil {
 		return failed
 	}
 	c.Uploaded, c.Compressed = u.arrived.Load(), gzipped
 	return nil
+}
+
+// reuse follows a start that the node says runs from a copy that it keeps.
+func (c *Connection) reuse(ctx context.Context, o *normalizedOptions, token string) *Error {
+	c.Cached = true
+	limit := o.VerifyTimeout
+	c.wd.arm(limit, func() error { return &Failure{Kind: FailCheckSlow, Limit: limit} })
+	return c.awaitRun(ctx, token, nil)
+}
+
+// copy writes the upload into sink and says how it ended on copyDone.
+func (u *upload) copy(sink io.Writer, source io.Reader, wire int64) {
+	_, copyErr := io.CopyN(sink, source, wire)
+	switch {
+	case copyErr != nil:
+		// Wake the reader: it may wait on a node that is alive.
+		u.c.abort(copyErr)
+	case !u.progressive:
+		u.finish()
+	}
+	u.copyDone <- copyErr
 }
 
 // awaitRun reads the node's status lines until it starts the broker. During an
@@ -566,37 +564,38 @@ func (c *Connection) awaitRun(ctx context.Context, token string, u *upload) *Err
 		if err != nil {
 			return fail(err)
 		}
-		if failure, ok := parseFailure(line, token); ok {
-			if u != nil {
-				failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
-				failure.Compressed = u.compressed
-				if failure.Kind == FailStalled && failure.Limit == 0 {
-					failure.Block = max(u.entered.Load()-u.arrived.Load(), 0)
-					failure.Limit = u.o.receiveTimeout() + time.Duration(failure.Block)*time.Second/time.Duration(u.o.MinLinkRate)
-				}
-				if failure.Kind == FailIntegrity && u.compressed {
-					// A consistent but wrong compressed form is made again at the next start.
-					removeKeptGzip(u.o.ArtifactDir, c.Artifact.SHA256)
-				}
-				if c.wd.frozen.Load() && (failure.Kind == FailStalled || failure.Kind == FailConnectionLost) {
-					failure.Kind = FailSuspended
-				}
-			}
-			return failedStage(ctx, stage(), failure)
+		if done, failed := c.handleStatus(ctx, token, u, line, stage(), fail); done {
+			return failed
 		}
-		if line == "SB1 ARGUMENT_LIMIT "+token {
-			return failedStage(ctx, "authority", windowsBrokerCommandLineError())
+	}
+}
+
+var errStartStatus = errors.New("unexpected bootstrap start status")
+
+// handleStatus acts on one status line of the start. done is false for a line
+// that only informs (progress); failed is nil for a good end.
+func (c *Connection) handleStatus(
+	ctx context.Context, token string, u *upload, line, stage string, fail func(error) *Error,
+) (bool, *Error) {
+	failure, isFailure := parseFailure(line, token)
+	sent, isProgress := parseProgress(line, token)
+	switch {
+	case isFailure:
+		if u != nil {
+			u.describe(failure)
 		}
-		if line == "SB1 RUN "+token {
-			return c.confirmRun(ctx, u, fail)
+		return true, failedStage(ctx, stage, failure)
+	case line == "SB1 ARGUMENT_LIMIT "+token:
+		return true, failedStage(ctx, "authority", windowsBrokerCommandLineError())
+	case line == "SB1 RUN "+token:
+		return true, c.confirmRun(ctx, u, fail)
+	case isProgress && u != nil && u.progressive:
+		if !u.advance(sent) {
+			return true, failedStage(ctx, "upload", errors.New("unexpected bootstrap progress"))
 		}
-		if sent, ok := parseProgress(line, token); ok && u != nil && u.progressive {
-			if !u.advance(sent) {
-				return failedStage(ctx, "upload", errors.New("unexpected bootstrap progress"))
-			}
-			continue
-		}
-		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+		return false, nil
+	default:
+		return true, failedStage(ctx, "remote integrity", errStartStatus)
 	}
 }
 
@@ -614,12 +613,12 @@ func (c *Connection) confirmRun(ctx context.Context, u *upload, fail func(error)
 			return fail(err)
 		}
 	case <-timer.C:
-		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+		return failedStage(ctx, "remote integrity", errStartStatus)
 	case <-ctx.Done():
 		return fail(context.Cause(ctx))
 	}
 	if u.progressive && u.arrived.Load() != u.total {
-		return failedStage(ctx, "remote integrity", errors.New("unexpected bootstrap start status"))
+		return failedStage(ctx, "remote integrity", errStartStatus)
 	}
 	return nil
 }
@@ -893,16 +892,26 @@ func (o *normalizedOptions) defaults() {
 	}
 }
 
+const (
+	receiveFactor    = 2
+	watchFraction    = 5
+	minWatchInterval = 5 * time.Millisecond
+)
+
 // receiveTimeout is the node's own limit for one chunk: twice the idle limit,
 // in whole seconds.
 func (o *normalizedOptions) receiveTimeout() time.Duration {
-	return (2*o.UploadIdleTimeout + time.Second - 1) / time.Second * time.Second
+	limit := receiveFactor * o.UploadIdleTimeout
+	if rest := limit % time.Second; rest != 0 {
+		limit += time.Second - rest
+	}
+	return limit
 }
 
 // watchInterval is how often the watchdog looks: a fifth of the shortest limit,
 // at most a second.
 func (o *normalizedOptions) watchInterval() time.Duration {
-	return max(5*time.Millisecond, min(time.Second, o.BootstrapTimeout/5, o.UploadIdleTimeout/5))
+	return max(minWatchInterval, min(time.Second, o.BootstrapTimeout/watchFraction, o.UploadIdleTimeout/watchFraction))
 }
 
 func (o *normalizedOptions) validateLimits() error {

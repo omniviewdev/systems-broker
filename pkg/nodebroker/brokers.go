@@ -115,6 +115,8 @@ type Status struct {
 
 // Estimate is how long the rest of the upload takes at the present rate, or
 // zero when it is not known.
+//
+//nolint:gocritic // Status is a value that callers hold and compare; a pointer receiver would not be callable on a returned Status.
 func (s Status) Estimate() time.Duration {
 	if s.State != Starting || s.Phase != PhaseUploading || s.Rate <= 0 || s.BytesTotal <= s.BytesSent {
 		return 0
@@ -602,10 +604,16 @@ func (b *Brokers) failed(n *node, err error, uploaded bool) {
 	// broker is a failed upload, whatever stopped it after the first byte (the
 	// link, the node's check, the handshake). Only a computer that was
 	// suspended does not count.
-	if cause, typed := errors.AsType[*bootstrap.Failure](err); uploaded && (!typed || cause.Kind != bootstrap.FailSuspended) {
+	if cause, typed := errors.AsType[*bootstrap.Failure](
+		err,
+	); uploaded &&
+		(!typed || cause.Kind != bootstrap.FailSuspended) {
 		n.uploadFailures++
 	}
-	if cause, typed := errors.AsType[*bootstrap.Failure](err); typed && cause.Kind == bootstrap.FailIntegrity && cause.Compressed {
+	if cause, typed := errors.AsType[*bootstrap.Failure](
+		err,
+	); typed && cause.Kind == bootstrap.FailIntegrity &&
+		cause.Compressed {
 		n.raw = true
 	}
 	failure, _ := errors.AsType[*sshaccess.Error](err)
@@ -812,9 +820,17 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 	if err != nil {
 		return nil, "", b.loadFailure(node, err)
 	}
-	options := b.deployOptions(ctx, node, bundle, owner, grants, uploadWriter, func(context.Context) (bootstrap.ExecTransport, error) {
-		return bootstrap.NewSSHTransport(lease.Client()), nil
-	})
+	options := b.deployOptions(
+		ctx,
+		node,
+		bundle,
+		owner,
+		grants,
+		uploadWriter,
+		func(context.Context) (bootstrap.ExecTransport, error) {
+			return bootstrap.NewSSHTransport(lease.Client()), nil
+		},
+	)
 	c, err := bootstrap.ConnectExec(life, options)
 	if err != nil {
 		return nil, "", startFailure(node, err)
@@ -966,16 +982,22 @@ func startFailure(node string, err error) *sshaccess.Error {
 
 // failureWords words a proven cause. fallback is the suggestion for a cause
 // that has no advice of its own.
-func failureWords(node string, f *bootstrap.Failure, fallback string) (message, suggestion string) {
+func failureWords(node string, f *bootstrap.Failure, fallback string) (string, string) {
 	sent := ""
 	if f.Total > 0 {
-		sent = " (" + byteText(f.Sent) + " of " + byteText(f.Total) + " sent in " + f.Elapsed.Round(time.Second).String() + ")"
+		sent = " (" + byteText(
+			f.Sent,
+		) + " of " + byteText(
+			f.Total,
+		) + " sent in " + f.Elapsed.Round(time.Second).
+			String() +
+			")"
 	}
 	link := "The connection to the node is slow or was interrupted. Check it, then press Try again."
 	switch f.Kind {
 	case bootstrap.FailStalled:
-		return "Uploading the broker to " + node + " stalled: no data reached the node for " +
-			f.Limit.Round(time.Second).String() + sent + ".", link
+		return "Uploading the broker to " + node + " stalled: no complete block " + blockWords(f.Block) +
+			"reached the node within " + f.Limit.Round(time.Second).String() + sent + ".", link
 	case bootstrap.FailTooSlow:
 		return "Uploading the broker to " + node + " did not finish within " +
 			f.Limit.Round(time.Second).String() + sent + ".", link
@@ -1015,12 +1037,17 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (message, 
 	}
 }
 
+const (
+	kilobyte = 1_000
+	megabyte = 1_000_000
+)
+
 // byteText is a size in decimal units, as "15.8 MB".
 func byteText(n int64) string {
 	switch {
-	case n >= 1_000_000:
+	case n >= megabyte:
 		return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + " MB"
-	case n >= 1_000:
+	case n >= kilobyte:
 		return strconv.FormatFloat(float64(n)/1e3, 'f', 0, 64) + " kB"
 	default:
 		return strconv.FormatInt(n, 10) + " B"

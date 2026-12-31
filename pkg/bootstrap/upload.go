@@ -68,34 +68,35 @@ type Progress struct {
 type FailureKind string
 
 const (
-	// FailStalled: no byte arrived on the node within the idle limit.
+	// FailStalled means no complete block arrived on the node within its limit: the idle
+	// limit and the time that the block takes at MinLinkRate.
 	FailStalled FailureKind = "stalled"
-	// FailTooSlow: the upload kept going but did not end within its absolute limit.
+	// FailTooSlow means the upload kept going but did not end within its absolute limit.
 	FailTooSlow FailureKind = "too_slow"
-	// FailConnectionLost: the exec lane ended while the deployment ran.
+	// FailConnectionLost means the exec lane ended while the deployment ran.
 	FailConnectionLost FailureKind = "connection_lost"
-	// FailNoDeployDir: no directory that the account owns, that is trusted and
+	// FailNoDeployDir means no directory that the account owns, that is trusted and
 	// that allows running programs (for instance every one is mounted noexec).
 	FailNoDeployDir FailureKind = "no_deploy_dir"
-	// FailNoSpace: the node reported that writing the broker found no space.
+	// FailNoSpace means the node reported that writing the broker found no space.
 	FailNoSpace FailureKind = "no_space"
-	// FailWrite: the node could not write the broker, and not for lack of space.
+	// FailWrite means the node could not write the broker, and not for lack of space.
 	FailWrite FailureKind = "write_failed"
-	// FailIntegrity: the node's copy differs in size or SHA-256 from the manifest.
+	// FailIntegrity means the node's copy differs in size or SHA-256 from the manifest.
 	FailIntegrity FailureKind = "integrity"
-	// FailMissingTool: a utility that the deployment needs is not on the node.
+	// FailMissingTool means a utility that the deployment needs is not on the node.
 	FailMissingTool FailureKind = "missing_tool"
-	// FailUnsafe: a directory the deployment would use is not private to the account.
+	// FailUnsafe means a directory the deployment would use is not private to the account.
 	FailUnsafe FailureKind = "unsafe_directory"
-	// FailCache: the node refused the optional cache directory.
+	// FailCache means the node refused the optional cache directory.
 	FailCache FailureKind = "cache"
-	// FailRemote: the node's script stopped with a code that has no kind here.
+	// FailRemote means the node's script stopped with a code that has no kind here.
 	FailRemote FailureKind = "remote"
-	// FailCheckSlow: every byte arrived, and the node did not finish unpacking,
+	// FailCheckSlow means every byte arrived, and the node did not finish unpacking,
 	// hashing and starting within VerifyTimeout. A node that is busy may need
 	// longer; the same upload again would not help.
 	FailCheckSlow FailureKind = "check_slow"
-	// FailSuspended: this computer was suspended or frozen during the upload,
+	// FailSuspended means this computer was suspended or frozen during the upload,
 	// which is not the link's doing.
 	FailSuspended FailureKind = "suspended"
 )
@@ -103,6 +104,8 @@ const (
 // Failure is a deployment failure with a true cause. It is the Err of an
 // [*Error]. Sent and Total are upload bytes (see [Progress]); both are zero
 // when the failure came before an upload began.
+//
+//nolint:errname // Failure is the documented public name; it is reported as the cause of *Error.
 type Failure struct {
 	Kind FailureKind
 	// Tool names the missing utility for FailMissingTool, from a fixed list.
@@ -127,13 +130,22 @@ func (f *Failure) Error() string {
 	switch f.Kind {
 	case FailStalled:
 		if f.Block > 0 {
-			return fmt.Sprintf("upload stalled: no complete block of %d bytes arrived within %s%s", f.Block, f.Limit, progress)
+			return fmt.Sprintf(
+				"upload stalled: no complete block of %d bytes arrived within %s%s",
+				f.Block,
+				f.Limit,
+				progress,
+			)
 		}
 		return fmt.Sprintf("upload stalled: no data arrived within %s%s", f.Limit, progress)
 	case FailTooSlow:
 		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)
 	case FailCheckSlow:
-		return fmt.Sprintf("all bytes arrived%s but the node needed longer than %s to check the program", progress, f.Limit)
+		return fmt.Sprintf(
+			"all bytes arrived%s but the node needed longer than %s to check the program",
+			progress,
+			f.Limit,
+		)
 	case FailSuspended:
 		return "this computer was suspended during the upload" + progress
 	case FailConnectionLost:
@@ -156,6 +168,8 @@ func (f *Failure) Error() string {
 		return "a deployment directory on the node is not private to the account"
 	case FailCache:
 		return "the node refused the cache directory"
+	case FailRemote:
+		return "the node's deployment stopped" + progress
 	default:
 		return "the node's deployment stopped" + progress
 	}
@@ -171,12 +185,15 @@ func (f *Failure) Link() bool {
 
 // nodeTools are the utilities that the deployment script names in a TOOL
 // failure; any other name from the node is dropped.
+//
+//nolint:gochecknoglobals // Immutable allow-list of tool names that a node may name.
 var nodeTools = map[string]bool{
 	"find": true, "mkdir": true, "chmod": true, "mv": true, "rm": true, "wc": true, "head": true,
 	"timeout": true, "ps": true, "ln": true, "cat": true, "sleep": true, "sha256sum": true,
 	"shasum": true, "df": true,
 }
 
+//nolint:gochecknoglobals // Immutable code-to-kind table, read only by parseFailure.
 var nodeFailureKinds = map[string]FailureKind{
 	"NODIR": FailNoDeployDir, "NOSPACE": FailNoSpace, "WRITE": FailWrite, "INTEGRITY": FailIntegrity,
 	"TOOL": FailMissingTool, "UNSAFE": FailUnsafe, "CACHE": FailCache, "STALL": FailStalled,
@@ -185,7 +202,7 @@ var nodeFailureKinds = map[string]FailureKind{
 
 // parseFailure reads "SB1 FAIL <token> <CODE> [<tool>]". ok is false for a line
 // that is not a failure of this session or is malformed.
-func parseFailure(line, token string) (failure *Failure, ok bool) {
+func parseFailure(line, token string) (*Failure, bool) {
 	rest, found := strings.CutPrefix(line, "SB1 FAIL "+token+" ")
 	if !found {
 		return nil, false
@@ -203,8 +220,8 @@ func parseFailure(line, token string) (failure *Failure, ok bool) {
 	if !known {
 		kind = FailRemote
 	}
-	failure = &Failure{Kind: kind}
-	if len(fields) == 2 {
+	failure := &Failure{Kind: kind}
+	if len(fields) == failureFieldsWithTool {
 		if kind != FailMissingTool || !nodeTools[fields[1]] {
 			return nil, false
 		}
@@ -460,10 +477,10 @@ func (u *upload) sizeNextFrame(step int64, now time.Time) {
 	// A frame should take about a second, and under a quarter of the idle limit.
 	aim := time.Second
 	if u.o != nil && u.o.UploadIdleTimeout > 0 {
-		aim = min(aim, u.o.UploadIdleTimeout/4)
+		aim = min(aim, u.o.UploadIdleTimeout/idleFractionPerFrame)
 	}
 	next := int64(float64(step) * float64(aim) / float64(took))
-	u.nextFrame.Store(min(max(next, minFrameBytes), min(maxFrameBytes, 4*step)))
+	u.nextFrame.Store(min(max(next, minFrameBytes), min(maxFrameBytes, frameGrowth*step)))
 }
 
 // finish ends the upload's own limits: the node checks what it got.
@@ -508,6 +525,16 @@ const (
 	minFrameBytes    = 4 << 10
 	firstFrameBytes  = 16 << 10
 	maxFrameBytes    = 256 << 10
+	// frameGrowth bounds how much bigger a frame is than the last step.
+	frameGrowth = 4
+	// idleFractionPerFrame: a frame takes at most this fraction of the idle limit.
+	idleFractionPerFrame = 4
+	// aliveFraction: a sign of life every this fraction of the idle limit.
+	aliveFraction    = 2
+	minAliveInterval = 5 * time.Millisecond
+	// failureFieldsWithTool: the code and the name of the missing tool.
+	failureFieldsWithTool = 2
+	privateFileMode       = 0o600
 	// defaultMinLinkRate is the slowest link, in bytes per second, that never
 	// stalls falsely: a frame has idle limit + size / rate to arrive.
 	defaultMinLinkRate = 4 << 10
@@ -589,8 +616,8 @@ func (f *framer) flush() error {
 // never writes after the last frame.
 func (f *framer) alive(idle time.Duration, stop <-chan struct{}, ended chan<- struct{}) {
 	defer close(ended)
-	every := min(idle/2, time.Second)
-	every = max(every, 5*time.Millisecond)
+	every := min(idle/aliveFraction, time.Second)
+	every = max(every, minAliveInterval)
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
@@ -654,6 +681,8 @@ func (a *acceptedWriter) Write(p []byte) (int, error) {
 }
 
 // compressing serializes the making of the compressed form within a process.
+//
+//nolint:gochecknoglobals // One mutex per process: the compressed form is a file that all connections share.
 var compressing sync.Mutex
 
 // compressedArtifact returns the gzip form of the artifact, made once and kept
@@ -754,7 +783,8 @@ func removeStaleGzipTemps(root *os.Root) {
 		if !strings.HasPrefix(entry.Name(), gzipCacheName+"tmp-") {
 			continue
 		}
-		if info, infoErr := entry.Info(); infoErr == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > 24*time.Hour {
+		if info, infoErr := entry.Info(); infoErr == nil && info.Mode().IsRegular() &&
+			time.Since(info.ModTime()) > 24*time.Hour {
 			_ = root.Remove(entry.Name())
 		}
 	}
@@ -771,6 +801,38 @@ func storeGzip(root *os.Root, name string, data []byte) {
 	_ = root.Remove(name + ".sum")
 	if writeAtomic(root, name, data) {
 		writeAtomic(root, name+".sum", []byte(hex.EncodeToString(digest[:])+"\n"))
+	}
+}
+
+// startFramer starts the signs of life of a framed upload. The returned func
+// ends them; a write of a sign of life that blocks on a dead channel ends with
+// the transport, so only a good start waits for it.
+func (u *upload) startFramer() (*framer, func()) {
+	frames := &framer{u: u, remaining: u.total, born: time.Now()}
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go frames.alive(u.o.UploadIdleTimeout, stop, ended)
+	return frames, func() {
+		close(stop)
+		if frames.done.Load() {
+			<-ended
+		}
+	}
+}
+
+// describe adds what the upload knows to a failure that the node reported.
+func (u *upload) describe(failure *Failure) {
+	failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
+	failure.Compressed = u.compressed
+	if failure.Kind == FailStalled && failure.Limit == 0 {
+		failure.Block = max(u.entered.Load()-u.arrived.Load(), 0)
+		failure.Limit = u.o.receiveTimeout() + time.Duration(failure.Block)*time.Second/time.Duration(u.o.MinLinkRate)
+	}
+	if failure.Kind == FailIntegrity && u.compressed {
+		// A consistent but wrong compressed form is made again at the next start.
+		removeKeptGzip(u.o.ArtifactDir, u.c.Artifact.SHA256)
+	}
+	if u.c.wd.frozen.Load() && (failure.Kind == FailStalled || failure.Kind == FailConnectionLost) {
+		failure.Kind = FailSuspended
 	}
 }
 
@@ -794,7 +856,7 @@ func writeAtomic(root *os.Root, name string, data []byte) bool {
 		return false
 	}
 	temp := gzipCacheName + "tmp-" + hex.EncodeToString(suffix[:])
-	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return false
 	}
@@ -817,7 +879,7 @@ func writeAtomic(root *os.Root, name string, data []byte) bool {
 // parseUpload reads the node's upload request. A bare "SB1 UPLOAD <token>" asks
 // for the raw artifact and reports no progress (the Windows script); the full
 // form is "SB1 UPLOAD <token> raw|gzip <bytes>". ok is false for anything else.
-func parseUpload(line, token string) (gzipped bool, wire int64, progressive, ok bool) {
+func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if line == "SB1 UPLOAD "+token {
 		return false, -1, false, true
 	}

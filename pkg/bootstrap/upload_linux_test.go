@@ -162,7 +162,7 @@ func TestUploadIsGzipWhenTheNodeHasGzip(t *testing.T) {
 	}
 	e.closeConnection(conn)
 	var last bootstrap.Progress
-	phases := map[bootstrap.Phase]bool{}
+	phases := make(map[bootstrap.Phase]bool)
 	for _, p := range progress {
 		if p.Sent > p.Total || p.Sent < last.Sent && p.Phase == bootstrap.PhaseUploading {
 			t.Errorf("progress went wrong: %+v after %+v", p, last)
@@ -301,11 +301,14 @@ func (p *pausingWriter) Write(b []byte) (int, error) {
 func TestUploadCheckSlowerThanItsLimitIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newUploadEnv(t, nil)
-	real, err := exec.LookPath("sha256sum")
+	realTool, err := exec.LookPath("sha256sum")
 	if err != nil {
 		t.Skip("no sha256sum")
 	}
-	e.nodePath = nodePathWithout(t, map[string]string{"sha256sum": "#!/bin/sh\nsleep 3\nexec " + real + " \"$@\"\n"})
+	e.nodePath = nodePathWithout(
+		t,
+		map[string]string{"sha256sum": "#!/bin/sh\nsleep 3\nexec " + realTool + " \"$@\"\n"},
+	)
 	e.options = func(o *bootstrap.ExecOptions) { o.VerifyTimeout = time.Second }
 	big := e.large()
 	if got := e.runOnce(e.transport(), big); got != outcomeRefused {
@@ -466,11 +469,11 @@ func TestUploadSlowLinkGetsSmallFrames(t *testing.T) {
 func TestUploadIntegrityFailureForgetsTheKeptGzip(t *testing.T) {
 	t.Parallel()
 	e := newUploadEnv(t, nil)
-	real, err := exec.LookPath("gzip")
+	realTool, err := exec.LookPath("gzip")
 	if err != nil {
 		t.Skip("no gzip")
 	}
-	shim := "#!/bin/sh\nif [ \"$1\" = -dc ]; then\n  f=\"$0.tmp.$$\"; cat > \"$f\"\n  if [ \"$(wc -c < \"$f\")\" -lt 100 ]; then " + real + " -dc < \"$f\"; r=$?; rm -f \"$f\"; exit $r; fi\n  rm -f \"$f\"; printf wrong; exit 0\nfi\nexec " + real + " \"$@\"\n"
+	shim := "#!/bin/sh\nif [ \"$1\" = -dc ]; then\n  f=\"$0.tmp.$$\"; cat > \"$f\"\n  if [ \"$(wc -c < \"$f\")\" -lt 100 ]; then " + realTool + " -dc < \"$f\"; r=$?; rm -f \"$f\"; exit $r; fi\n  rm -f \"$f\"; printf wrong; exit 0\nfi\nexec " + realTool + " \"$@\"\n"
 	e.nodePath = nodePathWithout(t, map[string]string{"gzip": shim})
 	big := e.large()
 	if got := e.runOnce(e.transport(), big); got != outcomeRefused {

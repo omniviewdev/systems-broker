@@ -31,9 +31,9 @@ func gzipBytes(t *testing.T, data []byte) []byte {
 
 // runGzipUpload sends payload as the gzip form that the node asked for, and
 // returns the status lines until the script ends, with its exit error.
-func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) (lines []string, base string, exit error) {
+func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) ([]string, string, error) {
 	t.Helper()
-	base = trustedTempDir(t)
+	base := trustedTempDir(t)
 	if err := os.Chmod(base, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) (lines 
 		text, _ := d.stderr.snapshot()
 		t.Fatalf("status %q, want %q: %v %s", line, want, err, text)
 	}
-	lines = append(lines, line)
+	lines := []string{line}
 	go func() {
 		_, _ = d.stdin.Write(framed(payload))
 		_ = d.stdin.Close()
@@ -58,7 +58,7 @@ func runGzipUpload(t *testing.T, fixture, payload []byte, prefix string) (lines 
 		}
 		lines = append(lines, line)
 	}
-	exit = d.cmd.Wait()
+	exit := d.cmd.Wait()
 	d.waited = true
 	return lines, base, exit
 }
@@ -165,7 +165,9 @@ func TestScriptReportsProgressByChunk(t *testing.T) {
 		t.Fatalf("progress %q for half a chunk", line)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if _, err := d.stdin.Write(append(fixture[testFrame/2:testFrame:testFrame], framed(fixture[testFrame:])...)); err != nil {
+	if _, err := d.stdin.Write(
+		append(fixture[testFrame/2:testFrame:testFrame], framed(fixture[testFrame:])...),
+	); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -416,7 +418,11 @@ func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
 	t.Parallel()
 	watch := newWatchdog(func(error) {}, time.Now, time.Second)
 	defer watch.close()
-	u := &upload{c: &Connection{wd: watch}, o: &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate}, total: 100}
+	u := &upload{
+		c:     &Connection{wd: watch},
+		o:     &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate},
+		total: 100,
+	}
 	u.entered.Store(100)
 	watch.frozen.Store(true)
 	if !u.advance(100) {
@@ -452,7 +458,11 @@ func TestFramerSendsNothingAfterTheLastFrame(t *testing.T) {
 	stdin := &recordedStdin{}
 	watch := newWatchdog(func(error) {}, time.Now, time.Second)
 	defer watch.close()
-	u := &upload{c: &Connection{wd: watch, stdin: stdin}, o: &normalizedOptions{MinLinkRate: defaultMinLinkRate}, total: 40000}
+	u := &upload{
+		c:     &Connection{wd: watch, stdin: stdin},
+		o:     &normalizedOptions{MinLinkRate: defaultMinLinkRate},
+		total: 40000,
+	}
 	u.nextFrame.Store(firstFrameBytes)
 	f := &framer{u: u, remaining: 40000, born: time.Now()}
 	stop, ended := make(chan struct{}), make(chan struct{})
