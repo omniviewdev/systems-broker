@@ -120,8 +120,8 @@ type Failure struct {
 	Elapsed     time.Duration
 	// Limit is the idle or absolute limit that ended the upload.
 	Limit time.Duration
-	// Block is always zero since 0.4.1: the node reports the size of its file,
-	// not blocks. The field stays so that callers still build.
+	// Block is not used since 0.4.1: the node reports the size of its file, not
+	// blocks, and the words do not name one. The field stays so that callers still build.
 	Block int64
 	// ExitStatus is the exit status of the broker for FailBrokerExited, as the
 	// node's shell reports it (128 plus the signal for a kill); -1 when the node
@@ -144,14 +144,6 @@ func (f *Failure) Error() string {
 	case FailBrokerExited:
 		return brokerExitWords(f)
 	case FailStalled:
-		if f.Block > 0 {
-			return fmt.Sprintf(
-				"upload stalled: no complete block of %d bytes arrived within %s%s",
-				f.Block,
-				f.Limit,
-				progress,
-			)
-		}
 		return fmt.Sprintf("upload stalled: no data arrived within %s%s", f.Limit, progress)
 	case FailTooSlow:
 		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)

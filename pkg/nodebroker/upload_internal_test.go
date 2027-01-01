@@ -46,11 +46,11 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 			name: "stalled link",
 			err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
 				Kind: bootstrap.FailStalled, Sent: 1_900_000, Total: 6_200_000, Elapsed: 62 * time.Second,
-				Limit: 94 * time.Second, Block: 262_144,
+				Limit: 94 * time.Second,
 			}}),
 			want: []string{
 				"stalled",
-				"no complete block (262144 bytes) reached the node within 1m34s",
+				"no data reached the node within 1m34s",
 				"1.9 MB of 6.2 MB",
 				"1m2s",
 				"slow or was interrupted",

@@ -41,7 +41,7 @@ const (
 	MaxStarts = 3
 	// startTimeout bounds the SSH dial and, after the upload, the broker's
 	// handshake. It does not bound the upload: that ends by progress, when
-	// no block arrives on the node within bootstrap's limit for it, and at the
+	// the file on the node does not grow within bootstrap's idle limit, and at the
 	// absolute limit of bootstrap.ExecOptions.UploadTimeout.
 	startTimeout = 2 * time.Minute
 	// brokerExitWait is how long a failed handshake waits to learn that the
@@ -1086,8 +1086,9 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 	link := "The connection to the node is slow or was interrupted. Check it, then press Try again."
 	switch f.Kind {
 	case bootstrap.FailStalled:
-		return "Uploading the broker to " + node + " stalled: no complete block " + blockWords(f.Block) +
-			"reached the node within " + f.Limit.Round(time.Second).String() + sent + ".", link
+		return "Uploading the broker to " + node + " stalled: no data reached the node within " + f.Limit.Round(time.Second).
+			String() +
+			sent + ".", link
 	case bootstrap.FailTooSlow:
 		return "Uploading the broker to " + node + " did not finish within " +
 			f.Limit.Round(time.Second).String() + sent + ".", link
@@ -1168,12 +1169,4 @@ func classOf(err error) sshaccess.Class {
 		return e.Class
 	}
 	return "other"
-}
-
-// blockWords names the size of the block that did not arrive, when it is known.
-func blockWords(n int64) string {
-	if n <= 0 {
-		return ""
-	}
-	return "(" + strconv.FormatInt(n, 10) + " bytes) "
 }

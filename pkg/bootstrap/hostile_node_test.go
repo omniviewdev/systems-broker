@@ -103,13 +103,13 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			// The node names its own limit and block; the words use them, not
-			// what the client had in flight.
-			name: "node-stall-names-its-block", sent: -1, stage: "upload", stalled: true,
-			words: "no complete block of 262144 bytes arrived within 1m34s", kind: bootstrap.FailStalled,
+			// The node names its own limit; the words use it, not what the client had
+			// in flight.
+			name: "node-stall-names-its-limit", sent: -1, stage: "upload", stalled: true,
+			words: "no data arrived within 1m34s", kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
-					"SB1 UPLOAD " + token + " raw 81920", "SB1 FAIL " + token + " STALL 94 262144",
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 FAIL " + token + " STALL 94 0",
 				}}
 			},
 		},

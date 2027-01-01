@@ -93,7 +93,7 @@ require() {
         command -v "$utility" >/dev/null 2>&1 || fail "TOOL $utility" "$utility is required for remote deployment"
     done
 }
-require find mkdir chmod mv rm wc head cat
+require find mkdir chmod mv rm wc head cat sleep
 head -c 1 </dev/null >/dev/null 2>&1 || fail 'TOOL head' 'head -c is required for binary transfer'
 if [ "$stale_limit" -gt 0 ]; then
     ps -p "$$" >/dev/null 2>&1 || fail 'TOOL ps' 'ps -p is required for stale reconciliation; configure DisableReconcile'
