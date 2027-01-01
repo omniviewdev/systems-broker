@@ -96,7 +96,7 @@ Rules:
 A gap in the source: an action can hold a grant and then make calls that go through a wrapper. If the wrapper asked for a second place, the action could wait for itself.
 
 - **Proposed:** a grant can be put into a context. Work that asks for a place under a context that already holds a grant of the same group does not wait. It runs under the held grant, and its cost counts for that grant.
-- **Clarified 2027-01:** nested work counts in the class of the grant it runs under, or in its own class when it was raised above that; raising it does not raise the grant. Work whose caller has canceled holds no place, and counts as running until it reports that it is done.
+- **Clarified 2027-01:** nested work counts in the class of the grant it runs under, or in its own class when it was raised above that; raising it does not raise the grant. When the grant is done first, the nested work keeps the class that it had then. Work whose caller has canceled holds no place, and counts as running until it reports that it is done.
 - **Clarified 2027-01:** `Do` books no call of its own for the cost of a grant when work nested under it booked calls; the nested calls are its cost.
 - **Proposed:** a grant of another group is asked for in the normal way. A plugin should not hold a grant of one group while it waits for a place in another. `MaxWait` bounds that wait.
 - **Decided:** the safety checks of the plugins stay as strong as today. A change waits for its place before it reads the facts it judges. It never waits between the judgement and the send. Nested work makes this possible: the change holds one `Interactive` grant from its first read to its send.
