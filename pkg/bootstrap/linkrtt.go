@@ -27,17 +27,8 @@ const (
 	farRoundTrip = 4 * rawRoundTrip
 )
 
-// smallestRoundTrip times up to pingCount round trips of the transport and
-// returns the smallest, or false when the transport cannot ping or a ping fails.
-func smallestRoundTrip(ctx context.Context, transport ExecTransport) (time.Duration, bool) {
-	pinger, ok := transport.(Pinger)
-	if !ok {
-		return 0, false
-	}
-	return timeRoundTrips(ctx, pinger, time.Now)
-}
-
-// timeRoundTrips is smallestRoundTrip with its own clock.
+// timeRoundTrips times up to pingCount round trips of the pinger on the clock
+// now and returns the smallest, or false when a ping fails.
 func timeRoundTrips(ctx context.Context, pinger Pinger, now func() time.Time) (time.Duration, bool) {
 	best := time.Duration(-1)
 	for range pingCount {

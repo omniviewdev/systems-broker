@@ -136,7 +136,7 @@ func TestTooSlowUploadNamesTheTimeTheWriterHeldItBack(t *testing.T) {
 	t.Parallel()
 	e := newUploadEnv(t, nil)
 	e.options = func(o *bootstrap.ExecOptions) {
-		o.UploadIdleTimeout = 10 * time.Second
+		o.UploadIdleTimeout = 500 * time.Millisecond // held: no stall
 		o.UploadTimeout = 1200 * time.Millisecond
 		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
 			return &pausingWriter{w: w, pause: 3 * time.Second}
