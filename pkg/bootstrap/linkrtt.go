@@ -34,13 +34,18 @@ func smallestRoundTrip(ctx context.Context, transport ExecTransport) (time.Durat
 	if !ok {
 		return 0, false
 	}
+	return timeRoundTrips(ctx, pinger, time.Now)
+}
+
+// timeRoundTrips is smallestRoundTrip with its own clock.
+func timeRoundTrips(ctx context.Context, pinger Pinger, now func() time.Time) (time.Duration, bool) {
 	best := time.Duration(-1)
 	for range pingCount {
-		began := time.Now()
+		began := now()
 		if err := pinger.Ping(ctx); err != nil {
 			return 0, false
 		}
-		took := time.Since(began)
+		took := now().Sub(began)
 		if best < 0 || took < best {
 			best = took
 		}
