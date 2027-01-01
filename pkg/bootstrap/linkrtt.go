@@ -51,19 +51,26 @@ func smallestRoundTrip(ctx context.Context, transport ExecTransport) (time.Durat
 	return best, true
 }
 
+// pingBudget is all the time that the timing may take. A server that does not
+// answer the request is no reason to wait: the start goes on with gzip.
+const pingBudget = 2 * time.Second
+
 // startRoundTrip times the connection while the start goes on with discovery;
-// the returned func waits for the answer: whether the artifact should go as it is.
+// the returned func waits for the answer, for the budget at most: whether the
+// artifact should go as it is. It never fails the start.
 func startRoundTrip(ctx context.Context, transport ExecTransport) func() bool {
 	done := make(chan bool, 1)
+	timing, stop := context.WithTimeout(ctx, pingBudget)
 	go func() {
-		best, ok := smallestRoundTrip(ctx, transport)
+		defer stop()
+		best, ok := smallestRoundTrip(timing, transport)
 		done <- ok && best < rawRoundTrip
 	}()
 	return func() bool {
 		select {
 		case raw := <-done:
 			return raw
-		case <-ctx.Done():
+		case <-timing.Done():
 			return false
 		}
 	}

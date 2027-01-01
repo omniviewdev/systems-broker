@@ -128,19 +128,24 @@ type ExecOptions struct {
 	// lane through the node's discovery and checks, and the node's unpacking
 	// and verifying after the last byte. It defaults to 30 s.
 	BootstrapTimeout time.Duration
-	// UploadIdleTimeout ends an upload when no byte ARRIVES on the node for
-	// this long; bytes that only entered the local send window do not count.
+	// UploadIdleTimeout ends an upload when the file on the node does not grow
+	// for this long; bytes that only entered the local send window do not
+	// count. The clock stands while UploadWriter or BeforeUpload holds the
+	// upload back: the client decides on a stall, as it knows that it waits.
 	// It defaults to 30 s.
 	UploadIdleTimeout time.Duration
-	// UploadTimeout is the absolute limit of one upload. It defaults to 15 min.
+	// UploadTimeout is the absolute limit of one upload, also of one that
+	// moves. It defaults to 15 min: with it the slowest link that works is
+	// about 7 KiB/s for the compressed form (6.2 MB) and 18 KiB/s for the raw one.
 	UploadTimeout time.Duration
 	// OnProgress, when set, receives the phase and the bytes that arrived on
 	// the node. It runs on the deployment's goroutine and must return quickly.
 	OnProgress func(Progress)
-	// MinLinkRate is the slowest link, in bytes per second, that must never
-	// stall falsely: a block in flight has UploadIdleTimeout plus its size
-	// over this rate to arrive, whatever the link did before. It defaults to
-	// 4096 (4 KiB/s, about 33 kbit/s).
+	// MinLinkRate has no effect since 0.4.1: an upload has no blocks, and its
+	// limits are UploadIdleTimeout and UploadTimeout. The field stays so that
+	// callers still build.
+	//
+	// Deprecated: set UploadTimeout for the slowest link that must work.
 	MinLinkRate int64
 	// VerifyTimeout bounds the target's unpacking, hashing and start after the
 	// last byte arrived. It defaults to 2 minutes: a busy, slow target needs
@@ -157,8 +162,9 @@ type ExecOptions struct {
 	BeforeUpload func(ctx context.Context) (release func(), err error)
 	// UploadWriter, when set, wraps the writer that carries the upload bytes,
 	// for instance to pace them. It sees only the artifact stream. Time that
-	// the wrapper spends waiting is not counted against the idle limit; ctx
-	// ends with the deployment, so a waiting writer can stop on cancel.
+	// the wrapper spends waiting is not counted against the idle limit, however
+	// long it lasts, also in the middle of the upload; ctx ends with the
+	// deployment, so a waiting writer can stop on cancel.
 	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
 	// Keep leaves the broker on a Linux node for the next start; see
 	// KeepOptions. The zero value leaves nothing.
@@ -210,20 +216,22 @@ type ExecOptions struct {
 }
 
 type normalizedOptions struct {
-	open               func(context.Context) (ExecTransport, error)
-	ExpectedOS         string
-	ExpectedArch       string
-	Manifest           Manifest
-	ArtifactDir        string
-	Protocol           ProtocolRange
-	RemoteDirs         []string
-	OwnerID            string
-	StaleLimit         int
-	BootstrapTimeout   time.Duration
-	UploadIdleTimeout  time.Duration
-	UploadTimeout      time.Duration
-	VerifyTimeout      time.Duration
-	MinLinkRate        int64
+	open              func(context.Context) (ExecTransport, error)
+	ExpectedOS        string
+	ExpectedArch      string
+	Manifest          Manifest
+	ArtifactDir       string
+	Protocol          ProtocolRange
+	RemoteDirs        []string
+	OwnerID           string
+	StaleLimit        int
+	BootstrapTimeout  time.Duration
+	UploadIdleTimeout time.Duration
+	UploadTimeout     time.Duration
+	VerifyTimeout     time.Duration
+	MinLinkRate       int64
+	// nodeIdle replaces nodeIdleLimit in tests.
+	nodeIdle           time.Duration
 	NoCompression      bool
 	BeforeUpload       func(context.Context) (func(), error)
 	OnProgress         func(Progress)
@@ -1006,20 +1014,21 @@ func (o *normalizedOptions) clientNow() time.Time {
 }
 
 const (
-	referenceLength  = 32
-	receiveFactor    = 2
+	referenceLength = 32
+	// nodeIdleLimit is how long the node lets its file stand still.
+	nodeIdleLimit    = 10 * time.Minute
 	watchFraction    = 5
 	minWatchInterval = 5 * time.Millisecond
 )
 
-// receiveTimeout is the node's own limit for one chunk: twice the idle limit,
-// in whole seconds.
+// receiveTimeout is the node's own idle limit: how long its file may not grow
+// before it ends the reader. It is for a client that is gone without closing
+// its end; the client decides on a stall by itself, and much sooner.
 func (o *normalizedOptions) receiveTimeout() time.Duration {
-	limit := receiveFactor * o.UploadIdleTimeout
-	if rest := limit % time.Second; rest != 0 {
-		limit += time.Second - rest
+	if o.nodeIdle > 0 {
+		return o.nodeIdle
 	}
-	return limit
+	return nodeIdleLimit
 }
 
 // watchInterval is how often the watchdog looks: a fifth of the shortest limit,

@@ -255,8 +255,11 @@ receive() {
     idle_ms=0
     spent_ms=0
     since_ms=250
-    nap_ms=250
-    nap_text=0.25
+    # The first look comes after 50 ms, later ones every 250 ms; a sleep that
+    # takes whole seconds only gives one look a second.
+    nap_ms=50
+    nap_text=0.05
+    first_look=true
     idle_limit=$((receive_timeout * 1000))
     absolute_limit=$(((upload_timeout + 5) * 1000))
     while kill -0 "$child" 2>/dev/null; do
@@ -292,6 +295,11 @@ receive() {
             wait "$child" 2>/dev/null || :
             child=''
             fail "STALL $((upload_timeout + 5)) 0" 'no data from the client before the upload limit'
+        fi
+        if [ "$first_look" = true ] && [ "$nap_ms" -eq 50 ]; then
+            first_look=false
+            nap_ms=250
+            nap_text=0.25
         fi
     done
     status=0

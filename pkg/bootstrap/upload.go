@@ -31,6 +31,8 @@ const (
 	pauseTicks = 10
 	// rateWindow is the span that Progress.Rate averages over.
 	rateWindow = 10 * time.Second
+	// meterEvery is how often a progress line is taken into the meter and reported.
+	meterEvery = 100 * time.Millisecond
 	// gzipCacheName prefixes the compressed form kept next to the artifact.
 	gzipCacheName = ".sb-gzip-v1-"
 	// gzipWorthwhilePercent: a compressed form of at least this share of the
@@ -146,7 +148,7 @@ func (f *Failure) Error() string {
 	case FailStalled:
 		return fmt.Sprintf("upload stalled: no data arrived within %s%s", f.Limit, progress)
 	case FailTooSlow:
-		return fmt.Sprintf("upload did not finish within %s%s", f.Limit, progress)
+		return fmt.Sprintf("upload too slow: it did not finish within %s%s", f.Limit, progress)
 	case FailCheckSlow:
 		return fmt.Sprintf(
 			"all bytes arrived%s but the node needed longer than %s to check the program",
@@ -413,6 +415,7 @@ type upload struct {
 
 	mu        sync.Mutex
 	meter     rateMeter
+	metered   time.Time
 	verifying bool
 }
 
@@ -421,14 +424,6 @@ func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Fail
 		Kind: kind, Sent: u.arrived.Load(), Total: u.total, Elapsed: time.Since(u.began),
 		Limit: limit, Compressed: u.compressed, Err: err,
 	}
-}
-
-// absoluteLimit is the limit on the whole upload: UploadTimeout, and longer when
-// the upload form needs more at MinLinkRate, so that a link of that rate always
-// ends it.
-func (u *upload) absoluteLimit() time.Duration {
-	atLeast := u.o.UploadIdleTimeout + time.Duration(u.total)*time.Second/time.Duration(u.o.MinLinkRate)
-	return max(u.o.UploadTimeout, atLeast)
 }
 
 // stallFailure is the failure of an upload whose file did not grow in time.
@@ -446,7 +441,7 @@ func (u *upload) report(phase Phase, sent int64, rate float64) {
 func (u *upload) begin() {
 	u.began = time.Now()
 	u.c.wd.arm(u.o.UploadIdleTimeout, func() error { return u.stallFailure() })
-	limit := u.absoluteLimit()
+	limit := u.o.UploadTimeout
 	u.c.wd.absolute(limit, func() error { return u.failure(FailTooSlow, limit, nil) })
 	u.mu.Lock()
 	u.meter.add(u.began, 0)
@@ -471,6 +466,13 @@ func (u *upload) advance(sent int64) bool {
 	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()
 	u.mu.Lock()
+	// The newest count is kept in arrived; the meter and the caller's callback
+	// see one every meterEvery, so that a flood of lines costs almost nothing.
+	if sent != u.total && now.Sub(u.metered) < meterEvery {
+		u.mu.Unlock()
+		return true
+	}
+	u.metered = now
 	rate := u.meter.add(now, sent)
 	u.mu.Unlock()
 	if sent == u.total {
@@ -528,8 +530,7 @@ const (
 	codeNoSpace = "NOSPACE"
 	codeUnsafe  = "UNSAFE"
 	codeWrite   = "WRITE"
-	// defaultMinLinkRate is the slowest link, in bytes per second, that the
-	// absolute limit of an upload always allows to end: see absoluteLimit.
+	// defaultMinLinkRate is the default of the deprecated ExecOptions.MinLinkRate.
 	defaultMinLinkRate = 4 << 10
 )
 

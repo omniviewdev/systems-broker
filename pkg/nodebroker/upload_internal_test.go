@@ -68,7 +68,7 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 		},
 		{
 			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
-			want: []string{"did not finish within 30s", "5.0 MB of 6.2 MB"},
+			want: []string{"too slow: it did not finish within 30s", "5.0 MB of 6.2 MB"},
 		},
 		{
 			name: "connection lost",

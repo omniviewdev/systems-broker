@@ -1090,7 +1090,7 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 			String() +
 			sent + ".", link
 	case bootstrap.FailTooSlow:
-		return "Uploading the broker to " + node + " did not finish within " +
+		return "Uploading the broker to " + node + " was too slow: it did not finish within " +
 			f.Limit.Round(time.Second).String() + sent + ".", link
 	case bootstrap.FailKeptSlow:
 		return node + " needed longer than " + f.Limit.Round(time.Second).String() +
@@ -1126,7 +1126,7 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 			"Check the owner and permissions of /tmp and of the SSH account's home directory."
 	case bootstrap.FailBrokerExited:
 		return "The broker on " + node + strings.TrimPrefix(f.Error(), "the broker"),
-			"Check that the node can run the broker (its architecture and system) and read the last words above."
+			"Check that the node can run the broker (its architecture and system) and read its last words in the log."
 	case bootstrap.FailCache, bootstrap.FailRemote:
 		return "The deployment script on " + node + " stopped.", fallback
 	default:

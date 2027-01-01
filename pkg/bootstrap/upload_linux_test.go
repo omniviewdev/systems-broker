@@ -275,8 +275,7 @@ func TestUploadPacingWaitIsNotAStall(t *testing.T) {
 		o.UploadIdleTimeout = 500 * time.Millisecond
 		o.UploadTimeout = time.Minute
 		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
-			// Longer than the idle limit, shorter than the node's own
-			// receive limit of twice that.
+			// Longer than the idle limit, before the first byte.
 			return &pausingWriter{w: w, pause: 800 * time.Millisecond}
 		}
 	}
@@ -286,16 +285,20 @@ func TestUploadPacingWaitIsNotAStall(t *testing.T) {
 	e.check()
 }
 
+// pausingWriter waits once, after `after` bytes have passed.
 type pausingWriter struct {
-	w     io.Writer
-	pause time.Duration
-	once  atomic.Bool
+	w      io.Writer
+	pause  time.Duration
+	after  int64
+	passed atomic.Int64
+	once   atomic.Bool
 }
 
 func (p *pausingWriter) Write(b []byte) (int, error) {
-	if p.once.CompareAndSwap(false, true) {
+	if p.passed.Load() >= p.after && p.once.CompareAndSwap(false, true) {
 		time.Sleep(p.pause)
 	}
+	p.passed.Add(int64(len(b)))
 	return p.w.Write(b)
 }
 
@@ -376,8 +379,9 @@ func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	e.check()
 }
 
-// A pacing writer that waits longer than the node's own limit is no stall: the
-// client sends a sign of life while it waits, so the node's limit stays short.
+// A pacing writer that holds the upload back, in the middle of it, for longer
+// than the idle limit is no stall: the client knows that it waits, so its clock
+// stands, and the node's own limit is only for a client that is gone.
 func TestUploadPacingLongerThanTheNodesLimitIsNoStall(t *testing.T) {
 	t.Parallel()
 	e := newUploadEnv(t, nil)
@@ -385,7 +389,7 @@ func TestUploadPacingLongerThanTheNodesLimitIsNoStall(t *testing.T) {
 		o.UploadIdleTimeout = 500 * time.Millisecond // the node waits 1 s for a frame or a sign of life
 		o.UploadTimeout = time.Minute
 		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
-			return &pausingWriter{w: w, pause: 2500 * time.Millisecond}
+			return &pausingWriter{w: w, pause: 2500 * time.Millisecond, after: 100_000}
 		}
 	}
 	if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
