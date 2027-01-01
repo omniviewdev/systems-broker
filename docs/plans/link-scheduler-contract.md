@@ -159,6 +159,7 @@ A connection that stays open for a long time gives no new handshake. **Decided:*
 3. SSH keep-alives count where they exist.
 
 - **Decided:** samples expire (baseline; first proposal: after 2 minutes without traffic). After that the last known state stays and is marked as old. Silence never makes a link `Normal`. The next traffic measures again before `Bulk` runs at full speed.
+- **Clarified 2027-01:** only a sample that judges a signal renews the age. A high time to first byte proves nothing and renews nothing.
 
 ### What each state does
 
