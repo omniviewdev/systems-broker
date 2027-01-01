@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -57,5 +58,56 @@ func TestRoundTripThatIsNeverAnsweredEndsWithinItsBudget(t *testing.T) {
 	}
 	if took := time.Since(began); took < 1900*time.Millisecond || took > 3*time.Second {
 		t.Errorf("the wait took %s, want about 2 s", took)
+	}
+}
+
+// The answer of a fast link is not lost to the end of the timing: the answer
+// is there first, and the timing ends because it was given, so when the caller
+// looks later both are ready. A select between them took either one, and about
+// half of the fast links got gzip.
+func TestRoundTripAnswerIsTakenBeforeTheEndOfTheTiming(t *testing.T) {
+	t.Parallel()
+	const links = 200
+	results := make(chan bool, links)
+	for range links {
+		go func() {
+			transport := &pingSequence{delays: []time.Duration{0}}
+			wait := startRoundTripWith(t.Context(), transport, transport.clock)
+			time.Sleep(50 * time.Millisecond) // the discovery takes longer than the ping
+			results <- wait()
+		}()
+	}
+	slow := 0
+	for range links {
+		if !<-results {
+			slow++
+		}
+	}
+	if slow != 0 {
+		t.Errorf("%d of %d links that answered at once were taken for far", slow, links)
+	}
+}
+
+// A negative MinLinkRate is ignored like the field itself.
+func TestNegativeMinLinkRateIsIgnored(t *testing.T) {
+	t.Parallel()
+	options := testOptions()
+	options.MinLinkRate = -5
+	if _, err := normalize(options); err != nil {
+		t.Errorf("a negative MinLinkRate was refused: %v", err)
+	}
+}
+
+// The words of a failure at the absolute limit name the time that the caller
+// held the upload back, when there was some.
+func TestTooSlowWordsNameTheTimeTheCallerHeldTheUploadBack(t *testing.T) {
+	t.Parallel()
+	failure := &Failure{Kind: FailTooSlow, Limit: 15 * time.Minute, Total: 100, Sent: 40, Held: 90 * time.Second}
+	if text := failure.Error(); !strings.Contains(text, "held it back for 1m30s") {
+		t.Errorf("words %q", text)
+	}
+	failure.Held = 0
+	if text := failure.Error(); strings.Contains(text, "held") {
+		t.Errorf("words %q for an upload that was not held", text)
 	}
 }

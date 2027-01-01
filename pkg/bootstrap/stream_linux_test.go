@@ -130,6 +130,28 @@ func TestUploadGoesOnWhenTheServerNeverAnswersThePing(t *testing.T) {
 	}
 }
 
+// The time that the caller's writer holds the upload back counts into
+// UploadTimeout, and the failure says how much of the time it was.
+func TestTooSlowUploadNamesTheTimeTheWriterHeldItBack(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadIdleTimeout = 10 * time.Second
+		o.UploadTimeout = 1200 * time.Millisecond
+		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer {
+			return &pausingWriter{w: w, pause: 3 * time.Second}
+		}
+	}
+	if got := e.runOnce(e.transport(), e.large()); got != outcomeRefused {
+		t.Fatalf("outcome %s", got)
+	}
+	failure := uploadFailure(t, e.lastErr)
+	if failure.Kind != bootstrap.FailTooSlow || failure.Held < 500*time.Millisecond || failure.Held > 2*time.Second {
+		t.Errorf("failure %+v: %v", failure, e.lastErr)
+	}
+	e.check()
+}
+
 // The client sends nothing after the last byte until the node says RUN, so
 // that a reader that reads ahead has nothing to take from the broker's input.
 func TestUploadSendsNothingAfterTheLastByteUntilRun(t *testing.T) {

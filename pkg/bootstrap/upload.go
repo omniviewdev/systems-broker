@@ -132,6 +132,9 @@ type Failure struct {
 	// StderrTail is the last words of the broker's stderr for FailBrokerExited,
 	// cleaned of control characters and escape sequences and bounded.
 	StderrTail string
+	// Held is how long the caller's UploadWriter held the upload back, when the
+	// upload did not finish within its limit: that time counts into it.
+	Held time.Duration
 	// Compressed says that the upload was a gzip stream.
 	Compressed bool
 	Err        error
@@ -148,7 +151,11 @@ func (f *Failure) Error() string {
 	case FailStalled:
 		return fmt.Sprintf("upload stalled: no data arrived within %s%s", f.Limit, progress)
 	case FailTooSlow:
-		return fmt.Sprintf("upload too slow: it did not finish within %s%s", f.Limit, progress)
+		text := fmt.Sprintf("upload too slow: it did not finish within %s%s", f.Limit, progress)
+		if f.Held >= time.Second {
+			text += fmt.Sprintf("; the caller held it back for %s of that time", f.Held.Round(time.Second))
+		}
+		return text
 	case FailCheckSlow:
 		return fmt.Sprintf(
 			"all bytes arrived%s but the node needed longer than %s to check the program",
@@ -413,6 +420,12 @@ type upload struct {
 	// release gives back the place that BeforeUpload took; it is safe to call twice.
 	release func()
 
+	// held is the time that UploadWriter held the upload back, in nanoseconds,
+	// and holdingSince the start of a hold that is going on (zero when none),
+	// in nanoseconds of the monotonic clock since began.
+	held         atomic.Int64
+	holdingSince atomic.Int64
+
 	mu        sync.Mutex
 	meter     rateMeter
 	metered   time.Time
@@ -422,7 +435,7 @@ type upload struct {
 func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Failure {
 	return &Failure{
 		Kind: kind, Sent: u.arrived.Load(), Total: u.total, Elapsed: time.Since(u.began),
-		Limit: limit, Compressed: u.compressed, Err: err,
+		Limit: limit, Compressed: u.compressed, Held: u.heldFor(), Err: err,
 	}
 }
 
@@ -501,6 +514,26 @@ func (u *upload) isVerifying() bool {
 	return u.verifying
 }
 
+// beginHold notes that the caller's writer holds the upload back from now on.
+func (u *upload) beginHold() { u.holdingSince.Store(int64(time.Since(u.began)) + 1) }
+
+// endHold adds the hold that was going on to the time held.
+func (u *upload) endHold() {
+	if since := u.holdingSince.Swap(0); since != 0 {
+		u.held.Add(int64(time.Since(u.began)) + 1 - since)
+	}
+}
+
+// heldFor is the time that the caller's writer held the upload back, with a
+// hold that is going on.
+func (u *upload) heldFor() time.Duration {
+	held := u.held.Load()
+	if since := u.holdingSince.Load(); since != 0 {
+		held += int64(time.Since(u.began)) + 1 - since
+	}
+	return time.Duration(held)
+}
+
 // enteredWriter counts bytes handed to the exec channel: an upper bound of
 // what can have arrived on the node.
 type enteredWriter struct {
@@ -514,6 +547,10 @@ func (e *enteredWriter) Write(p []byte) (int, error) {
 	// for a pacing writer gives it back here.
 	e.u.c.wd.release()
 	defer e.u.c.wd.hold()
+	// What the caller's wrapper spent before it gave the bytes to the channel
+	// was its own; the channel's time is the link's.
+	e.u.endHold()
+	defer e.u.beginHold()
 	return e.w.Write(p)
 }
 
@@ -530,8 +567,6 @@ const (
 	codeNoSpace = "NOSPACE"
 	codeUnsafe  = "UNSAFE"
 	codeWrite   = "WRITE"
-	// defaultMinLinkRate is the default of the deprecated ExecOptions.MinLinkRate.
-	defaultMinLinkRate = 4 << 10
 )
 
 // heldWriter wraps the program's writer: the time it waits is its own, not
@@ -544,6 +579,8 @@ type heldWriter struct {
 func (h *heldWriter) Write(p []byte) (int, error) {
 	h.u.c.wd.hold()
 	defer h.u.c.wd.release()
+	h.u.beginHold()
+	defer h.u.endHold()
 	return h.w.Write(p)
 }
 

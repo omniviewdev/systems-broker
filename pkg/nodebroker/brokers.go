@@ -1091,7 +1091,7 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 			sent + ".", link
 	case bootstrap.FailTooSlow:
 		return "Uploading the broker to " + node + " was too slow: it did not finish within " +
-			f.Limit.Round(time.Second).String() + sent + ".", link
+			f.Limit.Round(time.Second).String() + sent + heldWords(f.Held) + ".", link
 	case bootstrap.FailKeptSlow:
 		return node + " needed longer than " + f.Limit.Round(time.Second).String() +
 			" to check the broker it kept.", "The node is slow or busy. It is tried again by itself; nothing is uploaded."
@@ -1169,4 +1169,13 @@ func classOf(err error) sshaccess.Class {
 		return e.Class
 	}
 	return "other"
+}
+
+// heldWords names the time that the caller's own writer held the upload back,
+// when it was long enough to matter for the limit.
+func heldWords(held time.Duration) string {
+	if held < time.Second {
+		return ""
+	}
+	return "; the upload was held back for " + held.Round(time.Second).String() + " of that time"
 }

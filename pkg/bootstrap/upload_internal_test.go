@@ -461,7 +461,7 @@ func TestFrozenEndsWhenDataArrivesAgain(t *testing.T) {
 	defer watch.close()
 	u := &upload{
 		c:       &Connection{wd: watch},
-		o:       &normalizedOptions{VerifyTimeout: time.Minute, MinLinkRate: defaultMinLinkRate},
+		o:       &normalizedOptions{VerifyTimeout: time.Minute},
 		total:   100,
 		release: func() {},
 	}

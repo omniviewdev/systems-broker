@@ -130,20 +130,22 @@ type ExecOptions struct {
 	BootstrapTimeout time.Duration
 	// UploadIdleTimeout ends an upload when the file on the node does not grow
 	// for this long; bytes that only entered the local send window do not
-	// count. The clock stands while UploadWriter or BeforeUpload holds the
+	// count. The idle clock stands while UploadWriter or BeforeUpload holds the
 	// upload back: the client decides on a stall, as it knows that it waits.
 	// It defaults to 30 s.
 	UploadIdleTimeout time.Duration
 	// UploadTimeout is the absolute limit of one upload, also of one that
-	// moves. It defaults to 15 min: with it the slowest link that works is
-	// about 7 KiB/s for the compressed form (6.2 MB) and 18 KiB/s for the raw one.
+	// moves, and it counts the time that UploadWriter holds the upload back
+	// (not the wait in BeforeUpload). It defaults to 15 min: with it the slowest
+	// link that works is about 7 KiB/s for the compressed form (6.2 MB) and
+	// 18 KiB/s for the raw one.
 	UploadTimeout time.Duration
 	// OnProgress, when set, receives the phase and the bytes that arrived on
 	// the node. It runs on the deployment's goroutine and must return quickly.
 	OnProgress func(Progress)
-	// MinLinkRate has no effect since 0.4.1: an upload has no blocks, and its
-	// limits are UploadIdleTimeout and UploadTimeout. The field stays so that
-	// callers still build.
+	// MinLinkRate has no effect since 0.4.1, whatever its value: an upload has
+	// no blocks, and its limits are UploadIdleTimeout and UploadTimeout. The
+	// field stays so that callers still build.
 	//
 	// Deprecated: set UploadTimeout for the slowest link that must work.
 	MinLinkRate int64
@@ -163,8 +165,9 @@ type ExecOptions struct {
 	// UploadWriter, when set, wraps the writer that carries the upload bytes,
 	// for instance to pace them. It sees only the artifact stream. Time that
 	// the wrapper spends waiting is not counted against the idle limit, however
-	// long it lasts, also in the middle of the upload; ctx ends with the
-	// deployment, so a waiting writer can stop on cancel.
+	// long it lasts, also in the middle of the upload; it does count into
+	// UploadTimeout, and a failure of that says how long the writer held the
+	// upload back. ctx ends with the deployment, so a waiting writer can stop on cancel.
 	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
 	// Keep leaves the broker on a Linux node for the next start; see
 	// KeepOptions. The zero value leaves nothing.
@@ -229,7 +232,6 @@ type normalizedOptions struct {
 	UploadIdleTimeout time.Duration
 	UploadTimeout     time.Duration
 	VerifyTimeout     time.Duration
-	MinLinkRate       int64
 	// nodeIdle replaces nodeIdleLimit in tests.
 	nodeIdle           time.Duration
 	NoCompression      bool
@@ -925,7 +927,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
-		VerifyTimeout: options.VerifyTimeout, MinLinkRate: options.MinLinkRate, NoCompression: options.NoCompression,
+		VerifyTimeout: options.VerifyTimeout, NoCompression: options.NoCompression,
 		BeforeUpload: options.BeforeUpload,
 		OnProgress:   options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
@@ -991,9 +993,6 @@ func (o *normalizedOptions) defaults() {
 	if o.VerifyTimeout == 0 {
 		o.VerifyTimeout = defaultVerifyTimeout
 	}
-	if o.MinLinkRate == 0 {
-		o.MinLinkRate = defaultMinLinkRate
-	}
 	if o.CleanupTimeout == 0 {
 		o.CleanupTimeout = defaultCleanupTimeout
 	}
@@ -1043,7 +1042,7 @@ func (o *normalizedOptions) validateLimits() error {
 	}
 	if o.UploadIdleTimeout < minUploadIdle || o.UploadIdleTimeout > maxUploadIdle ||
 		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout ||
-		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout || o.MinLinkRate < 1 {
+		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout {
 		return errors.New("bootstrap: upload timeout outside limits")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||

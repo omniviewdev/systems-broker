@@ -64,19 +64,41 @@ const pingBudget = 2 * time.Second
 // the returned func waits for the answer, for the budget at most: whether the
 // artifact should go as it is. It never fails the start.
 func startRoundTrip(ctx context.Context, transport ExecTransport) func() bool {
+	return startRoundTripWith(ctx, transport, time.Now)
+}
+
+// startRoundTripWith is startRoundTrip with its own clock.
+func startRoundTripWith(ctx context.Context, transport ExecTransport, now func() time.Time) func() bool {
 	done := make(chan bool, 1)
 	timing, stop := context.WithTimeout(ctx, pingBudget)
 	go func() {
 		defer stop()
-		best, ok := smallestRoundTrip(timing, transport)
+		var best time.Duration
+		pinger, ok := transport.(Pinger)
+		if ok {
+			best, ok = timeRoundTrips(timing, pinger, now)
+		}
 		done <- ok && best < rawRoundTrip
 	}()
 	return func() bool {
+		// The answer is sent before the timing ends, so it is taken first: when
+		// it and the end of the timing are both ready, a select would take
+		// either, and a fast link would be sent as gzip half of the time.
+		select {
+		case raw := <-done:
+			return raw
+		default:
+		}
 		select {
 		case raw := <-done:
 			return raw
 		case <-timing.Done():
-			return false
+			select {
+			case raw := <-done:
+				return raw
+			default:
+				return false
+			}
 		}
 	}
 }
