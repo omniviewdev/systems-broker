@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/omniviewdev/systems-broker/internal/sshtest"
 	"github.com/omniviewdev/systems-broker/pkg/bootstrap"
 	"github.com/omniviewdev/systems-broker/pkg/sshaccess"
 )
@@ -46,7 +47,7 @@ const (
 // newKeptNode is a cluster whose node is a temporary home, with the kept
 // directory of another program in it: a copy of another version that its
 // reference names.
-func newKeptNode(t *testing.T) *keptNode {
+func newKeptNode(t *testing.T, wraps ...func(sshtest.ExecFunc) sshtest.ExecFunc) *keptNode {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != Arch {
 		t.Skip("the bundled broker is for linux/amd64 and the node scripts run on Linux")
@@ -68,6 +69,9 @@ func newKeptNode(t *testing.T) *keptNode {
 	k := &keptNode{test: t, home: home, dir: filepath.Join(home, ".systems-broker-kept-v1"), artifact: artifact}
 	k.cluster = newCluster(t, true, true, func(s *clusterSetup) {
 		s.exec, s.keep, s.source = localExec(home), true, source
+		for _, wrap := range wraps {
+			s.exec = wrap(s.exec)
+		}
 	})
 	if err = os.Mkdir(k.dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -104,10 +108,21 @@ func TestCheckAndRemoveKeptOverTheSharedConnection(t *testing.T) {
 	if s := k.b.Status("node1"); s.Kept.State != KeptKept || s.Kept.SinceChecked < 0 {
 		t.Fatalf("status: %+v", s.Kept)
 	}
+	if got.OwnReference || got.Removed {
+		t.Fatalf("no reference of ours is there yet: %+v", got)
+	}
+	_, reference, targetErr := k.b.keptTarget("node1")
+	if targetErr != nil {
+		t.Fatal(targetErr)
+	}
+	k.write("ref-"+reference, "SB_REF_V1 "+k.artifact.SHA256+" 1\n", 0o600)
+	if got, err = k.b.CheckKept(context.Background(), "node1"); err != nil || !got.OwnReference {
+		t.Fatalf("a reference of ours is there: %+v, %v", got, err)
+	}
 	// Own removal: no reference of ours exists; the copy that nobody names goes,
 	// and the other program's stays with its reference.
 	got, err = k.b.RemoveKept(context.Background(), "node1", RemoveOwn)
-	if err != nil || got.State != KeptForeignVersion {
+	if err != nil || got.State != KeptForeignVersion || !got.Removed || got.OwnReference {
 		t.Fatalf("own removal: %+v, %v", got, err)
 	}
 	for name, want := range map[string]bool{"bin-" + k.artifact.SHA256: false, "bin-" + otherVersion: true,
@@ -247,3 +262,27 @@ func TestRemoveKeptSaysWhyItRemovedNothing(t *testing.T) {
 }
 
 const keptRefOfThisProgram = "00000000000000000000000000000001"
+
+// A removal that went through and whose check afterwards failed says so as a
+// value: Kept.Removed and a failure of ClassKeptUnchecked, not a failed removal.
+//
+//nolint:paralleltest // newKeptNode sets the environment with t.Setenv.
+func TestRemoveKeptSaysWhenOnlyTheCheckAfterItFailed(t *testing.T) {
+	calls := 0
+	k := newKeptNode(t, func(inner sshtest.ExecFunc) sshtest.ExecFunc {
+		return func(ctx context.Context, command string, channel ssh.Channel, env <-chan string) uint32 {
+			calls++
+			if calls == 2 { // the check after the removal
+				return 1
+			}
+			return inner(ctx, command, channel, env)
+		}
+	})
+	got, err := k.b.RemoveKept(context.Background(), "node1", RemoveAll)
+	if class := brokerClass(err); class != ClassKeptUnchecked || !got.Removed || got.State != KeptUnknown {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if _, statErr := os.Lstat(k.dir); statErr == nil {
+		t.Fatal("the removal did not happen")
+	}
+}

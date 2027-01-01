@@ -94,7 +94,7 @@ func TestHostileNodeAnswers(t *testing.T) {
 		{
 			// The node's own stall code carries the node's own limit, twice
 			// the idle limit, not zero.
-			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "within 6s", stalled: true,
+			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "within 10m0s", stalled: true,
 			kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
@@ -103,13 +103,13 @@ func TestHostileNodeAnswers(t *testing.T) {
 			},
 		},
 		{
-			// The node names its own limit and block; the words use them, not
-			// what the client had in flight.
-			name: "node-stall-names-its-block", sent: -1, stage: "upload", stalled: true,
-			words: "no complete block of 262144 bytes arrived within 1m34s", kind: bootstrap.FailStalled,
+			// The node names its own limit; the words use it, not what the client had
+			// in flight.
+			name: "node-stall-names-its-limit", sent: -1, stage: "upload", stalled: true,
+			words: "no data arrived within 1m34s", kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
-					"SB1 UPLOAD " + token + " raw 81920", "SB1 FAIL " + token + " STALL 94 262144",
+					"SB1 UPLOAD " + token + " raw 81920", "SB1 FAIL " + token + " STALL 94 0",
 				}}
 			},
 		},
@@ -241,10 +241,10 @@ func TestHostileNodeAnswers(t *testing.T) {
 			lifecycle: func(string) io.Reader { return strings.NewReader("SB1 FAIL " + other + " NOSPACE\n") },
 		},
 		{
-			// A node reports once per chunk. One byte at a time is a flood
-			// that cannot keep an upload alive or cost the client its time.
+			// A node whose file grows one byte at a time is a link of 10 bytes a
+			// second: it keeps the idle clock alive and meets the absolute limit.
 			name: "progress-in-one-byte-steps", sent: -1, stage: "upload",
-			words: "unexpected bootstrap progress", stalled: true,
+			words: "upload too slow: it did not finish within", stalled: true, kind: bootstrap.FailTooSlow,
 			idle: 400 * time.Millisecond, absolute: 1200 * time.Millisecond,
 			lifecycle: func(token string) io.Reader {
 				lines := append([]string{"SB1 UPLOAD " + token + " raw 81920"}, progressLines(token, 100)...)

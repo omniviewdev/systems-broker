@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	policyv1alpha1 "github.com/omniviewdev/systems-broker/api/policy/v1alpha1"
@@ -127,19 +128,26 @@ type ExecOptions struct {
 	// lane through the node's discovery and checks, and the node's unpacking
 	// and verifying after the last byte. It defaults to 30 s.
 	BootstrapTimeout time.Duration
-	// UploadIdleTimeout ends an upload when no byte ARRIVES on the node for
-	// this long; bytes that only entered the local send window do not count.
+	// UploadIdleTimeout ends an upload when the file on the node does not grow
+	// for this long; bytes that only entered the local send window do not
+	// count. The idle clock stands while UploadWriter or BeforeUpload holds the
+	// upload back: the client decides on a stall, as it knows that it waits.
 	// It defaults to 30 s.
 	UploadIdleTimeout time.Duration
-	// UploadTimeout is the absolute limit of one upload. It defaults to 15 min.
+	// UploadTimeout is the absolute limit of one upload, also of one that
+	// moves, and it counts the time that UploadWriter holds the upload back
+	// (not the wait in BeforeUpload). It defaults to 15 min: with it the slowest
+	// link that works is about 7 KiB/s for the compressed form (6.2 MB) and
+	// 18 KiB/s for the raw one.
 	UploadTimeout time.Duration
 	// OnProgress, when set, receives the phase and the bytes that arrived on
 	// the node. It runs on the deployment's goroutine and must return quickly.
 	OnProgress func(Progress)
-	// MinLinkRate is the slowest link, in bytes per second, that must never
-	// stall falsely: a block in flight has UploadIdleTimeout plus its size
-	// over this rate to arrive, whatever the link did before. It defaults to
-	// 4096 (4 KiB/s, about 33 kbit/s).
+	// MinLinkRate has no effect since 0.4.1, whatever its value: an upload has
+	// no blocks, and its limits are UploadIdleTimeout and UploadTimeout. The
+	// field stays so that callers still build.
+	//
+	// Deprecated: set UploadTimeout for the slowest link that must work.
 	MinLinkRate int64
 	// VerifyTimeout bounds the target's unpacking, hashing and start after the
 	// last byte arrived. It defaults to 2 minutes: a busy, slow target needs
@@ -156,8 +164,10 @@ type ExecOptions struct {
 	BeforeUpload func(ctx context.Context) (release func(), err error)
 	// UploadWriter, when set, wraps the writer that carries the upload bytes,
 	// for instance to pace them. It sees only the artifact stream. Time that
-	// the wrapper spends waiting is not counted against the idle limit; ctx
-	// ends with the deployment, so a waiting writer can stop on cancel.
+	// the wrapper spends waiting is not counted against the idle limit, however
+	// long it lasts, also in the middle of the upload; it does count into
+	// UploadTimeout, and a failure of that says how long the writer held the
+	// upload back. ctx ends with the deployment, so a waiting writer can stop on cancel.
 	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
 	// Keep leaves the broker on a Linux node for the next start; see
 	// KeepOptions. The zero value leaves nothing.
@@ -209,20 +219,21 @@ type ExecOptions struct {
 }
 
 type normalizedOptions struct {
-	open               func(context.Context) (ExecTransport, error)
-	ExpectedOS         string
-	ExpectedArch       string
-	Manifest           Manifest
-	ArtifactDir        string
-	Protocol           ProtocolRange
-	RemoteDirs         []string
-	OwnerID            string
-	StaleLimit         int
-	BootstrapTimeout   time.Duration
-	UploadIdleTimeout  time.Duration
-	UploadTimeout      time.Duration
-	VerifyTimeout      time.Duration
-	MinLinkRate        int64
+	open              func(context.Context) (ExecTransport, error)
+	ExpectedOS        string
+	ExpectedArch      string
+	Manifest          Manifest
+	ArtifactDir       string
+	Protocol          ProtocolRange
+	RemoteDirs        []string
+	OwnerID           string
+	StaleLimit        int
+	BootstrapTimeout  time.Duration
+	UploadIdleTimeout time.Duration
+	UploadTimeout     time.Duration
+	VerifyTimeout     time.Duration
+	// nodeIdle replaces nodeIdleLimit in tests.
+	nodeIdle           time.Duration
 	NoCompression      bool
 	BeforeUpload       func(context.Context) (func(), error)
 	OnProgress         func(Progress)
@@ -298,10 +309,14 @@ type Connection struct {
 	Kept KeptResult
 	// Uploaded is the bytes that arrived on the node for this start, zero when
 	// the node had a copy; Compressed says they were a gzip stream.
-	Uploaded       int64
-	Compressed     bool
-	wd             *watchdog
-	abort          context.CancelCauseFunc
+	Uploaded   int64
+	Compressed bool
+	wd         *watchdog
+	abort      context.CancelCauseFunc
+	// waited is closed, with the result in waitErr, when the session ended.
+	waited         chan struct{}
+	waitErr        error
+	waitOnce       sync.Once
 	reader         *bufio.Reader
 	stdin          io.WriteCloser
 	session        ExecSession
@@ -314,6 +329,8 @@ type Connection struct {
 	closeOnce      sync.Once
 	cleanupTimeout time.Duration
 	windowsCleanup string
+	exit           *exitScanner
+	forced         atomic.Bool
 }
 
 var _ io.ReadWriteCloser = (*Connection)(nil)
@@ -382,6 +399,7 @@ func connect(ctx context.Context, o *normalizedOptions) (*Connection, error) {
 }
 
 func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
+	localLink := startRoundTrip(ctx, c.transport)
 	platform, err := discover(ctx, c.transport, c.stderr, o.ExpectedOS)
 	if err != nil {
 		return failedStage(ctx, "discovery", err)
@@ -406,7 +424,7 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 	}
 	defer file.Close()
 	var packed []byte
-	if platform.OS != platformWindows && !o.NoCompression {
+	if platform.OS != platformWindows && !o.NoCompression && !localLink() {
 		// Local work is not the node's or the link's delay: the next step
 		// starts its limit afresh.
 		if packed, err = compressedArtifact(ctx, o.ArtifactDir, artifact, file); err != nil {
@@ -441,11 +459,13 @@ func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.
 	if c.Platform.OS == platformWindows {
 		c.windowsCleanup = windowsCleanup(o, token)
 	}
-	session, err := c.transport.Start(ctx, command, c.stderr)
+	c.exit = newExitScanner(c.stderr, token)
+	session, err := c.transport.Start(ctx, command, c.exit)
 	if err != nil {
 		return failedStage(ctx, "start", err)
 	}
 	c.session = session
+	c.startWaiter()
 	c.stdin = session.Stdin()
 	c.reader = bufio.NewReaderSize(session.Stdout(), bootstrapOutputLimit)
 	if len(input) != 0 {
@@ -519,24 +539,14 @@ func (c *Connection) transfer(
 		c: c, o: o, total: wire, progressive: progressive, compressed: gzipped,
 		copyDone: make(chan error, 1), release: func() {},
 	}
-	var frames *framer
-	if progressive {
-		var stopFrames func()
-		frames, stopFrames = u.startFramer()
-		defer stopFrames()
-	}
 	defer func() { u.release() }()
 	if failed := u.waitForPlace(ctx); failed != nil {
 		return failed
 	}
 	u.begin()
-	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
-	if progressive {
-		out = frames
-	}
-	sink := out
+	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if o.UploadWriter != nil {
-		sink = &heldWriter{w: o.UploadWriter(ctx, out), u: u}
+		sink = &heldWriter{w: o.UploadWriter(ctx, sink), u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}
@@ -707,14 +717,34 @@ func windowsBrokerCommandLineError() error {
 	return fmt.Errorf("windows broker command line exceeds 32767 UTF-16 code units: %w", os.ErrInvalid)
 }
 
+// startWaiter waits for the end of the session once, for all who ask.
+func (c *Connection) startWaiter() {
+	c.waitOnce.Do(func() {
+		c.waited = make(chan struct{})
+		go func() {
+			c.waitErr = c.session.Wait()
+			close(c.waited)
+		}()
+	})
+}
+
 func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 	stopContext := context.AfterFunc(ctx, func() { _ = c.Close() })
 	var lifetime *time.Timer
 	if maxDuration != 0 {
 		lifetime = time.AfterFunc(maxDuration, func() { _ = c.Close() })
 	}
+	if c.exit != nil {
+		go c.closeAfterExit()
+	}
 	go func() {
-		exitErr := c.session.Wait()
+		c.startWaiter()
+		<-c.waited
+		exitErr := c.waitErr
+		if c.exit != nil {
+			c.exit.flush()
+			exitErr = c.exitError(exitErr)
+		}
 		if exitErr != nil {
 			text, truncated := c.stderr.snapshot()
 			exitErr = &Error{Stage: "broker", Err: exitErr, Stderr: text, StderrTruncated: truncated}
@@ -726,6 +756,37 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 			lifetime.Stop()
 		}
 	}()
+}
+
+// closeAfterExit ends the session when the node said that the broker ended
+// and the session did not end by itself within exitGrace.
+func (c *Connection) closeAfterExit() {
+	select {
+	case <-c.done:
+		return
+	case <-c.exit.seen:
+	}
+	timer := time.NewTimer(exitGrace)
+	defer timer.Stop()
+	select {
+	case <-c.done:
+	case <-timer.C:
+		c.forced.Store(true)
+		_ = c.session.Close()
+	}
+}
+
+// exitError is the end of the session as the node's own word says it, when the
+// session was closed here because the server kept the channel open.
+func (c *Connection) exitError(waitErr error) error {
+	status, ok := c.exit.result()
+	if !ok || !c.forced.Load() {
+		return waitErr
+	}
+	if status == 0 {
+		return nil
+	}
+	return &Failure{Kind: FailBrokerExited, ExitStatus: status}
 }
 
 func (c *Connection) Read(p []byte) (int, error) { return c.reader.Read(p) }
@@ -866,7 +927,7 @@ func normalizeExec(options *ExecOptions) (*normalizedOptions, error) {
 		RemoteDirs: slices.Clone(options.RemoteDirs), OwnerID: options.OwnerID,
 		StaleLimit: options.StaleLimit, BootstrapTimeout: options.BootstrapTimeout,
 		UploadIdleTimeout: options.UploadIdleTimeout, UploadTimeout: options.UploadTimeout,
-		VerifyTimeout: options.VerifyTimeout, MinLinkRate: options.MinLinkRate, NoCompression: options.NoCompression,
+		VerifyTimeout: options.VerifyTimeout, NoCompression: options.NoCompression,
 		BeforeUpload: options.BeforeUpload,
 		OnProgress:   options.OnProgress, UploadWriter: options.UploadWriter,
 		CleanupTimeout: options.CleanupTimeout, MaxSessionDuration: options.MaxSessionDuration,
@@ -932,9 +993,6 @@ func (o *normalizedOptions) defaults() {
 	if o.VerifyTimeout == 0 {
 		o.VerifyTimeout = defaultVerifyTimeout
 	}
-	if o.MinLinkRate == 0 {
-		o.MinLinkRate = defaultMinLinkRate
-	}
 	if o.CleanupTimeout == 0 {
 		o.CleanupTimeout = defaultCleanupTimeout
 	}
@@ -955,20 +1013,21 @@ func (o *normalizedOptions) clientNow() time.Time {
 }
 
 const (
-	referenceLength  = 32
-	receiveFactor    = 2
+	referenceLength = 32
+	// nodeIdleLimit is how long the node lets its file stand still.
+	nodeIdleLimit    = 10 * time.Minute
 	watchFraction    = 5
 	minWatchInterval = 5 * time.Millisecond
 )
 
-// receiveTimeout is the node's own limit for one chunk: twice the idle limit,
-// in whole seconds.
+// receiveTimeout is the node's own idle limit: how long its file may not grow
+// before it ends the reader. It is for a client that is gone without closing
+// its end; the client decides on a stall by itself, and much sooner.
 func (o *normalizedOptions) receiveTimeout() time.Duration {
-	limit := receiveFactor * o.UploadIdleTimeout
-	if rest := limit % time.Second; rest != 0 {
-		limit += time.Second - rest
+	if o.nodeIdle > 0 {
+		return o.nodeIdle
 	}
-	return limit
+	return nodeIdleLimit
 }
 
 // watchInterval is how often the watchdog looks: a fifth of the shortest limit,
@@ -983,7 +1042,7 @@ func (o *normalizedOptions) validateLimits() error {
 	}
 	if o.UploadIdleTimeout < minUploadIdle || o.UploadIdleTimeout > maxUploadIdle ||
 		o.UploadTimeout < o.UploadIdleTimeout || o.UploadTimeout > maxUploadTimeout ||
-		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout || o.MinLinkRate < 1 {
+		o.VerifyTimeout < 0 || o.VerifyTimeout > maxUploadTimeout {
 		return errors.New("bootstrap: upload timeout outside limits")
 	}
 	if o.BootstrapTimeout < 0 || o.BootstrapTimeout > maxBootstrapTimeout ||
@@ -1137,13 +1196,25 @@ func runCommandInput(
 		return "", err
 	}
 	defer session.Close()
+	// A node that hangs ends with the context: the session is closed, which
+	// unblocks every read and write below.
+	defer context.AfterFunc(ctx, func() { _ = session.Close() })()
+	output, err := exchange(session, input)
+	if ctx.Err() != nil {
+		return "", context.Cause(ctx)
+	}
+	return output, err
+}
+
+// exchange sends input to session, closes its stdin and reads its output to the end.
+func exchange(session ExecSession, input []byte) (string, error) {
 	stdin := session.Stdin()
 	if len(input) != 0 {
-		if _, err = io.Copy(stdin, bytes.NewReader(input)); err != nil {
+		if _, err := io.Copy(stdin, bytes.NewReader(input)); err != nil {
 			return "", err
 		}
 	}
-	if err = stdin.Close(); err != nil && !errors.Is(err, io.EOF) {
+	if err := stdin.Close(); err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}
 	output, err := io.ReadAll(io.LimitReader(session.Stdout(), bootstrapOutputLimit+1))

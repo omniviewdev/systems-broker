@@ -12,6 +12,11 @@ import (
 // ClassKept is a failure to check or remove the broker that stays on a node.
 const ClassKept sshaccess.Class = "broker_kept"
 
+// ClassKeptUnchecked is the failure of the check after a removal that went
+// through: the removal is done (Kept.Removed is true), what the node holds now
+// is not known.
+const ClassKeptUnchecked sshaccess.Class = "broker_kept_unchecked"
+
 // KeptState is what a node holds of the broker, from the node's own account.
 type KeptState string
 
@@ -39,6 +44,12 @@ type Kept struct {
 	// or at RemoveKept. It is zero when it never did. A removal checks again
 	// itself, whatever this says.
 	SinceChecked time.Duration
+	// OwnReference says that this installation has a reference on the node, as
+	// the node said at the last start, check or removal.
+	OwnReference bool
+	// Removed says that RemoveKept ran its removal, also when the check after it
+	// failed (ClassKeptUnchecked). It is false for every other Kept.
+	Removed bool
 	// Start is what the last start of this run did about a kept copy: reused,
 	// uploaded and kept, uploaded and not kept with the reason, or the option
 	// off. It is zero before a start.
@@ -51,6 +62,8 @@ type keptInfo struct {
 	size    int64
 	at      time.Time
 	start   bootstrap.KeptResult
+	// reference: this installation has a reference on the node.
+	reference bool
 }
 
 // keptOf is n's kept state for Status. The caller holds b.mu.
@@ -60,6 +73,7 @@ func (b *Brokers) keptOf(n *node) Kept {
 		return k
 	}
 	k.State, k.Version, k.Size = n.kept.state, n.kept.version, n.kept.size
+	k.OwnReference = n.kept.reference
 	k.SinceChecked = max(b.now().Sub(n.kept.at), 0)
 	return k
 }
@@ -82,7 +96,10 @@ func (b *Brokers) noteStart(node string, artifact *bootstrap.Artifact, result bo
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := b.node(node)
-	n.kept = keptInfo{state: state, at: b.now(), start: result}
+	n.kept = keptInfo{
+		state: state, at: b.now(), start: result,
+		reference: result.Outcome == bootstrap.KeptStored || result.Outcome == bootstrap.KeptReused,
+	}
 	if state == KeptKept {
 		n.kept.version, n.kept.size = artifact.Version, artifact.Size
 	}
@@ -174,9 +191,24 @@ func (b *Brokers) RemoveKept(ctx context.Context, node string, scope RemoveScope
 	}
 	listing, err := bootstrap.CheckKept(ctx, transport, query)
 	if err != nil {
-		return Kept{}, b.keptFailure(ctx, node, "checking the broker kept on", err)
+		// The removal went through; what the node holds now is not known.
+		b.mu.Lock()
+		n := b.node(node)
+		n.kept = keptInfo{state: KeptUnknown, at: b.now(), start: n.kept.start}
+		b.mu.Unlock()
+		return Kept{State: KeptUnknown, Removed: true}, brokerError(
+			ClassKeptUnchecked,
+			node,
+			"Broker copy removed, not checked",
+			"The broker kept on "+node+" was removed, but the check afterwards failed.",
+			"Check the node again to see what it holds.",
+			true,
+			err,
+		)
 	}
-	return b.recordListing(node, &artifact, listing), nil
+	kept := b.recordListing(node, &artifact, listing)
+	kept.Removed = true
+	return kept, nil
 }
 
 // removalProblem words what a removal found, from the node's own account, or
@@ -207,6 +239,7 @@ func (b *Brokers) recordListing(node string, artifact *bootstrap.Artifact, listi
 	defer b.mu.Unlock()
 	n := b.node(node)
 	n.kept.state, n.kept.version, n.kept.size, n.kept.at = state, version, size, b.now()
+	n.kept.reference = listing.Mine != ""
 	return b.keptOf(n)
 }
 

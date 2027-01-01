@@ -19,6 +19,16 @@ func uploadFailure(kind bootstrap.FailureKind, sent int64) error {
 	}})
 }
 
+// requireHidden fails when text holds any of the node's words that must not reach a person.
+func requireHidden(t *testing.T, text string, hidden ...string) {
+	t.Helper()
+	for _, word := range hidden {
+		if word != "" && strings.Contains(text, word) {
+			t.Errorf("the node's text %q reached the person:\n%s", word, text)
+		}
+	}
+}
+
 // The words follow the cause that was proved. Advice about noexec or free
 // space is given only for the causes where the node said so, and no text of
 // the node reaches the person.
@@ -29,25 +39,36 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 		name         string
 		err          error
 		want         []string
+		hidden       string
 		noexec, room bool
 	}{
 		{
 			name: "stalled link",
 			err: startFailure("node1", &bootstrap.Error{Stage: "upload", Err: &bootstrap.Failure{
 				Kind: bootstrap.FailStalled, Sent: 1_900_000, Total: 6_200_000, Elapsed: 62 * time.Second,
-				Limit: 94 * time.Second, Block: 262_144,
+				Limit: 94 * time.Second,
 			}}),
 			want: []string{
 				"stalled",
-				"no complete block (262144 bytes) reached the node within 1m34s",
+				"no data reached the node within 1m34s",
 				"1.9 MB of 6.2 MB",
 				"1m2s",
 				"slow or was interrupted",
 			},
 		},
 		{
+			name: "broker ended",
+			err: startFailure("node1", &bootstrap.Error{Stage: "start", Err: &bootstrap.Failure{
+				Kind: bootstrap.FailBrokerExited, ExitStatus: 1, StderrTail: "cannot open the socket",
+			}}),
+			want: []string{
+				"The broker on node1 ended before it answered with exit status 1; its last words are in the log",
+			},
+			hidden: "cannot open the socket",
+		},
+		{
 			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
-			want: []string{"did not finish within 30s", "5.0 MB of 6.2 MB"},
+			want: []string{"too slow: it did not finish within 30s", "5.0 MB of 6.2 MB"},
 		},
 		{
 			name: "connection lost",
@@ -107,9 +128,7 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 				strings.Contains(text, "no space"); got != tc.room {
 				t.Errorf("space words %v, want %v in:\n%s", got, tc.room, text)
 			}
-			if strings.Contains(text, hostile) {
-				t.Errorf("the node's text reached the person:\n%s", text)
-			}
+			requireHidden(t, text, tc.hidden, hostile)
 		})
 	}
 }

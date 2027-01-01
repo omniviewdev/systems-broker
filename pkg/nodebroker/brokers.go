@@ -41,9 +41,12 @@ const (
 	MaxStarts = 3
 	// startTimeout bounds the SSH dial and, after the upload, the broker's
 	// handshake. It does not bound the upload: that ends by progress, when
-	// no block arrives on the node within bootstrap's limit for it, and at the
+	// the file on the node does not grow within bootstrap's idle limit, and at the
 	// absolute limit of bootstrap.ExecOptions.UploadTimeout.
 	startTimeout = 2 * time.Minute
+	// brokerExitWait is how long a failed handshake waits to learn that the
+	// broker process ended.
+	brokerExitWait = 2 * time.Second
 	// failedUploadsToWait is how many failed uploads in a row make a node wait
 	// for the person's Retry, even when each failed on the link.
 	failedUploadsToWait = 2
@@ -892,6 +895,16 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 		err = handshake.Err()
 	}
 	if err != nil {
+		// A broker that ended before it answered ends the start with how it
+		// ended and its last words, not with the end of the stream.
+		if _, spoke := errors.AsType[*client.Error](err); !spoke && ctx.Err() == nil && life.Err() == nil {
+			if failure := c.ExitFailure(brokerExitWait); failure != nil {
+				// The broker's own last words go to the log only.
+				b.log.WarnContext(ctx, "broker ended before it answered", "node", node,
+					"exit_status", failure.ExitStatus, "last_words", failure.StderrTail)
+				err = &bootstrap.Error{Stage: "start", Err: failure}
+			}
+		}
 		_ = c.Close()
 		return nil, "", startFailure(node, err)
 	}
@@ -1073,11 +1086,12 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 	link := "The connection to the node is slow or was interrupted. Check it, then press Try again."
 	switch f.Kind {
 	case bootstrap.FailStalled:
-		return "Uploading the broker to " + node + " stalled: no complete block " + blockWords(f.Block) +
-			"reached the node within " + f.Limit.Round(time.Second).String() + sent + ".", link
+		return "Uploading the broker to " + node + " stalled: no data reached the node within " + f.Limit.Round(time.Second).
+			String() +
+			sent + ".", link
 	case bootstrap.FailTooSlow:
-		return "Uploading the broker to " + node + " did not finish within " +
-			f.Limit.Round(time.Second).String() + sent + ".", link
+		return "Uploading the broker to " + node + " was too slow: it did not finish within " +
+			f.Limit.Round(time.Second).String() + sent + heldWords(f.Held) + ".", link
 	case bootstrap.FailKeptSlow:
 		return node + " needed longer than " + f.Limit.Round(time.Second).String() +
 			" to check the broker it kept.", "The node is slow or busy. It is tried again by itself; nothing is uploaded."
@@ -1110,6 +1124,9 @@ func failureWords(node string, f *bootstrap.Failure, fallback string) (string, s
 	case bootstrap.FailUnsafe:
 		return "A directory that the broker would use on " + node + " is not private to the SSH account.",
 			"Check the owner and permissions of /tmp and of the SSH account's home directory."
+	case bootstrap.FailBrokerExited:
+		return "The broker on " + node + strings.TrimPrefix(f.Error(), "the broker"),
+			"Check that the node can run the broker (its architecture and system) and read its last words in the log."
 	case bootstrap.FailCache, bootstrap.FailRemote:
 		return "The deployment script on " + node + " stopped.", fallback
 	default:
@@ -1154,10 +1171,11 @@ func classOf(err error) sshaccess.Class {
 	return "other"
 }
 
-// blockWords names the size of the block that did not arrive, when it is known.
-func blockWords(n int64) string {
-	if n <= 0 {
+// heldWords names the time that the caller's own writer held the upload back,
+// when it was long enough to matter for the limit.
+func heldWords(held time.Duration) string {
+	if held < time.Second {
 		return ""
 	}
-	return "(" + strconv.FormatInt(n, 10) + " bytes) "
+	return "; the upload was held back for " + held.Round(time.Second).String() + " of that time"
 }
