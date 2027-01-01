@@ -53,6 +53,9 @@ type clientTransport struct {
 // Close ran. When it had already decided to send it, or a later failure
 // leaves the result open, the error wraps [ErrOutcomeUnknown]: the command
 // may have started.
+// Ping returns when the server answered a keepalive request.
+func (t *clientTransport) Ping(ctx context.Context) error { return pingClient(ctx, t.client, t.closed) }
+
 func (t *clientTransport) Start(ctx context.Context, argv []string, stderr io.Writer) (ExecSession, error) {
 	if t.client == nil {
 		return nil, fmt.Errorf("bootstrap: SSH client is required: %w", os.ErrInvalid)

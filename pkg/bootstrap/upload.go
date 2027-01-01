@@ -69,8 +69,7 @@ type Progress struct {
 type FailureKind string
 
 const (
-	// FailStalled means no complete block arrived on the node within its limit: the idle
-	// limit and the time that the block takes at MinLinkRate.
+	// FailStalled means the file on the node did not grow within the idle limit.
 	FailStalled FailureKind = "stalled"
 	// FailTooSlow means the upload kept going but did not end within its absolute limit.
 	FailTooSlow FailureKind = "too_slow"
@@ -121,8 +120,8 @@ type Failure struct {
 	Elapsed     time.Duration
 	// Limit is the idle or absolute limit that ended the upload.
 	Limit time.Duration
-	// Block is the size of the data in flight, the block that did not arrive, when
-	// the upload stalled.
+	// Block is always zero since 0.4.1: the node reports the size of its file,
+	// not blocks. The field stays so that callers still build.
 	Block int64
 	// ExitStatus is the exit status of the broker for FailBrokerExited, as the
 	// node's shell reports it (128 plus the signal for a kill); -1 when the node
@@ -362,15 +361,6 @@ func (w *watchdog) arm(limit time.Duration, cause func() error) {
 	w.limit, w.cause, w.since = limit, cause, w.now()
 }
 
-// setLimit changes the idle limit that is armed, keeping its start.
-func (w *watchdog) setLimit(limit time.Duration) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.limit > 0 {
-		w.limit = limit
-	}
-}
-
 // touch renews the idle limit: progress was seen.
 func (w *watchdog) touch() {
 	w.mu.Lock()
@@ -428,9 +418,6 @@ type upload struct {
 	copyDone    chan error
 	// release gives back the place that BeforeUpload took; it is safe to call twice.
 	release func()
-	// nextFrame is the size of the next frame; lastReport the time of the last report.
-	nextFrame  atomic.Int64
-	lastReport time.Time
 
 	mu        sync.Mutex
 	meter     rateMeter
@@ -444,22 +431,17 @@ func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Fail
 	}
 }
 
-// limitNow is how long what is in flight may take to arrive: the idle limit
-// and the time that the data takes at the slowest link that must not stall.
-func (u *upload) limitNow() time.Duration {
-	// The node takes one block at a time, so a window full of blocks is no longer wait.
-	flight := min(max(u.entered.Load()-u.arrived.Load(), 0), maxFrameBytes)
-	return u.o.UploadIdleTimeout + time.Duration(flight)*time.Second/time.Duration(u.o.MinLinkRate)
+// absoluteLimit is the limit on the whole upload: UploadTimeout, and longer when
+// the upload form needs more at MinLinkRate, so that a link of that rate always
+// ends it.
+func (u *upload) absoluteLimit() time.Duration {
+	atLeast := u.o.UploadIdleTimeout + time.Duration(u.total)*time.Second/time.Duration(u.o.MinLinkRate)
+	return max(u.o.UploadTimeout, atLeast)
 }
 
-// refreshLimit sets the idle limit for the data now in flight.
-func (u *upload) refreshLimit() { u.c.wd.setLimit(u.limitNow()) }
-
-// stallFailure is the failure of an upload whose block did not arrive in time.
+// stallFailure is the failure of an upload whose file did not grow in time.
 func (u *upload) stallFailure() error {
-	f := u.failure(FailStalled, u.limitNow(), nil)
-	f.Block = max(u.entered.Load()-u.arrived.Load(), 0)
-	return f
+	return u.failure(FailStalled, u.o.UploadIdleTimeout, nil)
 }
 
 func (u *upload) report(phase Phase, sent int64, rate float64) {
@@ -471,10 +453,8 @@ func (u *upload) report(phase Phase, sent int64, rate float64) {
 // begin starts the clocks of an upload.
 func (u *upload) begin() {
 	u.began = time.Now()
-	u.lastReport = u.began
-	u.nextFrame.Store(firstFrameBytes)
 	u.c.wd.arm(u.o.UploadIdleTimeout, func() error { return u.stallFailure() })
-	limit := u.o.UploadTimeout
+	limit := u.absoluteLimit()
 	u.c.wd.absolute(limit, func() error { return u.failure(FailTooSlow, limit, nil) })
 	u.mu.Lock()
 	u.meter.add(u.began, 0)
@@ -490,21 +470,14 @@ func (u *upload) advance(sent int64) bool {
 	if sent < last || sent > u.total || sent > u.entered.Load() {
 		return false
 	}
-	// The node reports once per chunk and at the end: more lines than bytes
-	// would make a flood of one-byte steps cost the client its time.
-	if step := sent - last; step != 0 && sent != u.total && (step < minFrameBytes || step > maxFrameBytes) {
-		return false
-	}
 	if sent == last {
 		return true
 	}
 	now := time.Now()
 	u.arrived.Store(sent)
-	u.sizeNextFrame(sent-last, now)
 	// Data reached the node again: a freeze that was forgiven is over.
 	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()
-	u.refreshLimit()
 	u.mu.Lock()
 	rate := u.meter.add(now, sent)
 	u.mu.Unlock()
@@ -514,23 +487,6 @@ func (u *upload) advance(sent int64) bool {
 	}
 	u.report(PhaseUploading, sent, rate)
 	return true
-}
-
-// sizeNextFrame sets the size of the next frame from how long the last one
-// took to arrive: about a second of data, at most four times the last and
-// within the frame limits.
-func (u *upload) sizeNextFrame(step int64, now time.Time) {
-	u.mu.Lock()
-	took := max(now.Sub(u.lastReport), time.Millisecond)
-	u.lastReport = now
-	u.mu.Unlock()
-	// A frame should take about a second, and under a quarter of the idle limit.
-	aim := time.Second
-	if u.o != nil && u.o.UploadIdleTimeout > 0 {
-		aim = min(aim, u.o.UploadIdleTimeout/idleFractionPerFrame)
-	}
-	next := int64(float64(step) * float64(aim) / float64(took))
-	u.nextFrame.Store(min(max(next, minFrameBytes), min(maxFrameBytes, frameGrowth*step)))
 }
 
 // finish ends the upload's own limits: the node checks what it got.
@@ -567,25 +523,11 @@ func (e *enteredWriter) Write(p []byte) (int, error) {
 	return e.w.Write(p)
 }
 
-// Frame sizes. A frame is read by the node with a few programs, so a big frame
-// costs the node less; a small one lets a slow link report progress often. The
-// client chooses the size of the next frame from how long the last took to
-// arrive, aiming at about a second, and says it in the frame's header.
 const (
-	frameHeaderBytes = 8
-	minFrameBytes    = 4 << 10
-	firstFrameBytes  = 16 << 10
-	maxFrameBytes    = 256 << 10
-	// stallFields: the code, the limit in seconds and the block in bytes.
+	// stallFields: the code, the limit in seconds and the size of the block in
+	// bytes (always zero now: the node reports the file's size, not blocks).
 	stallFields = 3
 	stallDigits = 9
-	// frameGrowth bounds how much bigger a frame is than the last step.
-	frameGrowth = 4
-	// idleFractionPerFrame: a frame takes at most this fraction of the idle limit.
-	idleFractionPerFrame = 4
-	// aliveFraction: a sign of life every this fraction of the idle limit.
-	aliveFraction    = 2
-	minAliveInterval = 5 * time.Millisecond
 	// failureFieldsWithTool: the code and the name of the missing tool.
 	failureFieldsWithTool = 2
 	privateFileMode       = 0o600
@@ -594,117 +536,10 @@ const (
 	codeNoSpace = "NOSPACE"
 	codeUnsafe  = "UNSAFE"
 	codeWrite   = "WRITE"
-	// defaultMinLinkRate is the slowest link, in bytes per second, that never
-	// stalls falsely: a frame has idle limit + size / rate to arrive.
+	// defaultMinLinkRate is the slowest link, in bytes per second, that the
+	// absolute limit of an upload always allows to end: see absoluteLimit.
 	defaultMinLinkRate = 4 << 10
 )
-
-// framer puts the upload on the wire as frames the node reads one by one: a
-// header of 8 bytes and then the data. The header is 'D' and 7 digits, the
-// length of the data (fewer than the last frame's maximum), or 'K' and 7
-// zeros, a sign of life. The client sends 'K' while it waits for a place among
-// uploads or for its pacing writer, so the node's own limit can stay at about
-// a minute however long the client waits, and a client that is gone ends on the
-// node at that limit. No 'K' follows the last frame: the node then hands its
-// input to the broker.
-type framer struct {
-	u         *upload
-	mu        sync.Mutex
-	buf       []byte
-	want      int
-	remaining int64
-	born      time.Time
-	// done is set once the last frame is written; it is read without mu.
-	done atomic.Bool
-	// lastWrite is the time of the last write, in nanoseconds of the monotonic
-	// clock since the start of the upload; started is set by the first frame.
-	lastWrite atomic.Int64
-	started   atomic.Bool
-}
-
-func frameHeader(kind byte, n int) []byte {
-	return []byte(fmt.Sprintf("%c%07d", kind, n))
-}
-
-func (f *framer) Write(p []byte) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	written := 0
-	for len(p) > 0 {
-		if f.want == 0 {
-			f.want = int(min(f.u.nextFrame.Load(), f.remaining))
-			if f.want == 0 {
-				return written, errors.New("bootstrap: more upload bytes than announced")
-			}
-			f.buf = append(f.buf[:0], frameHeader('D', f.want)...)
-		}
-		take := min(len(p), f.want-(len(f.buf)-frameHeaderBytes))
-		f.buf = append(f.buf, p[:take]...)
-		p = p[take:]
-		written += take
-		if len(f.buf)-frameHeaderBytes == f.want {
-			if err := f.flush(); err != nil {
-				return written, err
-			}
-		}
-	}
-	return written, nil
-}
-
-// flush sends the frame in buf. The caller holds f.mu.
-func (f *framer) flush() error {
-	want := f.want
-	f.u.entered.Add(int64(want))
-	f.u.refreshLimit()
-	f.u.c.wd.release()
-	_, err := f.u.c.stdin.Write(f.buf)
-	f.u.c.wd.hold()
-	f.started.Store(true)
-	f.lastWrite.Store(int64(time.Since(f.born)))
-	f.want = 0
-	f.remaining -= int64(want)
-	if f.remaining == 0 {
-		f.done.Store(true)
-	}
-	return err
-}
-
-// alive sends a sign of life, at most once in half the idle limit once frames
-// go, and every second while the first frame has not come: a connection that
-// died while the client waits for a place is found by the failed write. It
-// never writes after the last frame.
-func (f *framer) alive(idle time.Duration, stop <-chan struct{}, ended chan<- struct{}) {
-	defer close(ended)
-	every := min(idle/aliveFraction, time.Second)
-	every = max(every, minAliveInterval)
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-		}
-		f.mu.Lock()
-		if f.done.Load() {
-			f.mu.Unlock()
-			return
-		}
-		quiet := time.Since(f.born) - time.Duration(f.lastWrite.Load())
-		if f.started.Load() && quiet < idle/2 {
-			f.mu.Unlock()
-			continue
-		}
-		_, err := f.u.c.stdin.Write(frameHeader('K', 0))
-		f.lastWrite.Store(int64(time.Since(f.born)))
-		f.mu.Unlock()
-		if err != nil {
-			// The channel is gone: end the wait at once, as a lost connection.
-			f.u.c.abort(&Failure{Kind: FailConnectionLost, Err: err})
-			return
-		}
-	}
-}
 
 // heldWriter wraps the program's writer: the time it waits is its own, not
 // the link's, so the idle clock is held, except while the channel takes bytes.
@@ -868,28 +703,25 @@ func storeGzip(root *os.Root, name string, data []byte) {
 	}
 }
 
-// startFramer starts the signs of life of a framed upload. The returned func
-// ends them; a write of a sign of life that blocks on a dead channel ends with
-// the transport, so only a good start waits for it.
-func (u *upload) startFramer() (*framer, func()) {
-	frames := &framer{u: u, remaining: u.total, born: time.Now()}
-	stop, ended := make(chan struct{}), make(chan struct{})
-	go frames.alive(u.o.UploadIdleTimeout, stop, ended)
-	return frames, func() {
-		close(stop)
-		if frames.done.Load() {
-			<-ended
-		}
-	}
-}
-
 // waitForPlace waits, with the upload's own limits off, for the place that
-// BeforeUpload gives; the node is told that the client is alive meanwhile.
+// BeforeUpload gives. The node does not limit that wait: its idle limit starts
+// with the first byte.
 func (u *upload) waitForPlace(ctx context.Context) *Error {
 	if u.o.BeforeUpload == nil {
 		return nil
 	}
 	u.c.wd.arm(0, nil)
+	// Nothing is written while the start waits, so a connection that dies is
+	// found by the end of the session.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-u.c.waited:
+			u.c.abort(&Failure{Kind: FailConnectionLost, Err: u.c.waitErr})
+		case <-stop:
+		}
+	}()
 	release, err := u.o.BeforeUpload(ctx)
 	if err != nil {
 		return failedStage(ctx, "upload", err)
@@ -904,8 +736,7 @@ func (u *upload) describe(failure *Failure) {
 	failure.Sent, failure.Total, failure.Elapsed = u.arrived.Load(), u.total, time.Since(u.began)
 	failure.Compressed = u.compressed
 	if failure.Kind == FailStalled && failure.Limit == 0 {
-		failure.Block = min(max(u.entered.Load()-u.arrived.Load(), 0), maxFrameBytes)
-		failure.Limit = u.o.receiveTimeout() + time.Duration(failure.Block)*time.Second/time.Duration(u.o.MinLinkRate)
+		failure.Limit = u.o.receiveTimeout()
 	}
 	if failure.Kind == FailIntegrity && u.compressed {
 		// A consistent but wrong compressed form is made again at the next start.
@@ -958,7 +789,7 @@ func writeAtomic(root *os.Root, name string, data []byte) bool {
 
 // parseUpload reads the node's upload request. A bare "SB1 UPLOAD <token>" asks
 // for the raw artifact and reports no progress (the Windows script); the full
-// form is "SB1 UPLOAD <token> raw|gzip <bytes> [stream]". ok is false for anything else.
+// form is "SB1 UPLOAD <token> raw|gzip <bytes>". ok is false for anything else.
 func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if line == "SB1 UPLOAD "+token {
 		return false, -1, false, true
@@ -967,9 +798,6 @@ func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if !found {
 		return false, 0, false, false
 	}
-	// A node whose readers cannot be proven exact says "stream": the upload is
-	// one unframed stream and reports no progress.
-	rest, stream := strings.CutSuffix(rest, " stream")
 	encoding, count, cut := strings.Cut(rest, " ")
 	if !cut || len(count) == 0 || len(count) > 12 {
 		return false, 0, false, false
@@ -983,7 +811,7 @@ func parseUpload(line, token string) (bool, int64, bool, bool) {
 	if err != nil || encoding != "raw" && encoding != "gzip" {
 		return false, 0, false, false
 	}
-	return encoding == "gzip", wire, !stream, true
+	return encoding == "gzip", wire, true, true
 }
 
 // parseProgress reads "SB1 PROGRESS <token> <bytes>".

@@ -620,7 +620,7 @@ func killedCases() []hostileCase {
 		}),
 		client("upload-sent", func(e *hostileEnv, tr *hostileTransport) {
 			tr.onUpload = func(sent int64) {
-				if sent >= e.large().wire()+8*((e.large().wire()+(256<<10)-1)/(256<<10)) {
+				if sent >= e.large().wire() {
 					tr.drop()
 				}
 			}

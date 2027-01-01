@@ -89,8 +89,8 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	e := newUploadEnv(t, nil)
 	big := e.large()
 	tr := e.transport()
-	// Two receive chunks (64 KiB) arrive; everything after only enters the window.
-	tr.through = 16<<10 + 8 // the first frame arrives whole, the rest only enters the window
+	// 64 KiB arrive; everything after only enters the window.
+	tr.through = 64<<10 + 8
 	e.options = func(o *bootstrap.ExecOptions) {
 		o.UploadIdleTimeout = time.Second
 		o.UploadTimeout = time.Minute
@@ -106,8 +106,10 @@ func TestUploadStallsWithNoByteOnTheNode(t *testing.T) {
 	if failure.Kind != bootstrap.FailStalled {
 		t.Errorf("kind %q, want stalled: %v", failure.Kind, e.lastErr)
 	}
-	if failure.Sent != 16<<10 || failure.Total != big.wire() {
-		t.Errorf("stalled at %d of %d bytes, want %d of %d", failure.Sent, failure.Total, 16<<10, big.wire())
+	// A head that writes in blocks shows a little less than what arrived.
+	if failure.Sent <= 0 || failure.Sent > tr.through || failure.Total != big.wire() {
+		t.Errorf("stalled at %d of %d bytes, want some of the %d that arrived of %d",
+			failure.Sent, failure.Total, tr.through, big.wire())
 	}
 	if took < time.Second || took > 8*time.Second {
 		t.Errorf("failed after %s with a 1s idle limit", took)
@@ -480,37 +482,6 @@ func TestKeptCopyCheckSlowerThanItsLimitIsNamed(t *testing.T) {
 	e.check()
 }
 
-// A slow link gets small frames: with an idle limit of a second and 60 kB/s,
-// one frame of the biggest size would be silent for longer than the limit.
-func TestUploadSlowLinkGetsSmallFrames(t *testing.T) {
-	t.Parallel()
-	e := newUploadEnv(t, nil)
-	big := e.large()
-	tr := e.transport()
-	tr.beforeUpload = func(n int) { time.Sleep(time.Duration(n) * time.Second / 60_000) }
-	e.options = func(o *bootstrap.ExecOptions) {
-		o.UploadIdleTimeout = time.Second
-		o.UploadTimeout = time.Minute
-	}
-	reports := 0
-	prev := e.options
-	e.options = func(o *bootstrap.ExecOptions) {
-		prev(o)
-		o.OnProgress = func(p bootstrap.Progress) {
-			if p.Phase == bootstrap.PhaseUploading {
-				reports++
-			}
-		}
-	}
-	if got := e.runOnce(tr, big); got != outcomeUploaded {
-		t.Fatalf("outcome %s: %v", got, e.lastErr)
-	}
-	if reports < 8 {
-		t.Errorf("%d progress reports for %d bytes at 60 kB/s: the frames are too big", reports, big.wire())
-	}
-	e.check()
-}
-
 // A gzip that round-trips two bytes but unpacks a big stream to something else
 // makes a consistent, wrong compressed form: the node says INTEGRITY, and the
 // kept form is forgotten so that the next start makes it again.
@@ -537,79 +508,6 @@ func TestUploadIntegrityFailureForgetsTheKeptGzip(t *testing.T) {
 	e.check()
 }
 
-// A link that falls by a factor of 30 or more while a biggest block is on its
-// way is no stall: a block has the idle limit and its size at the slowest link.
-func TestUploadDropInTheMiddleOfABiggestBlockIsNoStall(t *testing.T) {
-	t.Parallel()
-	e := newUploadEnv(t, nil)
-	huge := e.artifact("drop", 1<<20)
-	tr := e.transport()
-	tr.trickle = func(sent int64) int64 {
-		// Fast until 400 kB, so that blocks grow to their biggest, then 100 kB/s.
-		if sent > 400<<10 {
-			return 100_000
-		}
-		return 0
-	}
-	e.options = func(o *bootstrap.ExecOptions) {
-		o.NoCompression = true
-		o.UploadIdleTimeout = time.Second
-		o.MinLinkRate = 50_000 // a 256 KiB block has 1 s + 5.2 s
-		o.UploadTimeout = time.Minute
-	}
-	if got := e.runOnce(tr, huge); got != outcomeUploaded {
-		t.Fatalf("outcome %s: %v", got, e.lastErr)
-	}
-	e.check()
-}
-
-// A block that takes a little less than its limit passes; one that takes a
-// little more is a stall, worded with its size and the time.
-func TestUploadBlockJustBelowAndJustAboveItsLimit(t *testing.T) {
-	t.Parallel()
-	// The first block is 16 KiB: 2 s + 16384/50000 s = 2.33 s (the node's own limit
-	// is 4 s + 0.33 s + 1 s, later than the client's).
-	for name, tc := range map[string]struct {
-		delay time.Duration
-		stall bool
-	}{
-		"below": {delay: 1000 * time.Millisecond},
-		"above": {delay: 3200 * time.Millisecond, stall: true},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newUploadEnv(t, nil)
-			tr := e.transport()
-			var once atomic.Bool
-			tr.beforeUpload = func(int) {
-				if once.CompareAndSwap(false, true) {
-					time.Sleep(tc.delay)
-				}
-			}
-			e.options = func(o *bootstrap.ExecOptions) {
-				o.NoCompression = true
-				o.UploadIdleTimeout = 2 * time.Second
-				o.MinLinkRate = 50_000
-				o.UploadTimeout = time.Minute
-			}
-			got := e.runOnce(tr, e.large())
-			if !tc.stall {
-				if got != outcomeUploaded {
-					t.Fatalf("outcome %s: %v", got, e.lastErr)
-				}
-				e.check()
-				return
-			}
-			failure := uploadFailure(t, e.lastErr)
-			if failure.Kind != bootstrap.FailStalled || failure.Block != 16<<10 ||
-				!strings.Contains(failure.Error(), "no complete block of 16384 bytes arrived within") {
-				t.Fatalf("failure %+v: %v", failure, e.lastErr)
-			}
-			e.check()
-		})
-	}
-}
-
 // readAheadHead is a head that reads ahead on a pipe, as busybox and BSD do:
 // for a small read it takes a whole 4 KiB block that is there and gives back
 // only what was asked for. A big read it does exactly.
@@ -628,91 +526,35 @@ func readAheadHead(t *testing.T) string {
 		"  " + head + " -c \"$2\" \"$f\"; rc=$?; rm -f \"$f\"; exit $rc\nfi\nexec " + head + " \"$@\"\n"
 }
 
-// shortDD is a dd that does not know iflag=fullblock and so returns what one
-// read gave, as a dd without the flag does on a pipe.
-func shortDD(t *testing.T) string {
+// overReadingHead is a head that takes whole 64 KiB chunks from a pipe until it
+// holds the bytes asked for, and gives back the first ones: it takes more than
+// it is asked for whenever more is there.
+func overReadingHead(t *testing.T) string {
 	t.Helper()
+	head, err := exec.LookPath("head")
+	if err != nil {
+		t.Skip("no head")
+	}
 	dd, err := exec.LookPath("dd")
 	if err != nil {
 		t.Skip("no dd")
 	}
-	return "#!/bin/sh\nn=$#\nwhile [ \"$n\" -gt 0 ]; do a=$1; shift; " +
-		"[ \"$a\" = iflag=fullblock ] || set -- \"$@\" \"$a\"; n=$((n - 1)); done\nexec " + dd + " \"$@\"\n"
+	return "#!/bin/sh\nif [ \"$1\" = -c ] && [ \"$#\" -eq 2 ] && [ \"$2\" -gt 4096 ]; then\n  f=\"$0.$$\"\n  : > \"$f\"\n" +
+		"  while [ \"$(wc -c < \"$f\")\" -lt \"$2\" ]; do\n    before=$(wc -c < \"$f\")\n" +
+		"    " + dd + " bs=65536 count=1 2>/dev/null >> \"$f\"\n" +
+		"    [ \"$(wc -c < \"$f\")\" -gt \"$before\" ] || break\n  done\n" +
+		"  " + head + " -c \"$2\" \"$f\"; rc=$?; rm -f \"$f\"; exit $rc\nfi\nexec " + head + " \"$@\"\n"
 }
 
-// statusLines runs one start and returns the node's status lines.
-func statusLines(t *testing.T, e *hostileEnv) (hostileOutcome, []string) {
-	t.Helper()
-	tr := e.transport()
-	var mu sync.Mutex
-	var lines []string
-	tr.onLine = func(line string) {
-		mu.Lock()
-		defer mu.Unlock()
-		lines = append(lines, line)
-	}
-	outcome := e.runOnce(tr, e.large())
-	mu.Lock()
-	defer mu.Unlock()
-	return outcome, slices.Clone(lines)
-}
-
-// A head that reads ahead is not used between frames: the node finds a dd that
-// reads exactly and the upload goes by frames, with progress.
-func TestUploadWithAHeadThatReadsAheadUsesAnExactReader(t *testing.T) {
+// The invariant holds for a head that takes more than it is asked for, too.
+func TestUploadWithAHeadThatReadsPastTheArtifactStillWorks(t *testing.T) {
 	t.Parallel()
 	e := newUploadEnv(t, nil)
-	e.nodePath = nodePathWithout(t, map[string]string{"head": readAheadHead(t)})
-	got, lines := statusLines(t, e)
-	if got != outcomeUploaded {
+	e.nodePath = nodePathWithout(t, map[string]string{"head": overReadingHead(t)})
+	if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
 		t.Fatalf("outcome %s: %v", got, e.lastErr)
 	}
-	text := strings.Join(lines, "\n")
-	if strings.Contains(text, " stream") || !strings.Contains(text, "SB1 PROGRESS") {
-		t.Errorf("the upload was not framed:\n%s", text)
-	}
 	e.check()
-}
-
-// With no reader that can be proven exact the node says "stream", and the
-// upload is one unframed stream that one reader takes, as it always was.
-func TestUploadWithNoExactReaderIsOneStream(t *testing.T) {
-	t.Parallel()
-	e := newUploadEnv(t, nil)
-	e.nodePath = nodePathWithout(t, map[string]string{"head": readAheadHead(t), "dd": shortDD(t)})
-	got, lines := statusLines(t, e)
-	if got != outcomeUploaded {
-		t.Fatalf("outcome %s: %v", got, e.lastErr)
-	}
-	text := strings.Join(lines, "\n")
-	if !strings.Contains(text, " stream") || strings.Contains(text, "SB1 PROGRESS") {
-		t.Errorf("the upload was not a stream:\n%s", text)
-	}
-	e.check()
-}
-
-// A node whose timeout does not work (macOS has none) sets no limit of its
-// own, and one that wants the old busybox order (-t seconds) gets it.
-func TestUploadAdaptsToTheNodesTimeout(t *testing.T) {
-	t.Parallel()
-	realTimeout, err := exec.LookPath("timeout")
-	if err != nil {
-		t.Skip("no timeout")
-	}
-	for name, shim := range map[string]string{
-		"broken":            "#!/bin/sh\nexit 1\n",
-		"old-busybox-order": "#!/bin/sh\n[ \"$1\" = -t ] || exit 1\nshift\nexec " + realTimeout + " \"$@\"\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			e := newUploadEnv(t, nil)
-			e.nodePath = nodePathWithout(t, map[string]string{"timeout": shim})
-			if got := e.runOnce(e.transport(), e.large()); got != outcomeUploaded {
-				t.Fatalf("outcome %s: %v", got, e.lastErr)
-			}
-			e.check()
-		})
-	}
 }
 
 // requireLocalGzip skips a test that needs a gzip on the machine that plays the node.

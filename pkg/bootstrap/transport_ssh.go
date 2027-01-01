@@ -218,6 +218,28 @@ func (t *sshTransport) Start(ctx context.Context, argv []string, stderr io.Write
 	return &sshSession{Session: session, stdin: stdin, stdout: stdout}, nil
 }
 
+// Ping returns when the server answered a keepalive request; ctx ends the wait.
+func (t *sshTransport) Ping(ctx context.Context) error { return pingClient(ctx, t.client, t.closed) }
+
+// pingClient sends the keepalive request that any SSH server answers, with
+// success or failure, and returns when the answer came, the transport closed
+// or ctx ended.
+func pingClient(ctx context.Context, client *ssh.Client, closed <-chan struct{}) error {
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	case <-closed:
+		return net.ErrClosed
+	}
+}
+
 // Close must interrupt even a blocked channel write. Do not send an SSH request.
 func (t *sshTransport) Close() error {
 	t.closeOnce.Do(func() {

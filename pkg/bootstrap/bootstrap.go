@@ -299,10 +299,14 @@ type Connection struct {
 	Kept KeptResult
 	// Uploaded is the bytes that arrived on the node for this start, zero when
 	// the node had a copy; Compressed says they were a gzip stream.
-	Uploaded       int64
-	Compressed     bool
-	wd             *watchdog
-	abort          context.CancelCauseFunc
+	Uploaded   int64
+	Compressed bool
+	wd         *watchdog
+	abort      context.CancelCauseFunc
+	// waited is closed, with the result in waitErr, when the session ended.
+	waited         chan struct{}
+	waitErr        error
+	waitOnce       sync.Once
 	reader         *bufio.Reader
 	stdin          io.WriteCloser
 	session        ExecSession
@@ -385,6 +389,7 @@ func connect(ctx context.Context, o *normalizedOptions) (*Connection, error) {
 }
 
 func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
+	localLink := startRoundTrip(ctx, c.transport)
 	platform, err := discover(ctx, c.transport, c.stderr, o.ExpectedOS)
 	if err != nil {
 		return failedStage(ctx, "discovery", err)
@@ -409,7 +414,7 @@ func (c *Connection) deploy(ctx context.Context, o *normalizedOptions) *Error {
 	}
 	defer file.Close()
 	var packed []byte
-	if platform.OS != platformWindows && !o.NoCompression {
+	if platform.OS != platformWindows && !o.NoCompression && !localLink() {
 		// Local work is not the node's or the link's delay: the next step
 		// starts its limit afresh.
 		if packed, err = compressedArtifact(ctx, o.ArtifactDir, artifact, file); err != nil {
@@ -450,6 +455,7 @@ func (c *Connection) launch(ctx context.Context, o *normalizedOptions, file *os.
 		return failedStage(ctx, "start", err)
 	}
 	c.session = session
+	c.startWaiter()
 	c.stdin = session.Stdin()
 	c.reader = bufio.NewReaderSize(session.Stdout(), bootstrapOutputLimit)
 	if len(input) != 0 {
@@ -523,24 +529,14 @@ func (c *Connection) transfer(
 		c: c, o: o, total: wire, progressive: progressive, compressed: gzipped,
 		copyDone: make(chan error, 1), release: func() {},
 	}
-	var frames *framer
-	if progressive {
-		var stopFrames func()
-		frames, stopFrames = u.startFramer()
-		defer stopFrames()
-	}
 	defer func() { u.release() }()
 	if failed := u.waitForPlace(ctx); failed != nil {
 		return failed
 	}
 	u.begin()
-	var out io.Writer = &enteredWriter{w: c.stdin, u: u}
-	if progressive {
-		out = frames
-	}
-	sink := out
+	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if o.UploadWriter != nil {
-		sink = &heldWriter{w: o.UploadWriter(ctx, out), u: u}
+		sink = &heldWriter{w: o.UploadWriter(ctx, sink), u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}
@@ -711,6 +707,17 @@ func windowsBrokerCommandLineError() error {
 	return fmt.Errorf("windows broker command line exceeds 32767 UTF-16 code units: %w", os.ErrInvalid)
 }
 
+// startWaiter waits for the end of the session once, for all who ask.
+func (c *Connection) startWaiter() {
+	c.waitOnce.Do(func() {
+		c.waited = make(chan struct{})
+		go func() {
+			c.waitErr = c.session.Wait()
+			close(c.waited)
+		}()
+	})
+}
+
 func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 	stopContext := context.AfterFunc(ctx, func() { _ = c.Close() })
 	var lifetime *time.Timer
@@ -721,7 +728,9 @@ func (c *Connection) watch(ctx context.Context, maxDuration time.Duration) {
 		go c.closeAfterExit()
 	}
 	go func() {
-		exitErr := c.session.Wait()
+		c.startWaiter()
+		<-c.waited
+		exitErr := c.waitErr
 		if c.exit != nil {
 			c.exit.flush()
 			exitErr = c.exitError(exitErr)

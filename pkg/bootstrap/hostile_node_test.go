@@ -94,7 +94,7 @@ func TestHostileNodeAnswers(t *testing.T) {
 		{
 			// The node's own stall code carries the node's own limit, twice
 			// the idle limit, not zero.
-			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "within 6s", stalled: true,
+			name: "node-stall-code-has-its-limit", sent: -1, stage: "upload", words: "within 2s", stalled: true,
 			kind: bootstrap.FailStalled,
 			lifecycle: func(token string) io.Reader {
 				return &paced{gap: 100 * time.Millisecond, lines: []string{
@@ -241,11 +241,11 @@ func TestHostileNodeAnswers(t *testing.T) {
 			lifecycle: func(string) io.Reader { return strings.NewReader("SB1 FAIL " + other + " NOSPACE\n") },
 		},
 		{
-			// A node reports once per chunk. One byte at a time is a flood
-			// that cannot keep an upload alive or cost the client its time.
+			// A node whose file grows one byte at a time is a link of 10 bytes a
+			// second: it keeps the idle clock alive and meets the absolute limit.
 			name: "progress-in-one-byte-steps", sent: -1, stage: "upload",
-			words: "unexpected bootstrap progress", stalled: true,
-			idle: 400 * time.Millisecond, absolute: 1200 * time.Millisecond,
+			words: "upload did not finish within", stalled: true, kind: bootstrap.FailTooSlow,
+			idle: 400 * time.Millisecond, absolute: 1200 * time.Millisecond, minRate: 100_000_000,
 			lifecycle: func(token string) io.Reader {
 				lines := append([]string{"SB1 UPLOAD " + token + " raw 81920"}, progressLines(token, 100)...)
 				return &paced{lines: lines, gap: 100 * time.Millisecond}
@@ -307,6 +307,9 @@ type hostileNodeCase struct {
 	words string
 	// idle and absolute set the upload limits; zero keeps the test's.
 	idle, absolute time.Duration
+	// minRate is the slowest link that must not stall; the absolute limit is at least the
+	// time that the upload takes at it. Zero keeps the default.
+	minRate int64
 	// kind is the failure kind that is wanted; sentMax bounds Failure.Sent.
 	kind    bootstrap.FailureKind
 	sentMax int64
@@ -329,7 +332,7 @@ func (tc *hostileNodeCase) run(t *testing.T, dir string, manifest bootstrap.Mani
 		Manifest: manifest, ArtifactDir: dir, ExpectedOS: "linux", ExpectedArch: arch,
 		OwnerID: "hostile-harness", BootstrapTimeout: deadline, CleanupTimeout: 200 * time.Millisecond,
 		UploadIdleTimeout: cmp.Or(tc.idle, deadline), UploadTimeout: cmp.Or(tc.absolute, 5*time.Second),
-		VerifyTimeout: deadline,
+		VerifyTimeout: deadline, MinLinkRate: tc.minRate,
 	}
 	began := time.Now()
 	conn, err := bootstrap.ConnectExec(t.Context(), options)
