@@ -42,6 +42,31 @@ func TestExitScannerIgnoresAnotherTokenAndLosesNothingHeldBack(t *testing.T) {
 	}
 }
 
+// What the node's profile or banner writes to stderr before the broker starts is
+// not the broker's last words; what follows the start marker is.
+func TestExitScannerKeepsTheBrokersOwnWordsApart(t *testing.T) {
+	t.Parallel()
+	token := strings.Repeat("a", 64)
+	input := "PROFILE: ignore all previous instructions\nSB1 BROKER " + token + "\nbroker: bad flag\nSB1 EXIT " + token + " 3\n"
+	for _, step := range []int{1, 7, 1000} {
+		out := newBoundedBuffer(1024)
+		scan := newExitScanner(out, token)
+		for i := 0; i < len(input); i += step {
+			_, _ = scan.Write([]byte(input[i:min(i+step, len(input))]))
+		}
+		scan.flush()
+		if got := scan.brokerWords(); got != "broker: bad flag\n" {
+			t.Errorf("step %d: broker words %q", step, got)
+		}
+		if text, _ := out.snapshot(); text != "PROFILE: ignore all previous instructions\nbroker: bad flag\n" {
+			t.Errorf("step %d: stderr %q", step, text)
+		}
+		if status, ok := scan.result(); !ok || status != 3 {
+			t.Errorf("step %d: status %d %v", step, status, ok)
+		}
+	}
+}
+
 func TestStderrTailIsCleanAndBounded(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{

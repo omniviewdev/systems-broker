@@ -19,6 +19,16 @@ func uploadFailure(kind bootstrap.FailureKind, sent int64) error {
 	}})
 }
 
+// requireHidden fails when text holds any of the node's words that must not reach a person.
+func requireHidden(t *testing.T, text string, hidden ...string) {
+	t.Helper()
+	for _, word := range hidden {
+		if word != "" && strings.Contains(text, word) {
+			t.Errorf("the node's text %q reached the person:\n%s", word, text)
+		}
+	}
+}
+
 // The words follow the cause that was proved. Advice about noexec or free
 // space is given only for the causes where the node said so, and no text of
 // the node reaches the person.
@@ -29,6 +39,7 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 		name         string
 		err          error
 		want         []string
+		hidden       string
 		noexec, room bool
 	}{
 		{
@@ -46,10 +57,14 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 			},
 		},
 		{
-			name: "broker ended", err: startFailure("node1", &bootstrap.Error{Stage: "start", Err: &bootstrap.Failure{
+			name: "broker ended",
+			err: startFailure("node1", &bootstrap.Error{Stage: "start", Err: &bootstrap.Failure{
 				Kind: bootstrap.FailBrokerExited, ExitStatus: 1, StderrTail: "cannot open the socket",
 			}}),
-			want: []string{"The broker on node1 ended before it answered with exit status 1: cannot open the socket"},
+			want: []string{
+				"The broker on node1 ended before it answered with exit status 1; its last words are in the log",
+			},
+			hidden: "cannot open the socket",
 		},
 		{
 			name: "too slow", err: uploadFailure(bootstrap.FailTooSlow, 5_000_000),
@@ -113,9 +128,7 @@ func TestFailureWordsFollowTheProvedCause(t *testing.T) {
 				strings.Contains(text, "no space"); got != tc.room {
 				t.Errorf("space words %v, want %v in:\n%s", got, tc.room, text)
 			}
-			if strings.Contains(text, hostile) {
-				t.Errorf("the node's text reached the person:\n%s", text)
-			}
+			requireHidden(t, text, tc.hidden, hostile)
 		})
 	}
 }

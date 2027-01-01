@@ -899,6 +899,9 @@ func (b *Brokers) deploy(ctx, life context.Context, node, owner string, source *
 		// ended and its last words, not with the end of the stream.
 		if _, spoke := errors.AsType[*client.Error](err); !spoke && ctx.Err() == nil && life.Err() == nil {
 			if failure := c.ExitFailure(brokerExitWait); failure != nil {
+				// The broker's own last words go to the log only.
+				b.log.WarnContext(ctx, "broker ended before it answered", "node", node,
+					"exit_status", failure.ExitStatus, "last_words", failure.StderrTail)
 				err = &bootstrap.Error{Stage: "start", Err: failure}
 			}
 		}

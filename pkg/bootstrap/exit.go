@@ -32,18 +32,40 @@ const (
 // client even when the channel stays open; the scanner takes that line out of
 // the retained stderr and says so.
 type exitScanner struct {
-	out    *boundedBuffer
-	marker []byte
-	seen   chan struct{}
+	out *boundedBuffer
+	// exitMarker and startMarker are the node's two words: "SB1 EXIT <token> "
+	// when the broker ended, and "SB1 BROKER <token>\n" just before it started.
+	exitMarker  []byte
+	startMarker []byte
+	seen        chan struct{}
 
 	mu      sync.Mutex
 	pending []byte
 	status  int
 	got     bool
+	// started is set by the start marker; what stderr says after it is the
+	// broker's own, and is kept apart in broker.
+	started bool
+	broker  *boundedBuffer
 }
 
+// brokerWordsLimit bounds the broker's own stderr that is kept.
+const brokerWordsLimit = 4096
+
 func newExitScanner(out *boundedBuffer, token string) *exitScanner {
-	return &exitScanner{out: out, marker: []byte("SB1 EXIT " + token + " "), seen: make(chan struct{})}
+	return &exitScanner{
+		out: out, exitMarker: []byte("SB1 EXIT " + token + " "), startMarker: []byte("SB1 BROKER " + token + "\n"),
+		seen: make(chan struct{}), broker: newBoundedBuffer(brokerWordsLimit),
+	}
+}
+
+// emit keeps text of stderr: all of it in out, and what follows the start
+// marker also in broker.
+func (s *exitScanner) emit(text []byte) {
+	_, _ = s.out.Write(text)
+	if s.started {
+		_, _ = s.broker.Write(text)
+	}
 }
 
 func (s *exitScanner) Write(p []byte) (int, error) {
@@ -51,28 +73,41 @@ func (s *exitScanner) Write(p []byte) (int, error) {
 	defer s.mu.Unlock()
 	s.pending = append(s.pending, p...)
 	for {
-		i := bytes.Index(s.pending, s.marker)
-		if i < 0 {
+		at, marker := bytes.Index(s.pending, s.exitMarker), s.exitMarker
+		if start := bytes.Index(s.pending, s.startMarker); start >= 0 && (at < 0 || start < at) {
+			at, marker = start, s.startMarker
+		}
+		if at < 0 {
 			break
 		}
-		_, _ = s.out.Write(s.pending[:i])
-		s.pending = s.pending[i:]
+		s.emit(s.pending[:at])
+		s.pending = s.pending[at:]
+		if &marker[0] == &s.startMarker[0] {
+			if len(s.pending) < len(marker) {
+				return len(p), nil
+			}
+			s.started = true
+			s.pending = s.pending[len(marker):]
+			continue
+		}
 		end := bytes.IndexByte(s.pending, '\n')
 		if end < 0 {
 			return len(p), nil // the rest of the line is on its way
 		}
-		s.note(string(s.pending[len(s.marker):end]))
+		s.note(string(s.pending[len(marker):end]))
 		s.pending = s.pending[end+1:]
 	}
-	// Hold back only a tail that could be the start of the marker.
+	// Hold back only a tail that could be the start of a marker.
 	hold := 0
-	for k := min(len(s.marker)-1, len(s.pending)); k > 0; k-- {
-		if bytes.HasPrefix(s.marker, s.pending[len(s.pending)-k:]) {
-			hold = k
-			break
+	for _, marker := range [][]byte{s.exitMarker, s.startMarker} {
+		for k := min(len(marker)-1, len(s.pending)); k > hold; k-- {
+			if bytes.HasPrefix(marker, s.pending[len(s.pending)-k:]) {
+				hold = k
+				break
+			}
 		}
 	}
-	_, _ = s.out.Write(s.pending[:len(s.pending)-hold])
+	s.emit(s.pending[:len(s.pending)-hold])
 	s.pending = append(s.pending[:0], s.pending[len(s.pending)-hold:]...)
 	return len(p), nil
 }
@@ -94,8 +129,15 @@ func (s *exitScanner) note(text string) {
 func (s *exitScanner) flush() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, _ = s.out.Write(s.pending)
+	s.emit(s.pending)
 	s.pending = nil
+}
+
+// brokerWords is what the broker itself wrote to stderr, after the node said
+// that it started it: no profile or banner text of the node's.
+func (s *exitScanner) brokerWords() string {
+	text, _ := s.broker.snapshot()
+	return text
 }
 
 func (s *exitScanner) result() (int, bool) {
@@ -132,8 +174,7 @@ func (c *Connection) ExitFailure(wait time.Duration) *Failure {
 			}
 		}
 	}
-	text, _ := c.stderr.snapshot()
-	return &Failure{Kind: FailBrokerExited, ExitStatus: status, StderrTail: stderrTail(text)}
+	return &Failure{Kind: FailBrokerExited, ExitStatus: status, StderrTail: stderrTail(c.exit.brokerWords())}
 }
 
 // exitStatuser is an error that carries the exit status of a remote process,
@@ -157,10 +198,9 @@ func brokerExitWords(f *Failure) string {
 	default:
 		text += fmt.Sprintf(" with exit status %d", f.ExitStatus)
 	}
-	if f.StderrTail != "" {
-		text += ": " + f.StderrTail
-	}
-	return text
+	// The broker's last words are in StderrTail for a log, not in this text: it
+	// reaches the user and tool results.
+	return text + "; its last words are in the log"
 }
 
 var escapeSequences = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[@-_]")

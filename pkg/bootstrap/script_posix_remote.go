@@ -385,6 +385,8 @@ if [ "$enclosure_queries" = true ]; then
 fi
 # The broker starts with default SIGPIPE handling; the supervisor keeps ignoring it.
 trap - PIPE
+# What stderr says after this line is the broker's own.
+printf 'SB1 BROKER %s\n' "$token" >&2
 "$artifact_path" "$@" <&3 &
 child=$!
 trap '' PIPE
