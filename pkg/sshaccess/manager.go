@@ -77,6 +77,13 @@ type Config struct {
 	Log *slog.Logger
 	// Texts are the caller's words in messages.
 	Texts Texts
+	// Samples, when set, receives what the manager measures of each node's link with
+	// the traffic that it has anyway: the TCP connect of a direct dial, the round
+	// trip of its socket while it moves bytes, the answer time of each keepalive, and
+	// a lost connection. Through a jump host it sends one keepalive after the dial. It
+	// is called on the manager's goroutines, never under its lock, and must not block.
+	// A link scheduler takes them as its samples.
+	Samples func(node string, s LinkSample)
 }
 
 // Texts are the words of the calling plugin that messages use.
@@ -92,13 +99,22 @@ type Texts struct {
 
 // Manager owns the SSH connections of one started connection.
 type Manager struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	ssh    *sshsection.Section
-	api    Resolver
-	log    *slog.Logger
-	texts  Texts
-	dials  chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
+	samples func(node string, s LinkSample)
+	// sampleLocal gives samples of loopback connections too, for tests.
+	sampleLocal bool
+	// connectOf reads the connect time of a new connection; nil is Conn.ConnectTime. Tests set
+	// it: a connection to the loopback address of a test server has none.
+	connectOf func(*sshroute.Conn) time.Duration
+	// atDecision runs under m.mu when a dial ended, before its flight is decided; nil is none.
+	// Tests set it to cancel a caller at that moment, without an order of sleeps.
+	atDecision func()
+	ssh        *sshsection.Section
+	api        Resolver
+	log        *slog.Logger
+	texts      Texts
+	dials      chan struct{}
 
 	idleTimeout time.Duration
 	maxSessions int
@@ -222,6 +238,7 @@ func NewManager(cfg *Config) (*Manager, error) {
 	}
 	return &Manager{
 		ctx: ctx, cancel: cancel, ssh: cfg.Section, api: cfg.Resolver, texts: cfg.Texts, log: logger,
+		samples:     cfg.Samples,
 		dials:       make(chan struct{}, MaxConcurrentDials),
 		idleTimeout: IdleTimeout, maxSessions: MaxSessionsPerNode, maxOpen: MaxOpenNodes, pendingTTL: PendingKeyTTL,
 		probeAfter: ProbeAfter, probeTimeout: ProbeTimeout, closeWait: CloseWait,
@@ -427,7 +444,11 @@ func (m *Manager) probe(ctx context.Context, n *node, c *connection) error {
 	answered := make(chan error, 1)
 	m.mu.Unlock()
 	go func() {
+		sent := time.Now()
 		_, _, err := client.SendRequest(keepaliveRequest, true, nil)
+		if err == nil {
+			m.sampleOf(n.name, c, LinkSample{Kind: SampleKeepalive, Time: time.Since(sent)})
+		}
 		answered <- err
 	}()
 	alive := m.waitForLife(ctx, c, before, answered)
@@ -514,6 +535,32 @@ func (m *Manager) node(name string) *node {
 }
 
 // start begins the dial of n. The caller holds m.mu.
+// connectSample returns the connect time of the new connection of f to give as a sample, or zero:
+// only a dial that succeeded and that a caller still waits for gives one. The caller holds m.mu.
+func (m *Manager) connectSample(f *flight, conn *sshroute.Conn, err error) time.Duration {
+	switch {
+	case err != nil || m.samples == nil || f.canceled || f.abandoned():
+		return 0
+	case m.connectOf != nil:
+		return m.connectOf(conn)
+	}
+	return conn.ConnectTime()
+}
+
+// decisionHook runs atDecision, if a test set it. The caller holds m.mu.
+func (m *Manager) decisionHook() {
+	if m.atDecision != nil {
+		m.atDecision()
+	}
+}
+
+// giveConnect gives a connect time of node as a sample; zero is none.
+func (m *Manager) giveConnect(node string, d time.Duration) {
+	if d > 0 {
+		m.sample(node, LinkSample{Kind: SampleConnect, Time: d})
+	}
+}
+
 func (m *Manager) start(n *node) *flight {
 	ctx, cancel := context.WithCancel(m.ctx)
 	f := &flight{done: make(chan struct{}), cancel: cancel}
@@ -522,9 +569,14 @@ func (m *Manager) start(n *node) *flight {
 		started := m.now()
 		conn, endpoint, err := m.dial(ctx, n.name)
 		cancel()
+		// The connect is a sample only of a dial that a caller still waits for, given after the
+		// lock: an attempt that every caller left says nothing that anyone asked for.
+		var connect time.Duration
+		defer func() { m.giveConnect(n.name, connect) }()
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		defer close(f.done)
+		m.decisionHook()
 		if n.flight != f {
 			// A later dial replaced this canceled one and owns the node.
 			if err == nil {
@@ -554,6 +606,7 @@ func (m *Manager) start(n *node) *flight {
 			err = context.Canceled
 		}
 		f.err = err
+		connect = m.connectSample(f, conn, err)
 		m.record(n, conn, err, started)
 	})
 	return f
@@ -575,6 +628,9 @@ func (m *Manager) record(n *node, conn *sshroute.Conn, err error, started time.T
 		n.current, n.state, n.failure, n.pending = c, StateConnected, nil, nil
 		m.idleLater(n, c)
 		m.wg.Go(func() { m.watch(n, c) })
+		if m.samples != nil {
+			m.wg.Go(func() { m.watchLink(n.name, c) })
+		}
 		m.log.Info("ssh connected", "node", n.name, "duration_ms", m.now().Sub(started).Milliseconds())
 	case errors.As(err, &failure):
 		n.failure, n.state = failure, StateFailed
@@ -598,9 +654,14 @@ func (m *Manager) record(n *node, conn *sshroute.Conn, err error, started time.T
 // the close it was given.
 func (m *Manager) watch(n *node, c *connection) {
 	err := c.conn.Wait()
+	var lost *Error
+	defer func() { // after the lock is given back
+		if lost != nil {
+			m.sampleOf(n.name, c, LinkSample{Kind: SampleLost})
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var lost *Error
 	switch {
 	case m.closed:
 		c.end(ErrClosed)

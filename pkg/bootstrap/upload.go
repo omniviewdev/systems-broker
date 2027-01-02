@@ -430,7 +430,15 @@ type upload struct {
 	meter     rateMeter
 	metered   time.Time
 	verifying bool
+
+	// arrivals is the writer of UploadWriter when it wants the counts of the node.
+	arrivals arrivals
 }
+
+// arrivals is a writer of UploadWriter that is told each count of bytes that arrived on the node,
+// when the count comes: the node's file is the truth about what the link delivered, so a link
+// scheduler can take its throughput from it.
+type arrivals interface{ Arrived(sent int64) }
 
 func (u *upload) failure(kind FailureKind, limit time.Duration, err error) *Failure {
 	return &Failure{
@@ -475,6 +483,9 @@ func (u *upload) advance(sent int64) bool {
 	}
 	now := time.Now()
 	u.arrived.Store(sent)
+	if u.arrivals != nil {
+		u.arrivals.Arrived(sent)
+	}
 	// Data reached the node again: a freeze that was forgiven is over.
 	u.c.wd.frozen.Store(false)
 	u.c.wd.touch()

@@ -859,9 +859,9 @@ func (a *holdingAPI) Directory(context.Context) (Directory, error) {
 // A dial that fails while its only caller has canceled, and takes the lock of
 // the manager before that caller does, does not decide what the caller sees:
 // the caller that canceled gets the cancel, and the failure is nobody's, so it
-// is not kept for the next caller. The order is forced: the test holds the lock,
-// lets the dial fail (it queues for the lock), and only then cancels the caller
-// (it queues second).
+// is not kept for the next caller. The order is forced: the caller is canceled
+// at the decision of the failed dial, under the lock, so it can only wait for
+// the lock behind the dial.
 func TestCancelAfterTheDialFailedButBeforeItWasRecordedIsTheCallersCancel(t *testing.T) {
 	t.Parallel()
 	dir := accesstest.PrivateDir(t)
@@ -881,18 +881,14 @@ func TestCancelAfterTheDialFailedButBeforeItWasRecordedIsTheCallersCancel(t *tes
 	}
 	m := newManager(t, &Config{Texts: testTexts(), Section: section, Resolver: api})
 	defer m.Close()
+	m.atDecision = cancel
 	acquired := make(chan error, 1)
 	go func() {
 		_, err := m.Acquire(ctx, "pve1")
 		acquired <- err
 	}()
 	<-api.asked
-	m.mu.Lock()
-	close(api.release)
-	time.Sleep(300 * time.Millisecond) // the dial is refused at the jump host and waits for the lock
-	cancel()
-	time.Sleep(100 * time.Millisecond) // the caller woke and waits for the lock, behind the dial
-	m.mu.Unlock()
+	close(api.release) // the dial is refused at the jump host
 	if err := <-acquired; !errors.Is(err, context.Canceled) {
 		t.Fatalf("Acquire = %v, want canceled", err)
 	}

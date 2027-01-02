@@ -168,6 +168,8 @@ type ExecOptions struct {
 	// long it lasts, also in the middle of the upload; it does count into
 	// UploadTimeout, and a failure of that says how long the writer held the
 	// upload back. ctx ends with the deployment, so a waiting writer can stop on cancel.
+	// A writer that has a method Arrived(sent int64) is told each count of the bytes
+	// that arrived on the node, when it comes; it must not block.
 	UploadWriter func(ctx context.Context, w io.Writer) io.Writer
 	// Keep leaves the broker on a Linux node for the next start; see
 	// KeepOptions. The zero value leaves nothing.
@@ -546,7 +548,9 @@ func (c *Connection) transfer(
 	u.begin()
 	var sink io.Writer = &enteredWriter{w: c.stdin, u: u}
 	if o.UploadWriter != nil {
-		sink = &heldWriter{w: o.UploadWriter(ctx, sink), u: u}
+		w := o.UploadWriter(ctx, sink)
+		u.arrivals, _ = w.(arrivals)
+		sink = &heldWriter{w: w, u: u}
 	}
 	if !progressive {
 		sink = &acceptedWriter{w: sink, u: u}

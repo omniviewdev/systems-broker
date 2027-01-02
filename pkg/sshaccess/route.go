@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -448,7 +449,11 @@ func (m *Manager) dial(ctx context.Context, node string) (*sshroute.Conn, *Endpo
 	// sshroute runs the check only when this computer dials the node
 	// itself, never behind a jump host.
 	hops[len(hops)-1].CheckAddress = p.check
-	conn, err := sshroute.Dial(ctx, &sshroute.Route{Jumps: hops[:len(hops)-1], Target: hops[len(hops)-1]})
+	route := &sshroute.Route{Jumps: hops[:len(hops)-1], Target: hops[len(hops)-1]}
+	if m.samples != nil {
+		route.OnKeepalive = func(d time.Duration) { m.sample(node, LinkSample{Kind: SampleKeepalive, Time: d}) }
+	}
+	conn, err := sshroute.Dial(ctx, route)
 	if err != nil {
 		return nil, &p.endpoint, m.classify(ctx, node, p, progress.state(), err)
 	}
