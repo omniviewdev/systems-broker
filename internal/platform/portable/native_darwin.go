@@ -147,7 +147,11 @@ func (api *darwinAPI) readSysctl(ctx context.Context, mib []int32, limit int) ([
 		if size > uintptr(limit) {
 			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native sysctl exceeds %d bytes", limit)
 		}
-		buffer := make([]byte, int(size))
+		// A process may start before the second call: the buffer has a reserve
+		// above the size that the first call said, within the limit.
+		bufferSize, _ := nativeBufferSize(uint64(size), uint32(min(limit, math.MaxUint32)))
+		buffer := make([]byte, int(bufferSize))
+		size = uintptr(len(buffer))
 		err = api.callStatus(
 			func() int32 { return api.sysctl(&mib[0], mibLength, unsafe.Pointer(&buffer[0]), &size, nil, 0) },
 		)

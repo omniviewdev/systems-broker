@@ -110,17 +110,21 @@ func windowsIPTable(
 	if err := procedure.Find(); err != nil {
 		return nil, windowsFailure("native IP Helper table", err)
 	}
-	var size uint32
+	var needed uint32
 	for range windowsSystemReadAttempts {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if size > maxNativeBytes {
-			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native IP Helper table exceeds byte limit")
-		}
 		var buffer []byte
-		if size != 0 {
-			buffer = make([]byte, size)
+		var size uint32 // the buffer's size when the call starts; what the system wrote, or needs, after it
+		if needed != 0 {
+			// A connection may start before the next read: the buffer has a
+			// reserve above the size that the system said.
+			bufferSize, ok := nativeBufferSize(uint64(needed), maxNativeBytes)
+			if !ok {
+				return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native IP Helper table exceeds byte limit")
+			}
+			buffer, size = make([]byte, bufferSize), bufferSize
 		}
 		status := windowsIPTableCall(procedure, buffer, &size, family, tableClass)
 		if status == 0 {
@@ -135,6 +139,7 @@ func windowsIPTable(
 		if size == 0 {
 			return nil, errors.New("native IP Helper requested an empty buffer")
 		}
+		needed = size
 	}
 	return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native IP Helper table changed during four bounded reads")
 }

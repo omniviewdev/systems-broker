@@ -299,13 +299,6 @@ func windowsQuerySystem(ctx context.Context, class int32) ([]byte, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if size == 0 || size > maxNativeBytes {
-			return nil, extension.Status(
-				v1.Code_RESOURCE_EXHAUSTED,
-				"native system table exceeds %d bytes",
-				maxNativeBytes,
-			)
-		}
 		buffer := make([]byte, size)
 		var returned uint32
 		err := windows.NtQuerySystemInformation(class, unsafe.Pointer(&buffer[0]), size, &returned)
@@ -318,11 +311,21 @@ func windowsQuerySystem(ctx context.Context, class int32) ([]byte, error) {
 		if !errors.Is(err, windows.STATUS_INFO_LENGTH_MISMATCH) && !errors.Is(err, windows.STATUS_BUFFER_TOO_SMALL) {
 			return nil, windowsFailure("native system table", err)
 		}
-		if returned > size {
-			size = returned
-		} else {
-			size *= windowsBufferGrowth
+		// The next buffer has a reserve above the size that the system said: a
+		// process or a thread may start before the next read.
+		needed := uint64(returned)
+		if returned <= size {
+			needed = uint64(size) * windowsBufferGrowth
 		}
+		next, ok := nativeBufferSize(needed, maxNativeBytes)
+		if !ok {
+			return nil, extension.Status(
+				v1.Code_RESOURCE_EXHAUSTED,
+				"native system table exceeds %d bytes",
+				maxNativeBytes,
+			)
+		}
+		size = next
 	}
 	return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native system table changed during four bounded reads")
 }
