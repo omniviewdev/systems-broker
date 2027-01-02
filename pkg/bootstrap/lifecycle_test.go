@@ -281,7 +281,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 		{"live-parent", "staging", os.Getpid(), 0, o.OwnerID, false},
 		{"live-child", "running", deadPID, os.Getpid(), o.OwnerID, false},
 		{"launch-window", "launching", deadPID, 0, o.OwnerID, false},
-		{"launch-window-long-ago", "launching", deadPID, 0, o.OwnerID, true},
+		{"launch-window-long-ago", "launching", deadPID, 0, o.OwnerID, false},
 		{"unrelated-owner", "staging", deadPID, 0, "some-other-owner", false},
 	}
 	paths := make([]string, len(cases))
@@ -353,44 +353,27 @@ func plantLaunching(t *testing.T, base, owner string, index, parent int, age tim
 	return dir
 }
 
-// An old "launching" directory is removed only when nothing says that it may
-// still be in use: a live supervisor, a marker that is a link, and a find that
-// cannot tell the age all leave it.
-func TestPOSIXReconcileLeavesAnOldLaunchingDirectoryItCannotBeSureOf(t *testing.T) {
+// An old "launching" directory stays whatever the cause: its supervisor ended
+// before it noted the broker's pid, and a broker may still run from it. It stays
+// with a dead supervisor, with a live one, and with a marker that is a link.
+func TestPOSIXReconcileLeavesAnOldLaunchingDirectory(t *testing.T) {
 	t.Parallel()
 	requirePOSIX(t)
 	const deadPID = 2147483647
 	const longAgo = 2 * time.Hour
 	base := trustedTempDir(t)
 	o := localOptions(t, base)
-	liveParent := plantLaunching(t, base, o.OwnerID, 20, os.Getpid(), longAgo, false)
-	linkedMarker := plantLaunching(t, base, o.OwnerID, 21, deadPID, longAgo, true)
+	dirs := map[string]string{
+		"a dead supervisor":       plantLaunching(t, base, o.OwnerID, 20, deadPID, longAgo, false),
+		"a live supervisor":       plantLaunching(t, base, o.OwnerID, 21, os.Getpid(), longAgo, false),
+		"a marker that is a link": plantLaunching(t, base, o.OwnerID, 22, deadPID, longAgo, true),
+	}
 	d := startLocal(t, o, strings.Repeat("e", 64))
 	d.finish(t, nil)
-	for name, dir := range map[string]string{"a live supervisor": liveParent, "a marker that is a link": linkedMarker} {
+	for name, dir := range dirs {
 		if _, err := os.Lstat(dir); err != nil {
 			t.Errorf("an old launching directory with %s was removed: %v", name, err)
 		}
-	}
-
-	// A find that has no -mmin cannot tell the age: the directory stays.
-	find, err := exec.LookPath("find")
-	if err != nil {
-		t.Skip("no find")
-	}
-	shims := t.TempDir()
-	shim := "#!/bin/sh\nfor argument; do [ \"$argument\" = -mmin ] && exit 1; done\nexec " + find + " \"$@\"\n"
-	if err = os.WriteFile(filepath.Join(shims, "find"), []byte(shim), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	other := trustedTempDir(t)
-	o = localOptions(t, other)
-	dead := plantLaunching(t, other, o.OwnerID, 22, deadPID, longAgo, false)
-	prefix := "HOME=" + shellQuote(keptHome(t)) + "\nexport HOME\nPATH=" + shellQuote(shims) + ":$PATH\nexport PATH\n"
-	d = startLocalWith(t, o, strings.Repeat("d", 64), []byte(echoFixture), prefix)
-	d.finish(t, nil)
-	if _, err = os.Lstat(dead); err != nil {
-		t.Errorf("an old launching directory was removed by a find that cannot tell the age: %v", err)
 	}
 }
 
