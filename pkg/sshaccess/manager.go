@@ -165,29 +165,34 @@ type flight struct {
 	// starts a new dial instead of joining this one.
 	canceled bool
 	waiters  int
-	// contexts are those of the waiters now, so that the dial can see under
-	// m.mu that every one of them was canceled, before any of them took the
-	// lock to say so.
-	contexts []context.Context
+	// waiting are the waiters now, so that the dial can see under m.mu that
+	// every one of them was canceled, before any of them took the lock to say so.
+	waiting []*waiter
+}
+
+// waiter is one caller that waits for a dial. The flight finds it by its
+// pointer: a context of a type that cannot be compared is no key.
+type waiter struct {
+	ctx context.Context
 }
 
 // abandoned reports whether every waiter was canceled. The caller holds m.mu.
 func (f *flight) abandoned() bool {
-	if len(f.contexts) == 0 {
+	if len(f.waiting) == 0 {
 		return false
 	}
-	for _, ctx := range f.contexts {
-		if ctx.Err() == nil {
+	for _, w := range f.waiting {
+		if w.ctx.Err() == nil {
 			return false
 		}
 	}
 	return true
 }
 
-// leave takes ctx out of the waiters' contexts. The caller holds m.mu.
-func (f *flight) leave(ctx context.Context) {
-	if i := slices.Index(f.contexts, ctx); i >= 0 {
-		f.contexts = slices.Delete(f.contexts, i, i+1)
+// leave takes w out of the waiters. The caller holds m.mu.
+func (f *flight) leave(w *waiter) {
+	if i := slices.Index(f.waiting, w); i >= 0 {
+		f.waiting = slices.Delete(f.waiting, i, i+1)
 	}
 }
 
@@ -342,7 +347,8 @@ func (m *Manager) await(ctx context.Context, n *node) error {
 		f = m.start(n)
 	}
 	f.waiters++
-	f.contexts = append(f.contexts, ctx)
+	w := &waiter{ctx: ctx}
+	f.waiting = append(f.waiting, w)
 	m.mu.Unlock()
 	select {
 	case <-f.done:
@@ -350,7 +356,7 @@ func (m *Manager) await(ctx context.Context, n *node) error {
 	}
 	m.mu.Lock()
 	f.waiters--
-	f.leave(ctx)
+	f.leave(w)
 	if err := ctx.Err(); err != nil {
 		// The caller that canceled gets the cancel, whatever the dial did
 		// meanwhile: when both are ready, chance must not decide.

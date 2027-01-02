@@ -172,9 +172,10 @@ reconcile() {
             running) valid_pid "$sub" || continue; process_live "$sub" && continue ;;
             # The supervisor ended between the start of the broker and the note of
             # its pid: the broker's pid is not known, so a fresh directory may be
-            # a broker's. A broker whose supervisor is gone ends with its input
-            # within minutes, so an old one is nobody's (a find without -mmin
-            # leaves it, as before).
+            # a broker's. Where the SSH server closes the input of a session
+            # when it ends (OpenSSH does; not proven for every server), a broker
+            # whose supervisor is gone ends with it, so an old directory is
+            # nobody's. A find without -mmin leaves it, as before.
             launching) [ "$sub" = 0 ] || continue; [ -n "$(find "$old/.owner" -mmin +60 2>/dev/null)" ] || continue ;;
             *) continue ;;
         esac

@@ -323,6 +323,77 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	}
 }
 
+// plantLaunching makes a session directory in phase "launching", as a
+// supervisor that was killed just after it started the broker leaves it, and
+// sets the age of its marker. With linked the marker is a symbolic link.
+func plantLaunching(t *testing.T, base, owner string, index, parent int, age time.Duration, linked bool) string {
+	t.Helper()
+	token := fmt.Sprintf("%064x", index)
+	dir := filepath.Join(base, ".systems-broker-"+owner+"-"+token)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := fmt.Sprintf("SB_SESSION_V1 %s launching %d 0 %s\n", owner, parent, token)
+	markerFile := filepath.Join(dir, ".owner")
+	if linked {
+		markerFile = filepath.Join(dir, ".owner-markerFile")
+	}
+	if err := os.WriteFile(markerFile, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if linked {
+		if err := os.Symlink(markerFile, filepath.Join(dir, ".owner")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-age)
+	if err := os.Chtimes(markerFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// An old "launching" directory is removed only when nothing says that it may
+// still be in use: a live supervisor, a marker that is a link, and a find that
+// cannot tell the age all leave it.
+func TestPOSIXReconcileLeavesAnOldLaunchingDirectoryItCannotBeSureOf(t *testing.T) {
+	t.Parallel()
+	requirePOSIX(t)
+	const deadPID = 2147483647
+	const longAgo = 2 * time.Hour
+	base := trustedTempDir(t)
+	o := localOptions(t, base)
+	liveParent := plantLaunching(t, base, o.OwnerID, 20, os.Getpid(), longAgo, false)
+	linkedMarker := plantLaunching(t, base, o.OwnerID, 21, deadPID, longAgo, true)
+	d := startLocal(t, o, strings.Repeat("e", 64))
+	d.finish(t, nil)
+	for name, dir := range map[string]string{"a live supervisor": liveParent, "a marker that is a link": linkedMarker} {
+		if _, err := os.Lstat(dir); err != nil {
+			t.Errorf("an old launching directory with %s was removed: %v", name, err)
+		}
+	}
+
+	// A find that has no -mmin cannot tell the age: the directory stays.
+	find, err := exec.LookPath("find")
+	if err != nil {
+		t.Skip("no find")
+	}
+	shims := t.TempDir()
+	shim := "#!/bin/sh\nfor argument; do [ \"$argument\" = -mmin ] && exit 1; done\nexec " + find + " \"$@\"\n"
+	if err = os.WriteFile(filepath.Join(shims, "find"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := trustedTempDir(t)
+	o = localOptions(t, other)
+	dead := plantLaunching(t, other, o.OwnerID, 22, deadPID, longAgo, false)
+	prefix := "HOME=" + shellQuote(keptHome(t)) + "\nexport HOME\nPATH=" + shellQuote(shims) + ":$PATH\nexport PATH\n"
+	d = startLocalWith(t, o, strings.Repeat("d", 64), []byte(echoFixture), prefix)
+	d.finish(t, nil)
+	if _, err = os.Lstat(dead); err != nil {
+		t.Errorf("an old launching directory was removed by a find that cannot tell the age: %v", err)
+	}
+}
+
 // requireKeptSystem skips on a system that keeps no copy: only Linux nodes do.
 func requireKeptSystem(t *testing.T) {
 	t.Helper()

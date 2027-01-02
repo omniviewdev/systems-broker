@@ -904,3 +904,42 @@ func TestCancelAfterTheDialFailedButBeforeItWasRecordedIsTheCallersCancel(t *tes
 		t.Fatalf("a canceled caller left the failure %v for the next one", state.Failure)
 	}
 }
+
+// uncomparableContext is a context that a caller may pass: its type cannot be
+// compared with ==.
+type uncomparableContext struct {
+	context.Context
+
+	_ []int
+}
+
+// A caller's context of a type that cannot be compared does not break the
+// manager: the waiters are not looked up by comparing contexts, and the lock is
+// never left held.
+func TestACallerWithAnUncomparableContextCanCancel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	e.srv.Set(true, 0, nil)
+	inner, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() {
+		_, err := e.m.Acquire(uncomparableContext{Context: inner}, "pve1")
+		first <- err
+	}()
+	waitFor(t, func() bool { return e.srv.Accepted() == 1 })
+	e.srv.Set(false, 0, nil)
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Acquire = %v, want canceled", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = e.m.State(context.Background(), "pve1")
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manager's lock was left held")
+	}
+}
