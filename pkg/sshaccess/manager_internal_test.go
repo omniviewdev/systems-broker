@@ -839,3 +839,68 @@ func TestACallerAfterACanceledDialStartsANewOne(t *testing.T) {
 		t.Fatalf("state = %s after the canceled dial ended", state.State)
 	}
 }
+
+// holdingAPI answers the lookup of the dial only when the test lets it.
+type holdingAPI struct {
+	dir     Directory
+	asked   chan struct{}
+	release chan struct{}
+	once    atomic.Bool
+}
+
+func (a *holdingAPI) Directory(context.Context) (Directory, error) {
+	if !a.once.Swap(true) {
+		close(a.asked)
+		<-a.release
+	}
+	return a.dir, nil
+}
+
+// A dial that fails while its only caller has canceled, and takes the lock of
+// the manager before that caller does, does not decide what the caller sees:
+// the caller that canceled gets the cancel, and the failure is nobody's, so it
+// is not kept for the next caller. The order is forced: the test holds the lock,
+// lets the dial fail (it queues for the lock), and only then cancels the caller
+// (it queues second).
+func TestCancelAfterTheDialFailedButBeforeItWasRecordedIsTheCallersCancel(t *testing.T) {
+	t.Parallel()
+	dir := accesstest.PrivateDir(t)
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	section := &sshsection.Section{User: "root", Agent: new(false), SSHConfig: config,
+		KnownHostsFiles: []string{filepath.Join(dir, "known_hosts")},
+		Nodes:           map[string]sshsection.Node{"pve1": {Jump: []string{"root@127.0.0.1:1"}}}}
+	api := &holdingAPI{
+		dir:     Directory{Nodes: map[string]Address{"pve1": {Host: "127.0.0.1"}}},
+		asked:   make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	m := newManager(t, &Config{Texts: testTexts(), Section: section, Resolver: api})
+	defer m.Close()
+	acquired := make(chan error, 1)
+	go func() {
+		_, err := m.Acquire(ctx, "pve1")
+		acquired <- err
+	}()
+	<-api.asked
+	m.mu.Lock()
+	close(api.release)
+	time.Sleep(300 * time.Millisecond) // the dial is refused at the jump host and waits for the lock
+	cancel()
+	time.Sleep(100 * time.Millisecond) // the caller woke and waits for the lock, behind the dial
+	m.mu.Unlock()
+	if err := <-acquired; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Acquire = %v, want canceled", err)
+	}
+	waitFor(t, func() bool {
+		state, _ := m.State(context.Background(), "pve1")
+		return state.State == StateIdle
+	})
+	if state, _ := m.State(context.Background(), "pve1"); state.Failure != nil {
+		t.Fatalf("a canceled caller left the failure %v for the next one", state.Failure)
+	}
+}

@@ -677,6 +677,10 @@ func killedCases() []hostileCase {
 					return outcomeRefused
 				}
 				e.expectTag(conn, e.good)
+				// The supervisor notes that the broker runs just after it started
+				// it, and the broker may answer first: a kill in that window is
+				// another case (a launching directory, left for an hour).
+				e.waitForPhase("running")
 				tr.killSupervisor()
 				tr.drop()
 				_ = conn.Close()
@@ -1040,6 +1044,26 @@ func (e *hostileEnv) expectRunningIntact(a *hostileArtifact) {
 		}
 	}
 	e.violatef("the session copy of running %s changed or vanished", a.tag)
+}
+
+// waitForPhase waits until every session directory on the node says that its
+// supervisor is in phase.
+func (e *hostileEnv) waitForPhase(phase string) {
+	deadline := time.Now().Add(hostileQuiet)
+	for time.Now().Before(deadline) {
+		ready := true
+		for _, dir := range e.sessionDirs() {
+			marker, err := os.ReadFile(filepath.Join(dir, ".owner"))
+			if err != nil || !strings.Contains(string(marker), " "+phase+" ") {
+				ready = false
+			}
+		}
+		if ready {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	e.violatef("no session directory reached phase %s", phase)
 }
 
 func (e *hostileEnv) sessionDirs() []string {

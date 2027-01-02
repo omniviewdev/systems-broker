@@ -281,6 +281,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 		{"live-parent", "staging", os.Getpid(), 0, o.OwnerID, false},
 		{"live-child", "running", deadPID, os.Getpid(), o.OwnerID, false},
 		{"launch-window", "launching", deadPID, 0, o.OwnerID, false},
+		{"launch-window-long-ago", "launching", deadPID, 0, o.OwnerID, true},
 		{"unrelated-owner", "staging", deadPID, 0, "some-other-owner", false},
 	}
 	paths := make([]string, len(cases))
@@ -293,6 +294,12 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 		marker := fmt.Sprintf("SB_SESSION_V1 %s %s %d %d %s\n", tc.owner, tc.phase, tc.parent, tc.child, token)
 		if err := os.WriteFile(filepath.Join(paths[i], ".owner"), []byte(marker), 0600); err != nil {
 			t.Fatal(err)
+		}
+		if tc.name == "launch-window-long-ago" {
+			longAgo := time.Now().Add(-2 * time.Hour)
+			if err := os.Chtimes(filepath.Join(paths[i], ".owner"), longAgo, longAgo); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	unrelated := trustedTempDir(t)
