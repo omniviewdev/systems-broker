@@ -8,17 +8,38 @@ import (
 	"time"
 )
 
-// countingConn counts received bytes for the keepalive.
+// countingConn counts received bytes for the keepalive, and sent bytes for the samples of the link.
 type countingConn struct {
 	net.Conn
 
 	received *atomic.Uint64
+	sent     *atomic.Uint64
+	moved    chan struct{} // gets a signal when bytes moved; it never blocks the connection
+}
+
+func (c *countingConn) Write(data []byte) (int, error) {
+	n, err := c.Conn.Write(data)
+	if n > 0 {
+		c.sent.Add(uint64(n))
+		c.signal()
+	}
+	return n, err
 }
 
 func (c *countingConn) Read(data []byte) (int, error) {
 	n, err := c.Conn.Read(data)
-	c.received.Add(uint64(max(n, 0)))
+	if n > 0 {
+		c.received.Add(uint64(n))
+		c.signal()
+	}
 	return n, err
+}
+
+func (c *countingConn) signal() {
+	select {
+	case c.moved <- struct{}{}:
+	default:
+	}
 }
 
 // detachedConn relays a channel of a borrowed parent through local pipes.

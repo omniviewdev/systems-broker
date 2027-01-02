@@ -379,6 +379,46 @@ func TestUploadWriterHookSeesTheUploadOnly(t *testing.T) {
 	e.check()
 }
 
+// arrivalWriter records the counts of the node that the upload passes to a writer that wants them.
+type arrivalWriter struct {
+	w    io.Writer
+	mu   sync.Mutex
+	seen []int64
+}
+
+func (a *arrivalWriter) Write(p []byte) (int, error) { return a.w.Write(p) }
+
+func (a *arrivalWriter) Arrived(sent int64) {
+	a.mu.Lock()
+	a.seen = append(a.seen, sent)
+	a.mu.Unlock()
+}
+
+// A writer of the hook that has Arrived is told each count of the node, growing, up to the
+// whole upload: that is what the link delivered.
+func TestUploadWriterIsToldTheCountsOfTheNode(t *testing.T) {
+	t.Parallel()
+	e := newUploadEnv(t, nil)
+	big := e.large()
+	aw := &arrivalWriter{}
+	e.options = func(o *bootstrap.ExecOptions) {
+		o.UploadWriter = func(_ context.Context, w io.Writer) io.Writer { aw.w = w; return aw }
+	}
+	conn, err := e.start(e.t.Context(), e.transport(), big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.expectTag(conn, big)
+	e.closeConnection(conn)
+	aw.mu.Lock()
+	seen := slices.Clone(aw.seen)
+	aw.mu.Unlock()
+	if len(seen) == 0 || seen[len(seen)-1] != big.wire() || !slices.IsSorted(seen) {
+		t.Fatalf("counts %v, want growing counts up to %d", seen, big.wire())
+	}
+	e.check()
+}
+
 // A pacing writer that holds the upload back, in the middle of it, for longer
 // than the idle limit is no stall: the client knows that it waits, so its clock
 // stands, and the node's own limit is only for a client that is gone.

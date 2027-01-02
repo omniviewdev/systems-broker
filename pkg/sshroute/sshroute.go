@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -27,6 +28,14 @@ import (
 	"github.com/omniviewdev/systems-broker/pkg/sshauth"
 	"github.com/omniviewdev/systems-broker/pkg/sshtarget"
 )
+
+// clockStep is the time that a measurement of zero reports: it was below the step of the clock
+// (up to about 15 ms on Windows). Zero means "not measured" in ConnectTime, and a fast link must
+// give its round trips on Windows too.
+const clockStep = time.Millisecond
+
+// measured returns d, or clockStep when d is below the clock's step.
+func measured(d time.Duration) time.Duration { return max(d, clockStep) }
 
 // MaxHops bounds the jump hosts of one route, including nested ProxyJump chains.
 const MaxHops = 4
@@ -86,6 +95,10 @@ type Route struct {
 	Parent *ssh.Client
 	Jumps  []Hop
 	Target Hop
+	// OnKeepalive, when set, is called with the answer time of each keepalive that the
+	// connection sends on its target, every 15 seconds, at least 1 ms (an answer below the
+	// clock's step); a keepalive that fails or gets no answer gives no call. It must not block.
+	OnKeepalive func(time.Duration)
 }
 
 // Conn owns the clients, forwarded channels, and TCP connection of one route.
@@ -106,9 +119,56 @@ type Conn struct {
 	channels  []net.Conn
 	progress  progress
 	received  atomic.Uint64
+	sent      atomic.Uint64
+	moved     chan struct{}
 	mu        sync.Mutex
 	closed    bool
 	closeOnce sync.Once
+	// connectTime is the TCP connect of a direct first hop to the target (no jump, no parent,
+	// not loopback), without name resolution; zero otherwise.
+	connectTime time.Duration
+	onKeepalive func(time.Duration)
+}
+
+// Local says whether the connection goes to a loopback address of this computer (a forward, a
+// local proxy): its times are no round trips of a link.
+func (c *Conn) Local() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tc, ok := c.root.(*net.TCPConn)
+	if !ok {
+		return false
+	}
+	a, ok := tc.RemoteAddr().(*net.TCPAddr)
+	return ok && a.IP.IsLoopback()
+}
+
+// SocketRTT returns the round trip that the operating system keeps for the TCP connection of a
+// direct dial to the target (Linux, macOS), as ConnectTime is given: not through a jump host or a
+// parent, not to a loopback address. It sends nothing. The value follows the bytes that the
+// connection sent: it shows a queue of the link as it grows.
+func (c *Conn) SocketRTT() (time.Duration, bool) {
+	c.mu.Lock()
+	direct := c.connectTime > 0
+	tc, ok := c.root.(*net.TCPConn)
+	c.mu.Unlock()
+	if !direct || !ok {
+		return 0, false
+	}
+	rc, err := tc.SyscallConn()
+	if err != nil {
+		return 0, false
+	}
+	return socketRTT(rc)
+}
+
+// ConnectTime returns the time of the TCP connect to the target, one round trip of the path, when
+// this computer dialed the target itself over a network (no jump host, no parent, not a loopback
+// address); it is zero otherwise, where it would be the first hop only.
+func (c *Conn) ConnectTime() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connectTime
 }
 
 type settings struct {
@@ -117,12 +177,21 @@ type settings struct {
 	misses    int
 	// resolver resolves the host of a direct dial; nil is Go's default.
 	resolver *net.Resolver
+	// sampleLoopback reports keepalives of a connection to a loopback address too, for tests.
+	sampleLoopback bool
 }
 
 // Received is how many bytes the target connection has received so far:
 // data, answers and keepalive replies alike. A caller that sees it grow
 // knows the connection is alive without sending anything.
 func (c *Conn) Received() uint64 { return c.received.Load() }
+
+// Sent is how many bytes the target connection has sent so far.
+func (c *Conn) Sent() uint64 { return c.sent.Load() }
+
+// Moved gets a signal when the target connection sent or received bytes since the last one was
+// taken: a watcher of the link sleeps on it while nothing moves.
+func (c *Conn) Moved() <-chan struct{} { return c.moved }
 
 // Client returns the authenticated target client. Closing it directly leaves
 // the jump connections open; call [Conn.Close] instead.
@@ -158,8 +227,10 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 	defer clock.stop()
 	conn := &Conn{
 		parent: route.Parent, done: make(chan struct{}), finished: make(chan struct{}),
-		clients:  make([]*ssh.Client, 0, len(route.Jumps)+1),
-		channels: make([]net.Conn, 0, len(route.Jumps)+1),
+		clients:     make([]*ssh.Client, 0, len(route.Jumps)+1),
+		channels:    make([]net.Conn, 0, len(route.Jumps)+1),
+		onKeepalive: route.OnKeepalive,
+		moved:       make(chan struct{}, 1),
 	}
 	result := make(chan error, 1)
 	go func() { result <- conn.connect(ctx, route, clock, s.resolver) }()
@@ -168,6 +239,14 @@ func dial(ctx context.Context, route *Route, s settings) (*Conn, error) {
 		if err != nil {
 			conn.abandon()
 			return nil, err
+		}
+		if len(route.Jumps) != 0 || route.Parent != nil {
+			conn.mu.Lock()
+			conn.connectTime = 0 // the first hop only
+			conn.mu.Unlock()
+		}
+		if !s.sampleLoopback && conn.Local() {
+			conn.onKeepalive = nil // a forward on this computer: its answers are no round trip of a link
 		}
 		go conn.keepalive(s.keepalive, s.misses)
 		return conn, nil
@@ -231,7 +310,7 @@ func (c *Conn) connect(ctx context.Context, route *Route, clock *dialClock, reso
 		hop := &hops[index]
 		if index == len(hops)-1 {
 			// Every byte the target connection receives shows it is alive.
-			connection = &countingConn{Conn: connection, received: &c.received}
+			connection = &countingConn{Conn: connection, received: &c.received, sent: &c.sent, moved: c.moved}
 		}
 		c.progress.set(index, "authenticating")
 		client, handshakeErr := handshake(ctx, connection, hop, clock)
@@ -319,15 +398,32 @@ func (c *Conn) first(
 	var guard *addressGuard
 	if hop.CheckAddress != nil {
 		guard = &addressGuard{check: hop.CheckAddress, address: address}
-		dialer.ControlContext = guard.control
 		c.mu.Lock()
 		c.guard = guard
 		c.mu.Unlock()
+	}
+	// The connect begins when the socket of the last address tried is made: name resolution and
+	// the addresses before it are not part of the round trip.
+	began := time.Now()
+	var connectAt atomic.Int64 // when the socket of the last address was made, in ns after began
+	dialer.ControlContext = func(ctx context.Context, network, address string, rc syscall.RawConn) error {
+		connectAt.Store(max(int64(time.Since(began)), 1))
+		if guard != nil {
+			return guard.control(ctx, network, address, rc)
+		}
+		return nil
 	}
 	raw, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return nil, dialFailure(ctx, guard, err)
 	}
+	took := measured(time.Since(began) - time.Duration(connectAt.Load()))
+	if a, ok := raw.RemoteAddr().(*net.TCPAddr); ok && !a.IP.IsLoopback() && connectAt.Load() != 0 {
+		c.mu.Lock()
+		c.connectTime = took
+		c.mu.Unlock()
+	}
+	boundUnsent(raw)
 	if guard != nil {
 		if err = guard.connected(ctx, raw); err != nil {
 			// Closed before the SSH handshake: no host key is offered.
@@ -481,7 +577,11 @@ func (c *Conn) keepalive(interval time.Duration, misses int) {
 				pending = make(chan struct{}, 1)
 				go func(reply chan<- struct{}) {
 					// Its answer, like any other received byte, counts through received.
-					_, _, _ = c.client.SendRequest(keepaliveRequest, true, nil)
+					sent := time.Now()
+					_, _, err := c.client.SendRequest(keepaliveRequest, true, nil)
+					if err == nil && c.onKeepalive != nil {
+						c.onKeepalive(measured(time.Since(sent)))
+					}
 					reply <- struct{}{}
 				}(pending)
 				continue
