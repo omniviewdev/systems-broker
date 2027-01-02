@@ -132,44 +132,29 @@ func (api *darwinAPI) readSysctl(ctx context.Context, mib []int32, limit int) ([
 		return nil, errors.New("invalid native sysctl bounds")
 	}
 	mibLength := uint32(mibSize)
-	for range darwinSysctlReadAttempts {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	table := nativeTable{
+		name: "native sysctl", limit: uint32(min(limit, math.MaxUint32)), attempts: darwinSysctlReadAttempts,
+	}
+	return readNativeTable(ctx, table, func(buffer []byte, size uint32) (uint32, bool, error) {
+		bytes := uintptr(size)
+		if len(buffer) == 0 {
+			// The first call says the size that the table has now.
+			err := api.callStatus(func() int32 { return api.sysctl(&mib[0], mibLength, nil, &bytes, nil, 0) })
+			return uint32(min(bytes, math.MaxUint32)), bytes != 0, err
 		}
-		var size uintptr
-		err := api.callStatus(func() int32 { return api.sysctl(&mib[0], mibLength, nil, &size, nil, 0) })
-		if err != nil {
-			return nil, err
-		}
-		if size == 0 {
-			return nil, nil
-		}
-		if size > uintptr(limit) {
-			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native sysctl exceeds %d bytes", limit)
-		}
-		// A process may start before the second call: the buffer has a reserve
-		// above the size that the first call said, within the limit.
-		bufferSize, _ := nativeBufferSize(uint64(size), uint32(min(limit, math.MaxUint32)))
-		buffer := make([]byte, int(bufferSize))
-		size = uintptr(len(buffer))
-		err = api.callStatus(
-			func() int32 { return api.sysctl(&mib[0], mibLength, unsafe.Pointer(&buffer[0]), &size, nil, 0) },
+		err := api.callStatus(
+			func() int32 { return api.sysctl(&mib[0], mibLength, unsafe.Pointer(&buffer[0]), &bytes, nil, 0) },
 		)
 		if errors.Is(err, unix.ENOMEM) {
 			clear(buffer)
-			continue
+			return 0, true, nil // the table grew: no size is said, the buffer doubles
 		}
 		if err != nil {
 			clear(buffer)
-			return nil, err
+			return 0, false, err
 		}
-		if size > uintptr(len(buffer)) {
-			clear(buffer)
-			return nil, unix.EIO
-		}
-		return buffer[:size], nil
-	}
-	return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native sysctl changed during three bounded reads")
+		return uint32(min(bytes, math.MaxUint32)), false, nil
+	})
 }
 
 func (api *darwinAPI) identity(ctx context.Context) (nativeIdentity, error) {
