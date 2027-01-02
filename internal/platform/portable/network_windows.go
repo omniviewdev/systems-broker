@@ -110,33 +110,22 @@ func windowsIPTable(
 	if err := procedure.Find(); err != nil {
 		return nil, windowsFailure("native IP Helper table", err)
 	}
-	var size uint32
-	for range windowsSystemReadAttempts {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if size > maxNativeBytes {
-			return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native IP Helper table exceeds byte limit")
-		}
-		var buffer []byte
-		if size != 0 {
-			buffer = make([]byte, size)
-		}
-		status := windowsIPTableCall(procedure, buffer, &size, family, tableClass)
-		if status == 0 {
-			if uint64(size) > uint64(len(buffer)) {
-				return nil, errors.New("native IP Helper returned an invalid length")
-			}
-			return buffer[:size], nil
-		}
-		if status != uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
-			return nil, windowsFailure("native IP Helper table", windows.Errno(status))
-		}
-		if size == 0 {
-			return nil, errors.New("native IP Helper requested an empty buffer")
-		}
+	table := nativeTable{
+		name: "native IP Helper table", limit: maxNativeBytes, attempts: windowsSystemReadAttempts,
 	}
-	return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native IP Helper table changed during four bounded reads")
+	return readNativeTable(ctx, table, func(buffer []byte, size uint32) (uint32, bool, error) {
+		// size is the buffer's size when the call starts, and the bytes that
+		// the system wrote (or still needs) when it returns.
+		status := windowsIPTableCall(procedure, buffer, &size, family, tableClass)
+		switch status {
+		case 0:
+			return size, false, nil
+		case uintptr(windows.ERROR_INSUFFICIENT_BUFFER):
+			return size, true, nil
+		default:
+			return 0, false, windowsFailure("native IP Helper table", windows.Errno(status))
+		}
+	})
 }
 
 type windowsSocketRow struct {

@@ -294,37 +294,22 @@ func nativeCollect(
 }
 
 func windowsQuerySystem(ctx context.Context, class int32) ([]byte, error) {
-	size := uint32(windowsSystemBufferBytes)
-	for range windowsSystemReadAttempts {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if size == 0 || size > maxNativeBytes {
-			return nil, extension.Status(
-				v1.Code_RESOURCE_EXHAUSTED,
-				"native system table exceeds %d bytes",
-				maxNativeBytes,
-			)
-		}
-		buffer := make([]byte, size)
+	table := nativeTable{
+		name: "native system table", first: windowsSystemBufferBytes, limit: maxNativeBytes,
+		attempts: windowsSystemReadAttempts, nonEmpty: true,
+	}
+	return readNativeTable(ctx, table, func(buffer []byte, size uint32) (uint32, bool, error) {
 		var returned uint32
 		err := windows.NtQuerySystemInformation(class, unsafe.Pointer(&buffer[0]), size, &returned)
-		if err == nil {
-			if returned > size {
-				return nil, extension.Status(v1.Code_INTERNAL, "invalid native system table length")
-			}
-			return buffer[:returned], nil
+		switch {
+		case err == nil:
+			return returned, false, nil
+		case errors.Is(err, windows.STATUS_INFO_LENGTH_MISMATCH) || errors.Is(err, windows.STATUS_BUFFER_TOO_SMALL):
+			return returned, true, nil
+		default:
+			return 0, false, windowsFailure("native system table", err)
 		}
-		if !errors.Is(err, windows.STATUS_INFO_LENGTH_MISMATCH) && !errors.Is(err, windows.STATUS_BUFFER_TOO_SMALL) {
-			return nil, windowsFailure("native system table", err)
-		}
-		if returned > size {
-			size = returned
-		} else {
-			size *= windowsBufferGrowth
-		}
-	}
-	return nil, extension.Status(v1.Code_RESOURCE_EXHAUSTED, "native system table changed during four bounded reads")
+	})
 }
 
 func windowsNativeString(buffer []byte, value windows.NTUnicodeString) (string, error) {
