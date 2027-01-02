@@ -170,6 +170,11 @@ reconcile() {
         case "$phase" in
             staging) [ "$sub" = 0 ] || continue ;;
             running) valid_pid "$sub" || continue; process_live "$sub" && continue ;;
+            # A directory in the phase "launching" stays, whatever its age: the
+            # supervisor ended before it noted the pid of the broker, and a
+            # broker may still run from it (where the input of the session stays
+            # open after the supervisor died, it does), so nothing says that the
+            # directory is nobody's.
             *) continue ;;
         esac
         process_live "$parent" && continue

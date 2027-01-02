@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -164,6 +165,35 @@ type flight struct {
 	// starts a new dial instead of joining this one.
 	canceled bool
 	waiters  int
+	// waiting are the waiters now, so that the dial can see under m.mu that
+	// every one of them was canceled, before any of them took the lock to say so.
+	waiting []*waiter
+}
+
+// waiter is one caller that waits for a dial. The flight finds it by its
+// pointer: a context of a type that cannot be compared is no key.
+type waiter struct {
+	ctx context.Context
+}
+
+// abandoned reports whether every waiter was canceled. The caller holds m.mu.
+func (f *flight) abandoned() bool {
+	if len(f.waiting) == 0 {
+		return false
+	}
+	for _, w := range f.waiting {
+		if w.ctx.Err() == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// leave takes w out of the waiters. The caller holds m.mu.
+func (f *flight) leave(w *waiter) {
+	if i := slices.Index(f.waiting, w); i >= 0 {
+		f.waiting = slices.Delete(f.waiting, i, i+1)
+	}
 }
 
 type pendingKey struct {
@@ -317,6 +347,8 @@ func (m *Manager) await(ctx context.Context, n *node) error {
 		f = m.start(n)
 	}
 	f.waiters++
+	w := &waiter{ctx: ctx}
+	f.waiting = append(f.waiting, w)
 	m.mu.Unlock()
 	select {
 	case <-f.done:
@@ -324,15 +356,20 @@ func (m *Manager) await(ctx context.Context, n *node) error {
 	}
 	m.mu.Lock()
 	f.waiters--
-	select {
-	case <-f.done:
-	default:
-		// Only ctx ended: stop the dial if nobody else waits for it.
-		if f.waiters == 0 {
-			f.canceled = true
-			f.cancel()
+	f.leave(w)
+	if err := ctx.Err(); err != nil {
+		// The caller that canceled gets the cancel, whatever the dial did
+		// meanwhile: when both are ready, chance must not decide.
+		select {
+		case <-f.done:
+		default:
+			// Stop the dial if nobody else waits for it.
+			if f.waiters == 0 {
+				f.canceled = true
+				f.cancel()
+			}
 		}
-		return ctx.Err()
+		return err
 	}
 	if _, failed := errors.AsType[*Error](f.err); failed {
 		return f.err
@@ -506,7 +543,7 @@ func (m *Manager) start(n *node) *flight {
 			err = closedError(n.name)
 		case err != nil && m.closed:
 			err = closedError(n.name)
-		case err != nil && f.canceled:
+		case err != nil && (f.canceled || f.abandoned()):
 			// Every waiter left before the dial ended, so its failure is
 			// nobody's: a dial can fail after its last caller canceled and
 			// before it sees that cancel.

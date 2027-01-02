@@ -281,6 +281,7 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 		{"live-parent", "staging", os.Getpid(), 0, o.OwnerID, false},
 		{"live-child", "running", deadPID, os.Getpid(), o.OwnerID, false},
 		{"launch-window", "launching", deadPID, 0, o.OwnerID, false},
+		{"launch-window-long-ago", "launching", deadPID, 0, o.OwnerID, false},
 		{"unrelated-owner", "staging", deadPID, 0, "some-other-owner", false},
 	}
 	paths := make([]string, len(cases))
@@ -293,6 +294,12 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 		marker := fmt.Sprintf("SB_SESSION_V1 %s %s %d %d %s\n", tc.owner, tc.phase, tc.parent, tc.child, token)
 		if err := os.WriteFile(filepath.Join(paths[i], ".owner"), []byte(marker), 0600); err != nil {
 			t.Fatal(err)
+		}
+		if tc.name == "launch-window-long-ago" {
+			longAgo := time.Now().Add(-2 * time.Hour)
+			if err := os.Chtimes(filepath.Join(paths[i], ".owner"), longAgo, longAgo); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	unrelated := trustedTempDir(t)
@@ -313,6 +320,60 @@ func TestPOSIXReconcileSkipsLiveUnrelatedAndIndeterminate(t *testing.T) {
 	}
 	if _, err := os.Lstat(link); err != nil {
 		t.Fatalf("unrelated symlink removed: %v", err)
+	}
+}
+
+// plantLaunching makes a session directory in phase "launching", as a
+// supervisor that was killed just after it started the broker leaves it, and
+// sets the age of its marker. With linked the marker is a symbolic link.
+func plantLaunching(t *testing.T, base, owner string, index, parent int, age time.Duration, linked bool) string {
+	t.Helper()
+	token := fmt.Sprintf("%064x", index)
+	dir := filepath.Join(base, ".systems-broker-"+owner+"-"+token)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := fmt.Sprintf("SB_SESSION_V1 %s launching %d 0 %s\n", owner, parent, token)
+	markerFile := filepath.Join(dir, ".owner")
+	if linked {
+		markerFile = filepath.Join(dir, ".owner-markerFile")
+	}
+	if err := os.WriteFile(markerFile, []byte(marker), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if linked {
+		if err := os.Symlink(markerFile, filepath.Join(dir, ".owner")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-age)
+	if err := os.Chtimes(markerFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// An old "launching" directory stays whatever the cause: its supervisor ended
+// before it noted the broker's pid, and a broker may still run from it. It stays
+// with a dead supervisor, with a live one, and with a marker that is a link.
+func TestPOSIXReconcileLeavesAnOldLaunchingDirectory(t *testing.T) {
+	t.Parallel()
+	requirePOSIX(t)
+	const deadPID = 2147483647
+	const longAgo = 2 * time.Hour
+	base := trustedTempDir(t)
+	o := localOptions(t, base)
+	dirs := map[string]string{
+		"a dead supervisor":       plantLaunching(t, base, o.OwnerID, 20, deadPID, longAgo, false),
+		"a live supervisor":       plantLaunching(t, base, o.OwnerID, 21, os.Getpid(), longAgo, false),
+		"a marker that is a link": plantLaunching(t, base, o.OwnerID, 22, deadPID, longAgo, true),
+	}
+	d := startLocal(t, o, strings.Repeat("e", 64))
+	d.finish(t, nil)
+	for name, dir := range dirs {
+		if _, err := os.Lstat(dir); err != nil {
+			t.Errorf("an old launching directory with %s was removed: %v", name, err)
+		}
 	}
 }
 
